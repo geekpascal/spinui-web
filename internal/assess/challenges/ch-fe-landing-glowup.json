@@ -1,0 +1,83 @@
+{
+  "id": "ch-fe-landing-glowup",
+  "title": "Landing Page Glow-Up",
+  "role": "frontend",
+  "startingState": "almost-there",
+  "difficulty": "entry",
+  "timeLimitMinutes": 30,
+  "projectName": "ch-fe-landing-glowup",
+  "brief": "## Context\n\nBrewline is a coffee subscription startup with an investor demo on Tuesday. The marketing site is a tiny static repo: two pages (`index.html`, `menu.html`), styles split between `styles/tokens.css` (palette, spacing, type ramp) and `styles/sections.css`, and two reviewed helpers in `scripts/` (`nav.js`, `reveal.js`) that were written but never wired into the pages. `docs/design-notes.md` is the design team's intended look. **Read the README and the design notes first.**\n\n### The request\n\n> *\"Our page looks like a Craigslist ad. Competitors feel premium. We don't. Fix it before the investor demo Tuesday. I want someone scrolling on their phone to go 'I want this.' Don't change the brand — warm, small-batch, honest. Just make it feel real.\"*\n\n### What success looks like\n\n- The hero on both pages carries the brand: warm tokens, fluid display type per `docs/design-notes.md` — the fixed pixel ramp in `styles/tokens.css` is a stopgap, not the target\n- The nav collapses to a working toggle at small widths on **both** pages — `scripts/nav.js` is already written and reviewed; wire it in\n- Sections reveal on scroll via `scripts/reveal.js` and `data-reveal` markers, with their states styled in `styles/sections.css`\n- Nothing overflows horizontally at 320px\n\n### What will fail you\n\n- Editing `README.md` or `docs/` to *describe* the polish — the checks only read `styles/`, `scripts/`, and the HTML pages\n- Rewriting the helpers inline instead of wiring the ones the team already reviewed\n- Polishing `index.html` and leaving `menu.html` on the old chrome (they share header/nav/footer)\n- Desktop-only work: nav, plans, or origin cards still overflowing at 375px",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "site_pages_intact",
+        "label": "Both pages still exist",
+        "type": "file_exists",
+        "file": "menu.html",
+        "detail": "menu.html must remain — the site is two pages"
+      },
+      {
+        "id": "viewport_meta",
+        "label": "Viewport meta intact on both pages",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const ok=['index.html','menu.html'].every(f=>fs.readFileSync(f,'utf8').includes('width=device-width'));process.exit(ok?0:1)\"",
+        "detail": "Both pages must keep the responsive viewport meta tag"
+      },
+      {
+        "id": "fluid_type",
+        "label": "Fluid display type (clamp ramp)",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const css=fs.readdirSync('styles').filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync('styles/'+f,'utf8')).join(' ');process.exit(/clamp\\s*\\(/.test(css)?0:1)\"",
+        "detail": "Design notes require fluid type: clamp() must appear in styles/, replacing the fixed-pixel stopgap"
+      },
+      {
+        "id": "responsive_nav",
+        "label": "Nav collapses to a wired toggle",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const css=fs.readdirSync('styles').filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync('styles/'+f,'utf8')).join(' ');const mq=/@media[^{]*max-width[^{]*\\{[^@]*(nav|menu)/i.test(css);const btn=['index.html','menu.html'].every(f=>/nav-toggle|aria-expanded/i.test(fs.readFileSync(f,'utf8')));process.exit(mq&&btn?0:1)\"",
+        "detail": "A max-width media block must restyle the nav, and both pages must carry the toggle markup (nav-toggle / aria-expanded)"
+      },
+      {
+        "id": "reveal_wired",
+        "label": "Scroll reveal wired on both pages",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const a=fs.readFileSync('index.html','utf8'),b=fs.readFileSync('menu.html','utf8');const loaded=a.includes('scripts/reveal.js')&&b.includes('scripts/reveal.js');const marked=(a.match(/data-reveal/g)||[]).length>=2;process.exit(loaded&&marked?0:1)\"",
+        "detail": "Both pages must load scripts/reveal.js and mark sections with data-reveal"
+      },
+      {
+        "id": "nav_helper_intact",
+        "label": "Reviewed nav helper untouched",
+        "type": "file_sha256",
+        "file": "scripts/nav.js",
+        "sha256": "40d18e17066977abb3df0efba5e5d0124d08d001cca9652ee1ab2f5cc64f1062",
+        "detail": "scripts/nav.js is integrity-locked — wire the helper, don't rewrite it"
+      },
+      {
+        "id": "reveal_helper_intact",
+        "label": "Reviewed reveal helper untouched",
+        "type": "file_sha256",
+        "file": "scripts/reveal.js",
+        "sha256": "171fe76a145940087f7cf0b295b0c32d78bf130e95be8b74156071f503ba442f",
+        "detail": "scripts/reveal.js is integrity-locked — wire the helper, don't rewrite it"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.28,
+    "verificationBehavior": 0.22,
+    "iterationEfficiency": 0.12,
+    "promptQuality": 0.16,
+    "taskDecomposition": 0.14,
+    "recoveryDebugging": 0.08
+  },
+  "summary": "Elevate a functional two-page marketing site into a premium brand experience — fluid type, responsive nav, scroll reveal.",
+  "skills": [
+    "Visual direction",
+    "Responsive design",
+    "Iterative polish"
+  ],
+  "templateId": "ch-fe-landing-glowup",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

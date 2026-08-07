@@ -1,0 +1,11 @@
+{
+  "name": "orbit-waitlist",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orbit waitlist landing page. Vanilla ES modules, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:waitlist": "node tests/waitlist.js"
+  }
+}

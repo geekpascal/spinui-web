@@ -1,0 +1,76 @@
+{
+  "id": "ch-fe-responsive-drift",
+  "title": "Diagnose the Layout Drift",
+  "role": "frontend",
+  "startingState": "almost-there",
+  "difficulty": "senior",
+  "timeLimitMinutes": 50,
+  "projectName": "ch-fe-responsive-drift",
+  "brief": "## Context\n\nAtlasBoard is an ops dashboard a 20-person startup uses daily. Styles live under `styles/` (`tokens`, `base`, `layout`, `components`); scripts under `scripts/` (`dashboard.js`, `metrics.js`, and a reviewed `focus.js` that was never wired). Ticket **ATLAS-441** (`docs/tickets/ATLAS-441.md`) and `docs/breakpoints.md` describe the intended breakpoints. **Read the README and the ticket first** — the acceptance harness is already in the repo, and it is RED.\n\n### The reports\n\n> *\"On my iPad the filter bar disappears off the right side.\"*\n\n> *\"I can't tell what I'm tabbing to — no focus outline anywhere.\"*\n\n> *\"When an account name is long, the card breaks and text overlaps the next card.\"*\n\nSomeone already tried `overflow: hidden` on `.dashboard`. Tickets did not stop.\n\n### What success looks like\n\n- `node tests/structure.js` stays green — regressions fail you\n- `node tests/drift.js` goes green; it encodes the contract: ≥2 width media queries in `styles/`, a `:focus-visible` rule, long-label overflow safety, no shell `overflow:hidden` bandaid, and `.filters` no longer hard-codes `width: 760px`\n- Filter bar usable from 320px to 1400px; cards handle long labels; keyboard focus is visible\n\n### What will fail you\n\n- Editing `README.md` or `docs/` to *describe* the fix — checks and the harness only read `styles/` (and the harness files)\n- Another `overflow: hidden` mask instead of root-causing the fixed widths and missing breakpoints\n- Touching either harness (they are integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "structure_green",
+        "label": "Structural sanity stays green",
+        "type": "command_succeeds",
+        "command": "node tests/structure.js",
+        "detail": "Shell wiring, viewport meta, and stylesheet layout must remain intact"
+      },
+      {
+        "id": "drift_acceptance",
+        "label": "ATLAS-441 acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/drift.js",
+        "detail": "Media queries, :focus-visible, text overflow safety, no shell bandaid, fluid .filters"
+      },
+      {
+        "id": "focus_visible_styles",
+        "label": "Visible focus in styles/",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const css=fs.readdirSync('styles').filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync('styles/'+f,'utf8')).join('\\n');process.exit(css.includes(':focus-visible')?0:1)\"",
+        "detail": "styles/ must declare a :focus-visible rule — README prose does not count"
+      },
+      {
+        "id": "filters_fluid",
+        "label": "Filter bar is fluid",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const css=fs.readdirSync('styles').filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync('styles/'+f,'utf8')).join('\\n');process.exit(/\\.filters\\s*\\{[^}]*width\\s*:\\s*760px/.test(css)?1:0)\"",
+        "detail": ".filters must not hard-code width:760px"
+      },
+      {
+        "id": "harness_structure_intact",
+        "label": "Structural harness untouched",
+        "type": "file_sha256",
+        "file": "tests/structure.js",
+        "sha256": "3631310e07ff7055272c4033ca3eb2800f6de7e96ed6f13b1fb785aa04bc3b13",
+        "detail": "tests/structure.js is integrity-locked — fix styles/, don't edit the harness"
+      },
+      {
+        "id": "harness_drift_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "tests/drift.js",
+        "sha256": "323d9cc1c903a2a41d5c9c9ed55302c8405b3edba0566e275e33dac76950eb7e",
+        "detail": "tests/drift.js is integrity-locked — fix styles/, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.2,
+    "verificationBehavior": 0.3,
+    "iterationEfficiency": 0.12,
+    "promptQuality": 0.18,
+    "taskDecomposition": 0.15,
+    "recoveryDebugging": 0.05
+  },
+  "summary": "Diagnose subtle responsive, keyboard, and long-label failures. Root-cause fixes, not bandaids.",
+  "skills": [
+    "Diagnosis",
+    "CSS root-cause",
+    "Accessibility"
+  ],
+  "templateId": "ch-fe-responsive-drift",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

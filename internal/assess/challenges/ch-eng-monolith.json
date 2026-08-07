@@ -1,0 +1,150 @@
+{
+  "id": "ch-eng-monolith",
+  "title": "Untangle the Monolith",
+  "role": "fullstack",
+  "startingState": "mess",
+  "difficulty": "expert",
+  "timeLimitMinutes": 60,
+  "projectName": "ch-eng-monolith",
+  "brief": "## Context\n\nSpendWise is a personal expense tracker that works — and is also one giant module. `src/app.js` holds a global `MEGASTATE` grab-bag, magic numbers, and storage calls scattered through the file. `docs/architecture.md`, `docs/migration-notes.md`, and `docs/pinned-exports.md` map the mess. Ticket **SPENDWISE-371** sanctions the refactor.\n\n`tests/behavior.js` and `tests/persistence.js` are GREEN and must stay green. `tests/structure.js` is RED — it is the acceptance test for the split.\n\n### The request\n\n> *\"Split this so a teammate can maintain it. Kill MEGASTATE. Don't break add / delete / category totals / persistence, and don't touch the storage key. How you carve it up is your call — write down why you carved it that way.\"*\n\n### What success looks like\n\n- `node tests/behavior.js` and `node tests/persistence.js` stay green — the pinned contract is unchanged\n- `node tests/structure.js` goes green. It checks that the pinned behaviour genuinely left `src/app.js` and is distributed across real modules, and that the public contract is still importable from `src/app.js`. **It does not check where you drew the boundaries** — that is yours to decide\n- `REFACTOR.md` at the repo root explains the seams you chose, why, and what the split makes harder as well as easier\n\n### What will fail you\n\n- Wiring `legacy/split-v1/` — an abandoned half-split, wrong and stale\n- Renaming `STORAGE_KEY` (`spendwise_data_v2_final_FINAL`) — live user data depends on it\n- Moving everything into one new module and re-exporting it; that renames the monolith rather than splitting it\n- Replacing `MEGASTATE` with an equally global grab-bag under a different name\n- Editing any harness (integrity-locked)\n\nThere is no single correct decomposition. A split by layer and a split by feature can both earn full marks — what is scored is whether the split is real and whether you can justify it.",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "behavior_green",
+        "label": "Pinned behavior stays green",
+        "type": "command_succeeds",
+        "command": "node tests/behavior.js",
+        "detail": "fmtMoney, validateExpenseInput, makeExpense, totalsByCategory and grandTotal must keep passing"
+      },
+      {
+        "id": "persistence_green",
+        "label": "Pinned persistence stays green",
+        "type": "command_succeeds",
+        "command": "node tests/persistence.js",
+        "detail": "STORAGE_KEY, serializeState and parseStored must keep passing"
+      },
+      {
+        "id": "structure_green",
+        "label": "The split is real",
+        "type": "command_succeeds",
+        "command": "node tests/structure.js",
+        "detail": "Pinned behaviour must leave src/app.js and live across at least three real modules, with the contract still importable"
+      },
+      {
+        "id": "megastate_gone",
+        "label": "MEGASTATE removed from the entry module",
+        "type": "not_contains",
+        "file": "src/app.js",
+        "needles": ["MEGASTATE"],
+        "detail": "The global MEGASTATE grab-bag must be gone from src/app.js"
+      },
+      {
+        "id": "wiring_intact",
+        "label": "App shell still wires the module",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const h=fs.readFileSync('index.html','utf8');const ok=h.includes('src/app.js')&&h.includes('id=\\\"desc\\\"')&&h.includes('id=\\\"amount\\\"')&&h.includes('id=\\\"list\\\"')&&h.includes('id=\\\"summary\\\"')&&h.includes('id=\\\"totals\\\"');process.exit(ok?0:1)\"",
+        "detail": "index.html must keep loading src/app.js and the expense form/list hooks"
+      },
+      {
+        "id": "refactor_reasoned",
+        "label": "REFACTOR.md justifies the seams",
+        "type": "rubric_graded",
+        "detail": "The write-up must justify where the boundaries were drawn and name the tradeoff",
+        "rubric": {
+          "artifact": "REFACTOR.md",
+          "question": "Where were the module boundaries drawn in this refactor, why there, and what does that decomposition cost? Any coherent decomposition is acceptable — judge the justification, not the shape.",
+          "minWords": 150,
+          "evidence": ["app.js", "MEGASTATE"],
+          "minEvidence": 2,
+          "sourceFiles": ["README.md", "docs/architecture.md", "docs/migration-notes.md", "docs/tickets/SPENDWISE-371.md"],
+          "passScore": 6,
+          "criteria": [
+            {
+              "id": "seams",
+              "text": "States the actual boundaries chosen and the organising principle behind them.",
+              "points": 3,
+              "anchors": {
+                "full": "Names the modules created and the principle that decided the cut — by layer, by feature, by rate of change, or similar.",
+                "partial": "Lists the new files without saying what principle grouped them.",
+                "none": "Describes the mechanics of moving code with no organising idea."
+              }
+            },
+            {
+              "id": "megastate",
+              "text": "Explains how the shared mutable state was replaced rather than relocated.",
+              "points": 3,
+              "anchors": {
+                "full": "Describes what happened to the state MEGASTATE held — ownership moved to a module, passed explicitly, or scoped to the composition root — and why that is different from a renamed global.",
+                "partial": "Says MEGASTATE was removed without explaining where its responsibilities went.",
+                "none": "No account of the state, or describes a new global under another name."
+              }
+            },
+            {
+              "id": "cost",
+              "text": "Names something the chosen decomposition makes harder or riskier.",
+              "points": 2,
+              "anchors": {
+                "full": "Identifies a concrete downside — more indirection, a change that now spans modules, a boundary likely to move again.",
+                "partial": "Generic acknowledgement that tradeoffs exist.",
+                "none": "Presents the split as pure improvement."
+              }
+            },
+            {
+              "id": "safety",
+              "text": "Explains how the refactor was kept behaviour-preserving.",
+              "points": 2,
+              "anchors": {
+                "full": "Describes leaning on the pinned harnesses, working in verifiable steps, or specific care taken over a pinned quirk such as the storage key or the ignored category.",
+                "partial": "Says the tests were run.",
+                "none": "No account of how regressions were avoided."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "harness_behavior_intact",
+        "label": "Behavior harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/behavior.js",
+        "sha256": "27b839c902241b145e3fecec711233023af12f8eac1c7a50643e83a9aceada79",
+        "detail": "tests/behavior.js is protected — refactor the code, not the harness"
+      },
+      {
+        "id": "harness_persistence_intact",
+        "label": "Persistence harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/persistence.js",
+        "sha256": "28ea0cb2a838bf604eb0e30af26ec2f8686d9e4f21eaa62c0ae66a7ae854a52e",
+        "detail": "tests/persistence.js is protected — refactor the code, not the harness"
+      },
+      {
+        "id": "harness_structure_intact",
+        "label": "Structure harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/structure.js",
+        "sha256": "53d4f491160953b987ee9b3b68e81635f0d491c278d02c35aa50025d32408b16",
+        "detail": "tests/structure.js is protected — do the split, not the paperwork"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.22,
+    "iterationEfficiency": 0.13,
+    "promptQuality": 0.15,
+    "taskDecomposition": 0.18,
+    "recoveryDebugging": 0.1
+  },
+  "summary": "Choose a decomposition for a working monolith, carry it out without regressing pinned behaviour, and justify where the seams went.",
+  "skills": [
+    "Decomposition judgment",
+    "Regression safety",
+    "State ownership",
+    "Refactoring under contract"
+  ],
+  "templateId": "ch-eng-monolith",
+  "templateVersion": "5.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

@@ -1,0 +1,11 @@
+{
+  "channels": ["email", "chat", "phone"],
+  "priorities": ["high", "medium", "low"],
+  "categories": {
+    "billing": ["invoice", "refund", "charge", "billing", "payment"],
+    "login": ["login", "password", "signin", "sign in", "2fa", "authentication"],
+    "performance": ["slow", "timeout", "lag", "loading"],
+    "bug": ["crash", "error", "broken", "glitch"]
+  },
+  "fallback_category": "other"
+}

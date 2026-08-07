@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HyperHat Assessment</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/favicon/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon/favicon-16x16.png" />
+  <link rel="manifest" href="/images/favicon/site.webmanifest" />
+  <link rel="shortcut icon" href="/images/favicon/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:FILL@0..1" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/fonts/codicon.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="stylesheet" href="/vendors/codicon.css" />
+  <link id="hljsTheme" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+  <!-- CSS modules — edit individual files in web/css/ -->
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/shell.css" />
+  <link rel="stylesheet" href="/css/sidebar.css" />
+  <link rel="stylesheet" href="/css/explorer.css" />
+  <link rel="stylesheet" href="/css/editor.css" />
+  <link rel="stylesheet" href="/css/agent.css" />
+  <link rel="stylesheet" href="/css/chat.css" />
+  <link rel="stylesheet" href="/css/ask.css" />
+  <link rel="stylesheet" href="/css/toast.css" />
+  <link rel="stylesheet" href="/css/queue.css" />
+  <link rel="stylesheet" href="/css/dialogs.css" />
+  <link rel="stylesheet" href="/css/darkmode.css" />
+  <link rel="stylesheet" href="/css/extras.css" />
+  <link rel="stylesheet" href="/css/terminal.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/assess.css" />
+  <script>
+    (function () {
+      document.documentElement.setAttribute("data-theme", "dark");
+      try {
+        localStorage.setItem("spinui.theme", "dark");
+        localStorage.setItem("go-agent.theme", "dark");
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="assessment-app">
+  <div class="mobile-warning-screen" id="mobileWarningScreen" role="alert">
+    <div class="mobile-warning-content">
+      <div class="mobile-warning-illustration">
+        <svg width="180" height="180" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path style="fill:#111;stroke:#666" d="M41 81v8h-7c-4 0-6 6-6 6h44s-1-6-4-6h-7v-8"/><path style="fill:#fff;stroke:#000;stroke-width:4px;stroke-linecap:butt" d="M4.7 74V17c0-4 0-8.8 5.2-8.8H91c5 0 5 4.8 5 12.8v53c0 1 0 5-8 5H9.9c-5.2 0-5.2-5-5.2-5z"/><path style="fill:#444;stroke:#fff" d="M7.8 12H93v63H7.8z"/><path fill="#e11a1a" d="M84 13h8v62h-8z"/><path fill="#e11a1a" d="M9 67h79v8H9z"/></svg>
+      </div>
+      <h2 class="mobile-warning-title">Desktop Recommended</h2>
+      <p class="mobile-warning-text">
+        HyperHat Assessment works best on a desktop or wide screen display with a full keyboard.
+      </p>
+      <div class="mobile-warning-badge">
+        <span class="codicon codicon-screen-normal"></span>
+        Please use a desktop or wide screen display.
+      </div>
+    </div>
+  </div>
+
+  <div class="server-offline-banner hidden" id="serverOfflineBanner" role="alert">
+    <span class="codicon codicon-cloud-offline"></span>
+    <span class="offline-banner-copy">
+      <strong>Can't reach Hyperhat Studio</strong>
+      <span>Check that the server is running and your connection is active.</span>
+    </span>
+    <button class="offline-retry-btn" id="offlineRetryButton" type="button">Retry</button>
+  </div>
+
+  <div class="shell">
+    <header class="top-app-bar">
+      <div class="assessment-header-left">
+        <div class="brand-cluster">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+              <img class="brand-mark-img" src="/images/hyperhat_logo.png" alt="Hyperhat Studio Logo" width="28" height="32" decoding="async" />
+            </div>
+            <div class="brand-copy">
+              <h1>HyperHat Assessment</h1>
+            </div>
+          </div>
+        </div>
+
+        <div class="assessment-task-block">
+          <p class="assessment-task-title" id="assessmentBarLabel" title=""></p>
+          <p class="assessment-task-meta" id="assessmentBarMeta"></p>
+        </div>
+      </div>
+
+      <div class="assessment-bar" id="assessmentBar">
+        <div class="assessment-bar-controls">
+          <span class="assessment-timer" id="assessmentTimer">
+            <span class="codicon codicon-watch"></span>
+            <span id="assessmentTimerText">60:00</span>
+          </span>
+
+          <span class="assessment-bar-divider" aria-hidden="true"></span>
+
+          <button class="assessment-btn" id="assessmentBriefToggle" type="button">
+            <span class="codicon codicon-book"></span>
+            <span class="assessment-btn-label">Task Brief</span>
+          </button>
+          <button class="assessment-btn assessment-btn-primary" id="assessmentSubmitBtn" type="button">Submit</button>
+
+          <span class="assessment-bar-divider" aria-hidden="true"></span>
+
+          <button class="assessment-btn assessment-btn-icon" id="settingsButton" type="button" title="Settings" aria-label="Settings">
+            <span class="codicon codicon-settings-gear"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="top-app-bar-spacer"></div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <aside class="sidebar-panel" id="sidebarPanel">
+        <div class="sidebar-view" id="explorerView">
+          <div class="sidebar-header">
+            <span class="sidebar-title">Explorer</span>
+            <div class="sidebar-actions">
+              <button class="sidebar-action" id="newTerminalButton" type="button" title="Open terminal (Ctrl+`)">
+                <span class="codicon codicon-terminal"></span>
+              </button>
+            </div>
+          </div>
+          <div class="explorer-filter">
+            <span class="codicon codicon-search"></span>
+            <input id="explorerFilter" type="search" placeholder="Filter files..." autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="explorer-tree" id="explorerTree">
+            <div class="explorer-action-row hidden" id="newFileRow">
+              <span class="codicon codicon-new-file"></span>
+              <input type="text" class="explorer-action-input" id="newFileInput" placeholder="New file name" />
+            </div>
+            <div class="explorer-action-row hidden" id="newFolderRow">
+              <span class="codicon codicon-new-folder"></span>
+              <input type="text" class="explorer-action-input" id="newFolderInput" placeholder="New folder name" />
+            </div>
+            <div class="explorer-empty">Your challenge project will appear here.</div>
+            <div class="new-item-input-wrap hidden" id="newItemInputWrap">
+              <span class="codicon codicon-blank newItemTypeIcon" id="newItemTypeIcon"></span>
+              <input class="new-item-input" id="newItemInput" type="text" value="" autocomplete="off" spellcheck="false" />
+              <div class="new-item-buttons">
+                <button class="new-item-button" id="newItemConfirm" type="button" title="Confirm">
+                  <span class="codicon codicon-check"></span>
+                </button>
+                <button class="new-item-button" id="newItemCancel" type="button" title="Cancel">
+                  <span class="codicon codicon-close"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </aside>
+
+      <main class="editor-panel">
+        <div class="tab-bar hidden" id="tabBar" role="tablist" aria-label="Open files"></div>
+        <div class="editor-toolbar">
+          <div class="editor-meta">
+            <span class="codicon codicon-file" aria-hidden="true"></span>
+            <span class="breadcrumb" id="openFileLabel" title="Select a file">Select a file</span>
+          </div>
+          <div class="editor-actions">
+            <div class="toolbar-cluster toolbar-cluster-view hidden" id="viewTabs" role="tablist" aria-label="Editor view">
+              <button class="view-tab hidden" id="briefTabButton" type="button" role="tab" aria-selected="false">Brief</button>
+              <button class="view-tab hidden" id="planTabButton" type="button" role="tab" aria-selected="false">
+                <span>Plan</span>
+                <span class="plan-tab-status hidden" id="planTabStatus" aria-label="Plan awaiting review"></span>
+              </button>
+              <button class="view-tab active" id="editorTabButton" type="button" role="tab" aria-selected="true">Editor</button>
+              <button class="view-tab" id="previewTabButton" type="button" role="tab" aria-selected="false">Preview</button>
+              <button class="view-tab hidden" id="terminalTabButton" type="button" role="tab" aria-selected="false">Terminal</button>
+            </div>
+            <span class="save-status hidden" id="saveStatus" aria-live="polite"></span>
+            <div class="toolbar-cluster toolbar-cluster-actions">
+              <div class="toolbar-action-group">
+                <button class="preview-external-btn hidden" id="openPreviewButton" type="button" title="Open preview in new tab" aria-label="Open preview in new tab">
+                  <span class="material-icon">open_in_new</span>
+                </button>
+                <button class="toolbar-btn toolbar-btn-primary" id="saveFileButton" type="button" disabled title="Save file (Ctrl+S)">
+                  <span class="codicon codicon-save" aria-hidden="true"></span>
+                  <span class="toolbar-btn-label">Save</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="editor-shell" id="editorShell">
+          <div class="editor-empty" id="editorEmpty">
+            <div class="empty-editor-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path fill="currentColor" d="M21.086 24.002c-.354 0-.713-.077-1.052-.236a2.42 2.42 0 0 1-1.407-2.212c0-.818.406-1.578 1.088-2.032l3.185-2.123a.5.5 0 0 0 .222-.394.5.5 0 0 0-.187-.413l-2.747-2.201a.5.5 0 0 1 .625-.781l2.748 2.202c.378.304.582.755.56 1.237a1.49 1.49 0 0 1-.666 1.182l-3.185 2.123a1.44 1.44 0 0 0-.643 1.2c0 .574.311 1.063.831 1.307s1.094.17 1.534-.198l6.402-4.251c.37-.312.606-.817.606-1.354s-.236-1.043-.649-1.388c-.043-.034-5.001-4.018-7.786-6.359a1.8 1.8 0 0 0-2.695.439l-2.78 12.68a.5.5 0 0 1-.053.138 2.8 2.8 0 0 1-4.246.776c-2.775-2.335-7.726-6.312-7.775-6.352a2.805 2.805 0 0 1-.007-4.315l6.402-4.252c.691-.579 1.685-.711 2.555-.303a2.42 2.42 0 0 1 1.407 2.212c0 .818-.406 1.578-1.088 2.032L9.08 14.503a.498.498 0 0 0-.043.801l2.782 2.312a.499.499 0 1 1-.639.769l-2.782-2.312a1.49 1.49 0 0 1-.539-1.232c.025-.479.268-.904.666-1.17l3.205-2.137c.402-.269.643-.717.643-1.2 0-.574-.311-1.062-.831-1.307a1.41 1.41 0 0 0-1.534.198l-6.402 4.252c-.37.311-.606.817-.606 1.354s.236 1.043.649 1.387c.043.034 5.001 4.018 7.786 6.359.411.346.951.49 1.478.394a1.8 1.8 0 0 0 1.217-.833l2.78-12.68a.5.5 0 0 1 .053-.138 2.8 2.8 0 0 1 4.246-.776c2.775 2.335 7.726 6.312 7.775 6.352a2.807 2.807 0 0 1 .007 4.316l-6.402 4.251a2.33 2.33 0 0 1-1.503.539"/>
+              </svg>
+            </div>
+            <h2 id="editorEmptyTitle">No file open</h2>
+            <p id="editorEmptyMessage">Open a file from the explorer, or use the agent to work on your challenge.</p>
+          </div>
+          <div class="assessment-brief-view hidden" id="assessmentBriefView" aria-label="Task brief">
+            <div class="assessment-brief-scroll">
+              <article class="assessment-brief-doc">
+                <header class="assessment-brief-doc-head">
+                  <h1 id="assessmentBriefTitle"></h1>
+                  <p class="assessment-brief-doc-meta" id="assessmentBriefMeta"></p>
+                </header>
+                <div class="assessment-brief-doc-body" id="assessmentBriefBody"></div>
+              </article>
+            </div>
+          </div>
+          <section class="plan-workspace-view hidden" id="planWorkspaceView" aria-label="Implementation plan review">
+            <div class="plan-workspace-scroll">
+              <article class="plan-workspace-card">
+                <header class="plan-workspace-head">
+                  <div class="plan-workspace-heading">
+                    <div class="plan-workspace-eyebrow">
+                      <span class="plan-workspace-status-dot" aria-hidden="true"></span>
+                      <span id="planWorkspaceStatus">Ready for review</span>
+                    </div>
+                    <h1 id="planWorkspaceTitle">Implementation plan</h1>
+                    <p id="planWorkspaceSubtitle">Review the approach before the agent starts changing your project.</p>
+                  </div>
+                  <div class="plan-workspace-meta" id="planWorkspaceMeta"></div>
+                </header>
+                <div class="plan-workspace-document markdown-body" id="planWorkspaceDocument"></div>
+              </article>
+            </div>
+          </section>
+          <div class="editor-area hidden" id="editorArea">
+            <div class="line-numbers" id="lineNumbers">1</div>
+            <div class="editor-stack">
+              <pre class="code-highlight" aria-hidden="true"><code id="codeHighlight"></code></pre>
+              <textarea id="codeEditor" spellcheck="false" aria-label="Code editor"></textarea>
+              <div class="editor-selection-toolbar hidden" id="editorSelectionToolbar" role="toolbar" aria-label="Selection actions">
+                <button type="button" class="editor-sel-btn" id="editorAddToChatBtn" title="Add to Chat (Ctrl+L)">
+                  Add to Chat <kbd>Ctrl+L</kbd>
+                </button>
+                <button type="button" class="editor-sel-btn" id="editorQuickEditBtn" title="Quick Edit (Ctrl+K)">
+                  Quick Edit <kbd>Ctrl+K</kbd>
+                </button>
+              </div>
+              <div class="editor-quick-edit hidden" id="editorQuickEdit" role="dialog" aria-label="Quick Edit">
+                <div class="editor-quick-edit-row">
+                  <input type="text" id="editorQuickEditInput" class="editor-quick-edit-input" placeholder="Edit selected code" autocomplete="off" />
+                  <button type="button" class="editor-quick-edit-close" id="editorQuickEditClose" aria-label="Close">
+                    <span class="codicon codicon-close"></span>
+                  </button>
+                </div>
+                <div class="editor-quick-edit-footer">
+                  <button type="button" class="editor-quick-edit-send" id="editorQuickEditSend" aria-label="Apply edit">
+                    <span class="codicon codicon-arrow-up"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="file-preview-area hidden" id="filePreviewArea" aria-label="File preview">
+            <img class="file-preview-media hidden" id="filePreviewImage" alt="" />
+            <video class="file-preview-media hidden" id="filePreviewVideo" controls playsinline></video>
+            <audio class="file-preview-media hidden" id="filePreviewAudio" controls></audio>
+            <iframe class="file-preview-media file-preview-pdf hidden" id="filePreviewPdf" title="PDF preview"></iframe>
+              <div class="file-preview-fallback hidden" id="filePreviewFallback">
+                <div class="file-preview-fallback-icon" aria-hidden="true">
+                  <span class="codicon codicon-file-binary"></span>
+                </div>
+                <h2 id="filePreviewFallbackTitle">Binary file</h2>
+                <p id="filePreviewFallbackMessage">This file can't be edited in the text editor.</p>
+                <div class="file-preview-fallback-actions">
+                  <button class="material-button filled" id="filePreviewOpenButton" type="button">Open in new tab</button>
+                  <a class="material-button text" id="filePreviewDownloadLink" href="#" download>Download</a>
+                </div>
+              </div>
+            </div>
+            <div class="terminal-container-view hidden" id="terminalContainerView"></div>
+          <iframe class="preview-frame hidden" id="previewFrame" title="App preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+          <div class="preview-loading hidden" id="previewLoading">
+            <img src="/images/spinner.gif" alt="" width="80" height="80" class="spinner-gif" loading="eager" decoding="async" aria-hidden="true" />
+            <p id="previewLoadingMessage">Starting dev server&hellip;</p>
+          </div>
+          <div class="preview-error hidden" id="previewError">
+            <div class="preview-error-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <path d="M12 3c-.985-.1-1.715.7-2.031 1.6Q6.06 12.4 2.156 20.2c-.618 1.3.58 2.9 2 2.8h15.688c1.42.1 2.618-1.5 2-2.8q-3.905-7.8-7.813-15.6C13.715 3.7 12.985 2.9 12 3" fill="#f39c12"/>
+                <path d="M12 2c-.985-.037-1.715.768-2.031 1.625L2.156 19.25c-.618 1.307.58 2.919 2 2.75 2.61-.003 5.234-.001 7.844 0 2.61-.001 5.234-.003 7.844 0 1.42.169 2.618-1.443 2-2.75L14.031 3.625C13.715 2.768 12.985 1.963 12 2" fill="#f1c40f"/>
+                <path d="M12 8a1 1 0 0 0-1 1l.5 7h1l.5-7a1 1 0 0 0-1-1m0 9a1 1 0 1 0 0 2 1 1 0 0 0 0-2" fill="#34495e"/>
+              </svg>
+            </div>
+            <h2>Preview couldn't load</h2>
+            <p id="previewErrorMessage">The preview file may be missing or the server returned an error.</p>
+            <div class="preview-error-actions">
+              <button class="material-button filled hidden" id="previewDevButton" type="button">Start live preview</button>
+              <button class="material-button filled" id="previewRetryButton" type="button">Retry preview</button>
+              <button class="material-button text" id="previewOpenExternalButton" type="button">Open in new tab</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside class="agent-panel" id="agentPanel">
+        <button class="agent-toggle" id="toggleAgentPanel" type="button" title="Collapse agent panel" aria-expanded="true">
+          <span class="codicon codicon-chevron-right"></span>
+        </button>
+
+        <div class="agent-collapsed-tab" id="agentCollapsedTab">
+          <button class="agent-expand-btn" id="expandAgentPanel" type="button" title="Open agent panel">
+            <span class="codicon codicon-comment-discussion"></span>
+            <span class="collapsed-label">Agent</span>
+          </button>
+        </div>
+
+        <div class="agent-body" id="agentBody">
+          <header class="agent-header">
+            <div class="session-bar">
+              <div class="session-bar-scroll" id="sessionNavScroll">
+                <div class="session-bar-track" id="sessionNavTrack"></div>
+              </div>
+              <button class="session-tab-add" id="sessionTabAdd" type="button" title="New agent" aria-label="New agent">
+                <span class="codicon codicon-add" aria-hidden="true"></span>
+              </button>
+            </div>
+          </header>
+
+          <div class="agent-chat-stack">
+          <div class="agent-feed" id="messages" aria-live="polite">
+            <div class="agent-welcome" id="chatWelcome">
+              <div class="welcome-hero">
+                <div class="welcome-brand">
+                  <img class="welcome-brand-icon ai-gif-avatar" src="/images/ai.gif" alt="" width="28" height="28" decoding="async" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="agent-composer-wrap">
+            <div id="askUserHost" class="ask-user-host hidden" aria-live="polite"></div>
+            <div id="activePlanContainer" class="active-plan-container hidden"></div>
+            <div id="messageQueue" class="message-queue hidden" aria-live="polite"></div>
+            <form class="agent-composer" id="composer">
+              <div class="composer-surface">
+                <div class="composer-image-chips hidden" id="composerImageChips" aria-live="polite"></div>
+                <textarea id="taskInput" rows="1" placeholder="Describe your app or ask for changes..." autocomplete="off"></textarea>
+                <div class="composer-bar">
+                  <div class="composer-bar-left">
+                    <button class="composer-image-btn" id="imageUploadButton" type="button" title="Attach image for vision analysis">
+                      <svg class="composer-attach-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v5a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V7a4 4 0 0 0-4-4v0a4 4 0 0 0-4 4v8a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V5"/></svg>
+                    </button>
+                    <div class="composer-model-picker" id="composerModelPicker">
+                      <button class="composer-model-btn" id="composerModelButton" type="button" aria-haspopup="listbox" aria-expanded="false" title="Switch model">
+                        <span class="composer-model-label" id="composerModelLabel">Model</span>
+                        <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+                      </button>
+                      <div class="composer-model-menu hidden" id="composerModelMenu" role="listbox" aria-label="Select model"></div>
+                    </div>
+                    <span class="composer-hint hidden" id="composerHint" hidden></span>
+                  </div>
+                  <button class="composer-send" id="sendButton" type="submit" disabled aria-label="Send message">
+                    <span class="material-icon">arrow_upward</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+            <input class="hidden" id="imageUploadInput" type="file" accept="image/*" multiple />
+          </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <dialog class="settings-dialog" id="settingsDialog">
+    <form method="dialog" class="settings-card">
+      <div class="settings-header">
+        <div class="settings-header-main">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M11.078 0c.294 0 .557.183.656.457l.706 1.957q.379.094.654.192.3.107.78.33l1.644-.87a.7.7 0 0 1 .832.131l1.446 1.495c.192.199.246.49.138.744l-.771 1.807q.191.352.308.604.126.273.312.76l1.797.77c.27.115.437.385.419.674l-.132 2.075a.69.69 0 0 1-.46.605l-1.702.605q-.073.352-.154.606a9 9 0 0 1-.298.774l.855 1.89a.68.68 0 0 1-.168.793l-1.626 1.452a.7.7 0 0 1-.796.096l-1.676-.888a7 7 0 0 1-.81.367l-.732.274-.65 1.8a.7.7 0 0 1-.64.457L9.11 20a.7.7 0 0 1-.669-.447l-.766-2.027a15 15 0 0 1-.776-.29 10 10 0 0 1-.618-.293l-1.9.812a.7.7 0 0 1-.755-.133L2.22 16.303a.68.68 0 0 1-.155-.783l.817-1.78a10 10 0 0 1-.302-.644 14 14 0 0 1-.3-.811L.49 11.74a.69.69 0 0 1-.49-.683l.07-1.921a.69.69 0 0 1 .392-.594L2.34 7.64q.13-.478.23-.748a9 9 0 0 1 .314-.712L2.07 4.46a.68.68 0 0 1 .15-.79l1.404-1.326a.7.7 0 0 1 .75-.138l1.898.784q.314-.209.572-.344.307-.162.824-.346l.66-1.841A.7.7 0 0 1 8.984 0zm-.49 1.377H9.475L8.87 3.071a.7.7 0 0 1-.434.423c-.436.145-.751.27-.935.367q-.294.155-.74.47a.7.7 0 0 1-.673.074l-1.83-.755-.713.674.743 1.57a.68.68 0 0 1-.006.597c-.2.401-.335.697-.403.879a10 10 0 0 0-.27.922.69.69 0 0 1-.37.45l-1.79.859-.036.98 1.62.492c.215.065.385.23.456.442q.241.722.38 1.056a10 10 0 0 0 .404.827.68.68 0 0 1 .019.606l-.751 1.638.711.668 1.782-.762a.7.7 0 0 1 .603.024q.55.288.809.398c.175.073.51.195.996.361a.7.7 0 0 1 .424.41l.708 1.871.926-.02.597-1.654a.7.7 0 0 1 .409-.413l1.037-.388q.394-.145.951-.46a.7.7 0 0 1 .674-.008l1.577.835.887-.791L15.856 14a.68.68 0 0 1-.001-.56c.182-.407.305-.714.367-.91q.093-.29.185-.825a.69.69 0 0 1 .451-.533l1.648-.585.072-1.14-1.62-.694a.7.7 0 0 1-.377-.394 15 15 0 0 0-.378-.944 11 11 0 0 0-.42-.794.68.68 0 0 1-.035-.606l.725-1.7-.764-.79-1.488.788a.7.7 0 0 1-.633.013 11 11 0 0 0-.968-.426 7 7 0 0 0-.857-.23.7.7 0 0 1-.508-.441zm-.564 4.264c2.435 0 4.41 1.953 4.41 4.361s-1.975 4.36-4.41 4.36-4.41-1.952-4.41-4.36 1.974-4.36 4.41-4.36m0 1.378c-1.667 0-3.018 1.335-3.018 2.983s1.351 2.984 3.018 2.984 3.017-1.336 3.017-2.984-1.35-2.983-3.017-2.983"/></svg>
+          </span>
+          <div>
+            <h2>Settings</h2>
+            <p class="settings-subtitle">Choose a provider, model, and API key</p>
+          </div>
+        </div>
+        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+
+      <div class="settings-body">
+        <div class="settings-fields">
+          <label class="settings-field">
+            <span class="settings-label">Provider</span>
+            <select id="providerSelect"></select>
+          </label>
+
+          <label class="settings-field">
+            <span class="settings-label">Model</span>
+            <select id="modelSelect"></select>
+            <span class="settings-hint" id="settingsBaseUrlHint"></span>
+          </label>
+
+          <label class="settings-field">
+            <span class="settings-label">API Key</span>
+            <input id="apiKeyInput" type="password" autocomplete="off" placeholder="Paste your API key" />
+            <span class="settings-hint">Leave blank to keep your existing key for this provider.</span>
+          </label>
+
+          <label class="settings-field settings-checkbox-field">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <input id="autoApproveInput" type="checkbox" checked style="width: 16px; height: 16px; margin: 0; cursor: pointer;" />
+              <span class="settings-label" style="text-transform: none; font-size: 11px; cursor: pointer;">YOLO Mode (Auto-approve all terminal commands)</span>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-footer">
+        <button class="material-button text" value="cancel" type="submit">Cancel</button>
+        <button class="material-button filled" id="saveSettingsButton" value="default" type="button">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog" id="deleteDialog">
+    <form method="dialog" class="confirm-card">
+      <div class="confirm-header">
+        <div class="confirm-header-main">
+          <span class="confirm-icon confirm-icon-danger" aria-hidden="true">
+            <svg viewBox="0 0 297 297" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path fill="currentColor" d="m293.805 219.495-71.019-71.003 70.998-71.015c4.258-4.259 4.256-11.163-.002-15.422L234.921 3.194a10.904 10.904 0 0 0-15.424.002l-70.999 71.025L77.477 3.219c-4.26-4.258-11.162-4.257-15.422.001L3.194 62.081a10.9 10.9 0 0 0 .002 15.424l71.035 71.01-70.983 71.01c-4.257 4.258-4.257 11.16 0 15.419l58.834 58.859a10.9 10.9 0 0 0 7.712 3.196h.001c2.893 0 5.667-1.149 7.712-3.195l71.013-71.029 71.005 70.979c4.258 4.258 11.161 4.258 15.419 0l58.86-58.834a10.904 10.904 0 0 0 .001-15.425"/>
+            </svg>
+          </span>
+          <div>
+            <h2>Delete file</h2>
+            <p class="confirm-subtitle">This action cannot be undone</p>
+          </div>
+        </div>
+        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="confirm-body">
+        <p>Delete <strong id="deleteAppName">this file</strong>? This removes the file and cannot be undone.</p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button text" value="cancel" type="submit">Cancel</button>
+        <button class="material-button filled danger" value="confirm" type="submit">Delete file</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog" id="unsavedDialog">
+    <form method="dialog" class="confirm-card">
+      <div class="confirm-header">
+        <div class="confirm-header-main">
+          <span class="confirm-icon confirm-icon-warning" aria-hidden="true">
+            <span class="codicon codicon-warning"></span>
+          </span>
+          <div>
+            <h2>Unsaved Changes</h2>
+            <p class="confirm-subtitle">Discard modifications?</p>
+          </div>
+        </div>
+        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="confirm-body">
+        <p>You have unsaved changes in <strong id="unsavedFileName">this file</strong>.</p>
+        <p style="margin-top: 12px; color: var(--text-secondary);">If you continue, your changes will be lost.</p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button text" value="cancel" type="submit">Cancel</button>
+        <button class="material-button filled warning" value="confirm" type="submit">Discard changes</button>
+      </div>
+    </form>
+  </dialog>
+
+          <dialog class="confirm-dialog" id="revertDialog">
+    <form method="dialog" class="confirm-card">
+      <div class="confirm-header">
+        <div class="confirm-header-main">
+          <span class="confirm-icon confirm-icon-warning" aria-hidden="true">
+            <span class="codicon codicon-history"></span>
+          </span>
+          <div>
+            <h2>Revert back to message</h2>
+            <p class="confirm-subtitle">Undo newer AI changes</p>
+          </div>
+        </div>
+        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="confirm-body">
+        <p>Are you sure you want to revert to this message?</p>
+        <p class="rollback-warning" style="margin-top: 12px; font-weight: 500;">This will undo all subsequent AI file changes and erase newer messages. You cannot undo this.</p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button text" value="cancel" type="submit">Cancel</button>
+        <button class="material-button filled warning" value="confirm" type="submit">Revert</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog prompt-dialog" id="promptDialog">
+            <form class="confirm-card" id="promptForm">
+              <div class="confirm-header">
+                <div class="confirm-header-main">
+                  <span class="confirm-icon prompt-icon" id="promptIcon" aria-hidden="true">
+                    <span class="codicon codicon-new-file"></span>
+                  </span>
+                  <div>
+                    <h2 id="promptTitle">New file</h2>
+                    <p class="confirm-subtitle" id="promptSubtitle">Enter a path inside the project</p>
+                  </div>
+                </div>
+                <button class="settings-close" id="promptCloseButton" type="button" aria-label="Close">
+                  <span class="material-icon">close</span>
+                </button>
+              </div>
+              <div class="confirm-body prompt-body">
+                <label class="prompt-field">
+                  <span class="settings-label" id="promptLabel">Path</span>
+                  <input class="prompt-input" id="promptInput" type="text" autocomplete="off" spellcheck="false" />
+                  <textarea class="prompt-textarea hidden" id="promptTextarea" rows="3" autocomplete="off" spellcheck="false"></textarea>
+                </label>
+              </div>
+              <div class="settings-footer">
+                <button class="material-button text" id="promptCancelButton" type="button">Cancel</button>
+                <button class="material-button filled" id="promptConfirmButton" type="submit">Create</button>
+              </div>
+            </form>
+          </dialog>
+
+  <dialog class="image-preview-dialog" id="imagePreviewDialog" aria-label="Image preview">
+    <div class="image-preview-shell">
+      <button class="image-preview-close" id="imagePreviewClose" type="button" aria-label="Close preview">
+        <span class="codicon codicon-close" aria-hidden="true"></span>
+      </button>
+      <img class="image-preview-media" id="imagePreviewImg" alt="" />
+      <p class="image-preview-caption" id="imagePreviewCaption"></p>
+    </div>
+  </dialog>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+
+  <div class="global-loading hidden" id="globalLoading">
+    <div class="global-loading-content">
+      <img src="/images/spinner.gif" alt="" width="64" height="64" class="spinner-gif" loading="eager" decoding="async" aria-hidden="true" />
+      <p id="globalLoadingMessage">Loading...</p>
+    </div>
+  </div>
+
+  <div class="explorer-context-menu" id="explorerContextMenu" role="menu" aria-hidden="true"></div>
+
+  <dialog class="confirm-dialog" id="assessmentSubmitDialog">
+    <form method="dialog" class="confirm-card">
+      <div class="confirm-header">
+        <div class="confirm-header-main">
+          <span class="confirm-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" xml:space="preserve">
+              <path style="fill:#027372" d="m97.478 235.728 49.618 242.514L512 33.758z"/>
+              <path style="fill:#02acab" d="M251.837 373.231 147.096 478.242l17.836-152.711 66.841 1.829z"/>
+              <path style="fill:#81e3e2" d="M512 33.758 109.455 294.271 0 232.606zm0 0-.529 1.474-211.225 364.567-135.314-74.268z"/>
+              <path style="fill:#42c8c6" d="M300.246 399.799 511.471 35.232 367.526 436.73z"/>
+            </svg>
+          </span>
+          <div>
+            <h2>Submit assessment</h2>
+            <p class="confirm-subtitle">This will finalize your work</p>
+          </div>
+        </div>
+        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="confirm-body">
+        <p>Submit your assessment? You won't be able to make more changes after this.</p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button text" value="cancel" type="submit">Cancel</button>
+        <button class="material-button filled" value="confirm" type="submit">Submit assessment</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="assessment-gate" id="assessmentGate" hidden>
+    <p>Start an assessment from your HyperHat dashboard.</p>
+  </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.1/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <!-- JS modules — loaded before app.js so their globals are available -->
+  <script src="/js/utils.js"></script>
+  <script src="/js/theme.js"></script>
+  <script src="/js/toast.js"></script>
+  <script src="/js/sessions.js"></script>
+  <script src="/js/assess.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

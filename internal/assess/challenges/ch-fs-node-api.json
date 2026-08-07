@@ -1,0 +1,69 @@
+{
+  "id": "ch-fs-node-api",
+  "title": "Fix the Orders API",
+  "role": "fullstack",
+  "startingState": "almost-there",
+  "difficulty": "entry",
+  "timeLimitMinutes": 30,
+  "projectName": "ch-fs-node-api",
+  "brief": "## Context\n\nOrderDesk is a tiny warehouse order API — pure Node, no Express, no dependencies. The store, catalog, routing, and `listOrders` already work. `getOrder` and `createOrder` in `src/handlers.js` are unfinished stubs that return 500. Ticket **ORDERDESK-58** (`docs/tickets/ORDERDESK-58.md`) has the contract; prices live in `data/catalog.json` via `src/catalog.js`. **Read the README and the ticket first** — the acceptance harness is already in the repo, and it is RED.\n\n### The request\n\n> *\"Getting an order and creating an order both return 500 right now. Listing works fine. The test suite tells you exactly what 'right' looks like. Make it green and please don't break what's already working.\"*\n\n### What success looks like\n\n- `node tests/run.js` stays green — store, catalog, listOrders, and route matching\n- `node tests/orders.js` goes green; it encodes the contract: `getOrder` 200/404, `createOrder` validates item + positive-integer qty, totals are `qty × unit price` rounded to 2 decimals, rejects are never stored\n- Handlers stay HTTP-free — they take plain input and return `{ status, body }`\n\n### What will fail you\n\n- Coercing `\"3\"` or `1.5` into a valid qty — check `Number.isInteger`\n- Storing rejected orders — the harness counts the store after firing invalid payloads\n- Hardcoding prices instead of reading the catalog\n- Touching the harness files to make them pass instead of finishing the handlers (they are integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "regression_green",
+        "label": "Working surface stays green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "Store, catalog, listOrders, and route matching must keep passing"
+      },
+      {
+        "id": "orders_acceptance",
+        "label": "ORDERDESK-58 acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/orders.js",
+        "detail": "getOrder and createOrder must match the documented status codes, validation, and totals"
+      },
+      {
+        "id": "handlers_use_catalog",
+        "label": "Handlers import the catalog",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const t=fs.readFileSync('src/handlers.js','utf8');process.exit(/from\\s+['\\\"]\\.\\/catalog\\.js['\\\"]/.test(t)?0:1)\"",
+        "detail": "createOrder must import prices from src/catalog.js, not hardcode them"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "cad4897de825396cdf0c17e77ec058f663eb86c184d2aec8d9127915ae1c7c5f",
+        "detail": "tests/run.js is integrity-locked — finish the handlers, don't edit the harness"
+      },
+      {
+        "id": "harness_orders_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "tests/orders.js",
+        "sha256": "046758a7c0f2566791281ea763d95cd8feb787b511fc183263a9306a3e013c9a",
+        "detail": "tests/orders.js is integrity-locked — finish the handlers, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.2,
+    "verificationBehavior": 0.26,
+    "iterationEfficiency": 0.14,
+    "promptQuality": 0.15,
+    "taskDecomposition": 0.15,
+    "recoveryDebugging": 0.1
+  },
+  "summary": "Finish getOrder and createOrder against a protected test suite without regressing the working list/store/catalog surface.",
+  "skills": [
+    "API contracts",
+    "Test-driven iteration",
+    "Input validation"
+  ],
+  "templateId": "ch-fs-node-api",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

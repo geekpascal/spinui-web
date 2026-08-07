@@ -1,0 +1,11 @@
+{
+  "name": "spendwise",
+  "version": "0.9.0",
+  "private": true,
+  "description": "SpendWise expense tracker — legacy monolith awaiting a careful split.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/behavior.js",
+    "test:persist": "node tests/persistence.js"
+  }
+}

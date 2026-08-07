@@ -1,0 +1,11 @@
+{
+  "name": "gatehouse",
+  "version": "2.3.0",
+  "private": true,
+  "description": "Demo workspace environment — auth module and docs tooling. Zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/auth.test.js",
+    "check:docs": "python check.py"
+  }
+}

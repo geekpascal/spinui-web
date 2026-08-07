@@ -1,0 +1,51 @@
+package agent
+
+// Event is a single update streamed to the UI during a run.
+// Supported event types:
+//
+//   - "token"            — streaming LLM output (Content is the delta)
+//   - "step"             — agent step counter (Step field)
+//   - "context"          — context profile selected (Name: minimal/moderate/full)
+//   - "skills"           — skills loaded for this run (Content: comma-separated skill names)
+//   - "config"           — provider/model info (Name: model, Output: baseURL)
+//   - "tool_call"        — model requested a tool (Name: tool name, Args: JSON args)
+//   - "tool_result"      — tool returned (Name, Output, Error, Path, Change, etc.)
+//   - "command_approval" — run_command needs approval (ApprovalID, Command, Name: cwd)
+//   - "plan_approval"    — manage_plan set needs review (ApprovalID, Content, Path: plan file, Name: project)
+//   - "user_question"    — ask_user follow-ups (ApprovalID, Args: questions JSON)
+//   - "lint"             — self-healing lint feedback (Content: formatted lint output)
+//   - "git_commit"       — auto-commit completed (Name: project, Output: commit hash)
+	//   - "agent_title"      — session tab title from truncated first user message
+	//   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
+//   - "retry_ok"         — reconnection succeeded; run continues
+//   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens)
+//   - "done"             — final answer (Answer, Partial: true if step limit reached)
+//   - "error"            — unrecoverable error (Error)
+type Event struct {
+	Type         string `json:"type"`
+	Step         int    `json:"step,omitempty"`
+	Content      string `json:"content,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Args         string `json:"args,omitempty"`
+	Output       string `json:"output,omitempty"`
+	Error        string `json:"error,omitempty"`
+	Answer       string `json:"answer,omitempty"`
+	Partial      bool   `json:"partial,omitempty"`
+	Path         string `json:"path,omitempty"`
+	Change       string `json:"change,omitempty"`
+	OldContent   string `json:"oldContent,omitempty"`
+	NewContent   string `json:"newContent,omitempty"`
+	LinesAdded   int    `json:"linesAdded,omitempty"`
+	LinesRemoved int    `json:"linesRemoved,omitempty"`
+	ApprovalID   string `json:"approvalId,omitempty"`
+	Command      string `json:"command,omitempty"`
+
+	// Token usage (Type == "usage")
+	PromptTokens     int  `json:"promptTokens,omitempty"`
+	CompletionTokens int  `json:"completionTokens,omitempty"`
+	TotalTokens      int  `json:"totalTokens,omitempty"`
+	UsageEstimated   bool `json:"usageEstimated,omitempty"`
+}
+
+// EventHandler receives live agent updates. Return false to stop the run.
+type EventHandler func(Event) bool

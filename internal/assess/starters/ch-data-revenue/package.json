@@ -1,0 +1,11 @@
+{
+  "name": "homeware-revenue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Homeware Co. revenue insights. Vanilla ES modules, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:revenue": "node tests/revenue.js"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "signal-llm-tools",
+  "version": "0.9.1",
+  "private": true,
+  "description": "Internal LLM tooling for Signal. Vanilla ES modules, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:incident": "node tests/corpus.js",
+    "classify": "node cli.js"
+  }
+}

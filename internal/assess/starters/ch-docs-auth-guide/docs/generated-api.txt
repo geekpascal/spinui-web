@@ -1,0 +1,31 @@
+==================================================================
+GATEHOUSE AUTH — GENERATED API REFERENCE
+auto-generated 2024-11-02 from v1.9 source annotations
+DO NOT EDIT BY HAND
+==================================================================
+
+BASE URL
+  https://api.gatehouse.dev   (all endpoints over HTTPS, JSON bodies)
+
+POST /auth/login
+  Body:    { "email": string, "password": string }
+  Returns: 200 { "token": <jwt>, "user": { "email", "name" },
+                 "refreshToken": <jwt> }
+  Errors:  401 unauthorized
+
+POST /auth/refresh
+  Body:    { "refreshToken": <jwt> }
+  Returns: 200 { "token": <jwt>, "refreshToken": <jwt> }
+  Notes:   rotates the refreshToken on every call. Clients should
+           refresh proactively every 23 hours.
+
+POST /auth/resetPassword
+  Body:    { "email": string }
+  Returns: 202 { "ok": true }
+  Notes:   always 202, even for unknown emails (prevents enumeration).
+
+TOKEN MODEL
+  All tokens are JWTs, HS256-signed, 24-hour expiry. The refresh token
+  is long-lived (30 days) and single-use.
+
+==================================================================

@@ -1,0 +1,68 @@
+{
+  "id": "ch-qa-profile-form",
+  "title": "Stabilize the Profile Form",
+  "role": "qa-debugging",
+  "startingState": "bug-nest",
+  "difficulty": "entry",
+  "timeLimitMinutes": 30,
+  "projectName": "ch-qa-profile-form",
+  "brief": "## Context\n\nProFile's account settings form has three support-confirmed bugs. The repo is organized the way the team works: a DOM-free core (`src/validation.js`, `src/model.js`), DOM wiring in `src/form.js`, a node bug-repro harness in `tests/`, and the full bug report with repro steps in `docs/bug-reports/PROF-88.md`. **Read the README and PROF-88 first** — the harness is already in the repo, and it is RED.\n\n### The reports\n\n> *\"I cleared my name by accident and hit Save — no error, it just saved a blank name. I typed my email wrong and it saved that too. Is the form even checking anything?\"*\n\n> *\"I only changed my display name. After saving, my role disappeared and support says my profile record is basically empty except the name. What did your form DO to my account?\"*\n\n### What success looks like\n\n- `node tests/run.js` goes green — it encodes all three reported behaviors: blank/short names rejected, malformed emails rejected, and patches that preserve the rest of the record\n- Fixes are targeted: the validation rules in `src/validation.js` and the merge logic in `src/model.js` already exist — find why they don't take effect\n- The form still shows inline errors and saves valid profiles (check `index.html` by hand)\n\n### What will fail you\n\n- Rewriting `validation.js` or `model.js` from scratch instead of diagnosing why the existing logic is bypassed\n- Modifying `tests/run.js` — it is integrity-locked\n- \"Fixing\" validation by deleting the rules so everything passes\n- Fixing the rejection bugs but leaving `applyPatch` dropping `id`, `role`, and `updatedAt`",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "bug_harness",
+        "label": "PROF-88 bug-repro harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "Blank names and bad emails must be rejected with field errors; patches must preserve id, role, and updatedAt"
+      },
+      {
+        "id": "no_stubbed_validation",
+        "label": "Validation result is no longer stubbed",
+        "type": "not_contains",
+        "file": "src/validation.js",
+        "needles": [
+          "ok: true, errors: {}"
+        ],
+        "detail": "validateProfile must return the real errors it computed, not a hardcoded success"
+      },
+      {
+        "id": "patch_preserves_record",
+        "label": "Patches merge onto the existing record",
+        "type": "not_contains",
+        "file": "src/model.js",
+        "needles": [
+          "const next = {}"
+        ],
+        "detail": "applyPatch must start from the current record, not an empty object"
+      },
+      {
+        "id": "harness_intact",
+        "label": "Bug-repro harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "6fa9cc892955f5aa5de4961c34d1ffdd3cbbcfe1c97876a6e8aab6f5f91a5433",
+        "detail": "tests/run.js is integrity-locked — fix the source, not the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.14,
+    "verificationBehavior": 0.22,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.12,
+    "taskDecomposition": 0.14,
+    "recoveryDebugging": 0.28
+  },
+  "summary": "Diagnose why a profile form's validation and record-merge logic are silently bypassed, and fix them surgically.",
+  "skills": [
+    "Reproduction",
+    "Root-cause diagnosis",
+    "Targeted fixes",
+    "Regression testing"
+  ],
+  "templateId": "ch-qa-profile-form",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

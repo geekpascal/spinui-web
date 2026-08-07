@@ -1,0 +1,107 @@
+/* Section styles. Everything below shipped in launch week and is due for the
+   polish pass described in docs/design-notes.md. */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid #ddd;
+}
+
+.brand {
+  font-weight: bold;
+  font-size: 15px;
+}
+
+.site-nav a {
+  color: #1756a9;
+  margin-left: 12px;
+  font-size: 14px;
+}
+
+.hero {
+  padding: 24px 12px;
+}
+
+.hero h1 {
+  font-family: var(--font-display);
+  font-size: var(--display-m);
+  color: #333;
+  margin-bottom: 8px;
+}
+
+.hero p {
+  color: #555;
+  max-width: 60ch;
+  margin-bottom: 12px;
+}
+
+.btn {
+  display: inline-block;
+  background: #1756a9;
+  color: #fff;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 4px;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.section {
+  padding: 16px 12px;
+}
+
+.section h2,
+.section h3 {
+  font-family: var(--font-display);
+  font-size: var(--display-s);
+  color: #333;
+  margin-bottom: 8px;
+}
+
+.plans {
+  display: flex;
+  gap: 8px;
+}
+
+.plan {
+  border: 1px solid #ccc;
+  padding: 8px;
+  width: 220px;
+}
+
+.plan .price {
+  font-size: 18px;
+  font-weight: bold;
+  margin-top: 4px;
+}
+
+.origins {
+  display: flex;
+  gap: 8px;
+}
+
+.origin {
+  border: 1px solid #ccc;
+  padding: 8px;
+  width: 260px;
+}
+
+.origin .notes {
+  color: #555;
+  font-size: 13px;
+}
+
+.reviews p {
+  color: #444;
+  margin-bottom: 6px;
+}
+
+.footer {
+  padding: 12px;
+  border-top: 1px solid #ddd;
+  color: #777;
+  font-size: 12px;
+}

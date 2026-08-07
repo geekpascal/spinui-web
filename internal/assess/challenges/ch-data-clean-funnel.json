@@ -1,0 +1,69 @@
+{
+  "id": "ch-data-clean-funnel",
+  "title": "Build the Signup Funnel",
+  "role": "data-analyst",
+  "startingState": "brief",
+  "difficulty": "entry",
+  "timeLimitMinutes": 30,
+  "projectName": "ch-data-clean-funnel",
+  "brief": "## Context\n\nLumen's growth team pulled this week's analytics export into `data/events.json` and divided row counts to get a \"36% visit-to-activation rate\" for the board deck. The repo is organized the way the analytics team works: a loader in `analysis/loader.py` (complete, tested), funnel math in `analysis/funnel.py` (your job), the report entry point in `analysis/report.py`, and the counting rules that are law in `data/data_dictionary.md`. **Read the README, the ticket (`docs/tickets/GROWTH-88.md`), and the data dictionary first** — the acceptance harness is already in the repo, and it is RED.\n\n### The request\n\n> *\"The slide says 36% activation and I got there by dividing row counts. The same people show up over and over in the export, so that can't be right. Give me the real unique-user funnel: visits, signups, activations, and the two conversion percentages. Follow the data dictionary this time — staff accounts are not customers.\"* — Maya, PM\n\n### What success looks like\n\n- `python tests/sanity.py` stays green — the loader works; regressions fail you\n- `python check.py` goes green; it encodes the contract: unique users per stage, staff excluded, `summary.json` consistent with what your code computes\n- `unique_user_funnel(events, excluded_users)` implemented in `analysis/funnel.py` per the documented contract\n- `python analysis/report.py` regenerates `summary.json` — the artifact is code output, never hand-written\n\n### What will fail you\n\n- Counting event rows instead of unique users (that's how the 36% happened)\n- Including `u_staff1` / `u_staff2` — the data dictionary excludes them from all reporting\n- Hand-writing `summary.json` to match the expected numbers — the harness re-runs your function against the real export\n- Touching the harness files to make them pass instead of implementing the funnel (they are integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "loader_sanity",
+        "label": "Loader regressions stay green",
+        "type": "command_succeeds",
+        "command": "python tests/sanity.py",
+        "detail": "The loader sanity harness must keep passing — de-dupes export artifacts, skips malformed rows"
+      },
+      {
+        "id": "funnel_acceptance",
+        "label": "Funnel acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "python check.py",
+        "detail": "Unique-user counts (staff excluded), correct percentages, and summary.json consistent with the funnel code"
+      },
+      {
+        "id": "summary_exists",
+        "label": "summary.json produced",
+        "type": "file_exists",
+        "file": "summary.json",
+        "detail": "python analysis/report.py must write summary.json at the repo root"
+      },
+      {
+        "id": "harness_check_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "check.py",
+        "sha256": "10c73bc20de6cda4890b77776e235230e516878303815e830ea82b095aa4dda4",
+        "detail": "check.py is integrity-locked — implement the feature, don't edit the harness"
+      },
+      {
+        "id": "harness_sanity_intact",
+        "label": "Sanity harness untouched",
+        "type": "file_sha256",
+        "file": "tests/sanity.py",
+        "sha256": "8fafb0b97396dc2095707a0f517233dcbfccae8b16d4c7b83f7078ff75e83915",
+        "detail": "tests/sanity.py is integrity-locked — implement the feature, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.28,
+    "iterationEfficiency": 0.12,
+    "promptQuality": 0.16,
+    "taskDecomposition": 0.14,
+    "recoveryDebugging": 0.08
+  },
+  "summary": "Compute a unique-user funnel from a raw event export, rejecting the row-counting trap and the staff-account contamination.",
+  "skills": [
+    "Metric definition",
+    "Data verification",
+    "Spot-check reasoning"
+  ],
+  "templateId": "ch-data-clean-funnel",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

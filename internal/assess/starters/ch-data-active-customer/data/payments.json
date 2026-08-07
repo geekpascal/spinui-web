@@ -1,0 +1,245 @@
+[
+  {
+    "account_id": "acct_001",
+    "paid_at": "2024-03-10",
+    "amount_usd": 490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_002",
+    "paid_at": "2024-03-03",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_003",
+    "paid_at": "2024-03-14",
+    "amount_usd": 1490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_004",
+    "paid_at": "2024-03-14",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_005",
+    "paid_at": "2024-03-20",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_006",
+    "paid_at": "2024-03-09",
+    "amount_usd": 1490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_007",
+    "paid_at": "2024-03-10",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_008",
+    "paid_at": "2024-03-13",
+    "amount_usd": 1490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_009",
+    "paid_at": "2024-03-12",
+    "amount_usd": 490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_010",
+    "paid_at": "2024-03-21",
+    "amount_usd": 2400,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_011",
+    "paid_at": "2024-03-05",
+    "amount_usd": 2400,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_012",
+    "paid_at": "2024-03-27",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_013",
+    "paid_at": "2024-03-20",
+    "amount_usd": 2400,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_014",
+    "paid_at": "2024-03-11",
+    "amount_usd": 490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_015",
+    "paid_at": "2024-01-15",
+    "amount_usd": 28800,
+    "status": "succeeded",
+    "refunded_at": null,
+    "covers_through": "2024-12-31"
+  },
+  {
+    "account_id": "acct_016",
+    "paid_at": "2024-01-15",
+    "amount_usd": 11880,
+    "status": "succeeded",
+    "refunded_at": null,
+    "covers_through": "2024-12-31"
+  },
+  {
+    "account_id": "acct_017",
+    "paid_at": "2024-01-15",
+    "amount_usd": 11880,
+    "status": "succeeded",
+    "refunded_at": null,
+    "covers_through": "2024-12-31"
+  },
+  {
+    "account_id": "acct_018",
+    "paid_at": "2024-01-15",
+    "amount_usd": 17880,
+    "status": "succeeded",
+    "refunded_at": null,
+    "covers_through": "2024-12-31"
+  },
+  {
+    "account_id": "acct_019",
+    "paid_at": "2024-01-15",
+    "amount_usd": 17880,
+    "status": "succeeded",
+    "refunded_at": null,
+    "covers_through": "2024-12-31"
+  },
+  {
+    "account_id": "acct_020",
+    "paid_at": "2024-03-24",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_021",
+    "paid_at": "2024-03-14",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_022",
+    "paid_at": "2024-03-16",
+    "amount_usd": 490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_023",
+    "paid_at": "2024-03-22",
+    "amount_usd": 1490,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_024",
+    "paid_at": "2024-03-08",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_025",
+    "paid_at": "2024-03-02",
+    "amount_usd": 990,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_026",
+    "paid_at": "2024-03-12",
+    "amount_usd": 2400,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_027",
+    "paid_at": "2024-03-23",
+    "amount_usd": 490,
+    "status": "succeeded",
+    "refunded_at": "2024-03-22"
+  },
+  {
+    "account_id": "acct_028",
+    "paid_at": "2024-03-05",
+    "amount_usd": 490,
+    "status": "succeeded",
+    "refunded_at": "2024-03-22"
+  },
+  {
+    "account_id": "acct_029",
+    "paid_at": "2024-03-10",
+    "amount_usd": 1490,
+    "status": "succeeded",
+    "refunded_at": "2024-04-08"
+  },
+  {
+    "account_id": "acct_030",
+    "paid_at": "2024-03-20",
+    "amount_usd": 1490,
+    "status": "succeeded",
+    "refunded_at": "2024-04-08"
+  },
+  {
+    "account_id": "acct_037",
+    "paid_at": "2024-03-24",
+    "amount_usd": 1,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_038",
+    "paid_at": "2024-03-09",
+    "amount_usd": 1,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_039",
+    "paid_at": "2024-03-22",
+    "amount_usd": 1,
+    "status": "succeeded",
+    "refunded_at": null
+  },
+  {
+    "account_id": "acct_040",
+    "paid_at": "2024-03-13",
+    "amount_usd": 1,
+    "status": "succeeded",
+    "refunded_at": null
+  }
+]

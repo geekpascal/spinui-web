@@ -1,0 +1,25 @@
+2026-06-14T21:03:12Z  ws   conn closed code=1006 reason="pod evicted"
+2026-06-14T21:03:12Z  app  scheduling reconnect attempt=1 delay=250ms
+2026-06-14T21:03:13Z  ws   conn open
+2026-06-14T21:03:13Z  dbg  transport "message" listeners=2
+2026-06-14T21:04:02Z  ws   conn closed code=1006 reason="pod evicted"
+2026-06-14T21:04:02Z  app  scheduling reconnect attempt=2 delay=500ms
+2026-06-14T21:04:03Z  ws   conn open
+2026-06-14T21:04:03Z  dbg  transport "message" listeners=3
+2026-06-14T21:05:47Z  ws   conn closed code=1006 reason="pod evicted"
+2026-06-14T21:05:47Z  app  scheduling reconnect attempt=3 delay=1000ms
+2026-06-14T21:05:48Z  ws   conn open
+2026-06-14T21:05:48Z  dbg  transport "message" listeners=4
+2026-06-14T21:06:01Z  app  notification rendered x4 id=deploy-1182 "deploy web-42 finished"
+2026-06-14T21:08:22Z  ws   conn closed code=1006 reason="pod evicted"
+2026-06-14T21:08:22Z  app  scheduling reconnect attempt=4 delay=2000ms
+2026-06-14T21:08:24Z  ws   conn open
+2026-06-14T21:08:24Z  dbg  transport "message" listeners=5
+2026-06-14T21:10:40Z  ws   conn closed code=1006 reason="pod evicted"
+2026-06-14T21:10:40Z  app  scheduling reconnect attempt=5 delay=4000ms
+2026-06-14T21:10:44Z  ws   conn open
+2026-06-14T21:10:44Z  dbg  transport "message" listeners=6
+2026-06-14T21:11:03Z  app  notification rendered x6 id=deploy-1190 "deploy api-7 finished"
+2026-06-14T21:14:55Z  app  user clicked disconnect
+2026-06-14T21:14:57Z  ws   conn open   <-- nobody asked for this
+2026-06-14T21:15:02Z  dbg  transport "message" listeners=7

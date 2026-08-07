@@ -1,0 +1,13 @@
+:root {
+  --bg: #f7f5f1;
+  --ink: #1a1a1a;
+  --muted: #5c5c5c;
+  --line: #d9d2c5;
+  --surface: #ffffff;
+  --accent: #0f6b4c;
+  --radius: 10px;
+  --font: "Georgia", "Times New Roman", serif;
+  --font-ui: "Segoe UI", system-ui, sans-serif;
+  --space: 1rem;
+  --bp-desktop: 768px;
+}

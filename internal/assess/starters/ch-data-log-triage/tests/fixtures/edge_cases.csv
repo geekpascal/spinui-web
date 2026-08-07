@@ -1,0 +1,4 @@
+id,created,channel,priority,subject,resolution_minutes
+901,2026-03-01,email,low,"He said ""it's broken, fix it"" twice",15
+902,2026-03-01 08:30,chat,high,"Comma, inside, quotes",25
+903,2026-03-02 9:05,phone,medium,No comma subject,n/a

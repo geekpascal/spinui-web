@@ -1,0 +1,79 @@
+{
+  "id": "ch-proto-waitlist",
+  "title": "Launch a Waitlist",
+  "role": "rapid-prototyper",
+  "startingState": "almost-there",
+  "difficulty": "mid",
+  "timeLimitMinutes": 40,
+  "projectName": "ch-proto-waitlist",
+  "brief": "## Context\n\nOrbit — a calendar that plans your week — announces on Product Hunt tomorrow morning. The shell is ready (`index.html`, `src/app.js`, styles, UI mount in `src/ui/`), but email validation and persistence are stubs, and the form still clears silently with no confirmation. The CEO ticket is in `docs/tickets/CEO-ORBIT.md`. **Read the README and the ticket first** — the acceptance harness is already in the repo, and it is RED.\n\n### The request\n\n> *\"We announce tomorrow. I need a waitlist page tonight that actually validates emails, doesn't double-count the same person, shows how many people are in, and tells them it worked. Silent form clears are not OK.\"*\n\n### What success looks like\n\n- `node tests/run.js` stays green — store shape regressions fail you\n- `node tests/waitlist.js` goes green; it encodes the contract: `validateEmail` rejects empty / `foo@` / double-@ / spaces, `store.add` persists under `orbit.waitlist.v1` and skips duplicates, and the UI shows a confirmation state plus a live signup count\n- The full cycle works in the browser: type email → validate → persist → confirmation → count updates\n\n### What will fail you\n\n- No real email validation (catching only `required` is not enough)\n- Double-submit creating duplicate entries\n- Form clears with no confirmation — user doesn't know if it worked\n- Touching the harness files to make them pass instead of implementing the feature (they are integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "regression_green",
+        "label": "Store regressions stay green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "The store sanity harness must keep passing"
+      },
+      {
+        "id": "waitlist_acceptance",
+        "label": "CEO-ORBIT acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/waitlist.js",
+        "detail": "validateEmail, store.add (no dupes), success UI, and signup count must all land"
+      },
+      {
+        "id": "validation_module",
+        "label": "Validation module present",
+        "type": "contains_any",
+        "file": "src/validation.js",
+        "needles": ["validateEmail"],
+        "detail": "src/validation.js must expose validateEmail"
+      },
+      {
+        "id": "store_key",
+        "label": "Persistence key intact",
+        "type": "contains_any",
+        "file": "src/store.js",
+        "needles": ["orbit.waitlist.v1"],
+        "detail": "Signups must persist under orbit.waitlist.v1"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "10f9a8a65fc06f7d8d9d85bf1909108a0aba8b6f4b71b51fa64888856ad9b1c8",
+        "detail": "tests/run.js is integrity-locked — implement the feature, don't edit the harness"
+      },
+      {
+        "id": "harness_waitlist_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "tests/waitlist.js",
+        "sha256": "b971a24024a6d0dae7f4b35356310aacf151f12c119258550eba09482a328cd0",
+        "detail": "tests/waitlist.js is integrity-locked — implement the feature, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.25,
+    "verificationBehavior": 0.18,
+    "iterationEfficiency": 0.2,
+    "promptQuality": 0.15,
+    "taskDecomposition": 0.17,
+    "recoveryDebugging": 0.05
+  },
+  "summary": "Ship a conversion-focused waitlist with real validation, duplicate-safe persistence, and a visible confirmation state.",
+  "skills": [
+    "Conversion design",
+    "Validation",
+    "localStorage persistence",
+    "Verification"
+  ],
+  "templateId": "ch-proto-waitlist",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

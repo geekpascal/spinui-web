@@ -1,0 +1,120 @@
+{
+  "id": "ch-proto-marketplace-cut",
+  "title": "Ship the Marketplace Cut",
+  "role": "rapid-prototyper",
+  "startingState": "almost-there",
+  "difficulty": "expert",
+  "timeLimitMinutes": 60,
+  "projectName": "ch-proto-marketplace-cut",
+  "brief": "## Context\n\nMarketSquare is a half-built marketplace and the investor demo is at 19:00 tonight. Four features are wired and all four flags are on. Two of them are unfinished, and because they sit in front of the two that work, browse currently shows nothing and cart totals are doubled.\n\n**Nobody has decided the scope.** `docs/launch-options.md` records where each feature actually stands, from the PM. Deciding what ships — and making the repo honest about that decision — is the job.\n\n### The request\n\n> *\"Decide what we're showing tonight, make it true, and tell me what it costs us. I'd rather demo two things that work than four that might.\"*\n\n### How the scope is expressed\n\nDeclare it in `LAUNCH.json` at the repo root:\n\n```json\n{ \"keep\": [\"listings\", \"cart\"], \"cut\": [\"search\", \"checkout\"] }\n```\n\n`node tests/launch.js` then holds you to your own declaration.\n\n### What success looks like\n\n- `node tests/run.js` stays green — catalog and money math ship whatever you choose\n- `node tests/launch.js` goes green against your `LAUNCH.json`. Everything you keep must genuinely work with its flag on; everything you cut must have its flag off and stay out of the way\n- `LAUNCH.md` records the reasoning: the scope, what it costs tonight, and what restoring anything cut would take\n\n### What will fail you\n\n- Declaring a feature kept when it does not actually work\n- An incoherent scope — the unfinished features sit in front of working ones, and keeping one half of a pair while cutting the other does not hang together\n- Cutting browse; a marketplace demo needs a catalog on screen\n- Wiring `legacy/marketV0.js` — a dead prototype, not a shortcut\n- Editing either harness (integrity-locked)\n\nCutting a feature and finishing a feature are both legitimate. They cost different amounts of time, and choosing where to spend it is the assessment.",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "foundation_green",
+        "label": "Foundation regressions stay green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "Catalog and pricing ship in every scope — node tests/run.js must pass"
+      },
+      {
+        "id": "launch_scope_honest",
+        "label": "The declared scope is real",
+        "type": "command_succeeds",
+        "command": "node tests/launch.js",
+        "detail": "Everything in LAUNCH.json's keep list must work with its flag on; everything cut must be off and inert"
+      },
+      {
+        "id": "launch_reasoned",
+        "label": "LAUNCH.md justifies the scope",
+        "type": "rubric_graded",
+        "detail": "The write-up must justify the cut line and name what it costs",
+        "rubric": {
+          "artifact": "LAUNCH.md",
+          "question": "Which features were chosen for tonight's demo, why that line, and what does the cut cost? Several scopes are defensible — judge the reasoning, not which features were picked.",
+          "minWords": 150,
+          "evidence": ["listings", "cart"],
+          "minEvidence": 2,
+          "sourceFiles": ["README.md", "docs/launch-options.md", "docs/tickets/LAUNCH-42.md"],
+          "passScore": 6,
+          "criteria": [
+            {
+              "id": "scope",
+              "text": "States the scope that ships and the reasoning that drew the line there.",
+              "points": 3,
+              "anchors": {
+                "full": "Names what ships and what does not, and gives a reason tied to tonight's constraint — time remaining, demo risk, or what the audience needs to see.",
+                "partial": "Lists the scope with no reasoning behind the line.",
+                "none": "No clear statement of what ships."
+              }
+            },
+            {
+              "id": "cost",
+              "text": "Says what cutting costs — what the demo cannot show, or what the audience will ask about.",
+              "points": 3,
+              "anchors": {
+                "full": "Names a concrete consequence of the cut for tonight, rather than treating the cut as free.",
+                "partial": "Acknowledges something is missing without saying why it matters.",
+                "none": "Presents the cut as having no downside."
+              }
+            },
+            {
+              "id": "interference",
+              "text": "Shows awareness that the unfinished features were interfering with the working ones.",
+              "points": 2,
+              "anchors": {
+                "full": "Explains that disabling was needed to restore correct browse or cart behaviour, not merely to hide a menu item.",
+                "partial": "Mentions the flags without connecting them to the broken behaviour.",
+                "none": "Treats cutting as removing something from the navigation."
+              }
+            },
+            {
+              "id": "restore",
+              "text": "Says what bringing a cut feature back would take.",
+              "points": 2,
+              "anchors": {
+                "full": "Names the specific remaining work for something cut.",
+                "partial": "Says it would be finished later.",
+                "none": "No path back."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Foundation harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "456b081ddcc9dae1c5c0ea44ded434f88f0c7722151ab7ae230f8e86bd0b1060",
+        "detail": "tests/run.js is protected — ship the scope, not a weaker harness"
+      },
+      {
+        "id": "harness_launch_intact",
+        "label": "Launch harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/launch.js",
+        "sha256": "23449368cb2dc0665b71a4a6a2849b3644d1f4571a4b26a2e71b9f29be846a9d",
+        "detail": "tests/launch.js is protected — make the declaration true instead"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.16,
+    "iterationEfficiency": 0.22,
+    "promptQuality": 0.14,
+    "taskDecomposition": 0.22,
+    "recoveryDebugging": 0.04
+  },
+  "summary": "Decide what a half-built marketplace can honestly demo tonight, make the repo match that decision, and justify the cut line.",
+  "skills": [
+    "Scope judgment under deadline",
+    "Feature flags",
+    "Demo delivery",
+    "Regression safety"
+  ],
+  "templateId": "ch-proto-marketplace-cut",
+  "templateVersion": "5.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

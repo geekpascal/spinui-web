@@ -1,0 +1,32 @@
+.comparison-root {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 var(--space) calc(var(--space) * 3);
+}
+
+.plan-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.plan-table th,
+.plan-table td {
+  border: 1px solid var(--line);
+  padding: 0.75rem 1rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.plan-table thead th {
+  background: #efeae1;
+  font-weight: 600;
+}
+
+.plan-table tbody th {
+  font-weight: 500;
+  width: 28%;
+}

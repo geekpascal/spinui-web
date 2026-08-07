@@ -1,0 +1,47 @@
+.panel {
+  max-width: 40rem;
+  margin: 2rem auto;
+  padding: 1.5rem;
+  background: var(--panel);
+  border-radius: var(--radius);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+button {
+  padding: 0.45rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: #262c3a;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+button:hover {
+  background: #2f3748;
+}
+
+.notifications {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0;
+}
+
+.notification {
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.5rem;
+  background: #222839;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+#conn-status,
+#listener-count {
+  color: var(--accent);
+}

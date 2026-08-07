@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CartShop</title>
+    <link rel="stylesheet" href="styles/base.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <h1>CartShop</h1>
+      <p class="tagline">Gear for people who go outside.</p>
+    </header>
+
+    <main class="layout">
+      <section id="product-list" class="products" aria-label="Products"></section>
+
+      <aside class="cart" aria-label="Cart">
+        <h2>Your cart</h2>
+        <p id="cart-empty">Your cart is empty.</p>
+        <div id="cart-items"></div>
+
+        <form id="discount-form">
+          <input id="discount-input" name="code" placeholder="Discount code" autocomplete="off" />
+          <button type="submit">Apply</button>
+        </form>
+        <p id="discount-msg" class="discount-msg" aria-live="polite"></p>
+
+        <p class="total">Total: <strong id="cart-total">$0.00</strong></p>
+        <button id="checkout-btn" type="button">Checkout</button>
+      </aside>
+    </main>
+
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>

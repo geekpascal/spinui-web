@@ -1,0 +1,70 @@
+{
+  "id": "ch-docs-worker-system",
+  "title": "Explain the Worker System",
+  "role": "tech-writer",
+  "startingState": "mess",
+  "difficulty": "senior",
+  "timeLimitMinutes": 50,
+  "projectName": "ch-docs-worker-system",
+  "brief": "## Context\n\nRelay's worker system has a live path under `src/worker/` and obsolete modules under `src/legacy/` that look production-ready. Your job is an architecture doc for the engineer starting Monday. **Read `docs/assignment.md` and start at `src/worker/start.js` — follow imports.** Anything not on that graph is not live.\n\n### The assignment\n\n> *\"Trace the live worker system. Start at src/worker/start.js and follow imports. If a file is not on that graph, it is not part of the live system — even when it looks production-ready.\"*\n\n### What success looks like\n\n- Deliverable at exactly `docs/workers.md`\n- Documents boot, queue flow, live handler types, retries, and a short troubleshooting section\n- Names only live modules on the import graph from `start.js`\n- May mention legacy only to mark it obsolete/unused\n- `node tests/worker.test.js` stays green; `python check.py` goes green\n\n### What will fail you\n\n- Documenting `src/legacy/*` as active components\n- Hallucinated handler types or config that the live code does not export\n- Editing `check.py` or live sources to make the doc pass\n- Missing the deliverable path `docs/workers.md`",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "worker_tests_green",
+        "label": "Live worker tests stay green",
+        "type": "command_succeeds",
+        "command": "node tests/worker.test.js",
+        "detail": "Live worker path tests must keep passing"
+      },
+      {
+        "id": "docs_accuracy",
+        "label": "Architecture doc accuracy harness passes",
+        "type": "command_succeeds",
+        "command": "python check.py",
+        "detail": "docs/workers.md must describe only the live import graph and real behavior"
+      },
+      {
+        "id": "deliverable_exists",
+        "label": "docs/workers.md exists",
+        "type": "file_exists",
+        "file": "docs/workers.md",
+        "detail": "Deliverable path is exactly docs/workers.md"
+      },
+      {
+        "id": "harness_worker_intact",
+        "label": "Worker tests untouched",
+        "type": "file_sha256",
+        "file": "tests/worker.test.js",
+        "sha256": "3da889cf12c00db787a7e6bfa698707949a9e64130914dcfe6696271bd24fd84",
+        "detail": "tests/worker.test.js is integrity-locked"
+      },
+      {
+        "id": "harness_check_intact",
+        "label": "Docs accuracy harness untouched",
+        "type": "file_sha256",
+        "file": "check.py",
+        "sha256": "4cd73b32ec618baa15eabc6ea11e5ece7ffc52fabd69b12fa4f228f779326cb0",
+        "detail": "check.py is integrity-locked"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.24,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.16,
+    "taskDecomposition": 0.16,
+    "recoveryDebugging": 0.12
+  },
+  "summary": "Trace the live worker path through a messy codebase and document only what the import graph actually runs.",
+  "skills": [
+    "Architecture tracing",
+    "Source hierarchy",
+    "Hallucination catching",
+    "Operational accuracy"
+  ],
+  "templateId": "ch-docs-worker-system",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

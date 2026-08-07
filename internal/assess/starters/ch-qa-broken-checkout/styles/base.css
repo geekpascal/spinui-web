@@ -1,0 +1,105 @@
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #1d2433;
+  --muted: #667085;
+  --accent: #2f9e44;
+  --danger: #c92a2a;
+  --radius: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.app-header {
+  padding: 1rem 2rem;
+  background: var(--panel);
+  border-bottom: 1px solid #e4e7ec;
+}
+
+.tagline {
+  margin: 0;
+  color: var(--muted);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 1fr 20rem;
+  gap: 1.5rem;
+  padding: 1.5rem 2rem;
+}
+
+.products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 1rem;
+}
+
+.product-card,
+.cart {
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 1rem;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
+}
+
+.price {
+  color: var(--muted);
+}
+
+.cart-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #e4e7ec;
+}
+
+.qty-controls {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.remove-btn {
+  color: var(--danger);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.total {
+  font-size: 1.1rem;
+}
+
+#checkout-btn {
+  width: 100%;
+  padding: 0.6rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+#checkout-btn:disabled {
+  background: var(--muted);
+  cursor: not-allowed;
+}
+
+.discount-msg {
+  color: var(--muted);
+  font-size: 0.85rem;
+  min-height: 1.2rem;
+}

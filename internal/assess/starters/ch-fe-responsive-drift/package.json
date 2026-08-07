@@ -1,0 +1,11 @@
+{
+  "name": "atlasboard",
+  "version": "2.1.0",
+  "private": true,
+  "description": "AtlasBoard ops dashboard. Vanilla CSS/JS, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/structure.js",
+    "test:drift": "node tests/drift.js"
+  }
+}

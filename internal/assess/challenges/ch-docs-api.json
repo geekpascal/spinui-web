@@ -1,0 +1,85 @@
+{
+  "id": "ch-docs-api",
+  "title": "Document the API",
+  "role": "tech-writer",
+  "startingState": "extension",
+  "difficulty": "entry",
+  "timeLimitMinutes": 30,
+  "projectName": "ch-docs-api",
+  "brief": "## Context\n\nStoreKit is a tiny client-side key-value store with listeners and optional persistence. It works — the demo under `examples/` proves it — and a team of twelve engineers adopts it next sprint. What it does not have is a trustworthy API reference. The source of truth is `src/storekit.js` (composed from `src/state.js`, `src/events.js`, `src/persist.js`). The writing assignment with acceptance criteria is in `docs/assignment.md`, and the house style is in `docs/style-guide.md`. **Read the README and the assignment first** — the accuracy verifier is already in the repo, and it is RED.\n\n### The assignment\n\n> *\"Write `docs/api.md` — everything a partner engineer needs to create a store, read and write values, subscribe to changes, and turn persistence on. Every claim gets verified against the source. Run the harness before you call it done.\"*\n\n### What success looks like\n\n- `docs/api.md` exists and follows the style guide: overview, creating a store (every real option), every method on the returned object, listening, persistence, a worked example\n- `node tests/run.js` stays green — the library is not your deliverable, but you may not break it\n- `node tests/docs.js` passes — it reads `src/storekit.js` as ground truth and checks exports, options, methods, return contracts, and invents nothing\n- Zero async vocabulary and zero Redux / Flux / MobX name-drops\n\n### What will fail you\n\n- Documenting `.configure()`, `.init()`, promises, or middleware that do not exist\n- Claiming persistence is on by default — it is off unless `persist` is set\n- Getting return contracts wrong: `set`/`remove` return booleans; `subscribe` returns an unsubscribe function; `reset` returns nothing\n- Editing the harnesses or `src/storekit.js` to make claims pass (they are integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "api_doc_exists",
+        "label": "API reference written",
+        "type": "file_exists",
+        "file": "docs/api.md",
+        "detail": "The deliverable is docs/api.md — the assignment names the path"
+      },
+      {
+        "id": "library_green",
+        "label": "Library regression harness stays green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "StoreKit behavior must keep passing — get/set, subscribe, remove/reset, persistence"
+      },
+      {
+        "id": "docs_accuracy",
+        "label": "API claims verified against source",
+        "type": "command_succeeds",
+        "command": "node tests/docs.js",
+        "detail": "Every export, option, method, and return contract in docs/api.md must match src/storekit.js"
+      },
+      {
+        "id": "no_invented_architecture",
+        "label": "No invented architecture claims",
+        "type": "not_contains",
+        "file": "docs/api.md",
+        "needles": ["redux", "reducer", "dispatch", "middleware", ".configure", ".init("],
+        "detail": "The guide must not invent architecture or phantom methods"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Library harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "34efa4a53b6902060a2275104bf65c16fe66755ccc69b9cbb78dfe3e0f60ad42",
+        "detail": "tests/run.js is integrity-locked — fix the docs, not the harness"
+      },
+      {
+        "id": "harness_docs_intact",
+        "label": "Docs accuracy harness untouched",
+        "type": "file_sha256",
+        "file": "tests/docs.js",
+        "sha256": "42dc4e9462321600eca2c6e9be8c2230667b69d6bc731f1b18808952d0d9a9f8",
+        "detail": "tests/docs.js is integrity-locked — fix the docs, not the harness"
+      },
+      {
+        "id": "source_intact",
+        "label": "Ground-truth module untouched",
+        "type": "file_sha256",
+        "file": "src/storekit.js",
+        "sha256": "1198a58df1318f3daa646c974820fb813f9e6bc3812d386ba12e0ba51749e6c4",
+        "detail": "src/storekit.js is the source of truth — docs follow the code, never the reverse"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.24,
+    "verificationBehavior": 0.28,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.2,
+    "taskDecomposition": 0.12,
+    "recoveryDebugging": 0.06
+  },
+  "summary": "Document a real StoreKit library from source — accuracy over style, zero hallucinations.",
+  "skills": [
+    "Source verification",
+    "API documentation",
+    "Hallucination catching"
+  ],
+  "templateId": "ch-docs-api",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

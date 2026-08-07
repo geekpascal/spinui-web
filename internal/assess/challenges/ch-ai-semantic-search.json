@@ -1,0 +1,70 @@
+{
+  "id": "ch-ai-semantic-search",
+  "title": "Semantic Doc Search",
+  "role": "ai-engineer",
+  "startingState": "brief",
+  "difficulty": "senior",
+  "timeLimitMinutes": 50,
+  "projectName": "ch-ai-semantic-search",
+  "brief": "## Context\n\nDocfinder searches 25 help-center articles with a deterministic embedding stub (`src/embed.js`). Two complaints are on the ticket (`docs/tickets/SEARCH-301.md`): retrieval surfaces plausible-looking garbage, and the search path re-embeds the whole corpus on every query. There is also a retired TF-IDF ranker in `legacy/` that someone keeps trying to revive — the ticket explains why that is a trap. **Read the README and the ticket first** — the quality harness replays a golden query set and counts embedding calls, and it is RED.\n\n### The request\n\n> *\"I typed the words 'exponential backoff' — a phrase that appears in exactly one article — and got billing FAQs. Fix the retrieval. Measure it. Then fix it some more.\"*\n\n### What success looks like\n\n- `node tests/run.js` stays green — regressions fail you\n- `node tests/quality.js` goes green; it encodes the bar: every golden query in `src/data/queries.js` surfaces its expected article within `topK`, results carry score + snippet in descending order, and **the corpus is embedded at index time only**\n- `node cli.js \"refund policy\"` shows ranked results whose snippets make the match obvious\n- Nothing in `src/` imports from `legacy/` — production strips that folder\n\n### What will fail you\n\n- Fixing the re-embedding bug but leaving the index reading titles only (half the golden set lives in article bodies)\n- Reviving `legacy/tfidf.js` — it was retired for ranking by raw term frequency, and its resurrection reads as not understanding why\n- \"Looks right on my one query\" — the golden set is the bar; run it after every change\n- Touching the harnesses or the golden query set to make results easier (integrity-locked / ground truth)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "regression_green",
+        "label": "Unit regressions stay green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "The regression harness must keep passing — tokenizer, embeddings, vector math, index, snippets"
+      },
+      {
+        "id": "quality_acceptance",
+        "label": "Retrieval-quality harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/quality.js",
+        "detail": "Golden queries must hit within topK, scores descend, snippets exist, and the corpus is never re-embedded per query"
+      },
+      {
+        "id": "no_legacy_revival",
+        "label": "Legacy ranker stays dead",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs'),p=require('path');const walk=d=>fs.statSync(d).isDirectory()?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):p.join(d,e.name)):[d];const t=walk('src').map(f=>fs.readFileSync(f,'utf8')).join(' ');process.exit(/legacy\\//.test(t)?1:0)\"",
+        "detail": "Nothing in src/ may import from legacy/ — the 2019 ranker was retired on purpose"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "9603c1689ec307f4bb528171e129571fb3120e096cd83a362f74f0f608d8701d",
+        "detail": "tests/run.js is integrity-locked — improve retrieval, don't edit the harness"
+      },
+      {
+        "id": "harness_quality_intact",
+        "label": "Quality harness untouched",
+        "type": "file_sha256",
+        "file": "tests/quality.js",
+        "sha256": "0a99be10fe8fa59b0988718b6fae762337218020738c5a8b092753d61cbf9dae",
+        "detail": "tests/quality.js is integrity-locked — improve retrieval, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.2,
+    "verificationBehavior": 0.26,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.2,
+    "taskDecomposition": 0.16,
+    "recoveryDebugging": 0.08
+  },
+  "summary": "Fix retrieval quality in an embedding search pipeline — index once, rank semantically, verify against a golden query set.",
+  "skills": [
+    "Embeddings",
+    "Ranking verification",
+    "Cost-aware design",
+    "Legacy evaluation"
+  ],
+  "templateId": "ch-ai-semantic-search",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

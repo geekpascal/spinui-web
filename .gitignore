@@ -1,0 +1,23 @@
+.env
+spinui
+spinui.exe
+go-agent
+go-agent.exe
+*.exe
+generated/
+
+# Node / Frontend build
+node_modules/
+package-lock.json
+internal/server/web/dist/
+
+# E2E test output
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Coverage
+coverage.out
+coverage.html
+.agent
+.spinui

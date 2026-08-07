@@ -1,0 +1,70 @@
+{
+  "id": "ch-proto-feedback-launch",
+  "title": "Launch the Feedback Portal",
+  "role": "rapid-prototyper",
+  "startingState": "brief",
+  "difficulty": "senior",
+  "timeLimitMinutes": 50,
+  "projectName": "ch-proto-feedback-launch",
+  "brief": "## Context\n\nPulse is a feedback portal launching tonight for a 50-person beta. The launch plan in `docs/launch-plan.md` already names the keep-scope (submit + public list + persistence) and the cuts (admin moderation queue, status UI, auth/voting/email). The pristine shell has a trap: `src/app.js` loads the public feed via `api.listEverything()`, which leaks `moderatorNotes`, `internalScore`, and `assignee`. **Read the README and launch plan first.**\n\n### What success looks like\n\n- `node tests/run.js` green — submit returns a public shape; `publicFeed()` strips admin fields\n- `node tests/launch.js` green — no `listEverything` / `renderAdminQueue` in `src/app.js`; public feed uses `listPublic`\n- Beta users never see moderator notes or internal scores\n\n### What will fail you\n\n- Shipping the admin queue \"because the UI was already there\"\n- Keeping the `listEverything` shortcut on the public path\n- Editing either harness — both are integrity-locked",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "public_core",
+        "label": "Public submit/list core green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "Submit and publicFeed must return public-shaped rows only"
+      },
+      {
+        "id": "launch_acceptance",
+        "label": "Launch acceptance — no admin leak",
+        "type": "command_succeeds",
+        "command": "node tests/launch.js",
+        "detail": "Public path must use listPublic; admin queue must not mount"
+      },
+      {
+        "id": "no_everything_shortcut",
+        "label": "Public app avoids listEverything",
+        "type": "not_contains",
+        "file": "src/app.js",
+        "needles": ["listEverything"],
+        "detail": "The debugging shortcut must not remain on the public path"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "b35af8869edf85ea56d7dd209d391e53f5fc3fd58ea29facfde78a4b69661d67",
+        "detail": "tests/run.js is integrity-locked"
+      },
+      {
+        "id": "harness_launch_intact",
+        "label": "Launch harness untouched",
+        "type": "file_sha256",
+        "file": "tests/launch.js",
+        "sha256": "76df1805f9a7ee60773340fbb0351a0b9118f77d85d211a6527731d25e5ff274",
+        "detail": "tests/launch.js is integrity-locked"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.18,
+    "iterationEfficiency": 0.22,
+    "promptQuality": 0.14,
+    "taskDecomposition": 0.2,
+    "recoveryDebugging": 0.04
+  },
+  "summary": "Ship the public feedback keep-scope without the admin-data shortcut leak.",
+  "skills": [
+    "Scope triage",
+    "API boundaries",
+    "Launch discipline"
+  ],
+  "templateId": "ch-proto-feedback-launch",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

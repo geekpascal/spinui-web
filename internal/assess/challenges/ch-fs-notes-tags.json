@@ -1,0 +1,77 @@
+{
+  "id": "ch-fs-notes-tags",
+  "title": "Notes: Tags & Filters",
+  "role": "fullstack",
+  "startingState": "almost-there",
+  "difficulty": "mid",
+  "timeLimitMinutes": 40,
+  "projectName": "ch-fs-notes-tags",
+  "brief": "## Context\n\nNotely is a small notes app with real users and real saved data. The repo is organized the way the team works: a DOM-free core (`src/model.js`, `src/store.js`), UI in `src/ui/`, node test harnesses in `tests/`, and the work ticket in `docs/tickets/NOTELY-214.md`. **Read the README and the ticket first** — the acceptance harness is already in the repo, and it is RED.\n\n### The request\n\n> *\"Users need tags on notes. Clicking a tag should filter to just those notes. You should be able to get back to all notes easily. And obviously nothing should break — people have notes in there.\"*\n\n### What success looks like\n\n- `node tests/run.js` stays green — regressions fail you\n- `node tests/tags.js` goes green; it encodes the contract: notes carry tags, `store.list({ tag })` filters, the unfiltered list returns everything, legacy records still load\n- Tags are visible and clickable in the UI, with an obvious way back to all notes\n- The full cycle works in the browser: create → tag → filter → refresh → clear\n\n### What will fail you\n\n- Breaking `notely.notes.v1` data — migrate or read defensively, never orphan\n- A filter with no way to clear it\n- Touching the harness files to make them pass instead of implementing the feature (they are integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "regression_green",
+        "label": "Core regressions stay green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "The regression harness must keep passing — no broken CRUD or persistence"
+      },
+      {
+        "id": "tags_acceptance",
+        "label": "Tags & filter acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/tags.js",
+        "detail": "Notes must carry persisted tags, list({ tag }) must filter, legacy records must still load"
+      },
+      {
+        "id": "tag_ui",
+        "label": "Tag UI is wired",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs'),p=require('path');const walk=d=>fs.statSync(d).isDirectory()?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):p.join(d,e.name)):[d];const t=walk('src/ui').map(f=>fs.readFileSync(f,'utf8')).join(' ');process.exit(/tag/i.test(t)?0:1)\"",
+        "detail": "Tags must be rendered/clickable somewhere in src/ui"
+      },
+      {
+        "id": "clear_filter",
+        "label": "Way back to all notes",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs'),p=require('path');const walk=d=>fs.statSync(d).isDirectory()?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):p.join(d,e.name)):[d];const t=walk('src').concat('index.html').map(f=>fs.readFileSync(f,'utf8')).join(' ');process.exit(/show all|clear|reset|all notes/i.test(t)?0:1)\"",
+        "detail": "There must be an obvious way to clear the filter and show all notes"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "8da5ae4721a5f07f6d0a3ecd15fc9849da7d767c259e26899999d7cdd8f5ca13",
+        "detail": "tests/run.js is integrity-locked — implement the feature, don't edit the harness"
+      },
+      {
+        "id": "harness_tags_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "tests/tags.js",
+        "sha256": "e6e68467e059617fb023bb90747bc9bd85bf9e1d8e8da0cdfb8775b055c44fe6",
+        "detail": "tests/tags.js is integrity-locked — implement the feature, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.22,
+    "iterationEfficiency": 0.13,
+    "promptQuality": 0.16,
+    "taskDecomposition": 0.17,
+    "recoveryDebugging": 0.1
+  },
+  "summary": "Ship a tags-and-filter feature into a real notes codebase without regressing the persistence layer.",
+  "skills": [
+    "Feature integration",
+    "Data migration",
+    "Regression safety",
+    "Verification"
+  ],
+  "templateId": "ch-fs-notes-tags",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

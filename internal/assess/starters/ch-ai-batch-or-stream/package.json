@@ -1,0 +1,12 @@
+{
+  "name": "doclabel-pipeline",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Document labeling pipeline. Vanilla ES modules, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:pipeline": "node tests/pipeline.js",
+    "label": "node cli.js"
+  }
+}

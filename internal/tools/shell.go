@@ -1,0 +1,590 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// maxCommandOutput caps the bytes returned to the agent/UI. Kept modest so a
+// large directory listing or verbose build log can't be dumped into the chat
+// DOM in one synchronous render (which froze the page — "Page Unresponsive").
+const maxCommandOutput = 24 << 10 // 24 KiB
+
+// maxCommandLines caps the number of lines returned, since thousands of short
+// lines are as expensive to render as one huge line.
+const maxCommandLines = 400
+
+// commandTimeout bounds how long a single command may run so a hung process
+// can't block the request (and the streaming response) indefinitely.
+const commandTimeout = 5 * time.Minute
+
+var (
+	allowedPrograms = map[string]bool{
+		// Runtimes & package managers
+		"go": true, "npm": true, "npx": true, "node": true, "yarn": true, "pnpm": true, "bun": true,
+		"python": true, "python3": true, "pip": true, "pip3": true, "py": true,
+		"deno": true, "cargo": true, "rustc": true, "dotnet": true,
+		"java": true, "javac": true, "jar": true, "gradle": true, "gradlew": true, "mvn": true, "mvnw": true,
+		"ruby": true, "gem": true, "php": true, "composer": true,
+		"make": true, "cmake": true, "gcc": true, "g++": true, "clang": true, "clang++": true,
+		// Inspect & utilities
+		"echo": true, "pwd": true, "cd": true,
+		"dir": true, "ls": true, "type": true, "cat": true, "more": true, "head": true, "tail": true,
+		"findstr": true, "grep": true, "rg": true, "where": true, "which": true, "wc": true, "sort": true, "uniq": true, "find": true,
+		"tree":  true,
+		"mkdir": true, "md": true,
+		"rm": true, "rmdir": true, "del": true, "erase": true,
+		"git": true, "touch": true,
+		"cp": true, "copy": true, "xcopy": true, "robocopy": true, "rsync": true,
+		"mv": true, "move": true, "rename": true,
+		"tar": true, "zip": true, "unzip": true, "jq": true, "awk": true, "sed": true, "stat": true, "file": true, "xargs": true,
+		"powershell": true, "pwsh": true, "curl": true, "wget": true,
+	}
+
+	copyLikePrograms = map[string]bool{
+		"cp": true, "copy": true, "xcopy": true, "robocopy": true, "rsync": true,
+		"mv": true, "move": true, "rename": true,
+	}
+
+	allowedPipePrograms = map[string]bool{
+		"head": true, "tail": true, "grep": true, "rg": true, "findstr": true, "sort": true, "uniq": true,
+		"wc": true, "more": true, "cat": true, "type": true,
+		"jq": true, "awk": true, "sed": true, "xargs": true,
+	}
+
+	blockedPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bformat\b`),
+		regexp.MustCompile(`(?i)\bsudo\b`),
+		regexp.MustCompile("(?i)\\b(shutdown|reboot)\\b"),
+		regexp.MustCompile("`"),
+		regexp.MustCompile(`\$\(`),
+		regexp.MustCompile(`(?i)>\s*\.\.`),
+		regexp.MustCompile(`(?i)>>\s*\.\.`),
+		regexp.MustCompile(`(?i)\brm\s+-rf?\s+(?:\.|\.\.|\*)\b`), // allow 'rm -rf' but block destructive wildcards
+	}
+)
+
+// validateShellCommand checks that a command stays inside the workspace sandbox.
+func validateShellCommand(ws *Workspace, command, cwdRel string) (string, error) {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return "", fmt.Errorf("command is required")
+	}
+
+	for _, re := range blockedPatterns {
+		if re.MatchString(command) {
+			return "", fmt.Errorf("command not allowed for safety")
+		}
+	}
+
+	cwdAbs, err := resolveCommandCwd(ws, cwdRel)
+	if err != nil {
+		return "", err
+	}
+
+	for _, segment := range splitCommandChain(command) {
+		segment = strings.TrimSpace(segment)
+		if segment == "" {
+			continue
+		}
+		pipes := splitOutsideQuotes(segment, "|")
+		for i, stage := range pipes {
+			stage = strings.TrimSpace(stage)
+			if stage == "" {
+				continue
+			}
+			if err := validateCommandStage(ws, stage, &cwdAbs, i > 0); err != nil {
+				return "", err
+			}
+		}
+	}
+
+	return cwdAbs, nil
+}
+
+func resolveCommandCwd(ws *Workspace, cwdRel string) (string, error) {
+	cwdRel = strings.TrimSpace(filepath.ToSlash(cwdRel))
+	if cwdRel == "" || cwdRel == "." {
+		return ws.Resolve(".")
+	}
+	return ws.Resolve(cwdRel)
+}
+
+func validateCommandStage(ws *Workspace, stage string, cwdAbs *string, isPipeStage bool) error {
+	if err := validateRedirections(ws, stage, *cwdAbs); err != nil {
+		return err
+	}
+
+	stage = stripRedirections(stage)
+	name, fields, err := commandProgram(stage)
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return fmt.Errorf("command not allowed for safety")
+	}
+
+	if name == "cd" {
+		next, err := validateCdTarget(ws, fields, *cwdAbs)
+		if err != nil {
+			return err
+		}
+		*cwdAbs = next
+		return nil
+	}
+
+	if name == "mkdir" || name == "md" {
+		return validateMkdirTargets(ws, fields, *cwdAbs)
+	}
+
+	if copyLikePrograms[name] {
+		return validateCopyLikeTargets(ws, fields, *cwdAbs)
+	}
+
+	if isPipeStage {
+		if !allowedPipePrograms[name] && !allowedPrograms[name] {
+			return fmt.Errorf("command not allowed for safety: %s", name)
+		}
+		return nil
+	}
+
+	if allowedPrograms[name] {
+		return nil
+	}
+
+	// Allow workspace-local binaries, e.g. ./node_modules/.bin/vite or my-app/bin/tool
+	if strings.HasPrefix(fields[0], "./") || strings.HasPrefix(fields[0], ".\\") {
+		abs, err := resolvePathWithinCwd(ws, fields[0], *cwdAbs)
+		if err != nil {
+			return err
+		}
+		if info, err := os.Stat(abs); err == nil && !info.IsDir() {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("command not allowed for safety: %s", name)
+}
+
+func validateCopyLikeTargets(ws *Workspace, fields []string, cwdAbs string) error {
+	for i := 1; i < len(fields); i++ {
+		target := strings.Trim(fields[i], `"'`)
+		if target == "" || isCommandFlag(target) {
+			continue
+		}
+		// Wildcards (e.g. img\*) — validate the directory portion only.
+		target = strings.TrimRight(target, "*")
+		target = strings.TrimRight(target, `/\`)
+		if target == "" {
+			continue
+		}
+		if _, err := resolvePathWithinCwd(ws, target, cwdAbs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isCommandFlag(arg string) bool {
+	if arg == "" {
+		return true
+	}
+	if strings.HasPrefix(arg, "/") {
+		return true
+	}
+	if strings.HasPrefix(arg, "-") {
+		return true
+	}
+	return false
+}
+
+func validateMkdirTargets(ws *Workspace, fields []string, cwdAbs string) error {
+	for i := 1; i < len(fields); i++ {
+		target := strings.Trim(fields[i], `"'`)
+		if target == "" || isMkdirFlag(target) {
+			continue
+		}
+		if _, err := resolvePathWithinCwd(ws, target, cwdAbs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isMkdirFlag(arg string) bool {
+	switch {
+	case strings.EqualFold(arg, "/d"), arg == "-p", strings.HasPrefix(arg, "-m"):
+		return true
+	case strings.HasPrefix(arg, "-") && len(arg) == 2:
+		return true
+	default:
+		return false
+	}
+}
+
+func validateCdTarget(ws *Workspace, fields []string, cwdAbs string) (string, error) {
+	if len(fields) < 2 {
+		return "", fmt.Errorf("cd requires a path")
+	}
+	idx := 1
+	if strings.EqualFold(fields[0], "cd") && len(fields) > 2 && strings.EqualFold(fields[1], "/d") {
+		idx = 2
+	}
+	target := strings.Trim(fields[idx], `"'`)
+	if target == "" {
+		return "", fmt.Errorf("cd requires a path")
+	}
+	return resolvePathWithinCwd(ws, target, cwdAbs)
+}
+
+func resolvePathWithinCwd(ws *Workspace, target, cwdAbs string) (string, error) {
+	target = strings.TrimSpace(filepath.FromSlash(target))
+	if target == "" {
+		return "", fmt.Errorf("invalid path")
+	}
+	if filepath.IsAbs(target) {
+		return "", fmt.Errorf("absolute paths are not allowed")
+	}
+
+	abs := filepath.Clean(filepath.Join(cwdAbs, target))
+	abs, err := filepath.Abs(abs)
+	if err != nil {
+		return "", err
+	}
+	if !ws.pathWithinAllowedRoots(abs) {
+		return "", fmt.Errorf("path must stay inside the workspace")
+	}
+	return abs, nil
+}
+
+func validateRedirections(ws *Workspace, stage, cwdAbs string) error {
+	for _, target := range redirectionTargets(stage) {
+		target = strings.TrimSpace(target)
+		if target == "" || target == "&1" || strings.EqualFold(target, "nul") || target == "/dev/null" {
+			continue
+		}
+		if strings.Contains(target, "..") {
+			return fmt.Errorf("command not allowed for safety")
+		}
+		if _, err := resolvePathWithinCwd(ws, target, cwdAbs); err != nil {
+			return fmt.Errorf("command not allowed for safety")
+		}
+	}
+	return nil
+}
+
+func redirectionTargets(stage string) []string {
+	var targets []string
+	re := regexp.MustCompile(`(?i)(?:>>?|\d+>>?)\s*([^\s|&;]+)`)
+	for _, match := range re.FindAllStringSubmatch(stage, -1) {
+		if len(match) > 1 {
+			targets = append(targets, strings.Trim(match[1], `"'`))
+		}
+	}
+	return targets
+}
+
+func stripRedirections(stage string) string {
+	re := regexp.MustCompile(`(?i)\s*(?:>>?|\d+>>?)\s*(?:[^\s|&;]+|&\d+)`)
+	return strings.TrimSpace(re.ReplaceAllString(stage, ""))
+}
+
+func commandProgram(stage string) (string, []string, error) {
+	stage = strings.TrimSpace(stage)
+	for {
+		eq := strings.Index(stage, "=")
+		if eq <= 0 {
+			break
+		}
+		space := strings.Index(stage, " ")
+		if space == -1 || eq < space {
+			rest := strings.TrimSpace(stage[eq+1:])
+			if idx := strings.Index(rest, " "); idx != -1 {
+				stage = strings.TrimSpace(rest[idx+1:])
+				continue
+			}
+			return "", nil, fmt.Errorf("command not allowed for safety")
+		}
+		break
+	}
+
+	fields := splitShellFields(stage)
+	if len(fields) == 0 {
+		return "", nil, fmt.Errorf("command not allowed for safety")
+	}
+
+	raw := strings.Trim(fields[0], `"'`)
+	name := strings.ToLower(filepath.Base(raw))
+	name = strings.TrimSuffix(name, ".exe")
+	name = strings.TrimSuffix(name, ".cmd")
+	name = strings.TrimSuffix(name, ".bat")
+	return name, fields, nil
+}
+
+func splitCommandChain(command string) []string {
+	for _, sep := range []string{"&&", "||", ";"} {
+		if !strings.Contains(command, sep) {
+			continue
+		}
+		chunks := splitOutsideQuotes(command, sep)
+		if len(chunks) <= 1 {
+			continue
+		}
+		var parts []string
+		for _, chunk := range chunks {
+			parts = append(parts, splitCommandChain(chunk)...)
+		}
+		return parts
+	}
+	return []string{command}
+}
+
+func splitOutsideQuotes(s, sep string) []string {
+	var parts []string
+	var b strings.Builder
+	inSingle := false
+	inDouble := false
+	for i := 0; i < len(s); {
+		if !inSingle && !inDouble && strings.HasPrefix(s[i:], sep) {
+			parts = append(parts, b.String())
+			b.Reset()
+			i += len(sep)
+			continue
+		}
+		switch s[i] {
+		case '\'':
+			if !inDouble {
+				inSingle = !inSingle
+			}
+		case '"':
+			if !inSingle {
+				inDouble = !inDouble
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	parts = append(parts, b.String())
+	return parts
+}
+
+func splitShellFields(s string) []string {
+	var fields []string
+	var b strings.Builder
+	inSingle := false
+	inDouble := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\'' && !inDouble {
+			inSingle = !inSingle
+			b.WriteByte(c)
+			continue
+		}
+		if c == '"' && !inSingle {
+			inDouble = !inDouble
+			b.WriteByte(c)
+			continue
+		}
+		if (c == ' ' || c == '\t') && !inSingle && !inDouble {
+			if b.Len() > 0 {
+				fields = append(fields, b.String())
+				b.Reset()
+			}
+			continue
+		}
+		b.WriteByte(c)
+	}
+	if b.Len() > 0 {
+		fields = append(fields, b.String())
+	}
+	return fields
+}
+
+// stripRedundantCd removes a leading "cd <project>" when the shell already starts in that folder.
+func stripRedundantCd(command, cwdRel string) string {
+	cwdRel = strings.TrimSpace(filepath.ToSlash(cwdRel))
+	if cwdRel == "" || cwdRel == "." {
+		return command
+	}
+	segments := splitOutsideQuotes(command, "&&")
+	if len(segments) == 0 {
+		return command
+	}
+	first := strings.TrimSpace(segments[0])
+	fields := splitShellFields(first)
+	if len(fields) < 2 || !strings.EqualFold(fields[0], "cd") {
+		return command
+	}
+	idx := 1
+	if len(fields) > 2 && strings.EqualFold(fields[1], "/d") {
+		idx = 2
+	}
+	if idx >= len(fields) {
+		return command
+	}
+	target := strings.Trim(filepath.ToSlash(strings.Trim(fields[idx], `"'`)), "/")
+	if target != cwdRel {
+		return command
+	}
+	rest := strings.TrimSpace(command[len(first):])
+	for _, sep := range []string{"&&", "||", ";"} {
+		if strings.HasPrefix(rest, sep) {
+			return strings.TrimSpace(rest[len(sep):])
+		}
+	}
+	return strings.TrimSpace(rest)
+}
+
+func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string) Result {
+	command = strings.TrimSpace(command)
+	if strings.TrimSpace(cwdRel) == "" && strings.TrimSpace(defaultProject) != "" && ws.ProjectExists(defaultProject) {
+		cwdRel = defaultProject
+	}
+	command = stripRedundantCd(command, cwdRel)
+
+	cwdAbs, err := validateShellCommand(ws, command, cwdRel)
+	if err != nil {
+		return Result{Error: err.Error()}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+
+	execCommand := command
+	if runtime.GOOS == "windows" {
+		execCommand = rewriteWindowsUnixAliases(command)
+	}
+
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(ctx, "cmd", "/C", execCommand)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", execCommand)
+	}
+	cmd.Dir = cwdAbs
+
+	out, runErr := cmd.CombinedOutput()
+	output := truncateCommandOutput(strings.TrimSpace(string(out)))
+
+	if ctx.Err() == context.DeadlineExceeded {
+		return Result{
+			Output: output,
+			Error:  fmt.Sprintf("command timed out after %s and was stopped", commandTimeout),
+		}
+	}
+	if runErr != nil {
+		// Prefer real stderr/stdout; hide bare "exit status N" when output already explains the failure.
+		errText := runErr.Error()
+		if output != "" && strings.HasPrefix(errText, "exit status ") {
+			return Result{Output: output, Error: ""}
+		}
+		return Result{Output: output, Error: errText}
+	}
+	return Result{Output: output}
+}
+
+// rewriteWindowsUnixAliases maps common Unix commands onto cmd.exe builtins so
+// the Studio terminal feels closer to a normal shell on Windows (e.g. ls → dir).
+func rewriteWindowsUnixAliases(command string) string {
+	return rewriteWindowsUnixChain(command)
+}
+
+func rewriteWindowsUnixChain(command string) string {
+	for _, sep := range []string{"&&", "||", ";"} {
+		parts := splitOutsideQuotes(command, sep)
+		if len(parts) <= 1 {
+			continue
+		}
+		for i, part := range parts {
+			parts[i] = rewriteWindowsUnixChain(strings.TrimSpace(part))
+		}
+		return strings.Join(parts, " "+sep+" ")
+	}
+	return rewriteWindowsUnixPipes(command)
+}
+
+func rewriteWindowsUnixPipes(command string) string {
+	parts := splitOutsideQuotes(command, "|")
+	if len(parts) <= 1 {
+		return rewriteWindowsUnixStage(strings.TrimSpace(command))
+	}
+	for i, part := range parts {
+		parts[i] = rewriteWindowsUnixStage(strings.TrimSpace(part))
+	}
+	return strings.Join(parts, " | ")
+}
+
+func rewriteWindowsUnixStage(stage string) string {
+	name, fields, err := commandProgram(stage)
+	if err != nil || name == "" || len(fields) == 0 {
+		return stage
+	}
+	rest := ""
+	if len(fields) > 1 {
+		rest = strings.Join(fields[1:], " ")
+	}
+	switch name {
+	case "ls":
+		if rest == "" {
+			return "dir /b"
+		}
+		return "dir /b " + rest
+	case "cat":
+		if rest == "" {
+			return stage
+		}
+		return "type " + rest
+	case "pwd":
+		return "cd"
+	case "clear":
+		return "cls"
+	case "rm":
+		if rest == "" {
+			return stage
+		}
+		return "del /q " + rest
+	case "cp":
+		if rest == "" {
+			return stage
+		}
+		return "copy " + rest
+	case "mv":
+		if rest == "" {
+			return stage
+		}
+		return "move " + rest
+	case "touch":
+		if len(fields) < 2 {
+			return stage
+		}
+		return "type nul >> " + fields[1]
+	default:
+		return stage
+	}
+}
+
+// truncateCommandOutput bounds output by both line count and byte size so it
+// can be rendered in the chat without freezing the browser.
+func truncateCommandOutput(output string) string {
+	truncated := false
+
+	if lines := strings.Split(output, "\n"); len(lines) > maxCommandLines {
+		output = strings.Join(lines[:maxCommandLines], "\n")
+		truncated = true
+	}
+	if len(output) > maxCommandOutput {
+		output = output[:maxCommandOutput]
+		truncated = true
+	}
+	if truncated {
+		output += "\n… output truncated (too long to display in full)"
+	}
+	return output
+}

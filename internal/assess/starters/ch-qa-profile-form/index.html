@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ProFile — Account settings</title>
+    <link rel="stylesheet" href="styles/base.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <h1>Profile settings</h1>
+      <form id="profile-form" novalidate>
+        <label>
+          Name
+          <input name="name" autocomplete="name" />
+        </label>
+        <label>
+          Email
+          <input name="email" autocomplete="email" />
+        </label>
+        <p id="form-errors" class="errors" role="alert" aria-live="polite"></p>
+        <button type="submit">Save changes</button>
+      </form>
+      <p id="save-status" class="status" aria-live="polite"></p>
+    </main>
+    <script type="module" src="src/form.js"></script>
+  </body>
+</html>

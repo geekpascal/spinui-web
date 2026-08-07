@@ -1,0 +1,168 @@
+/* Terminal — continuous scroll stream (prompt follows output) */
+.terminal-container-view {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  background-color: var(--terminal-bg, #0e0e11);
+  color: var(--text, #e8eaed);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.terminal-instance {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-strong) transparent;
+}
+
+.terminal-instance::-webkit-scrollbar {
+  width: 10px;
+}
+
+.terminal-instance::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.terminal-instance::-webkit-scrollbar-thumb {
+  background: var(--outline-strong, #3e4048);
+  border-radius: 5px;
+}
+
+.terminal-instance::-webkit-scrollbar-thumb:hover {
+  background: var(--muted, #8b8f98);
+}
+
+.terminal-stream {
+  /* Grow with content; empty space stays below the prompt (normal shell). */
+  min-height: 100%;
+  padding: 14px 16px 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.terminal-welcome {
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.terminal-welcome-title {
+  color: var(--accent-text, #a8b8d4);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.terminal-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+}
+
+.terminal-line.command-entered {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--accent-text, #a8b8d4);
+  font-weight: 500;
+  margin-top: 6px;
+}
+
+.terminal-line.command-entered:first-child {
+  margin-top: 0;
+}
+
+.terminal-line.output {
+  color: var(--text, #e8eaed);
+}
+
+.terminal-line.error-output {
+  color: var(--red, #f87171);
+}
+
+.terminal-line.system {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.terminal-line.pending {
+  color: var(--muted);
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.terminal-prompt-prefix {
+  color: var(--green, #3dd68c);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.terminal-prompt-cwd {
+  color: var(--accent-text, #a8b8d4);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.terminal-prompt-char {
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+/* Input sits in the stream, directly under the last output line */
+.terminal-input-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 0;
+  background: transparent;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.terminal-input-wrapper {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.terminal-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  color: var(--text, #e8eaed) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  caret-color: var(--text, #e8eaed);
+  caret-shape: block;
+  box-shadow: none !important;
+}
+
+.terminal-input:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.file-tab.active .tab-icon-terminal svg {
+  color: var(--accent-text, #a8b8d4) !important;
+}

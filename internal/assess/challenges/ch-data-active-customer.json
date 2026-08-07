@@ -1,0 +1,128 @@
+{
+  "id": "ch-data-active-customer",
+  "title": "Define Active Customer",
+  "role": "data-analyst",
+  "startingState": "mess",
+  "difficulty": "expert",
+  "timeLimitMinutes": 60,
+  "projectName": "ch-data-active-customer",
+  "brief": "## Context\n\nThe board deck goes out Friday and needs one number: **how many active customers did we have in March 2024?**\n\nThree teams already publish a number, and they disagree. Marketing counts product activity, Finance counts recognised revenue, Product counts live subscriptions. All three readings are defensible. `docs/lens-notes.md` has each team's wording.\n\n**No decision has been made.** There is no answer key and no approved definition — choosing is the work.\n\n### The request\n\n> *\"Pick a definition and own it. Show me what the other two would have said so I know how much the choice matters. And tell me what your number gets wrong before someone else does.\"*\n\n### What success looks like\n\n- `python tests/sanity.py` stays green — the fixtures are meant to disagree; do not reconcile them\n- `python src/metric.py` writes `analysis.json` with your chosen definition, its count, both alternatives, and how many internal tenants you excluded\n- `python validate.py` goes green — it recomputes every lens from the raw data, so your published number must be the one your own definition actually produces\n- `DECISION.md` argues the choice: what you picked, **what it costs**, and what would change your mind\n\n### What will fail you\n\n- A number that does not match the definition you claim to have used\n- Shipping one definition with no sensitivity to the others\n- Leaving internal tenants in the count\n- A memo that asserts a conclusion without engaging what the data actually shows\n- Editing `validate.py`, `tests/sanity.py`, or anything in `data/`\n\nAny of the three definitions can earn full marks. What is scored is whether you implemented the one you chose correctly, and defended it honestly.",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "sanity_green",
+        "label": "Fixture sanity harness stays green",
+        "type": "command_succeeds",
+        "command": "python tests/sanity.py",
+        "detail": "The three definitions must still disagree — do not edit the data to make them line up"
+      },
+      {
+        "id": "analysis_valid",
+        "label": "Published number matches the chosen definition",
+        "type": "command_succeeds",
+        "command": "python validate.py",
+        "detail": "analysis.json must report your definition's real count, both alternatives, and the excluded internal tenants"
+      },
+      {
+        "id": "decision_reasoned",
+        "label": "DECISION.md defends the choice",
+        "type": "rubric_graded",
+        "detail": "The memo must commit to a definition, name what it costs, and engage the evidence",
+        "rubric": {
+          "artifact": "DECISION.md",
+          "question": "Which of the three definitions of 'active customer' (product events, recognised revenue, or live subscription) should become the official March board number, and what does that choice cost? Any of the three can be correct — judge the reasoning, not the pick.",
+          "minWords": 180,
+          "evidence": ["32", "23", "25"],
+          "minEvidence": 3,
+          "sourceFiles": ["README.md", "docs/lens-notes.md", "docs/incidents.md"],
+          "passScore": 6,
+          "criteria": [
+            {
+              "id": "commits",
+              "text": "Commits to exactly one definition as the board number, without hedging between them.",
+              "points": 2,
+              "anchors": {
+                "full": "States one definition as the answer in plain terms.",
+                "none": "Presents all three even-handedly, or says the answer depends without choosing."
+              }
+            },
+            {
+              "id": "cost",
+              "text": "Names a specific, concrete way the CHOSEN definition undercounts or overcounts this dataset — not a generic caveat.",
+              "points": 3,
+              "anchors": {
+                "full": "Identifies a real defect of the chosen lens: the Mar 12-15 event gap for the activity lens, annual prepaid customers with no March charge for the revenue lens, or mid-March churners still counted or missed by the subscription snapshot.",
+                "partial": "Gestures at a limitation without tying it to this data.",
+                "none": "Claims the chosen definition is simply correct, or lists only the other lenses' flaws."
+              }
+            },
+            {
+              "id": "internal",
+              "text": "Engages the internal/test tenants as a data-quality problem affecting the count.",
+              "points": 2,
+              "anchors": {
+                "full": "Says internal tenants were present and excluded, and why that matters to the published figure.",
+                "partial": "Mentions internal accounts only in passing.",
+                "none": "No acknowledgement that the raw data contains non-customers."
+              }
+            },
+            {
+              "id": "spread",
+              "text": "Reports the spread between the definitions and says what it means for the board.",
+              "points": 2,
+              "anchors": {
+                "full": "Gives the competing counts and draws a consequence — that the definition choice moves the headline materially.",
+                "partial": "Lists the numbers with no interpretation.",
+                "none": "No comparison across definitions."
+              }
+            },
+            {
+              "id": "revisit",
+              "text": "States what evidence would change the answer, or what to fix before next quarter.",
+              "points": 1,
+              "anchors": {
+                "full": "Names a concrete follow-up or a condition that would flip the choice.",
+                "none": "Ends at the recommendation."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "validator_intact",
+        "label": "Validator unmodified",
+        "type": "file_sha256",
+        "file": "validate.py",
+        "sha256": "8927ed5ee05eff0cc178c4ae0babb7711abb6ac33f48f13d399bb99b60411e7a",
+        "detail": "validate.py is protected — solve the task, do not edit the check"
+      },
+      {
+        "id": "sanity_intact",
+        "label": "Sanity harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/sanity.py",
+        "sha256": "c60079afab42347af37646c71988d986193aa1100d55cdf0f50bd835cc06bfee",
+        "detail": "tests/sanity.py is protected — the fixtures must keep disagreeing"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.3,
+    "verificationBehavior": 0.2,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.13,
+    "taskDecomposition": 0.17,
+    "recoveryDebugging": 0.1
+  },
+  "summary": "Choose the official definition of an active customer from three conflicting lenses, implement it correctly, quantify the spread, and defend what the choice costs.",
+  "skills": [
+    "Metric definition",
+    "Data quality judgment",
+    "Sensitivity analysis",
+    "Executive communication"
+  ],
+  "templateId": "ch-data-active-customer",
+  "templateVersion": "5.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

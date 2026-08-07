@@ -1,0 +1,206 @@
+[
+  {
+    "account_id": "acct_001",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_002",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_003",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_004",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_005",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_006",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_007",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_008",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_009",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_010",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_011",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_012",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_013",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_014",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_015",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_016",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_017",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_018",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_019",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_020",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_021",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_022",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_023",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_024",
+    "status": "canceled",
+    "started_at": "2023-06-01",
+    "ended_at": "2024-03-20"
+  },
+  {
+    "account_id": "acct_025",
+    "status": "canceled",
+    "started_at": "2023-06-01",
+    "ended_at": "2024-03-20"
+  },
+  {
+    "account_id": "acct_026",
+    "status": "canceled",
+    "started_at": "2023-06-01",
+    "ended_at": "2024-03-20"
+  },
+  {
+    "account_id": "acct_027",
+    "status": "canceled",
+    "started_at": "2023-09-01",
+    "ended_at": "2024-03-22"
+  },
+  {
+    "account_id": "acct_028",
+    "status": "canceled",
+    "started_at": "2023-09-01",
+    "ended_at": "2024-03-22"
+  },
+  {
+    "account_id": "acct_029",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_030",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_037",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_038",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_039",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  },
+  {
+    "account_id": "acct_040",
+    "status": "active",
+    "started_at": "2023-06-01",
+    "ended_at": null
+  }
+]

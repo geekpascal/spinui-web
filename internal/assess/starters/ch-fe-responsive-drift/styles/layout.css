@@ -1,0 +1,28 @@
+/* Dashboard shell + filter bar.
+   ATLAS-441: the filter bar has a hard-coded width that overflows tablets.
+   Someone tried overflow:hidden on .dashboard — tickets did not stop. */
+
+.dashboard {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: var(--space-5);
+  /* tempting but wrong — hides the overflow instead of fixing the cause */
+  overflow: hidden;
+}
+
+.dash-header {
+  margin-bottom: var(--space-4);
+}
+
+.filters {
+  display: flex;
+  gap: var(--space-2);
+  /* planted drift: fixed width wider than many tablets / phones */
+  width: 760px;
+}
+
+.footer-link {
+  margin-top: var(--space-4);
+}
+
+/* TODO(ATLAS-441): add tablet + phone breakpoints per docs/breakpoints.md */

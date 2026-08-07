@@ -1,0 +1,322 @@
+[
+  {
+    "account_id": "acct_001",
+    "name": "Northwind Inc",
+    "primary_email": "ops@northwind.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-06-25"
+  },
+  {
+    "account_id": "acct_002",
+    "name": "Contoso Inc",
+    "primary_email": "ops@contoso.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-08-03"
+  },
+  {
+    "account_id": "acct_003",
+    "name": "Fabrikam Inc",
+    "primary_email": "ops@fabrikam.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-08-02"
+  },
+  {
+    "account_id": "acct_004",
+    "name": "Tailspin Inc",
+    "primary_email": "ops@tailspin.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-01-18"
+  },
+  {
+    "account_id": "acct_005",
+    "name": "Litware Inc",
+    "primary_email": "ops@litware.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-03-11"
+  },
+  {
+    "account_id": "acct_006",
+    "name": "Proseware Inc",
+    "primary_email": "ops@proseware.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-10-19"
+  },
+  {
+    "account_id": "acct_007",
+    "name": "Adventure Inc",
+    "primary_email": "ops@adventure.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-02-28"
+  },
+  {
+    "account_id": "acct_008",
+    "name": "Wingtip Inc",
+    "primary_email": "ops@wingtip.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-06-18"
+  },
+  {
+    "account_id": "acct_009",
+    "name": "Coho Inc",
+    "primary_email": "ops@coho.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-09-26"
+  },
+  {
+    "account_id": "acct_010",
+    "name": "Lucerne Inc",
+    "primary_email": "ops@lucerne.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-02-21"
+  },
+  {
+    "account_id": "acct_011",
+    "name": "Trey Inc",
+    "primary_email": "ops@trey.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-11-03"
+  },
+  {
+    "account_id": "acct_012",
+    "name": "Woodgrove Inc",
+    "primary_email": "ops@woodgrove.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-09-18"
+  },
+  {
+    "account_id": "acct_013",
+    "name": "Alpine Inc",
+    "primary_email": "ops@alpine.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-09-10"
+  },
+  {
+    "account_id": "acct_014",
+    "name": "Blueyonder Inc",
+    "primary_email": "ops@blueyonder.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-09-28"
+  },
+  {
+    "account_id": "acct_015",
+    "name": "Graphic Inc",
+    "primary_email": "ops@graphic.example.com",
+    "plan": "enterprise",
+    "is_internal": false,
+    "created_at": "2023-08-13"
+  },
+  {
+    "account_id": "acct_016",
+    "name": "Humongous Inc",
+    "primary_email": "ops@humongous.example.com",
+    "plan": "enterprise",
+    "is_internal": false,
+    "created_at": "2023-11-08"
+  },
+  {
+    "account_id": "acct_017",
+    "name": "Margie Inc",
+    "primary_email": "ops@margie.example.com",
+    "plan": "enterprise",
+    "is_internal": false,
+    "created_at": "2023-05-14"
+  },
+  {
+    "account_id": "acct_018",
+    "name": "Nod Inc",
+    "primary_email": "ops@nod.example.com",
+    "plan": "enterprise",
+    "is_internal": false,
+    "created_at": "2023-08-19"
+  },
+  {
+    "account_id": "acct_019",
+    "name": "Parnell Inc",
+    "primary_email": "ops@parnell.example.com",
+    "plan": "enterprise",
+    "is_internal": false,
+    "created_at": "2023-01-12"
+  },
+  {
+    "account_id": "acct_020",
+    "name": "Relecloud Inc",
+    "primary_email": "ops@relecloud.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-12-04"
+  },
+  {
+    "account_id": "acct_021",
+    "name": "Southridge Inc",
+    "primary_email": "ops@southridge.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-10-02"
+  },
+  {
+    "account_id": "acct_022",
+    "name": "Tasty Inc",
+    "primary_email": "ops@tasty.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-12-04"
+  },
+  {
+    "account_id": "acct_023",
+    "name": "VanArsdel Inc",
+    "primary_email": "ops@vanarsdel.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-07-03"
+  },
+  {
+    "account_id": "acct_024",
+    "name": "Wide Inc",
+    "primary_email": "ops@wide.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-10-12"
+  },
+  {
+    "account_id": "acct_025",
+    "name": "Fourth Inc",
+    "primary_email": "ops@fourth.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-07-16"
+  },
+  {
+    "account_id": "acct_026",
+    "name": "School Inc",
+    "primary_email": "ops@school.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-09-04"
+  },
+  {
+    "account_id": "acct_027",
+    "name": "Consolidated Inc",
+    "primary_email": "ops@consolidated.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-08-14"
+  },
+  {
+    "account_id": "acct_028",
+    "name": "Duckbill Inc",
+    "primary_email": "ops@duckbill.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-02-18"
+  },
+  {
+    "account_id": "acct_029",
+    "name": "Elemental Inc",
+    "primary_email": "ops@elemental.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-02-08"
+  },
+  {
+    "account_id": "acct_030",
+    "name": "Firstline Inc",
+    "primary_email": "ops@firstline.example.com",
+    "plan": "team",
+    "is_internal": false,
+    "created_at": "2023-05-02"
+  },
+  {
+    "account_id": "acct_031",
+    "name": "Gravity Inc",
+    "primary_email": "ops@gravity.example.com",
+    "plan": "trial",
+    "is_internal": false,
+    "created_at": "2023-01-21"
+  },
+  {
+    "account_id": "acct_032",
+    "name": "Harbor Inc",
+    "primary_email": "ops@harbor.example.com",
+    "plan": "trial",
+    "is_internal": false,
+    "created_at": "2023-01-03"
+  },
+  {
+    "account_id": "acct_033",
+    "name": "Ivory Inc",
+    "primary_email": "ops@ivory.example.com",
+    "plan": "trial",
+    "is_internal": false,
+    "created_at": "2023-12-22"
+  },
+  {
+    "account_id": "acct_034",
+    "name": "Junction Inc",
+    "primary_email": "ops@junction.example.com",
+    "plan": "trial",
+    "is_internal": false,
+    "created_at": "2023-12-04"
+  },
+  {
+    "account_id": "acct_035",
+    "name": "Keystone Inc",
+    "primary_email": "ops@keystone.example.com",
+    "plan": "trial",
+    "is_internal": false,
+    "created_at": "2023-04-04"
+  },
+  {
+    "account_id": "acct_036",
+    "name": "Lakeshore Inc",
+    "primary_email": "ops@lakeshore.example.com",
+    "plan": "trial",
+    "is_internal": false,
+    "created_at": "2023-09-28"
+  },
+  {
+    "account_id": "acct_037",
+    "name": "Meridian QA QA",
+    "primary_email": "ops@northwind-internal.test",
+    "plan": "comped",
+    "is_internal": true,
+    "created_at": "2023-12-15"
+  },
+  {
+    "account_id": "acct_038",
+    "name": "Nimbus QA QA",
+    "primary_email": "ops@northwind-internal.test",
+    "plan": "comped",
+    "is_internal": true,
+    "created_at": "2023-04-12"
+  },
+  {
+    "account_id": "acct_039",
+    "name": "Orchard QA QA",
+    "primary_email": "ops@northwind-internal.test",
+    "plan": "comped",
+    "is_internal": true,
+    "created_at": "2023-04-27"
+  },
+  {
+    "account_id": "acct_040",
+    "name": "Pinnacle QA QA",
+    "primary_email": "ops@northwind-internal.test",
+    "plan": "comped",
+    "is_internal": true,
+    "created_at": "2023-03-19"
+  }
+]

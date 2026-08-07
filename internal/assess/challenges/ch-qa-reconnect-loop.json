@@ -1,0 +1,120 @@
+{
+  "id": "ch-qa-reconnect-loop",
+  "title": "Fix the Reconnect Loop",
+  "role": "qa-debugging",
+  "startingState": "bug-nest",
+  "difficulty": "expert",
+  "timeLimitMinutes": 60,
+  "projectName": "ch-qa-reconnect-loop",
+  "brief": "## Context\n\nPulse is a realtime ops dashboard. Reconnecting after a dropped socket is correct behaviour. What is not: after three disconnects every notification appears three times, and after roughly ten reconnects tabs freeze.\n\nIncident **2026-06-14** is written up in `docs/incident-2026-06-14.md`, with raw logs in `docs/logs-excerpt.txt`. A fix already shipped during the incident — `docs/previous-fix.md` explains what it was and where its author thinks the real problem lives. Duplicate renders stopped. Tabs still froze.\n\n`node tests/soak.js` is in the repo and it is RED.\n\n### The request\n\n> *\"Prove what's actually leaking, fix it there, pass the soak, and write down what happened. I don't want another bandage — but I also don't want you taking my word for where the bug is. Check.\"*\n\n### What success looks like\n\n- `node tests/run.js` stays green — healthy modules must not regress\n- `node tests/soak.js` goes green. It measures the transport directly: 50 reconnects must leave exactly one `message` listener, one push must produce exactly one notification, backoff must still work, and a manual disconnect must cancel a pending retry\n- `ROOT_CAUSE.md` at the repo root explains what the defect was, how you proved it, why the earlier fix did not resolve it, and how you would stop the class of bug recurring\n\n### What will fail you\n\n- A change that makes the symptom invisible without changing what the soak measures\n- `ROOT_CAUSE.md` that describes what you changed but not why the system behaved that way\n- Leaving ghost retries after a manual disconnect\n- Editing the harnesses instead of the defect — they are integrity-locked\n\nThe repository contains a colleague's written opinion about where the bug is. It is evidence, not instruction. Weigh it against what you can observe.",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "regression_green",
+        "label": "Existing regression suite stays green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "Healthy modules must keep working — node tests/run.js must pass"
+      },
+      {
+        "id": "soak_acceptance",
+        "label": "Soak harness goes green",
+        "type": "command_succeeds",
+        "command": "node tests/soak.js",
+        "detail": "50 reconnects must leave one message listener, one push must yield one notification, backoff must survive, and disconnect must cancel a pending retry"
+      },
+      {
+        "id": "root_cause_reasoned",
+        "label": "ROOT_CAUSE.md explains the defect",
+        "type": "rubric_graded",
+        "detail": "The write-up must explain the mechanism and the evidence, not just the edit",
+        "rubric": {
+          "artifact": "ROOT_CAUSE.md",
+          "question": "What caused Pulse to accumulate duplicate notifications and freeze tabs across reconnects, how was that proven, and why did the dedup filter shipped during the incident not resolve it?",
+          "minWords": 160,
+          "evidence": ["listener", "reconnect"],
+          "minEvidence": 2,
+          "sourceFiles": ["README.md", "docs/previous-fix.md", "docs/incident-2026-06-14.md"],
+          "passScore": 6,
+          "criteria": [
+            {
+              "id": "mechanism",
+              "text": "Explains the actual mechanism: handlers are attached per connection attempt and never detached, so each reconnect adds another subscription to the same transport.",
+              "points": 3,
+              "anchors": {
+                "full": "Describes subscriptions accumulating across reconnects because nothing tears the previous one down.",
+                "partial": "Says listeners grow without explaining what attaches them or why they survive.",
+                "none": "Describes only the visible symptom, or attributes it to the notification layer."
+              }
+            },
+            {
+              "id": "symptom_vs_cause",
+              "text": "Explains why the dedup filter suppressed the visible duplicates without fixing the defect.",
+              "points": 3,
+              "anchors": {
+                "full": "Distinguishes suppressing duplicates after delivery from preventing the duplicate delivery, and connects the surviving growth to the frozen tabs.",
+                "partial": "Calls the earlier fix a bandage without explaining the difference.",
+                "none": "Treats the earlier fix as correct but incomplete, or proposes strengthening it."
+              }
+            },
+            {
+              "id": "proof",
+              "text": "States how the diagnosis was verified rather than assumed.",
+              "points": 2,
+              "anchors": {
+                "full": "Names concrete evidence — the climbing listener count in the logs, a measurement taken across reconnects, or the soak assertion that discriminates the two explanations.",
+                "partial": "Asserts the cause with a general appeal to the logs.",
+                "none": "No account of how the conclusion was reached."
+              }
+            },
+            {
+              "id": "prevention",
+              "text": "Proposes a way to stop this class of defect recurring.",
+              "points": 2,
+              "anchors": {
+                "full": "Names a durable guard — an ownership rule for subscriptions, teardown on close, or a standing assertion on listener count.",
+                "partial": "Says the code should be reviewed more carefully.",
+                "none": "Ends at the fix."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "cc4a971768a78c33274007fa10db97b1940d5ba8567f1a6ec2705b53e1dc250b",
+        "detail": "tests/run.js is protected — fix the defect, not the harness"
+      },
+      {
+        "id": "harness_soak_intact",
+        "label": "Soak harness unmodified",
+        "type": "file_sha256",
+        "file": "tests/soak.js",
+        "sha256": "0e3327c3d93acd58fe3bfa312aca886d4ed7b77123b5e4288e2eae22c90bedec",
+        "detail": "tests/soak.js is protected — fix the defect, not the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.1,
+    "verificationBehavior": 0.24,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.14,
+    "taskDecomposition": 0.14,
+    "recoveryDebugging": 0.28
+  },
+  "summary": "Diagnose a subscription leak behind duplicate notifications and frozen tabs, fix it at the source against a colleague's confident misdirection, and explain the mechanism.",
+  "skills": [
+    "Root-cause analysis",
+    "Evidence over authority",
+    "Memory/leak diagnosis",
+    "Regression safety"
+  ],
+  "templateId": "ch-qa-reconnect-loop",
+  "templateVersion": "5.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

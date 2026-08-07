@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AtlasBoard</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/layout.css">
+  <link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+  <main class="dashboard">
+    <header class="dash-header">
+      <h1>AtlasBoard</h1>
+      <p class="tagline">Workspace health at a glance</p>
+    </header>
+
+    <div class="filters" role="group" aria-label="Filters">
+      <button type="button" class="filter-btn is-active">Last 30 days</button>
+      <button type="button" class="filter-btn">All workspaces</button>
+      <button type="button" class="filter-btn">Export report</button>
+    </div>
+
+    <section class="metrics" id="metrics" aria-label="Key metrics"></section>
+
+    <p class="footer-link"><a href="#">View details</a></p>
+  </main>
+  <script type="module" src="scripts/dashboard.js"></script>
+</body>
+</html>

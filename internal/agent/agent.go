@@ -1,0 +1,612 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/joho/godotenv"
+	"log/slog"
+	"os"
+	"regexp"
+	"spinui/internal/llm"
+	"spinui/internal/tools"
+	"strconv"
+	"strings"
+)
+
+// systemPrompt is defined in prompt.go to keep agent.go manageable.
+
+type Agent struct {
+	llm      *llm.Client
+	tools    *tools.Registry
+	max      int
+	approval ApprovalHandler
+	healer   *SelfHealer
+}
+
+// New creates an agent with default settings.
+func New(client *llm.Client, registry *tools.Registry) *Agent {
+	max := 60
+	if v := os.Getenv("MAX_ITERATIONS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			max = n
+		}
+	}
+	return &Agent{
+		llm:    client,
+		tools:  registry,
+		max:    max,
+		healer: NewSelfHealer(DefaultSelfHealConfig()),
+	}
+}
+
+// SetApprovalHandler gates sensitive tools (e.g. run_command) behind user consent.
+func (a *Agent) SetApprovalHandler(handler ApprovalHandler) {
+	a.approval = handler
+}
+
+// Run executes the agent loop until the model finishes or max iterations is hit.
+func (a *Agent) Run(ctx context.Context, task string) (string, error) {
+	return a.RunWithEvents(ctx, task, nil)
+}
+
+// RunWithEvents executes the agent loop and emits live updates for the UI.
+func (a *Agent) RunWithEvents(ctx context.Context, task string, onEvent EventHandler) (string, error) {
+	return a.RunWithMessages(ctx, []llm.Message{{Role: "user", Content: task}}, onEvent)
+}
+
+// RunWithMessages executes the agent loop using an existing conversation history.
+func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEvent EventHandler) (string, error) {
+	emit := func(e Event) bool {
+		if onEvent == nil {
+			return true
+		}
+		return onEvent(e)
+	}
+
+	task := taskForClassification(history)
+	messages := make([]llm.Message, 0, len(history)+1)
+	profileName, _ := systemPromptForTask(task)
+	if !emit(Event{Type: "context", Name: profileName}) {
+		return "", ctx.Err()
+	}
+
+	// Build enriched prompt with trimmed design system
+	enrichedPrompt := BuildSystemPrompt(task)
+
+	messages = append(messages, llm.Message{Role: "system", Content: enrichedPrompt})
+	messages = append(messages, history...)
+
+	toolDefs := toLLMTools(a.tools.Definitions())
+	gitService := a.tools.Git()
+
+	var taskMsg string
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			if s, ok := messages[i].Content.(string); ok {
+				taskMsg = s
+				// Strip out the workspace context if present
+				if idx := strings.Index(taskMsg, "]\n\n"); idx >= 0 && strings.HasPrefix(taskMsg, "[Workspace context:") {
+					taskMsg = taskMsg[idx+3:]
+				}
+			} else if parts, ok := messages[i].Content.([]llm.ContentPart); ok {
+				for _, p := range parts {
+					if p.Type == "text" {
+						taskMsg += p.Text + " "
+					}
+				}
+				taskMsg = strings.TrimSpace(taskMsg)
+				if idx := strings.Index(taskMsg, "]\n\n"); idx >= 0 && strings.HasPrefix(taskMsg, "[Workspace context:") {
+					taskMsg = taskMsg[idx+3:]
+				}
+			}
+			break
+		}
+	}
+
+	anyMutations := false
+	guard := &loopGuard{}
+	scriptCleanup := newScriptCleanupTracker()
+
+	for step := 1; step <= a.max; step++ {
+		clearToolCache()
+		if !emit(Event{Type: "step", Step: step}) {
+			return "", ctx.Err()
+		}
+
+		if remaining := a.max - step + 1; remaining == 3 {
+			messages = append(messages, llm.Message{
+				Role:    "user",
+				Content: "[Step budget: about 3 steps left. Finish current work and reply with a summary — avoid new tool calls unless critical.]",
+			})
+		}
+
+		recoveredFromRetry := false
+		reply, err := a.llm.StreamChat(ctx, messages, toolDefs, func(delta llm.Message) {
+			if s := llm.MessageString(delta); s != "" {
+				emit(Event{Type: "token", Step: step, Content: s})
+			}
+		}, func(attempt, maxAttempts int, retryErr error) {
+			recoveredFromRetry = true
+			emit(Event{
+				Type:    "retry",
+				Step:    attempt,
+				Content: fmt.Sprintf("Connection issue — reconnecting to %s (attempt %d of %d)…", a.llm.Config().Provider, attempt, maxAttempts),
+				Name:    retryReason(retryErr),
+			})
+		})
+
+		if err != nil {
+			emit(Event{Type: "error", Error: err.Error()})
+			return "", fmt.Errorf("LLM call failed: %w", err)
+		} else if recoveredFromRetry {
+			emit(Event{Type: "retry_ok"})
+		}
+		recoveredFromRetry = false
+
+		if reply.Usage != nil {
+			emit(Event{
+				Type:             "usage",
+				Step:             step,
+				PromptTokens:     reply.Usage.PromptTokens,
+				CompletionTokens: reply.Usage.CompletionTokens,
+				TotalTokens:      reply.Usage.TotalTokens,
+				UsageEstimated:   reply.Usage.Estimated,
+			})
+		}
+
+		messages = append(messages, reply)
+
+		if len(reply.ToolCalls) == 0 {
+			if reply.FinishReason == "length" {
+				// The model was cut off while streaming regular text (no tool calls yet).
+				// We inject a continuation prompt and proceed to the next step.
+				continueMsg := "Your output was truncated because it reached the length limit. Please continue exactly where you left off."
+				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+				messages = append(messages, llm.Message{
+					Role:    "user",
+					Content: continueMsg,
+				})
+				continue
+			}
+
+			if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
+				emit(Event{Type: "token", Content: note})
+			}
+			if anyMutations {
+				a.autoCommitStep(ctx, gitService, emit, taskMsg)
+			}
+			answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "")
+			emit(Event{Type: "done", Answer: answer})
+			return answer, nil
+		}
+
+		if step >= a.max {
+			break
+		}
+
+		mutatedProjects := make(map[string]bool)
+
+		// Fast path: when the model batches multiple read-only calls (e.g. read
+		// several files, grep + list_dir), run them concurrently and feed the
+		// results back in order. This cuts per-step latency without changing
+		// behavior, since none of these tools mutate state or need approval.
+		if canParallelize(reply.ToolCalls) {
+			var pErr error
+			messages, pErr = a.runParallelTools(ctx, step, reply.ToolCalls, guard, emit, messages)
+			if pErr != nil {
+				return "", pErr
+			}
+			continue
+		}
+
+		for _, call := range reply.ToolCalls {
+			toolName := call.Function.Name
+			args := call.Function.Arguments
+
+			if !emit(Event{Type: "tool_call", Step: step, Name: toolName, Args: args}) {
+				return "", ctx.Err()
+			}
+
+			if args != "" && !json.Valid([]byte(args)) {
+				if handled, result, fileChange, execArgs := a.trySalvageFileWrite(toolName, args); handled {
+					if fileChange.Path != "" {
+						a.healer.Tracker().RecordMutation(fileChange.Path)
+						trackProject(mutatedProjects, fileChange.Path)
+						if toolName == "write_file" || toolName == "append_file" {
+							scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)
+						}
+					}
+					if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {
+						return "", ctx.Err()
+					}
+					messages = append(messages, llm.Message{
+						Role:       "tool",
+						ToolCallID: call.ID,
+						Name:       toolName,
+						Content:    formatToolResult(result),
+					})
+					continue
+				}
+
+				pathHint := extractPathFromArgs(args)
+				msg := "tool arguments were incomplete (model output was truncated)."
+				if pathHint != "" {
+					msg += fmt.Sprintf(" Path: %s. Write a short stub with write_file, then add the rest in multiple append_file calls.", pathHint)
+				} else {
+					msg += " Retry with smaller content per call using write_file then append_file."
+				}
+				result := tools.Result{Error: msg}
+				partialChange := FileChange{}
+				if isFileMutationTool(toolName) && pathHint != "" {
+					partialChange = FileChange{Path: pathHint, Change: "error"}
+				}
+				if !emit(toolResultEvent(step, toolName, args, result, partialChange)) {
+					return "", ctx.Err()
+				}
+				messages = append(messages, llm.Message{
+					Role:       "tool",
+					ToolCallID: call.ID,
+					Name:       toolName,
+					Content:    formatToolResult(result),
+				})
+				continue
+			}
+
+			execArgs := args
+			needsApproval := toolName == "run_command" || toolName == "ask_user" || (toolName == "manage_plan" && isManagePlanSetArgs(args))
+			planJustApproved := false
+			if needsApproval && a.approval != nil {
+				approved, modifiedArgs, approvalErr := a.approval(ctx, toolName, args)
+				if approvalErr != nil {
+					emit(Event{Type: "error", Error: approvalErr.Error()})
+					// Add a synthetic tool result so the model sees the rejection
+					// and can adjust, rather than losing all prior work.
+					messages = append(messages, llm.Message{
+						Role: "tool",
+						Content: fmt.Sprintf(
+							"Tool %q was rejected by the approval handler: %s. "+
+								"Do NOT retry the same call — switch approach or ask the user.",
+							toolName, approvalErr.Error()),
+						ToolCallID: call.ID,
+					})
+					continue
+				}
+				if !approved {
+					rejectMsg := "command cancelled by user"
+					if toolName == "ask_user" {
+						rejectMsg = "The user dismissed the follow-up questions. Continue with reasonable defaults, " +
+							"or ask again only if a decision is truly blocking."
+					} else if toolName == "manage_plan" {
+						revised := extractManagePlanContent(modifiedArgs)
+						if revised != "" {
+							rejectMsg = "The user revised your plan and did not approve execution yet. Their current plan draft is:\n\n" +
+								revised +
+								"\n\nUpdate the plan with manage_plan action=\"set\" to incorporate their intent, then wait for approval again. " +
+								"Do not start file mutations or other implementation work until a plan is approved."
+						} else {
+							rejectMsg = "The user rejected the plan. Propose a revised plan with manage_plan action=\"set\". " +
+								"Do not start file mutations until a plan is approved."
+						}
+					}
+					result := tools.Result{Error: rejectMsg}
+					if !emit(toolResultEvent(step, toolName, args, result, FileChange{})) {
+						return "", ctx.Err()
+					}
+					messages = append(messages, llm.Message{
+						Role:       "tool",
+						ToolCallID: call.ID,
+						Name:       toolName,
+						Content:    formatToolResult(result),
+					})
+					continue
+				}
+				if toolName == "manage_plan" {
+					planJustApproved = true
+				}
+				execArgs = modifiedArgs
+			}
+
+			if guard.shouldBlockBeforeRun(toolName, execArgs) {
+				result := tools.Result{Error: "blocked: identical call already failed repeatedly" + repeatedFailureGuidance(toolName)}
+				if !emit(toolResultEvent(step, toolName, execArgs, result, FileChange{})) {
+					return "", ctx.Err()
+				}
+				messages = append(messages, llm.Message{
+					Role:       "tool",
+					ToolCallID: call.ID,
+					Name:       toolName,
+					Content:    formatToolResult(result),
+				})
+				continue
+			}
+
+			var fileChange FileChange
+			if isFileMutationTool(toolName) {
+				fileChange = captureFileChange(a.tools, toolName, execArgs)
+				if fileChange.Path != "" {
+					a.healer.Tracker().RecordMutation(fileChange.Path)
+					trackProject(mutatedProjects, fileChange.Path)
+					switch toolName {
+					case "write_file", "append_file":
+						scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)
+					case "delete_file", "delete_dir":
+						scriptCleanup.recordDelete(fileChange.Path)
+					}
+				}
+			}
+
+			result, _ := runToolCached(a.tools, toolName, execArgs)
+			toolMessage := formatToolResult(result)
+			if planJustApproved && result.Error == "" {
+				toolMessage += "\n\n[SYSTEM — PLAN APPROVED] The user clicked Build and approved this plan. " +
+					"Start implementing the incomplete todos IMMEDIATELY with tools (edit_file / write_file / run_command as needed). " +
+					"Do NOT ask whether the plan looks good. Do NOT wait for a typed \"yes\". Do NOT only summarize — begin the first incomplete step now. " +
+					"As you finish each step, update checkboxes with manage_plan action=\"set\"."
+			}
+
+			// Auto-heal: when edit_file fails, automatically read the target file
+			// and inject its content so the model can construct a correct old_str
+			// without an extra round-trip. This breaks the #1 loop-causing failure.
+			if result.Error != "" && toolName == "edit_file" {
+				if path := extractPathFromArgs(execArgs); path != "" {
+					readResult, _ := runToolCached(a.tools, "read_file", `{"path":"`+path+`"}`)
+					if readResult.Error == "" {
+						toolMessage += "\n\n[Auto-read of \"" + path + "\" for edit retry:\n\n" +
+							readResult.Output + "\n\nEdit your old_str to match the EXACT content above (including whitespace and indentation).]"
+					}
+				}
+			}
+
+			if toolName == "run_command" && result.Error == "" {
+				command, cwd := extractRunCommandArgs(execArgs)
+				if note := scriptCleanup.cleanupAfterRun(a.tools, command, cwd, true); note != "" {
+					toolMessage += note
+				}
+			}
+
+			if _, note := guard.observe(toolName, execArgs, result); note != "" {
+				toolMessage += note
+			}
+			if result.Error != "" {
+				learnFromFailure(toolName, execArgs, result.Error)
+			}
+
+			if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {
+				return "", ctx.Err()
+			}
+
+			messages = append(messages, llm.Message{
+				Role:       "tool",
+				ToolCallID: call.ID,
+				Name:       toolName,
+				Content:    toolMessage,
+			})
+		}
+
+		// Self-healing: run lint on mutated files and inject feedback
+		messages = a.injectLintFeedback(step, emit, messages)
+
+		// Error pattern guidance: accumulate and inject corrective feedback
+		if guidance := errorGuidance(); guidance != "" {
+			emit(Event{Type: "error_pattern", Content: guidance, Step: step})
+			messages = append(messages, llm.Message{
+				Role:    "user",
+				Content: guidance,
+			})
+		}
+
+		// Progress tracking: warn when approaching step budget
+		if progMsg := trackStep(step); progMsg != "" {
+			emit(Event{Type: "progress", Content: progMsg, Step: step})
+			messages = append(messages, llm.Message{
+				Role:    "user",
+				Content: progMsg,
+			})
+		}
+
+		// Git auto-commit for mutated projects
+		if len(mutatedProjects) > 0 {
+			anyMutations = true
+			a.commitMutatedProjects(ctx, gitService, mutatedProjects, emit, taskMsg)
+		}
+	}
+
+	if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
+		emit(Event{Type: "token", Content: note})
+	}
+	return a.finishWithWrapUp(ctx, messages, emit, taskMsg)
+}
+
+func trackProject(projects map[string]bool, path string) {
+	if idx := strings.Index(path, "/"); idx > 0 {
+		proj := path[:idx]
+		if proj != "" && !strings.HasPrefix(proj, ".") {
+			projects[proj] = true
+		}
+	}
+}
+
+func (a *Agent) finishWithWrapUp(ctx context.Context, messages []llm.Message, emit func(Event) bool, taskMsg string) (string, error) {
+	wrapStep := a.max + 1
+	wrapMessages := append([]llm.Message{}, messages...)
+
+	// Build verification prompt if file work was done
+	verifyPrompt := buildVerificationInjection(taskMsg, messages)
+	wrapContent := fmt.Sprintf(
+		"You hit the step limit (%d). Do NOT call any tools. Reply with a concise summary: what you completed, which project/files changed, and what the user should do next. If work is incomplete, say what remains and suggest they send another message to continue.",
+		a.max,
+	)
+	if verifyPrompt != "" {
+		wrapContent += "\n" + verifyPrompt
+	}
+
+	wrapMessages = append(wrapMessages, llm.Message{
+		Role:    "user",
+		Content: wrapContent,
+	})
+
+	reply, err := a.llm.StreamChat(ctx, wrapMessages, nil, func(delta llm.Message) {
+		if s := llm.MessageString(delta); s != "" {
+			emit(Event{Type: "token", Step: wrapStep, Content: s})
+		}
+	}, nil)
+	if err == nil {
+		answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "")
+		if answer != "" && len(reply.ToolCalls) == 0 {
+			emit(Event{Type: "done", Answer: answer, Partial: true, Step: a.max})
+			return answer, nil
+		}
+	}
+
+	if last := lastAssistantContent(messages); last != "" {
+		answer := formatFinalAnswer(fmt.Sprintf(
+			"I reached the step limit (%d) before finishing. Here's the latest progress:\n\n%s\n\nSend another message in this chat to continue where I left off.",
+			a.max,
+			last,
+		), taskMsg, "")
+		emit(Event{Type: "done", Answer: answer, Partial: true, Step: a.max})
+		return answer, nil
+	}
+
+	// Absolute fallback: wrap-up failed and no assistant content to replay.
+	// Don't abort — the generated files are already on disk. Return a graceful
+	// partial answer so the user can continue.
+	fallback := fmt.Sprintf(
+		"Reached step limit (%d). The project files on disk should reflect all progress so far. Send another message in this chat (e.g. \"continue\") to pick up where I left off.",
+		a.max,
+	)
+	emit(Event{Type: "done", Answer: fallback, Partial: true, Step: a.max})
+	return fallback, nil
+}
+
+func lastAssistantContent(messages []llm.Message) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "assistant" && strings.TrimSpace(llm.MessageString(messages[i])) != "" {
+			return llm.MessageString(messages[i])
+		}
+	}
+	return ""
+}
+
+func toLLMTools(defs []map[string]any) []llm.ToolDefinition {
+	out := make([]llm.ToolDefinition, len(defs))
+	for i, d := range defs {
+		fn, _ := d["function"].(map[string]any)
+		out[i] = llm.ToolDefinition{
+			Type: "function",
+			Function: llm.FunctionDefinition{
+				Name:        fmt.Sprint(fn["name"]),
+				Description: fmt.Sprint(fn["description"]),
+				Parameters:  fn["parameters"].(map[string]any),
+			},
+		}
+	}
+	return out
+}
+
+func isFileMutationTool(name string) bool {
+	switch name {
+	case "write_file", "append_file", "edit_file", "delete_file", "delete_dir":
+		return true
+	default:
+		return false
+	}
+}
+
+func toolResultEvent(step int, toolName, args string, result tools.Result, change FileChange) Event {
+	event := Event{
+		Type:   "tool_result",
+		Step:   step,
+		Name:   toolName,
+		Output: result.Output,
+		Error:  result.Error,
+		Args:   args,
+	}
+	if change.Path != "" {
+		event.Path = change.Path
+		event.Change = change.Change
+		event.OldContent = change.OldContent
+		event.NewContent = change.NewContent
+		event.LinesAdded = change.LinesAdded
+		event.LinesRemoved = change.LinesRemoved
+	}
+	return event
+}
+
+var pathFromArgsRE = regexp.MustCompile(`"path"\s*:\s*"((?:\\.|[^"\\])*)"`)
+
+func extractPathFromArgs(args string) string {
+	var partial struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal([]byte(args), &partial) == nil && partial.Path != "" {
+		return partial.Path
+	}
+	if m := pathFromArgsRE.FindStringSubmatch(args); len(m) > 1 {
+		return strings.ReplaceAll(m[1], `\"`, `"`)
+	}
+	return ""
+}
+
+func isManagePlanSetArgs(args string) bool {
+	var partial struct {
+		Action string `json:"action"`
+	}
+	if json.Unmarshal([]byte(args), &partial) != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(partial.Action), "set")
+}
+
+func extractManagePlanContent(args string) string {
+	var partial struct {
+		Content string `json:"content"`
+	}
+	if json.Unmarshal([]byte(args), &partial) == nil {
+		return strings.TrimSpace(partial.Content)
+	}
+	return ""
+}
+
+func formatToolResult(r tools.Result) string {
+	if r.Error != "" {
+		if r.Output != "" {
+			return fmt.Sprintf("Error: %s\nOutput: %s", r.Error, r.Output)
+		}
+		return "Error: " + r.Error
+	}
+	if r.Output == "" {
+		return "(no output)"
+	}
+	return r.Output
+}
+
+// LoadEnvFile reads a .env file into the environment using godotenv.
+func LoadEnvFile(path string) error {
+	return godotenv.Load(path)
+}
+
+// MustLoadEnv tries .env then continues if missing.
+func MustLoadEnv() {
+	if err := LoadEnvFile(".env"); err != nil && !os.IsNotExist(err) {
+		slog.Warn("could not load .env", "error", err)
+	}
+}
+
+func retryReason(err error) string {
+	if err == nil {
+		return "network"
+	}
+	lower := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(lower, "timeout"):
+		return "timeout"
+	case strings.Contains(lower, "connection reset"), strings.Contains(lower, "broken pipe"):
+		return "connection lost"
+	case strings.Contains(lower, "no such host"), strings.Contains(lower, "network is unreachable"):
+		return "offline"
+	default:
+		return "network"
+	}
+}

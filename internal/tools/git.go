@@ -1,0 +1,462 @@
+package tools
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// GitService manages auto-commit for workspace projects.
+type GitService struct {
+	mu      sync.Mutex
+	inited  map[string]bool
+	rootDir string
+}
+
+// NewGitService creates a git service for a workspace.
+func NewGitService(rootDir string) *GitService {
+	return &GitService{
+		inited:  make(map[string]bool),
+		rootDir: rootDir,
+	}
+}
+
+func ensureGitignore(projectPath string) {
+	gitignorePath := filepath.Join(projectPath, ".gitignore")
+	data, err := os.ReadFile(gitignorePath)
+	if err != nil {
+		_ = os.WriteFile(gitignorePath, []byte(".agent\n.spinui\nnode_modules\n.DS_Store\n"), 0644)
+		return
+	}
+	content := string(data)
+	changed := false
+	if !strings.Contains(content, ".agent") {
+		if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+		content += ".agent\n"
+		changed = true
+	}
+	if !strings.Contains(content, ".spinui") {
+		if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+		content += ".spinui\n"
+		changed = true
+	}
+	if changed {
+		_ = os.WriteFile(gitignorePath, []byte(content), 0644)
+	}
+}
+
+// EnsureInit initializes a git repo inside the project if not already done.
+func (g *GitService) EnsureInit(projectPath string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	ensureGitignore(projectPath)
+
+	if g.inited[projectPath] {
+		return nil
+	}
+
+	gitDir := filepath.Join(projectPath, ".git")
+	if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+		g.inited[projectPath] = true
+		return nil
+	}
+
+	cmd := exec.Command("git", "init")
+	cmd.Dir = projectPath
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git init failed: %v — %s", err, string(out))
+	}
+
+	cmd = exec.Command("git", "add", "-A")
+	cmd.Dir = projectPath
+	cmd.CombinedOutput()
+
+	g.inited[projectPath] = true
+	return nil
+}
+
+// PrepareCommit stages all changes and returns a text summary for commit messages.
+func (g *GitService) PrepareCommit(projectPath string) (summary string, hasChanges bool, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", false, nil
+	}
+
+	if err := g.ensureRepoLocked(projectPath); err != nil {
+		return "", false, err
+	}
+
+	cmd := exec.Command("git", "add", "-A")
+	cmd.Dir = projectPath
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", false, fmt.Errorf("git add failed: %v — %s", err, string(out))
+	}
+
+	cmd = exec.Command("git", "diff", "--cached", "--quiet")
+	cmd.Dir = projectPath
+	if err := cmd.Run(); err == nil {
+		return "", false, nil
+	}
+
+	summary = g.stagedSummaryLocked(projectPath)
+	return summary, true, nil
+}
+
+// CommitStaged creates a commit from already-staged changes.
+func (g *GitService) CommitStaged(projectPath, message string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.commitStagedLocked(projectPath, message)
+}
+
+// Commit stages all changes and commits with the given message.
+func (g *GitService) Commit(projectPath, message string) (string, error) {
+	summary, hasChanges, err := g.PrepareCommit(projectPath)
+	if err != nil || !hasChanges {
+		return "", err
+	}
+	_ = summary
+	return g.CommitStaged(projectPath, message)
+}
+
+func (g *GitService) ensureRepoLocked(projectPath string) error {
+	ensureGitignore(projectPath)
+
+	gitDir := filepath.Join(projectPath, ".git")
+	if _, err := os.Stat(gitDir); os.IsNotExist(err) {
+		cmd := exec.Command("git", "init")
+		cmd.Dir = projectPath
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git init failed: %v — %s", err, string(out))
+		}
+		addCmd := exec.Command("git", "add", "-A")
+		addCmd.Dir = projectPath
+		addCmd.CombinedOutput()
+		g.inited[projectPath] = true
+	}
+	return nil
+}
+
+func (g *GitService) stagedSummaryLocked(projectPath string) string {
+	var b strings.Builder
+
+	statCmd := exec.Command("git", "diff", "--cached", "--name-status")
+	statCmd.Dir = projectPath
+	if out, err := statCmd.Output(); err == nil {
+		if s := strings.TrimSpace(string(out)); s != "" {
+			b.WriteString("Files:\n")
+			b.WriteString(s)
+		}
+	}
+
+	statCmd = exec.Command("git", "diff", "--cached", "--stat")
+	statCmd.Dir = projectPath
+	if out, err := statCmd.Output(); err == nil {
+		if s := strings.TrimSpace(string(out)); s != "" {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString("Stats:\n")
+			b.WriteString(s)
+		}
+	}
+
+	patchCmd := exec.Command("git", "diff", "--cached", "-U1")
+	patchCmd.Dir = projectPath
+	if out, err := patchCmd.Output(); err == nil {
+		if s := strings.TrimSpace(string(out)); s != "" {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString("Patch:\n")
+			const maxPatch = 8000
+			if len(s) > maxPatch {
+				s = s[:maxPatch] + "\n... (diff truncated)"
+			}
+			b.WriteString(s)
+		}
+	}
+
+	return b.String()
+}
+
+func (g *GitService) commitStagedLocked(projectPath, message string) (string, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", nil
+	}
+
+	if message == "" {
+		message = fmt.Sprintf("#HS: changes at %s", time.Now().Format(time.RFC3339))
+	}
+
+	cmd := exec.Command("git", "diff", "--cached", "--quiet")
+	cmd.Dir = projectPath
+	if err := cmd.Run(); err == nil {
+		return "", nil
+	}
+
+	cmd = exec.Command("git", "commit", "-m", message)
+	cmd.Dir = projectPath
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if strings.Contains(string(out), "nothing to commit") ||
+			strings.Contains(string(out), "working tree clean") {
+			return "", nil
+		}
+		return "", fmt.Errorf("git commit failed: %v — %s", err, string(out))
+	}
+
+	cmd = exec.Command("git", "rev-parse", "--short", "HEAD")
+	cmd.Dir = projectPath
+	hashOut, err := cmd.Output()
+	if err != nil {
+		return "committed", nil
+	}
+
+	return strings.TrimSpace(string(hashOut)), nil
+}
+
+// Log returns recent commit history for a project.
+func (g *GitService) Log(projectPath string, maxCommits int) ([]GitCommit, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return nil, nil
+	}
+
+	if maxCommits <= 0 {
+		maxCommits = 20
+	}
+
+	// Just let git log run. If it fails, it might not be a git repo, or has no commits yet.
+	cmd := exec.Command("git", "log", fmt.Sprintf("--max-count=%d", maxCommits),
+		"--format=%H|%h|%s|%ai", "--no-merges")
+	cmd.Dir = projectPath
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, nil // Not a git repo or no commits
+	}
+
+	var commits []GitCommit
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 4)
+		if len(parts) == 4 {
+			commits = append(commits, GitCommit{
+				FullHash:  parts[0],
+				ShortHash: parts[1],
+				Message:   parts[2],
+				Date:      parts[3],
+			})
+		}
+	}
+	return commits, nil
+}
+
+// RestoreFile restores a file to its state at a given commit.
+func (g *GitService) RestoreFile(projectPath, commitHash, filePath string) (string, error) {
+	cmd := exec.Command("git", "show", fmt.Sprintf("%s:%s", commitHash, filePath))
+	cmd.Dir = projectPath
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("cannot restore %s from %s: %v", filePath, commitHash, err)
+	}
+	return string(out), nil
+}
+
+// StatusMap returns a mapping of relative file paths to their git status (M, U, D, A)
+func (g *GitService) StatusMap(projectPath string) (map[string]string, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return nil, fmt.Errorf("git is not installed")
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	// If it's not a repo, return empty cleanly
+	cmd := exec.Command("git", "status", "--porcelain")
+	cmd.Dir = projectPath
+	out, err := cmd.Output()
+	if err != nil {
+		// likely not a git repo
+		return map[string]string{}, nil
+	}
+
+	status := make(map[string]string)
+	lines := strings.Split(string(out), "\n")
+	for _, line := range lines {
+		if len(line) < 4 {
+			continue
+		}
+		stateCode := line[0:2]
+		filePath := strings.TrimSpace(line[3:])
+
+		// Git status codes:
+		// ?? = Untracked -> U
+		//  M, M , MM = Modified -> M
+		//  A, A  = Added -> A (we'll map to U for the UI since it's functionally 'new')
+		//  D, D  = Deleted -> D
+		
+		mappedState := "M" // default to Modified if unknown but listed
+		if strings.Contains(stateCode, "?") {
+			mappedState = "U"
+		} else if strings.Contains(stateCode, "D") {
+			mappedState = "D"
+		} else if strings.Contains(stateCode, "A") {
+			mappedState = "U"
+		} else if strings.Contains(stateCode, "M") {
+			mappedState = "M"
+		}
+
+		status[filePath] = mappedState
+	}
+	return status, nil
+}
+
+// Checkpoint creates a tagged checkpoint the user can revert to.
+func (g *GitService) Checkpoint(projectPath, label string) error {
+	cmd := exec.Command("git", "tag", "-f", sanitizeGitTag(label))
+	cmd.Dir = projectPath
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("checkpoint failed: %v — %s", err, string(out))
+	}
+	return nil
+}
+
+// Rollback moves HEAD to ref and resets the working tree to match that commit.
+func (g *GitService) Rollback(projectPath, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", fmt.Errorf("commit ref is required")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", fmt.Errorf("git is not installed")
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if err := g.ensureRepoLocked(projectPath); err != nil {
+		return "", err
+	}
+
+	verify := exec.Command("git", "rev-parse", "--verify", ref)
+	verify.Dir = projectPath
+	fullRef, err := verify.Output()
+	if err != nil {
+		return "", fmt.Errorf("unknown commit %q", ref)
+	}
+	target := strings.TrimSpace(string(fullRef))
+
+	reset := exec.Command("git", "reset", "--hard", target)
+	reset.Dir = projectPath
+	if out, err := reset.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("rollback failed: %v — %s", err, string(out))
+	}
+
+	clean := exec.Command("git", "clean", "-fd")
+	clean.Dir = projectPath
+	if out, err := clean.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("cleanup failed: %v — %s", err, string(out))
+	}
+
+	head := exec.Command("git", "rev-parse", "HEAD")
+	head.Dir = projectPath
+	headOut, err := head.Output()
+	if err != nil {
+		return target, nil
+	}
+	return strings.TrimSpace(string(headOut)), nil
+}
+
+// DiffSinceCommit shows what changed since a given commit.
+func (g *GitService) DiffSinceCommit(projectPath, ref string) (string, error) {
+	cmd := exec.Command("git", "diff", ref, "--stat")
+	cmd.Dir = projectPath
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// GitCommit represents one commit in the history.
+type GitCommit struct {
+	FullHash  string `json:"fullHash"`
+	ShortHash string `json:"shortHash"`
+	Message   string `json:"message"`
+	Date      string `json:"date"`
+}
+
+func sanitizeGitTag(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteRune('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-.")
+	if out == "" {
+		return "checkpoint"
+	}
+	return out
+}
+
+// GitTool returns the git_history tool for the agent.
+func (g *GitService) GitTool(workspace *Workspace) Tool {
+	return Tool{
+		Name:        "git_history",
+		Description: "View recent git commit history for a project. Shows what changed and when, including commit hashes for potential rollbacks.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"project": map[string]any{
+					"type":        "string",
+					"description": "Project folder name, e.g. my-app",
+				},
+			},
+			"required": []string{"project"},
+		},
+		Execute: func(args map[string]any) Result {
+			project, _ := args["project"].(string)
+			if project == "" {
+				return Result{Error: "project is required"}
+			}
+
+			abs, err := workspace.Resolve(project)
+			if err != nil {
+				return Result{Error: err.Error()}
+			}
+
+			commits, err := g.Log(abs, 30)
+			if err != nil {
+				return Result{Error: err.Error()}
+			}
+			if len(commits) == 0 {
+				return Result{Output: "No git history for " + project + ". Commits are created automatically as the agent makes changes."}
+			}
+
+			var out strings.Builder
+			out.WriteString(fmt.Sprintf("Git history for %s:\n\n", project))
+			for i, c := range commits {
+				out.WriteString(fmt.Sprintf("%d. %s — %s (%s)\n", i+1, c.ShortHash, c.Message, c.Date))
+			}
+			return Result{Output: out.String()}
+		},
+	}
+}

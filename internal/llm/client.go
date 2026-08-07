@@ -1,0 +1,834 @@
+// Package llm talks to the supported model-provider APIs.
+package llm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"spinui/internal/util"
+)
+
+// Message is one turn in a conversation.
+// Content is always serialized (even when empty) because several providers reject
+// assistant/tool messages that omit the content field.
+// For user messages, Content can be a string OR a JSON array of content parts
+// (text + images) to support vision models.
+type Message struct {
+	Role         string     `json:"role"`
+	Content      any        `json:"content"` // string or []ContentPart for vision
+	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID   string     `json:"tool_call_id,omitempty"`
+	Name         string     `json:"name,omitempty"`
+	FinishReason string     `json:"-"` // Not serialized to API, used internally
+	Usage        *Usage     `json:"-"` // Token usage for the request that produced this message
+}
+
+// Usage is the token accounting reported by OpenAI-compatible APIs.
+type Usage struct {
+	PromptTokens     int  `json:"prompt_tokens"`
+	CompletionTokens int  `json:"completion_tokens"`
+	TotalTokens      int  `json:"total_tokens"`
+	Estimated        bool `json:"-"` // true when derived from character counts, not the API
+}
+
+// EstimateUsage approximates token counts (~4 chars/token) for providers that
+// don't report usage. Good enough for efficiency scoring and cost awareness.
+func EstimateUsage(messages []Message, reply Message) *Usage {
+	promptChars := 0
+	for _, m := range messages {
+		promptChars += len(MessageString(m))
+		for _, tc := range m.ToolCalls {
+			promptChars += len(tc.Function.Name) + len(tc.Function.Arguments)
+		}
+	}
+	completionChars := len(MessageString(reply))
+	for _, tc := range reply.ToolCalls {
+		completionChars += len(tc.Function.Name) + len(tc.Function.Arguments)
+	}
+	u := &Usage{
+		PromptTokens:     promptChars / 4,
+		CompletionTokens: completionChars / 4,
+		Estimated:        true,
+	}
+	u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	return u
+}
+
+// ContentPart is a multimodal content block (text or image).
+type ContentPart struct {
+	Type     string    `json:"type"`                // "text" or "image_url"
+	Text     string    `json:"text,omitempty"`      // for "text" type
+	ImageURL *ImageURL `json:"image_url,omitempty"` // for "image_url" type
+}
+
+// ImageURL holds a vision model image reference.
+type ImageURL struct {
+	URL    string `json:"url"`              // base64 data URL or https URL
+	Detail string `json:"detail,omitempty"` // "low", "high", or "auto"
+}
+
+// ToolCall is when the model asks to run a tool.
+type ToolCall struct {
+	Index        int            `json:"index,omitempty"`
+	ID           string         `json:"id,omitempty"`
+	Type         string         `json:"type,omitempty"`
+	Function     FunctionCall   `json:"function"`
+	ExtraContent *ToolCallExtra `json:"extra_content,omitempty"`
+}
+
+// ToolCallExtra holds provider-specific tool call metadata.
+type ToolCallExtra struct {
+	Google *GoogleToolCallExtra `json:"google,omitempty"`
+}
+
+// GoogleToolCallExtra preserves Gemini thought signatures across tool turns.
+type GoogleToolCallExtra struct {
+	ThoughtSignature string `json:"thought_signature,omitempty"`
+}
+
+// FunctionCall holds the tool name and JSON arguments.
+type FunctionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// ToolDefinition describes a tool the model can call.
+type ToolDefinition struct {
+	Type     string             `json:"type"`
+	Function FunctionDefinition `json:"function"`
+}
+
+// FunctionDefinition is the schema for one tool.
+type FunctionDefinition struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+}
+
+// Provider describes a model provider users can choose in the UI.
+type Provider struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	BaseURL      string   `json:"baseUrl"`
+	DefaultModel string   `json:"defaultModel"`
+	Models       []string `json:"models"`
+	EnvKey       string   `json:"envKey"`
+	NeedsKey     bool     `json:"needsKey"`
+	Description  string   `json:"description"`
+	Configured   bool     `json:"configured,omitempty"`
+}
+
+// Config holds runtime LLM connection settings.
+type Config struct {
+	Provider    string `json:"provider"`
+	APIKey      string `json:"apiKey,omitempty"`
+	BaseURL     string `json:"baseUrl"`
+	Model       string `json:"model"`
+	AutoApprove bool   `json:"autoApprove,omitempty"`
+}
+
+// Providers returns the providers available in Studio.
+func Providers() []Provider {
+	return []Provider{
+		{
+			ID:           "deepseek",
+			Name:         "DeepSeek",
+			BaseURL:      "https://api.deepseek.com",
+			DefaultModel: "deepseek-chat",
+			Models:       []string{"deepseek-chat", "deepseek-reasoner", "deepseek-v4-pro", "deepseek-v4-flash"},
+			EnvKey:       "DEEPSEEK_API_KEY",
+			NeedsKey:     true,
+			Description:  "Default low-cost coding model. Bring a DeepSeek key or set DEEPSEEK_API_KEY.",
+		},
+		{
+			ID:           "gemini",
+			Name:         "Google Gemini",
+			BaseURL:      "https://generativelanguage.googleapis.com/v1beta/openai",
+			DefaultModel: "gemini-2.5-flash",
+			Models:       []string{"gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"},
+			EnvKey:       "GEMINI_API_KEY",
+			NeedsKey:     true,
+			Description:  "Google Gemini via OpenAI-compatible API. Set GEMINI_API_KEY.",
+		},
+		{
+			ID:           "openai",
+			Name:         "OpenAI",
+			BaseURL:      "https://api.openai.com/v1",
+			DefaultModel: "gpt-5.6-terra",
+			Models:       []string{"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"},
+			EnvKey:       "OPENAI_API_KEY",
+			NeedsKey:     true,
+			Description:  "OpenAI Chat Completions with tool calling. Set OPENAI_API_KEY.",
+		},
+		{
+			ID:           "anthropic",
+			Name:         "Anthropic Claude",
+			BaseURL:      "https://api.anthropic.com/v1",
+			DefaultModel: "claude-sonnet-5",
+			Models:       []string{"claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-haiku-4-5"},
+			EnvKey:       "ANTHROPIC_API_KEY",
+			NeedsKey:     true,
+			Description:  "Claude via Anthropic's native Messages API. Set ANTHROPIC_API_KEY.",
+		},
+		{
+			ID:           "groq",
+			Name:         "Groq",
+			BaseURL:      "https://api.groq.com/openai/v1",
+			DefaultModel: "llama-3.3-70b-versatile",
+			Models:       []string{"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b"},
+			EnvKey:       "GROQ_API_KEY",
+			NeedsKey:     true,
+			Description:  "Bring your own Groq key for fast open models.",
+		},
+		{
+			ID:           "openrouter",
+			Name:         "OpenRouter",
+			BaseURL:      "https://openrouter.ai/api/v1",
+			DefaultModel: "deepseek/deepseek-chat",
+			Models: []string{
+				"deepseek/deepseek-chat",
+				"anthropic/claude-sonnet-4",
+				"google/gemini-2.5-flash",
+				"openai/gpt-4o-mini",
+			},
+			EnvKey:      "OPENROUTER_API_KEY",
+			NeedsKey:    true,
+			Description: "Bring your own OpenRouter key to access many models.",
+		},
+	}
+}
+
+// DefaultConfig returns the DeepSeek-first configuration.
+func DefaultConfig() Config {
+	p := providerByID("deepseek")
+	return Config{
+		Provider:    p.ID,
+		APIKey:      os.Getenv(p.EnvKey),
+		BaseURL:     util.FirstNonEmpty(os.Getenv("DEEPSEEK_BASE_URL"), p.BaseURL),
+		Model:       normalizeModel(util.FirstNonEmpty(os.Getenv("DEEPSEEK_MODEL"), p.DefaultModel)),
+		AutoApprove: true,
+	}
+}
+
+// ResolveConfig fills defaults and environment keys for a user-selected provider.
+func ResolveConfig(in Config) (Config, error) {
+	providerID := util.FirstNonEmpty(in.Provider, "deepseek")
+	p := providerByID(providerID)
+	if p.ID != providerID {
+		return Config{}, fmt.Errorf("unsupported model provider %q", providerID)
+	}
+
+	cfg := Config{
+		Provider:    p.ID,
+		APIKey:      strings.TrimSpace(in.APIKey),
+		BaseURL:     util.FirstNonEmpty(in.BaseURL, p.BaseURL),
+		Model:       normalizeModel(util.FirstNonEmpty(in.Model, p.DefaultModel)),
+		AutoApprove: in.AutoApprove,
+	}
+	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+
+	if cfg.APIKey == "" && p.EnvKey != "" {
+		cfg.APIKey = os.Getenv(p.EnvKey)
+	}
+	if cfg.APIKey == "" && p.NeedsKey {
+		return Config{}, fmt.Errorf("%s requires an API key. Add it in Settings or set %s", p.Name, p.EnvKey)
+	}
+	if cfg.APIKey == "" {
+		cfg.APIKey = "local"
+	}
+
+	return cfg, nil
+}
+
+func providerByID(id string) Provider {
+	for _, p := range Providers() {
+		if p.ID == id {
+			return p
+		}
+	}
+	return Providers()[0]
+}
+
+// Client calls the selected provider and normalizes its response for the agent.
+type Client struct {
+	cfg  Config
+	http *http.Client
+}
+
+// NewClient reads provider config from environment variables.
+func NewClient() (*Client, error) {
+	cfg, err := ResolveConfig(DefaultConfig())
+	if err != nil {
+		return nil, err
+	}
+	return NewClientFromConfig(cfg), nil
+}
+
+// NewClientFromConfig builds a client from explicit settings.
+func NewClientFromConfig(cfg Config) *Client {
+	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	transport := &http.Transport{
+		ForceAttemptHTTP2:     false,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: responseHeaderTimeout(),
+	}
+	return &Client{
+		cfg: cfg,
+		http: &http.Client{
+			Timeout:   clientTimeout(),
+			Transport: transport,
+		},
+	}
+}
+
+// Config returns the resolved client configuration without exposing the API key.
+func (c *Client) Config() Config {
+	cfg := c.cfg
+	cfg.APIKey = ""
+	return cfg
+}
+
+// Model returns the configured model name.
+func (c *Client) Model() string {
+	return c.cfg.Model
+}
+
+type chatRequest struct {
+	Model               string           `json:"model"`
+	Messages            []Message        `json:"messages"`
+	Tools               []ToolDefinition `json:"tools,omitempty"`
+	Stream              bool             `json:"stream,omitempty"`
+	MaxTokens           int              `json:"max_tokens,omitempty"`
+	MaxCompletionTokens int              `json:"max_completion_tokens,omitempty"`
+	ReasoningEffort     string           `json:"reasoning_effort,omitempty"`
+}
+
+type chatResponse struct {
+	Choices []struct {
+		Message      Message `json:"message"`
+		Delta        Message `json:"delta"`
+		FinishReason string  `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *Usage `json:"usage,omitempty"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+func (c *Client) maxOutputTokens() int {
+	if v := os.Getenv("MAX_OUTPUT_TOKENS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 8192
+}
+
+func (c *Client) buildChatRequest(messages []Message, tools []ToolDefinition, stream bool) ([]byte, error) {
+	return c.buildChatRequestWithMax(messages, tools, stream, c.maxOutputTokens())
+}
+
+func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinition, stream bool, maxTokens int) ([]byte, error) {
+	req := chatRequest{
+		Model:    c.cfg.Model,
+		Messages: c.normalizeMessagesForAPI(TrimMessages(messages)),
+		Tools:    tools,
+		Stream:   stream,
+	}
+	if c.cfg.Provider == "openai" && strings.HasPrefix(strings.ToLower(c.cfg.Model), "gpt-5.6") {
+		req.MaxCompletionTokens = maxTokens
+		// GPT-5.6 Chat Completions function tools require effective reasoning none.
+		// This also preserves the non-reasoning behavior of Studio's previous GPT-4.1 default.
+		req.ReasoningEffort = "none"
+	} else {
+		req.MaxTokens = maxTokens
+	}
+	return json.Marshal(req)
+}
+
+// normalizeMessagesForAPI ensures every message has a content field providers accept.
+// Assistant messages with tool calls get Content: "" to satisfy providers that require
+// the field to exist (e.g. DeepSeek, Gemini). Tool messages with empty content get
+// "(no output)" for the same reason. Non-vision models receive flattened text content.
+func (c *Client) normalizeMessagesForAPI(messages []Message) []Message {
+	out := make([]Message, len(messages))
+	for i, m := range messages {
+		out[i] = m
+		if !SupportsVision(c.cfg) {
+			out[i].Content = flattenVisionContent(out[i].Content)
+		}
+		// Tool messages must always have string content
+		if out[i].Role == "tool" {
+			switch c := m.Content.(type) {
+			case string:
+				if c == "" {
+					out[i].Content = "(no output)"
+				}
+			case nil:
+				out[i].Content = "(no output)"
+			}
+		}
+		// Assistant messages with tool calls must have the content field present.
+		// Many providers (DeepSeek, Gemini) reject requests where an assistant
+		// message with tool_calls omits content entirely.
+		if out[i].Role == "assistant" && len(out[i].ToolCalls) > 0 {
+			if out[i].Content == nil {
+				out[i].Content = ""
+			}
+			// Also ensure string content (not []ContentPart) for assistant tool-call messages
+			if _, ok := out[i].Content.(string); !ok {
+				out[i].Content = ""
+			}
+		}
+	}
+	return out
+}
+
+// Chat sends messages and returns the full response (non-streaming).
+func (c *Client) Chat(ctx context.Context, messages []Message, tools []ToolDefinition) (Message, error) {
+	return c.ChatWithRetry(ctx, messages, tools, nil)
+}
+
+// ChatWithRetry is Chat with automatic retries and optional retry notifications.
+func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []ToolDefinition, onRetry RetryCallback) (Message, error) {
+	maxAttempts := maxRetryAttempts()
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			if onRetry != nil {
+				onRetry(attempt, maxAttempts, lastErr)
+			}
+			select {
+			case <-ctx.Done():
+				return Message{}, ctx.Err()
+			case <-time.After(retryDelay(attempt)):
+			}
+		}
+
+		msg, err := c.chatOnce(ctx, messages, tools)
+		if err == nil {
+			return msg, nil
+		}
+		lastErr = err
+		if !isRetryableError(err) {
+			return msg, c.wrapError(err)
+		}
+	}
+	return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
+}
+
+func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolDefinition) (Message, error) {
+	if c.cfg.Provider == "anthropic" {
+		return c.anthropicChatOnce(ctx, messages, tools)
+	}
+	body, err := c.buildChatRequest(messages, tools, false)
+	if err != nil {
+		return Message{}, err
+	}
+
+	req, err := c.newRequest(ctx, body)
+	if err != nil {
+		return Message{}, err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Message{}, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return Message{}, err
+	}
+	if resp.StatusCode >= 400 {
+		return Message{}, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw))
+	}
+
+	var parsed chatResponse
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return Message{}, err
+	}
+	if parsed.Error != nil {
+		return Message{}, fmt.Errorf("%s API error: %s", c.cfg.Provider, parsed.Error.Message)
+	}
+	if len(parsed.Choices) == 0 {
+		return Message{}, fmt.Errorf("%s returned no choices", c.cfg.Provider)
+	}
+
+	msg := parsed.Choices[0].Message
+	if parsed.Usage != nil && parsed.Usage.TotalTokens > 0 {
+		msg.Usage = parsed.Usage
+	} else {
+		msg.Usage = EstimateUsage(messages, msg)
+	}
+	return msg, nil
+}
+
+// QuickComplete sends a short system+user prompt and returns plain text (no tools).
+func (c *Client) QuickComplete(ctx context.Context, system, user string, maxTokens int) (string, error) {
+	if maxTokens <= 0 {
+		maxTokens = 64
+	}
+	maxAttempts := maxRetryAttempts()
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(retryDelay(attempt)):
+			}
+		}
+
+		text, err := c.quickCompleteOnce(ctx, system, user, maxTokens)
+		if err == nil {
+			return text, nil
+		}
+		lastErr = err
+		if !isRetryableError(err) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts)
+}
+
+func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, maxTokens int) (string, error) {
+	if c.cfg.Provider == "anthropic" {
+		return c.anthropicQuickCompleteOnce(ctx, system, user, maxTokens)
+	}
+	msgs := []Message{
+		{Role: "system", Content: system},
+		{Role: "user", Content: user},
+	}
+	body, err := c.buildChatRequestWithMax(msgs, nil, false, maxTokens)
+	if err != nil {
+		return "", err
+	}
+
+	req, err := c.newRequest(ctx, body)
+	if err != nil {
+		return "", err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw))
+	}
+
+	var parsed chatResponse
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", err
+	}
+	if parsed.Error != nil {
+		return "", fmt.Errorf("%s API error: %s", c.cfg.Provider, parsed.Error.Message)
+	}
+	if len(parsed.Choices) == 0 {
+		return "", fmt.Errorf("%s returned no choices", c.cfg.Provider)
+	}
+
+	return strings.TrimSpace(MessageString(parsed.Choices[0].Message)), nil
+}
+
+// StreamChat sends messages and calls onChunk for each incoming token or tool call.
+func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message), onRetry RetryCallback) (Message, error) {
+	maxAttempts := maxRetryAttempts()
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			if onRetry != nil {
+				onRetry(attempt, maxAttempts, lastErr)
+			}
+			select {
+			case <-ctx.Done():
+				return Message{}, ctx.Err()
+			case <-time.After(retryDelay(attempt)):
+			}
+		}
+
+		msg, err := c.streamChatOnce(ctx, messages, tools, onChunk)
+		if err == nil {
+			return msg, nil
+		}
+		lastErr = err
+		if !isRetryableError(err) {
+			return msg, c.wrapError(err)
+		}
+	}
+	return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
+}
+
+func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
+	if c.cfg.Provider == "anthropic" {
+		return c.anthropicStreamChatOnce(ctx, messages, tools, onChunk)
+	}
+	body, err := c.buildChatRequest(messages, tools, true)
+	if err != nil {
+		return Message{}, err
+	}
+
+	req, err := c.newRequest(ctx, body)
+	if err != nil {
+		return Message{}, err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Message{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return Message{}, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw))
+	}
+
+	fullMsg := Message{Role: "assistant"}
+	finishReason := ""
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 256*1024), 8*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" || !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := strings.TrimPrefix(line, "data: ")
+		if data == "[DONE]" {
+			break
+		}
+
+		var chunk chatResponse
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			continue
+		}
+		// Some providers (DeepSeek, OpenAI with stream_options) report token
+		// usage in the final stream chunk, which may have no choices.
+		if chunk.Usage != nil && chunk.Usage.TotalTokens > 0 {
+			fullMsg.Usage = chunk.Usage
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+
+		choice := chunk.Choices[0]
+		if choice.FinishReason != "" {
+			finishReason = choice.FinishReason
+		}
+
+		delta := choice.Delta
+		if delta.Content != nil {
+			// Content can be string or []ContentPart for vision responses
+			if s, ok := delta.Content.(string); ok {
+				fullMsg.Content = msgContentString(fullMsg.Content) + s
+			}
+		}
+		if len(delta.ToolCalls) > 0 {
+			mergeToolCalls(&fullMsg, delta.ToolCalls)
+		}
+		if onChunk != nil {
+			// Normalize delta content to string for the callback
+			normalized := delta
+			if s, ok := delta.Content.(string); ok {
+				normalized.Content = s
+			}
+			onChunk(normalized)
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		fullMsg.FinishReason = finishReason
+		return fullMsg, err
+	}
+	// We intentionally do NOT fall back to a blocking c.Chat() here.
+	// If the JSON is invalid due to truncation, returning the partial message
+	// allows the agent loop's trySalvageFileWrite to instantly rescue the
+	// written content instead of stalling the user for 60 seconds on a blind retry.
+	fullMsg.FinishReason = finishReason
+	if fullMsg.Usage == nil {
+		fullMsg.Usage = EstimateUsage(messages, fullMsg)
+	}
+	return fullMsg, nil
+}
+
+// msgContentString extracts a string from the Message.Content field.
+func msgContentString(content any) string {
+	switch v := content.(type) {
+	case string:
+		return v
+	case []ContentPart:
+		for _, p := range v {
+			if p.Type == "text" {
+				return p.Text
+			}
+		}
+		return ""
+	default:
+		return ""
+	}
+}
+
+func (c *Client) wrapError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "unexpected eof") || strings.Contains(lower, "eof") {
+		return fmt.Errorf("%s: connection closed unexpectedly — try again", c.cfg.Provider)
+	}
+	if strings.HasPrefix(msg, "Post \"") {
+		if idx := strings.LastIndex(msg, ": "); idx > 0 {
+			return fmt.Errorf("%s: %s", c.cfg.Provider, strings.TrimSpace(msg[idx+2:]))
+		}
+	}
+	return err
+}
+
+func (c *Client) newRequest(ctx context.Context, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	req.Header.Set("HTTP-Referer", "http://localhost")
+	req.Header.Set("X-Title", "Go Coding Agent")
+	return req, nil
+}
+
+func mergeToolCalls(msg *Message, deltas []ToolCall) {
+	for i, delta := range deltas {
+		idx := delta.Index
+		if i > 0 && idx == 0 {
+			idx = i
+		}
+		for len(msg.ToolCalls) <= idx {
+			msg.ToolCalls = append(msg.ToolCalls, ToolCall{Type: "function"})
+		}
+		cur := &msg.ToolCalls[idx]
+		if delta.ID != "" {
+			cur.ID += delta.ID
+		}
+		if delta.Type != "" && cur.Type == "" {
+			cur.Type = delta.Type
+		}
+		if cur.Type == "" {
+			cur.Type = "function"
+		}
+		if delta.Function.Name != "" {
+			cur.Function.Name += delta.Function.Name
+		}
+		if delta.Function.Arguments != "" {
+			cur.Function.Arguments += delta.Function.Arguments
+		}
+		mergeToolCallExtra(cur, delta.ExtraContent)
+	}
+}
+
+func mergeToolCallExtra(cur *ToolCall, delta *ToolCallExtra) {
+	if delta == nil {
+		return
+	}
+	if cur.ExtraContent == nil {
+		cur.ExtraContent = delta
+		return
+	}
+	if delta.Google != nil && delta.Google.ThoughtSignature != "" {
+		if cur.ExtraContent.Google == nil {
+			cur.ExtraContent.Google = &GoogleToolCallExtra{}
+		}
+		cur.ExtraContent.Google.ThoughtSignature = delta.Google.ThoughtSignature
+	}
+}
+
+// normalizeModel fixes accidental exact duplication (e.g. "deepseek-v4-prodeepseek-v4-pro").
+func normalizeModel(model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return ""
+	}
+	n := len(model)
+	if n%2 == 0 {
+		half := n / 2
+		if model[:half] == model[half:] {
+			return model[:half]
+		}
+	}
+	return model
+}
+
+// BuildVisionMessage creates a user message with optional images for vision models.
+// If no images are provided, it returns a plain string-content message.
+func BuildVisionMessage(text string, images []StoredImage) Message {
+	if len(images) == 0 {
+		return Message{Role: "user", Content: text}
+	}
+
+	parts := make([]ContentPart, 0, len(images)+1)
+	if text != "" {
+		parts = append(parts, ContentPart{Type: "text", Text: text})
+	}
+	for _, img := range images {
+		detail := "auto"
+		if img.Detail != "" {
+			detail = img.Detail
+		}
+		parts = append(parts, ContentPart{
+			Type: "image_url",
+			ImageURL: &ImageURL{
+				URL:    img.DataURL,
+				Detail: detail,
+			},
+		})
+	}
+	return Message{Role: "user", Content: parts}
+}
+
+// StoredImage is metadata about an uploaded image for vision models.
+type StoredImage struct {
+	Path     string `json:"path"`
+	DataURL  string `json:"dataUrl"` // base64 data URL for the API
+	MimeType string `json:"mimeType"`
+	Detail   string `json:"detail,omitempty"` // "low", "high", or "auto"
+}
+
+// MessageString extracts a string from a Message's Content field.
+// For plain text messages, returns the content as a string.
+// For multimodal (vision) messages, returns the first text part.
+func MessageString(msg Message) string {
+	switch v := msg.Content.(type) {
+	case string:
+		return v
+	case []ContentPart:
+		for _, p := range v {
+			if p.Type == "text" {
+				return p.Text
+			}
+		}
+		return ""
+	case nil:
+		return ""
+	default:
+		return ""
+	}
+}

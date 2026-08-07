@@ -1,0 +1,77 @@
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+}
+
+.card-title {
+  margin: 0 0 0.2rem;
+  font-size: 0.95rem;
+}
+
+.card-desc {
+  margin: 0 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.card-actions button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: calc(var(--radius) - 4px);
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.card-actions button:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+.card-delete:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.card-editor {
+  display: grid;
+  gap: 6px;
+}
+
+.card-editor input,
+.card-editor textarea {
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.card-save {
+  justify-self: start;
+  padding: 0.3rem 0.9rem;
+  border: none;
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.card-cancel {
+  justify-self: start;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: calc(var(--radius) - 4px);
+  padding: 0.3rem 0.9rem;
+}

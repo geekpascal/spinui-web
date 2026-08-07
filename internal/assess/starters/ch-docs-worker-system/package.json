@@ -1,0 +1,11 @@
+{
+  "name": "relay-workers",
+  "version": "2.4.0",
+  "private": true,
+  "description": "Relay job workers — live path plus legacy decoys.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/worker.test.js",
+    "start": "node src/worker/start.js"
+  }
+}

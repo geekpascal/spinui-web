@@ -1,0 +1,11 @@
+{
+  "name": "meridian-pricing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Meridian pricing comparison. Vanilla ES modules, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:adaptive": "node tests/adaptive.js"
+  }
+}

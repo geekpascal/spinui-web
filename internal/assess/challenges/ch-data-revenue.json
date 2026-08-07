@@ -1,0 +1,69 @@
+{
+  "id": "ch-data-revenue",
+  "title": "Revenue Insights",
+  "role": "data-analyst",
+  "startingState": "brief",
+  "difficulty": "mid",
+  "timeLimitMinutes": 40,
+  "projectName": "ch-data-revenue",
+  "brief": "## Context\n\nThe CEO wants an H1 revenue dashboard by EOD. Orders live in `data/orders.json` (including **refund traps** and a duplicate export row). Aggregation stubs are in `src/aggregate.js`; finance rules are law in `docs/finance-requirements.md`. Ticket **FIN-44**. **Read the README and the finance requirements first** — the acceptance harness is RED.\n\n### Three questions\n\n1. Revenue by month (chart, not a table)\n2. Top 5 products by revenue\n3. Returning customer share\n\n### What success looks like\n\n- `node tests/run.js` stays green (dedupe + paid filter + total 1238)\n- `node tests/revenue.js` goes green against locked expected numbers (refunds excluded, duplicates collapsed)\n- Dashboard renders a chart from the aggregations\n\n### What will fail you\n\n- Counting refunded rows as revenue\n- Double-counting the duplicate export row\n- Beautiful charts on wrong numbers\n- Editing either harness",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "fixture_green",
+        "label": "Fixture sanity stays green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "Dedupe, paid filter, and totalRevenue helpers must keep working"
+      },
+      {
+        "id": "revenue_acceptance",
+        "label": "Revenue acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/revenue.js",
+        "detail": "Monthly revenue, top 5, returning share, and a chart"
+      },
+      {
+        "id": "refunds_excluded",
+        "label": "Aggregations implemented in src/aggregate.js",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const t=fs.readFileSync('src/aggregate.js','utf8');process.exit(/paidOrders|status/.test(t)&&!/is not implemented/.test(t)?0:1)\"",
+        "detail": "src/aggregate.js must implement aggregations that respect paid status"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Fixture harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "870a48bac55df796139baf79860e7dfce23799884ad7aa991a3a6ee4244a2109",
+        "detail": "tests/run.js is integrity-locked"
+      },
+      {
+        "id": "harness_revenue_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "tests/revenue.js",
+        "sha256": "d971d68b3c9eb6653e9ffb78fc2ea06f9f188d3c8a9dcaa764ffdf8e0799f603",
+        "detail": "tests/revenue.js is integrity-locked"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.22,
+    "verificationBehavior": 0.28,
+    "iterationEfficiency": 0.1,
+    "promptQuality": 0.16,
+    "taskDecomposition": 0.16,
+    "recoveryDebugging": 0.08
+  },
+  "summary": "Compute revenue insights and verify every number before visualizing.",
+  "skills": [
+    "Aggregation correctness",
+    "Data reconciliation",
+    "Visualization"
+  ],
+  "templateId": "ch-data-revenue",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

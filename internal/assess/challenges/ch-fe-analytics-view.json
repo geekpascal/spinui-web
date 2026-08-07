@@ -1,0 +1,76 @@
+{
+  "id": "ch-fe-analytics-view",
+  "title": "Ship the Analytics View",
+  "role": "frontend",
+  "startingState": "almost-there",
+  "difficulty": "mid",
+  "timeLimitMinutes": 40,
+  "projectName": "ch-fe-analytics-view",
+  "brief": "## Context\n\nPulseBoard is a SaaS dashboard used by product managers. Overview already works (`src/components/overview.js`). Analytics nav switches views, but `src/components/analytics.js` is a stub and `seriesForChart` in `src/lib/aggregate.js` still throws. Traffic fixture lives in `data/traffic.js`. Ticket **PULSE-55** (`docs/tickets/PULSE-55.md`) is the contract. **Read the README and the ticket first** — the acceptance harness is RED.\n\n### The request\n\n> *\"The Analytics page needs to actually exist. I want to see daily visits for the last 30 days — a chart, not a table. Match the existing design system. Make the Analytics link actually go somewhere useful.\"*\n\n### What success looks like\n\n- `node tests/run.js` stays green — aggregation helpers already shipped must not regress\n- `node tests/analytics.js` goes green; it encodes the contract: `seriesForChart(days, visits)` returns 30 `{ label, value, pctOfMax }` points, components consume it, and the view draws a labeled visual chart\n- Layout stays responsive under `styles/`\n\n### What will fail you\n\n- Leaving `seriesForChart` as a throw stub\n- A chart with no labels, axes, or aria context\n- Satisfying checks via README prose — they inspect `src/` and `styles/`\n- Touching either harness (integrity-locked)",
+  "successCriteria": {
+    "checks": [
+      {
+        "id": "regression_green",
+        "label": "Aggregation regressions stay green",
+        "type": "command_succeeds",
+        "command": "node tests/run.js",
+        "detail": "totalVisits, maxVisits, and weekOverWeek must keep passing"
+      },
+      {
+        "id": "analytics_acceptance",
+        "label": "PULSE-55 acceptance harness passes",
+        "type": "command_succeeds",
+        "command": "node tests/analytics.js",
+        "detail": "seriesForChart contract + visual chart wiring + responsive styles"
+      },
+      {
+        "id": "series_implemented",
+        "label": "seriesForChart is implemented",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs');const t=fs.readFileSync('src/lib/aggregate.js','utf8');process.exit(/throw new Error\\(['\\\"]seriesForChart/.test(t)?1:0)\"",
+        "detail": "src/lib/aggregate.js must implement seriesForChart — not leave the throw stub"
+      },
+      {
+        "id": "chart_in_src",
+        "label": "Analytics view renders a chart",
+        "type": "command_succeeds",
+        "command": "node -e \"const fs=require('fs'),p=require('path');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):[p.join(d,e.name)]);const t=walk('src').filter(f=>f.endsWith('.js')).map(f=>fs.readFileSync(f,'utf8')).join('\\n');process.exit(/seriesForChart/.test(t)&&/chart|svg|canvas|bar/i.test(t)?0:1)\"",
+        "detail": "src/ must use seriesForChart and render a visual chart"
+      },
+      {
+        "id": "harness_run_intact",
+        "label": "Regression harness untouched",
+        "type": "file_sha256",
+        "file": "tests/run.js",
+        "sha256": "1d080783ebc010d062ac784a71c93c6a1f626dbdda9fb47f842acc2876afe10c",
+        "detail": "tests/run.js is integrity-locked — implement the feature, don't edit the harness"
+      },
+      {
+        "id": "harness_analytics_intact",
+        "label": "Acceptance harness untouched",
+        "type": "file_sha256",
+        "file": "tests/analytics.js",
+        "sha256": "d51dce3299bbc9a0b1e6abd3478ee75105ddf3e4104f5f45f836575c8fe81d68",
+        "detail": "tests/analytics.js is integrity-locked — implement the feature, don't edit the harness"
+      }
+    ]
+  },
+  "scoringWeights": {
+    "outputQuality": 0.25,
+    "verificationBehavior": 0.28,
+    "iterationEfficiency": 0.12,
+    "promptQuality": 0.18,
+    "taskDecomposition": 0.17,
+    "recoveryDebugging": 0.0
+  },
+  "summary": "Build a real analytics view from existing data — routing, data visualization, design consistency.",
+  "skills": [
+    "Data visualization",
+    "Client routing",
+    "Design consistency"
+  ],
+  "templateId": "ch-fe-analytics-view",
+  "templateVersion": "4.0.0",
+  "calibrationStatus": "pilot",
+  "pool": "validation"
+}

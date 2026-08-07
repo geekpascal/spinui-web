@@ -1,0 +1,12 @@
+{
+  "name": "orderdesk",
+  "version": "0.9.1",
+  "private": true,
+  "description": "Tiny order API for the warehouse. Pure Node, zero dependencies.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node tests/run.js",
+    "test:feature": "node tests/orders.js"
+  }
+}
