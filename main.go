@@ -166,15 +166,34 @@ func printSetupError(err error) {
 	fmt.Fprintln(os.Stderr, "  3. Run: go run .")
 }
 
+// stdinTaskGrace is how long we wait for piped input before assuming stdin is
+// an idle pipe. Launchers (dev-server harnesses, service managers, `nohup`)
+// attach a pipe that never carries data and never closes; without a deadline
+// the scan below blocks forever and the web server never starts.
+const stdinTaskGrace = 300 * time.Millisecond
+
 func readTaskFromStdin() string {
 	info, err := os.Stdin.Stat()
 	if err != nil || (info.Mode()&os.ModeCharDevice) != 0 {
 		return ""
 	}
-	scanner := bufio.NewScanner(os.Stdin)
-	var lines []string
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
+
+	result := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+		var lines []string
+		for scanner.Scan() {
+			lines = append(lines, scanner.Text())
+		}
+		result <- strings.TrimSpace(strings.Join(lines, "\n"))
+	}()
+
+	select {
+	case task := <-result:
+		return task
+	case <-time.After(stdinTaskGrace):
+		// Nothing piped in — fall through to web mode. The goroutine stays
+		// parked on the idle pipe for the life of the process, which is fine.
+		return ""
 	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

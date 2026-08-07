@@ -5366,7 +5366,7 @@ function addAutoApprovedCommandCard(command, cwd = "") {
     ${cwd ? `<div class="command-card-cwd">in <code>${escapeHTML(cwd)}</code></div>` : ""}
     <div class="command-terminal">
       <div class="command-body">
-        <pre class="command-line">${escapeHTML(formatCommandPrompt(command))}</pre>
+        <pre class="command-line">${formatCommandPromptHTML(command)}</pre>
       </div>
     </div>
   `;
@@ -5926,7 +5926,7 @@ function setCommandCardRunning(card, command) {
     </div>
     <div class="command-terminal">
       <div class="command-body">
-        <pre class="command-line">${escapeHTML(formatCommandPrompt(command))}</pre>
+        <pre class="command-line">${formatCommandPromptHTML(command)}</pre>
       </div>
     </div>
   `;
@@ -5967,8 +5967,8 @@ function setCommandCardResult(card, { isError, output, error }) {
       ${hasOutput ? `<button class="output-toggle" type="button" aria-expanded="${showOutputByDefault}">${showOutputByDefault ? "Hide" : "Output"}</button>` : ""}
     </div>
     <div class="command-terminal${showTerminal ? "" : " hidden"}">
-      ${command ? `<div class="command-body"><pre class="command-line">${escapeHTML(formatCommandPrompt(command))}</pre></div>` : ""}
-      ${hasOutput ? `<pre class="command-output-panel${showOutputByDefault ? "" : " hidden"}">${escapeHTML(resultText)}</pre>` : ""}
+      ${command ? `<div class="command-body"><pre class="command-line">${formatCommandPromptHTML(command)}</pre></div>` : ""}
+      ${hasOutput ? `<pre class="command-output-panel${showOutputByDefault ? "" : " hidden"}">${hasANSI(resultText) ? ansiToHTML(resultText) : escapeHTML(resultText)}</pre>` : ""}
     </div>
   `;
 
@@ -6024,6 +6024,12 @@ function truncateCommand(command, max = 48) {
 function formatCommandPrompt(command) {
   const text = String(command || "").trim();
   return text.startsWith("$") ? text : `$ ${text}`;
+}
+
+/** Prompt-prefixed command as syntax-highlighted HTML (for command cards). */
+function formatCommandPromptHTML(command) {
+  const text = String(command || "").trim().replace(/^\$\s*/, "");
+  return `<span class="sh-prompt">$</span> ${highlightShell(text)}`;
 }
 
 function addCommandResultCard(message, output, isError) {
@@ -8256,6 +8262,15 @@ function appendTerminalLines(term, text, type = "output") {
   }
 }
 
+/** Render an output line, converting ANSI colour escapes when present. */
+function setTerminalOutputText(line, text) {
+  if (typeof hasANSI === "function" && hasANSI(text)) {
+    line.innerHTML = ansiToHTML(text);
+  } else {
+    line.textContent = text;
+  }
+}
+
 function createTerminalLineElement(item) {
     const line = document.createElement("div");
     if (item.type === "welcome") {
@@ -8270,16 +8285,24 @@ function createTerminalLineElement(item) {
         <span class="terminal-prompt-prefix">$</span>
         <span class="terminal-prompt-cwd">${escapeHTML(item.cwd)}</span>
         <span class="terminal-prompt-char">&gt;</span>
-        <span>${escapeHTML(item.text)}</span>
+        <span class="terminal-command-text">${highlightShell(item.text)}</span>
       `;
     } else if (item.type === "error") {
       line.className = "terminal-line error-output";
-      line.textContent = item.text;
+      setTerminalOutputText(line, item.text);
     } else {
       line.className = "terminal-line output";
-      line.textContent = item.text;
+      setTerminalOutputText(line, item.text);
     }
   return line;
+}
+
+/** Repaint the highlight layer sitting behind the transparent-text input. */
+function syncTerminalInputHighlight(inputEl) {
+  const ghost = inputEl?._ghost;
+  if (!ghost) return;
+  ghost.innerHTML = highlightShell(inputEl.value);
+  ghost.scrollLeft = inputEl.scrollLeft;
 }
 
 function mountTerminalInput(stream, term, container) {
@@ -8291,6 +8314,7 @@ function mountTerminalInput(stream, term, container) {
     <span class="terminal-prompt-cwd">${escapeHTML(promptPath)}</span>
     <span class="terminal-prompt-char">&gt;</span>
     <div class="terminal-input-wrapper">
+      <div class="terminal-input-ghost" aria-hidden="true"></div>
       <input type="text" class="terminal-input" autocomplete="off" spellcheck="false" />
     </div>
   `;
@@ -8299,6 +8323,17 @@ function mountTerminalInput(stream, term, container) {
 
   const inputEl = inputLine.querySelector(".terminal-input");
   if (!inputEl) return;
+
+  const ghost = inputLine.querySelector(".terminal-input-ghost");
+  if (ghost) {
+    inputEl._ghost = ghost;
+    const sync = () => syncTerminalInputHighlight(inputEl);
+    inputEl.addEventListener("input", sync);
+    inputEl.addEventListener("scroll", () => {
+      ghost.scrollLeft = inputEl.scrollLeft;
+    });
+    sync();
+  }
 
   inputEl.focus();
     container.onclick = () => {
@@ -8338,6 +8373,7 @@ async function onTerminalInputKeydown(event, term, inputEl) {
     const logLenBefore = term.log.length;
     term.log.push(promptItem);
         inputEl.value = "";
+    syncTerminalInputHighlight(inputEl);
 
     const stream = inputEl.closest(".terminal-stream");
     const inputLine = inputEl.closest(".terminal-input-line");
@@ -8368,6 +8404,7 @@ async function onTerminalInputKeydown(event, term, inputEl) {
         if (term.history.length > 0 && term.historyIndex > 0) {
           term.historyIndex--;
           inputEl.value = term.history[term.historyIndex];
+          syncTerminalInputHighlight(inputEl);
         }
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
@@ -8378,6 +8415,7 @@ async function onTerminalInputKeydown(event, term, inputEl) {
           term.historyIndex = term.history.length;
           inputEl.value = "";
         }
+        syncTerminalInputHighlight(inputEl);
       } else if (event.key === "l" && event.ctrlKey) {
         event.preventDefault();
         term.log = term.log.filter((line) => line.type === "welcome");
