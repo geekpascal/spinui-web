@@ -582,6 +582,7 @@ function preloadExplorerIcons() {
 }
 
 async function init() {
+  configureMarkdown();
   initTheme();
   preloadExplorerIcons();
   initServerStatus();
@@ -594,6 +595,7 @@ async function init() {
   initImagePreview();
   initEditorSelectionActions();
   window.FileHistory?.bindUI?.();
+  window.GitHub?.bindUI?.();
   preloadCommonHljsLanguages();
 
   try {
@@ -5073,10 +5075,9 @@ function renderActivePlan(content, opts = {}) {
     } else {
       iconHtml = `<span class="todo-item-icon svg-icon"><svg width="1em" height="1em" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M.877 7.5a6.623 6.623 0 1 1 13.246 0 6.623 6.623 0 0 1-13.246 0M7.5 1.827a5.673 5.673 0 1 0 0 11.346 5.673 5.673 0 0 0 0-11.346" fill="currentColor"/></svg></span>`;
     }
-    const safeText = escapeHTML(item.text);
     const displayText = typeof marked !== "undefined" && marked.parseInline
-      ? marked.parseInline(safeText)
-      : safeText.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+      ? marked.parseInline(String(item.text || ""))
+      : escapeHTML(item.text).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
     const row = document.createElement("div");
     row.className = `todo-item ${status}`;
     row.innerHTML = `${iconHtml}<span class="todo-item-text">${displayText}</span>`;
@@ -7238,6 +7239,34 @@ function selectComposerModel(providerId, model) {
   showToast?.(`${provider.name}: ${shortModelLabel(nextModel)}`, "success");
 }
 
+/**
+ * Parse markdown from the model.
+ *
+ * Do NOT pre-escape the source. marked already escapes text and code content;
+ * feeding it pre-escaped input makes it encode the `&` of every entity again,
+ * so `"` inside a code span surfaces as a literal `&quot;`. Raw HTML is instead
+ * neutralized by the renderer override installed in configureMarkdown().
+ */
+function parseMarkdown(source) {
+  if (typeof marked === "undefined") {
+    return escapeHTML(source).replace(/\n/g, "<br>");
+  }
+  return marked.parse(source);
+}
+
+/** Render model HTML tokens as visible text rather than live markup. */
+function configureMarkdown() {
+  if (typeof marked === "undefined" || !marked.use) return;
+  marked.use({
+    renderer: {
+      html(token) {
+        const raw = typeof token === "string" ? token : (token.raw ?? token.text ?? "");
+        return escapeHTML(raw);
+      },
+    },
+  });
+}
+
 function renderMarkdown(content) {
   if (!content) return "";
 
@@ -7249,14 +7278,12 @@ function renderMarkdown(content) {
   while ((match = thinkRegex.exec(content)) !== null) {
     const before = content.slice(lastIndex, match.index);
     if (before) {
-      const safeBefore = escapeHTML(before);
-      finalHtml += typeof marked !== "undefined" ? marked.parse(safeBefore) : safeBefore.replace(/\n/g, "<br>");
+      finalHtml += parseMarkdown(before);
     }
 
     const innerText = match[1];
     const isClosed = match[0].endsWith("</think>");
-    const safeInner = escapeHTML(innerText);
-    const parsedInner = typeof marked !== "undefined" ? marked.parse(safeInner) : safeInner.replace(/\n/g, "<br>");
+    const parsedInner = parseMarkdown(innerText);
 
     finalHtml += `
       <details class="agent-thought-slider" ${isClosed ? "" : "open"}>
@@ -7275,8 +7302,7 @@ function renderMarkdown(content) {
 
   const remaining = content.slice(lastIndex);
   if (remaining) {
-    const safeRemaining = escapeHTML(remaining);
-    finalHtml += typeof marked !== "undefined" ? marked.parse(safeRemaining) : safeRemaining.replace(/\n/g, "<br>");
+    finalHtml += parseMarkdown(remaining);
   }
 
   return finalHtml;

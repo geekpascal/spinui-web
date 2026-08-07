@@ -104,6 +104,11 @@
             <span class="app-btn-label">Open folder</span>
           </button>
 
+          <button class="app-btn" id="githubButton" type="button" title="Publish this project to GitHub">
+            <span class="codicon codicon-github"></span>
+            <span class="app-btn-label">GitHub</span>
+          </button>
+
           <span class="app-bar-divider" aria-hidden="true"></span>
 
           <button class="app-btn app-btn-icon" id="settingsButton" type="button" title="Settings" aria-label="Settings">
@@ -386,6 +391,31 @@
     </div>
   </dialog>
 
+  <dialog class="settings-dialog github-dialog" id="githubDialog">
+    <div class="settings-card">
+      <div class="settings-header">
+        <div class="settings-header-main">
+          <span class="settings-icon" aria-hidden="true">
+            <span class="codicon codicon-github"></span>
+          </span>
+          <div>
+            <h2>Publish to GitHub</h2>
+            <p class="settings-subtitle">Push this project to a repository you own</p>
+          </div>
+        </div>
+        <button class="settings-close" id="githubCloseButton" type="button" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="github-body" id="githubBody">
+        <p class="github-empty">Loading…</p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button filled" id="githubPrimaryButton" type="button" hidden>Create and push</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="settings-dialog" id="settingsDialog">
     <form method="dialog" class="settings-card">
       <div class="settings-header">
@@ -622,6 +652,7 @@
   <script src="/js/sessions.js"></script>
   <script src="/js/start.js"></script>
   <script src="/js/history.js"></script>
+  <script src="/js/github.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

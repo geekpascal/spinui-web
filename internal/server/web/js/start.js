@@ -196,12 +196,13 @@ const Start = {
     const task = input?.value.trim();
     if (!task) return;
 
-    const name = this.deriveProjectName(task);
     try {
+      // The server names it — it has the model, and picking a name here from
+      // the first few words produces things like "landing-page-for".
       const res = await fetch("/api/project/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: currentSessionId, name }),
+        body: JSON.stringify({ sessionId: currentSessionId, task }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not create project");
@@ -215,22 +216,6 @@ const Start = {
     } catch (err) {
       alert(err.message);
     }
-  },
-
-  /** Turn "Build a kanban board…" into a plausible folder name. */
-  deriveProjectName(task) {
-    const words = String(task)
-      .toLowerCase()
-      .replace(/[^a-z0-9\s-]/g, " ")
-      .split(/\s+/)
-      .filter((w) => w && !["a", "an", "the", "build", "make", "create", "me", "my"].includes(w))
-      .slice(0, 3);
-    const base = words.join("-") || "app";
-    const taken = new Set(this.projects.map((p) => p.name.toLowerCase()));
-    if (!taken.has(base)) return base;
-    let n = 2;
-    while (taken.has(`${base}-${n}`)) n++;
-    return `${base}-${n}`;
   },
 
   // ── Project switcher menu ───────────────────────────────────

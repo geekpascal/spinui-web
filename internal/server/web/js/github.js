@@ -1,0 +1,279 @@
+/**
+ * SpinUI — publish to GitHub.
+ *
+ * Creates a repository for the current project and pushes it, then keeps
+ * pushing on demand. The token lives in the server's environment, never in the
+ * browser and never in .git/config — the UI only ever sees the account name.
+ *
+ * Depends on globals from app.js (currentSessionId, currentProject, showToast),
+ * touched only after app.js has loaded.
+ */
+
+const GitHub = {
+  status: null,
+  _bound: false,
+  _busy: false,
+
+  bindUI() {
+    if (this._bound) return;
+    this._bound = true;
+    document.getElementById("githubButton")?.addEventListener("click", () => this.open());
+    document.getElementById("githubCloseButton")?.addEventListener("click", () => this.close());
+    document.getElementById("githubPrimaryButton")?.addEventListener("click", () => this.submit());
+  },
+
+  async open() {
+    if (!currentProject) {
+      showToast("Open a project first", "info");
+      return;
+    }
+    const dialog = document.getElementById("githubDialog");
+    if (!dialog) return;
+
+    dialog.showModal();
+    this.renderLoading();
+    await this.load();
+  },
+
+  close() {
+    document.getElementById("githubDialog")?.close();
+  },
+
+  async load() {
+    try {
+      const res = await fetch(
+        `/api/github/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
+      this.status = data;
+      this.render();
+    } catch (err) {
+      this.status = null;
+      this.renderMessage(err.message);
+    }
+  },
+
+  // ── Rendering ───────────────────────────────────────────────
+
+  body() {
+    return document.getElementById("githubBody");
+  },
+
+  primary() {
+    return document.getElementById("githubPrimaryButton");
+  },
+
+  renderLoading() {
+    const body = this.body();
+    if (body) body.innerHTML = `<p class="github-empty">Checking GitHub…</p>`;
+    const btn = this.primary();
+    if (btn) btn.hidden = true;
+  },
+
+  renderMessage(text) {
+    const body = this.body();
+    if (body) {
+      body.innerHTML = "";
+      const p = document.createElement("p");
+      p.className = "github-empty";
+      p.textContent = text;
+      body.append(p);
+    }
+    const btn = this.primary();
+    if (btn) btn.hidden = true;
+  },
+
+  render() {
+    const body = this.body();
+    const btn = this.primary();
+    if (!body || !btn) return;
+
+    if (!this.status?.configured) {
+      body.innerHTML = "";
+      const wrap = document.createElement("div");
+      wrap.className = "github-setup";
+
+      const lead = document.createElement("p");
+      lead.textContent =
+        this.status?.error || "SpinUI needs a GitHub token before it can publish this project.";
+      wrap.append(lead);
+
+      const steps = document.createElement("ol");
+      steps.className = "github-steps";
+      for (const [text, link] of [
+        ["Create a personal access token with the repo scope", "https://github.com/settings/tokens/new?scopes=repo&description=SpinUI"],
+        ["Add it to your .env as GITHUB_TOKEN=…", null],
+        ["Restart SpinUI", null],
+      ]) {
+        const li = document.createElement("li");
+        if (link) {
+          const a = document.createElement("a");
+          a.href = link;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = text;
+          li.append(a);
+        } else {
+          li.textContent = text;
+        }
+        steps.append(li);
+      }
+      wrap.append(steps);
+
+      const note = document.createElement("p");
+      note.className = "github-note";
+      note.textContent = "The token stays in your environment — SpinUI never stores it or sends it to the browser.";
+      wrap.append(note);
+
+      body.append(wrap);
+      btn.hidden = true;
+      return;
+    }
+
+    const remote = this.status.remote || {};
+    body.innerHTML = "";
+
+    const account = document.createElement("p");
+    account.className = "github-account";
+    account.textContent = `Signed in as ${this.status.login}`;
+    body.append(account);
+
+    if (remote.hasRemote) {
+      const connected = document.createElement("div");
+      connected.className = "github-connected";
+
+      const link = document.createElement("a");
+      link.href = remote.htmlURL;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "github-repo-link";
+      link.textContent = remote.htmlURL.replace(/^https:\/\/github\.com\//, "");
+      connected.append(link);
+
+      const state = document.createElement("p");
+      state.className = "github-note";
+      if (remote.ahead > 0) {
+        state.textContent = `${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} on ${remote.branch} not pushed yet.`;
+      } else {
+        state.textContent = `${remote.branch} is up to date with GitHub.`;
+      }
+      connected.append(state);
+
+      body.append(connected);
+      btn.textContent = remote.ahead > 0 ? "Push changes" : "Push anyway";
+      btn.dataset.mode = "push";
+      btn.hidden = false;
+      btn.disabled = false;
+      return;
+    }
+
+    // Not connected yet: collect a repo name and visibility.
+    const form = document.createElement("div");
+    form.className = "github-form";
+
+    const nameLabel = document.createElement("label");
+    nameLabel.className = "github-field";
+    nameLabel.textContent = "Repository name";
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.id = "githubRepoName";
+    nameInput.value = currentProject;
+    nameInput.spellcheck = false;
+    nameLabel.append(nameInput);
+    form.append(nameLabel);
+
+    const descLabel = document.createElement("label");
+    descLabel.className = "github-field";
+    descLabel.textContent = "Description (optional)";
+    const descInput = document.createElement("input");
+    descInput.type = "text";
+    descInput.id = "githubRepoDescription";
+    descInput.placeholder = "Built with SpinUI";
+    descLabel.append(descInput);
+    form.append(descLabel);
+
+    const privacy = document.createElement("label");
+    privacy.className = "github-checkbox";
+    const privateInput = document.createElement("input");
+    privateInput.type = "checkbox";
+    privateInput.id = "githubRepoPrivate";
+    privateInput.checked = true;
+    privacy.append(privateInput, document.createTextNode("Private repository"));
+    form.append(privacy);
+
+    body.append(form);
+
+    btn.textContent = "Create and push";
+    btn.dataset.mode = "publish";
+    btn.hidden = false;
+    btn.disabled = false;
+  },
+
+  // ── Actions ─────────────────────────────────────────────────
+
+  async submit() {
+    if (this._busy) return;
+    const btn = this.primary();
+    const mode = btn?.dataset.mode;
+    if (!mode) return;
+
+    this._busy = true;
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = mode === "publish" ? "Creating…" : "Pushing…";
+
+    try {
+      if (mode === "publish") {
+        await this.publish();
+      } else {
+        await this.push();
+      }
+    } catch (err) {
+      showToast(err.message, "error", { duration: 6000 });
+    } finally {
+      this._busy = false;
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  },
+
+  async publish() {
+    const name = document.getElementById("githubRepoName")?.value.trim();
+    const description = document.getElementById("githubRepoDescription")?.value.trim() || "";
+    const isPrivate = Boolean(document.getElementById("githubRepoPrivate")?.checked);
+    if (!name) throw new Error("Repository name is required");
+
+    const res = await fetch("/api/github/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: currentSessionId,
+        project: currentProject,
+        name,
+        description,
+        private: isPrivate,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not publish");
+
+    showToast(data.created ? `Created ${data.fullName}` : `Pushed to ${data.fullName}`, "success");
+    await this.load();
+  },
+
+  async push() {
+    const res = await fetch("/api/github/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: currentSessionId, project: currentProject }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Push failed");
+
+    showToast("Pushed to GitHub", "success");
+    await this.load();
+  },
+};
+
+window.GitHub = GitHub;

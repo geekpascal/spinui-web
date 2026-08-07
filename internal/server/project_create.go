@@ -1,19 +1,27 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"spinui/internal/llm"
+	"spinui/internal/summarize"
 	"spinui/internal/tools"
 )
 
 type createProjectRequest struct {
 	SessionID string `json:"sessionId"`
 	Name      string `json:"name"`
+	// Task is a free-form build request. When Name is empty the project is
+	// named from it, so "build me a tip calculator" becomes "tip-calculator"
+	// rather than the first few words of the sentence.
+	Task string `json:"task"`
 }
 
 type openFolderRequest struct {
@@ -36,6 +44,11 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := tools.SanitizeProjectName(req.Name)
+	namedFromTask := false
+	if name == "" && strings.TrimSpace(req.Task) != "" {
+		name = tools.SanitizeProjectName(deriveProjectNameFromTask(r.Context(), req.Task))
+		namedFromTask = true
+	}
 	if name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project name is required"})
 		return
@@ -49,8 +62,13 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if ws.ProjectExists(name) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "a project named " + name + " already exists"})
-		return
+		// A name the user typed is theirs to resolve; one we invented should
+		// just step aside for the existing project.
+		if !namedFromTask {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "a project named " + name + " already exists"})
+			return
+		}
+		name = nextAvailableProjectName(ws, name)
 	}
 
 	target, err := ws.Resolve(name)
@@ -68,6 +86,27 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		"name":    name,
 		"project": projectInfo{Name: name, FileCount: 0},
 	})
+}
+
+// deriveProjectNameFromTask names a project from a build request, preferring the
+// model and falling back to a heuristic when no provider is configured.
+func deriveProjectNameFromTask(ctx context.Context, task string) string {
+	client, err := llm.NewClient()
+	if err != nil {
+		return summarize.HeuristicProjectName(task)
+	}
+	return summarize.ProjectName(ctx, client, task)
+}
+
+// nextAvailableProjectName appends -2, -3, … until the name is free.
+func nextAvailableProjectName(ws *tools.Workspace, base string) string {
+	for n := 2; n < 1000; n++ {
+		candidate := fmt.Sprintf("%s-%d", base, n)
+		if !ws.ProjectExists(candidate) {
+			return candidate
+		}
+	}
+	return base
 }
 
 // handleProjectOpen mounts a folder from the host machine as a project, so the

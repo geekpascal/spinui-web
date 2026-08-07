@@ -57,7 +57,9 @@ func ResolveCommitMessage(ctx context.Context, client *llm.Client, project, chan
 
 	if client != nil {
 		user := buildCommitPrompt(project, changeSummary, taskHint)
-		if raw, err := client.QuickComplete(sumCtx, commitSystem, user, 96); err == nil {
+		// Reasoning models consume this budget before emitting any content; a
+		// tight cap returns "" and silently degrades every message to heuristics.
+		if raw, err := client.QuickComplete(sumCtx, commitSystem, user, 512); err == nil {
 			if msg := normalizeCommitMessage(raw); isAcceptableCommitMessage(msg) {
 				return "#HS: " + msg
 			}
