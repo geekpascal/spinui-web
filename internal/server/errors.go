@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const brandMarkHTML = `<img class="brand-mark-img" src="/images/spinui_logo.png" alt="SpinUI Logo" width="25" height="28" decoding="async" />`
+const brandMarkHTML = `<img class="brand-mark-img" src="/images/spinui_logo.svg" alt="SpinUI Logo" width="25" height="28" decoding="async" />`
 
 var errorPageTemplate = template.Must(template.New("error").Parse(`<!DOCTYPE html>
 <html lang="en">
