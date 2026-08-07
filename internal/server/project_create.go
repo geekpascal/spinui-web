@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -131,14 +132,25 @@ func (s *Server) handleProjectOpen(w http.ResponseWriter, r *http.Request) {
 
 	// The session's cached registry holds its own mount table; refresh it so the
 	// agent can reach the newly opened folder without a restart.
+	baseline := ""
 	if registry, err := s.getRegistry(sessionID); err == nil {
 		_ = registry.ReloadMounts()
+
+		// Commit whatever is in the folder right now. The agent stages everything
+		// it commits, so without this the user's uncommitted work would be folded
+		// into an agent commit and destroyed by a later revert.
+		if hash, err := registry.Git().EnsureBaseline(abs); err != nil {
+			slog.Error("open folder: baseline commit failed", "path", abs, "error", err)
+		} else {
+			baseline = hash
+		}
 	}
 
 	count, _ := projectStats(abs)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":   true,
-		"name": name,
+		"ok":       true,
+		"name":     name,
+		"baseline": baseline,
 		"project": projectInfo{
 			Name:      name,
 			FileCount: count,

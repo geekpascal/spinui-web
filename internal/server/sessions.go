@@ -380,17 +380,12 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The full text, untruncated: the client puts it straight back into the
+	// composer so the user can edit and resend. Clipping it here would silently
+	// corrupt the resent prompt.
 	revertedText := ""
 	if req.TurnIndex < len(msgs) && msgs[req.TurnIndex].Role == "user" {
-		rawText := getMessageText(msgs[req.TurnIndex].Content)
-		if rawText != "" {
-			// Truncate long messages for a cleaner display
-			if len(rawText) > 80 {
-				revertedText = rawText[:80] + "…"
-			} else {
-				revertedText = rawText
-			}
-		}
+		revertedText = getMessageText(msgs[req.TurnIndex].Content)
 	}
 
 	var newMsgs []llm.Message
@@ -410,12 +405,13 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	projectCommits := make(map[string]string)
 
 	// We only need to roll back projects that were modified in the deleted turns.
-	// For each such project, we restore it to the state just before its first commit in the deleted turns.
+	// Rounds are chronological, so the first commit seen for a project is its
+	// earliest in the deleted range — restore the state just before it.
 	for _, round := range deletedEvents {
 		for _, e := range round {
 			if e.Type == "git_commit" {
 				if _, exists := projectCommits[e.Name]; !exists {
-					projectCommits[e.Name] = e.Output + "^"
+					projectCommits[e.Name] = e.Output
 				}
 			}
 		}
@@ -423,13 +419,23 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 
 	// Phase 1: Perform Git rollbacks and collect any errors.
 	var rollbackErrors []string
+	var skipped []string
 	registry, err := s.getRegistry(sessionID)
 	if err == nil {
 		_ = registry.ReloadMounts()
 		gitSvc := registry.Git()
 		for project, hash := range projectCommits {
 			if absPath, err := registry.ProjectAbsPath(project); err == nil {
-				if _, err := gitSvc.Rollback(absPath, hash); err != nil {
+				if _, err := gitSvc.RollbackBefore(absPath, hash); err != nil {
+					// A commit the history references can vanish — the folder was
+					// replaced, or its history rewritten outside SpinUI. Skip that
+					// project rather than wedging the chat: refusing forever would
+					// leave no way to move past the bad turn.
+					if strings.Contains(err.Error(), "unknown commit") {
+						slog.Warn("revert: commit no longer exists, skipping project", "project", project, "hash", hash)
+						skipped = append(skipped, project)
+						continue
+					}
 					slog.Error("revert: failed to rollback", "project", project, "hash", hash, "error", err)
 					rollbackErrors = append(rollbackErrors, fmt.Sprintf("failed to rollback project %s: %v", project, err))
 				}
@@ -462,5 +468,6 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":       "success",
 		"revertedText": revertedText,
+		"skipped":      skipped,
 	})
 }

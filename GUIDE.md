@@ -41,7 +41,12 @@ Each session gets its own folder. By default these live under your OS config dir
 
 ### Git version control
 
-SpinUI initializes a local git repo in each workspace. Every file-modifying tool call is committed, which is what makes the revert-to-any-step timeline in the UI work.
+SpinUI initializes a local git repo in each project and commits after every file-modifying turn. That history is what both undo paths are built on (see [Undo: two directions](#undo-two-directions)).
+
+Two details make those commits safe to roll back:
+
+- **Every repo SpinUI creates starts with an empty `SpinUI: initial state` commit.** Without it the agent's first commit would be the root, and "restore the state before this commit" would have no parent to resolve.
+- **Opening a folder commits its current contents first** (`SpinUI: baseline before first agent change`). The agent stages everything it commits, so without a baseline your uncommitted work would be folded into an agent commit — and undoing that commit would take your work with it.
 
 ---
 
@@ -83,6 +88,23 @@ SpinUI pushes models toward `edit_file` (targeted search-and-replace) over rewri
 
 Reads and writes run automatically. Shell commands queue in a **Pending approval** state until you approve or deny them (`internal/agent/approval.go`, `internal/server/approvals.go`).
 
+### Undo: two directions
+
+SpinUI has two ways to go back, and they are deliberately different:
+
+| | Reverting a chat turn | File history |
+| --- | --- | --- |
+| Trigger | The undo arrow on any of your messages | The history icon in the Explorer header |
+| Undoes | Conversation **and** files | Files only |
+| Granularity | Turn boundaries | Any commit |
+| Afterwards | The prompt returns to the composer, ready to edit and resend | The chat is untouched, so you can ask for something different |
+
+Reverting a turn drops every later message and rolls each affected project back to the state before that turn's first commit (`RollbackBefore`). Edit-and-resend is just this plus retyping: because the history was already truncated server-side, the edited prompt arrives as an ordinary next turn.
+
+File history (`GET /api/git/log`, `POST /api/git/rollback`) is for when the chat isn't the right unit — you want the files as they were three commits ago without losing the discussion. It commits any uncommitted edits before resetting, so the rollback is itself reversible.
+
+Both are `git reset --hard` + `git clean -fd` underneath. Ignored files (`node_modules`, `.env`) survive; anything else that isn't committed does not.
+
 ### Live preview
 
 `internal/server/preview_mode.go` detects the project type (static, Node, Go, Python) and either serves files directly or starts a dev server, then proxies it into the preview pane.
@@ -96,12 +118,14 @@ Reads and writes run automatically. Shell commands queue in a **Pending approval
   - `server.go` — routes and the chat streaming endpoint.
   - `projects.go` — project listing, tree, file read/write, deletion.
   - `project_create.go` — creating projects and opening local folders.
+  - `githistory.go` — commit log and manual rollback.
+  - `sessions.go` — agent persistence and chat-turn revert.
   - `preview_*.go`, `devserver.go` — the preview pipeline.
 - **`internal/agent/`** — the orchestrator: prompts, context assembly, event stream, self-healing, loop guards, plan approval, git commits.
 - **`internal/tools/`** — the tool implementations the model calls, plus workspace scoping and the undo service.
 - **`internal/llm/`** — provider clients, retries, history trimming, vision support.
 - **`internal/store/`** — SQLite persistence for sessions, agents, and message history.
-- **`internal/server/web/`** — the front end. `app.js` is the bulk of it; `js/start.js` owns the start screen and project chrome; `css/` is split by concern.
+- **`internal/server/web/`** — the front end. `app.js` is the bulk of it; `js/start.js` owns the start screen and project chrome, `js/history.js` the file-history dialog; `css/` is split by concern.
 
 ---
 
@@ -120,6 +144,9 @@ Selected endpoints (all JSON):
 | `POST` | `/api/chat` | Run the agent; streams NDJSON events |
 | `POST` | `/api/command/approve` | Approve or deny a pending shell command |
 | `POST` | `/api/plan/approve` | Approve or revise a plan |
+| `GET` | `/api/git/log?session=&project=` | Commit history for a project |
+| `POST` | `/api/git/rollback` | Restore files to a commit (`{sessionId, project, commit}`) |
+| `POST` | `/api/agent/revert` | Undo a chat turn and its file changes (`{turnIndex}`) |
 | `GET` | `/api/health` | Health and configured providers |
 
 ---

@@ -497,7 +497,6 @@ let assistantHasContent = false;
 let projectOpenToken = 0;
 let agentThreads = loadAgentThreadsForSession(currentSessionId);
 let chatAbortController = null;
-let pendingEditOriginalText = null; // Set by revert handler, cleared on next send
 /** @type {{ id: string, text: string, images: any[], files: any[], selections?: any[] }[]} */
 let messageQueue = [];
 let drainingMessageQueue = false;
@@ -594,6 +593,7 @@ async function init() {
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
+  window.FileHistory?.bindUI?.();
   preloadCommonHljsLanguages();
 
   try {
@@ -4020,9 +4020,6 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   currentContentBlock = "";
   lastBlockType = "text";
   chatAbortController = new AbortController();
-  // Clear the pending edit flag  -  it's only valid for one send
-  pendingEditOriginalText = null;
-
   // Show initial Thinking indicator in the chat bubble
   showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
@@ -4060,8 +4057,6 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         autoApprove: !!currentConfig.autoApprove,
         images: images.map((img) => ({ dataUrl: img.dataUrl, mimeType: img.mimeType })),
         files: files.map((f) => ({ project: f.project || currentProject || "", path: f.path || "", isDir: !!f.isDir })),
-        editedMessageID: pendingEditOriginalText || undefined,
-        newContent: pendingEditOriginalText ? task : undefined,
       }),
       signal: chatAbortController.signal,
     });
@@ -6221,13 +6216,21 @@ async function handleRevert(turnEl) {
     }
     
     const data = await res.json();
-    showToast("Reverted successfully", "success");
+    if (data.skipped?.length) {
+      showToast(
+        `Chat reverted, but files in ${data.skipped.join(", ")} could not be rolled back — that commit no longer exists.`,
+        "warning",
+        { duration: 7000 }
+      );
+    } else {
+      showToast("Reverted successfully", "success");
+    }
     const fallbackText = turnEl.querySelector('.user-brief-text')?.textContent || "";
     
-    // Set the prompt text to the reverted user message so they can edit it
+    // Put the reverted prompt back in the composer so it can be edited and resent.
+    // The server truncated history to this point, so the resend is an ordinary turn.
     if (data.revertedText || fallbackText) {
       els.taskInput.value = data.revertedText || fallbackText;
-      pendingEditOriginalText = data.revertedText || fallbackText; // Track original for edit-and-resend
       resizeTextarea();
       els.taskInput.focus();
     }

@@ -168,6 +168,8 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/image/upload", s.handleImageUpload)
 	mux.HandleFunc("/api/image/serve", s.handleImageServe)
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
+	mux.HandleFunc("/api/git/log", s.handleGitLog)
+	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
 	mux.HandleFunc("/api/terminal/run", s.handleTerminalRun)
 
 	// File operations (rename, delete, copy, move) for the explorer context menu
@@ -262,8 +264,6 @@ type chatRequest struct {
 	Config          llm.Config `json:"config"`
 	Images          []imageRef `json:"images,omitempty"`
 	Files           []fileRef  `json:"files,omitempty"`
-	EditedMessageID string     `json:"editedMessageID,omitempty"`
-	NewContent      string     `json:"newContent,omitempty"`
 }
 
 // imageRef describes an uploaded image for vision model support.
@@ -536,51 +536,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		task = fileCtx.String() + task
 	}
 
+	// Edit-and-resend needs no special handling here: /api/agent/revert has
+	// already truncated the history and rolled the files back, so the edited
+	// prompt arrives as an ordinary next turn.
 	prevHistory := append([]llm.Message{}, s.getAgentHistory(sessionID, agentID)...)
-
-	// Handle edit-and-resend: if the user edited a previous message, find it,
-	// update its content, and truncate all subsequent messages + events.
-	if req.EditedMessageID != "" {
-		found := false
-		for i, msg := range prevHistory {
-			// Match by message ID — for now, match by role + content text.
-			// The frontend sends the original text as the editedMessageID for matching.
-			if msg.Role == "user" && getMessageText(msg.Content) == req.EditedMessageID {
-				// Update the message content with the new text.
-				prevHistory[i].Content = req.NewContent
-				// Truncate everything after this message.
-				prevHistory = prevHistory[:i+1]
-				// Also truncate events to match.
-				s.mu.Lock()
-				sess := s.getSessionLocked(sessionID)
-				s.mu.Unlock()
-				sess.Mu.Lock()
-				// Each user+assistant pair corresponds to one event group.
-				turnIndex := (i + 1) / 2
-				if turnIndex < len(sess.AgentEvents[agentID]) {
-					sess.AgentEvents[agentID] = sess.AgentEvents[agentID][:turnIndex]
-				}
-				sess.Mu.Unlock()
-				found = true
-				break
-			}
-		}
-		if !found {
-			// If the message wasn't found by text matching, try position-based matching
-			// using the last user message as a fallback.
-			if req.NewContent != "" {
-				for i := len(prevHistory) - 1; i >= 0; i-- {
-					if prevHistory[i].Role == "user" {
-						prevHistory[i].Content = req.NewContent
-						break
-					}
-				}
-			}
-		}
-		// Save the truncated history.
-		s.setAgentHistory(sessionID, agentID, prevHistory)
-		s.persistAgent(sessionID, agentID, active, "", prevHistory)
-	}
 
 	agentMsgContent := task
 	if active != "" {

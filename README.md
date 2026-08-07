@@ -13,7 +13,7 @@ It runs entirely on your machine against whichever LLM provider you configure (D
 - **Live preview and dev server** — SpinUI detects the project type and serves it, so you see the app as the agent builds it.
 - **Plan before code** — the agent drafts an implementation plan you can edit, approve, or send back for revision.
 - **Self-healing loop** — linters and compilers run on generated code and feed their errors back to the agent automatically.
-- **Git-tracked changes** — every agent edit is committed to a local repo, so you can inspect diffs and roll back any step.
+- **Git-tracked changes** — every agent edit is committed to a local repo. Undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier point on their own.
 - **Approval gates** — file reads and writes run automatically; shell commands wait for your explicit approval.
 - **Vision input** — paste screenshots and mockups into the chat for the agent to work from.
 
@@ -109,4 +109,11 @@ Opened folders are the exception to isolation: they live wherever you pointed Sp
 - **Consent-gated commands** — reads and writes are automatic; terminal commands, installs, and anything destructive require your approval in the UI.
 - **Scoped file access** — the agent cannot reach paths outside the session workspace and the folders you have opened.
 
-Opening a folder grants the agent write access to it. Point it at a directory you have backed up or under version control.
+### Opening a folder
+
+Opening a folder points the agent at code that lives outside the workspace, and it edits those files in place. Two things to know:
+
+- SpinUI commits the folder's current contents before the agent's first change, so undo can never reach past the state you started from. If the folder isn't a git repo yet, it becomes one.
+- Agent commits land on your current branch. They are ordinary commits — inspect them with `git log`, keep them, or drop them.
+
+Undo is still destructive by design: it runs `git reset --hard` and `git clean -fd`, so uncommitted edits made *after* you opened the folder are discarded along with the agent's work. Point it at something you have backed up or under version control.

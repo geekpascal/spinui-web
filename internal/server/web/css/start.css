@@ -352,3 +352,115 @@ body.spinui-app.project-active .shell {
   margin: 6px 4px;
   background: var(--outline);
 }
+
+/* ── File history dialog ────────────────────────────────────── */
+/* Size the dialog, not the card — the card inherits its width, and overriding
+   only the card makes it overflow the dialog's own max-width. */
+.history-dialog {
+  width: min(560px, 92vw);
+  max-width: min(560px, 92vw);
+}
+
+.history-dialog .settings-card {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.history-body {
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+  padding: 8px 20px 4px;
+}
+
+.history-empty,
+.history-dirty {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.history-dirty {
+  padding: 10px 12px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.history-item:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.05));
+}
+
+.history-item.is-head {
+  background: var(--surface-2);
+}
+
+.history-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-message {
+  margin: 0;
+  font: 500 13px/1.35 var(--font-display);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-meta {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.history-current {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font: 600 10px/1.4 var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.history-restore {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: 600 12px/1 var(--font-display);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.history-restore:hover {
+  background: var(--surface-3);
+  border-color: var(--outline-strong);
+}
+
+.history-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}

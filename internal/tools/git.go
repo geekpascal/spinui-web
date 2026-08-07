@@ -76,6 +76,8 @@ func (g *GitService) EnsureInit(projectPath string) error {
 		return fmt.Errorf("git init failed: %v — %s", err, string(out))
 	}
 
+	anchorRepoRoot(projectPath)
+
 	cmd = exec.Command("git", "add", "-A")
 	cmd.Dir = projectPath
 	cmd.CombinedOutput()
@@ -140,12 +142,25 @@ func (g *GitService) ensureRepoLocked(projectPath string) error {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git init failed: %v — %s", err, string(out))
 		}
+		anchorRepoRoot(projectPath)
 		addCmd := exec.Command("git", "add", "-A")
 		addCmd.Dir = projectPath
 		addCmd.CombinedOutput()
 		g.inited[projectPath] = true
 	}
 	return nil
+}
+
+// anchorRepoRoot gives a freshly initialized repo an empty root commit.
+//
+// Without it the agent's first commit becomes the root, and "restore the state
+// before this commit" has no parent to resolve — reverting the first turn of a
+// project would fail. Best-effort: a machine with no git identity configured
+// still gets a working repo, just without the anchor.
+func anchorRepoRoot(projectPath string) {
+	cmd := exec.Command("git", "commit", "--allow-empty", "-m", "SpinUI: initial state")
+	cmd.Dir = projectPath
+	cmd.CombinedOutput()
 }
 
 func (g *GitService) stagedSummaryLocked(projectPath string) string {
@@ -379,6 +394,93 @@ func (g *GitService) Rollback(projectPath, ref string) (string, error) {
 		return target, nil
 	}
 	return strings.TrimSpace(string(headOut)), nil
+}
+
+// EnsureBaseline records the project's current contents as a commit before the
+// agent is allowed to touch it.
+//
+// This matters for folders opened from the user's machine. The agent's commits
+// stage everything (`git add -A`), so without a baseline the user's own
+// uncommitted edits get absorbed into an agent commit — and a later revert,
+// which resets to the state before that commit, would destroy them. Committing
+// first gives revert a floor it cannot cross.
+//
+// Returns the baseline commit hash, or "" when nothing needed committing
+// (a clean repo is already its own baseline).
+func (g *GitService) EnsureBaseline(projectPath string) (string, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", nil
+	}
+	if err := g.EnsureInit(projectPath); err != nil {
+		return "", err
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	add := exec.Command("git", "add", "-A")
+	add.Dir = projectPath
+	if out, err := add.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("git add failed: %v — %s", err, string(out))
+	}
+
+	return g.commitStagedLocked(projectPath, "SpinUI: baseline before first agent change")
+}
+
+// RollbackBefore restores a project to the state it had immediately before
+// commitHash was made.
+//
+// Normally that is the commit's parent. A root commit has none — repos created
+// before SpinUI started anchoring them with an empty initial commit, or folders
+// opened while still unborn. In that case "before" means "nothing": the branch
+// is returned to its unborn state and the working tree is emptied of tracked
+// files. Ignored files (node_modules, .env) survive either path.
+func (g *GitService) RollbackBefore(projectPath, commitHash string) (string, error) {
+	commitHash = strings.TrimSpace(commitHash)
+	if commitHash == "" {
+		return "", fmt.Errorf("commit ref is required")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", fmt.Errorf("git is not installed")
+	}
+
+	parent := exec.Command("git", "rev-parse", "--verify", commitHash+"^")
+	parent.Dir = projectPath
+	if out, err := parent.Output(); err == nil {
+		return g.Rollback(projectPath, strings.TrimSpace(string(out)))
+	}
+
+	// Root commit: unwind to an empty repository.
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if err := g.ensureRepoLocked(projectPath); err != nil {
+		return "", err
+	}
+
+	verify := exec.Command("git", "rev-parse", "--verify", commitHash)
+	verify.Dir = projectPath
+	if _, err := verify.Output(); err != nil {
+		return "", fmt.Errorf("unknown commit %q", commitHash)
+	}
+
+	del := exec.Command("git", "update-ref", "-d", "HEAD")
+	del.Dir = projectPath
+	if out, err := del.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("rollback failed: %v — %s", err, string(out))
+	}
+
+	reset := exec.Command("git", "reset")
+	reset.Dir = projectPath
+	reset.CombinedOutput()
+
+	clean := exec.Command("git", "clean", "-fd")
+	clean.Dir = projectPath
+	if out, err := clean.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("cleanup failed: %v — %s", err, string(out))
+	}
+
+	return "", nil
 }
 
 // DiffSinceCommit shows what changed since a given commit.

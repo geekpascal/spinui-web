@@ -121,6 +121,9 @@
           <div class="sidebar-header">
             <span class="sidebar-title">Explorer</span>
             <div class="sidebar-actions">
+              <button class="sidebar-action" id="historyButton" type="button" title="File history">
+                <span class="codicon codicon-history"></span>
+              </button>
               <button class="sidebar-action" id="newTerminalButton" type="button" title="Open terminal (Ctrl+`)">
                 <span class="codicon codicon-terminal"></span>
               </button>
@@ -358,6 +361,31 @@
     </div>
   </div>
 
+  <dialog class="settings-dialog history-dialog" id="historyDialog">
+    <div class="settings-card">
+      <div class="settings-header">
+        <div class="settings-header-main">
+          <span class="settings-icon" aria-hidden="true">
+            <span class="codicon codicon-history"></span>
+          </span>
+          <div>
+            <h2>File history</h2>
+            <p class="settings-subtitle" id="historySubtitle">Every change the agent made, newest first</p>
+          </div>
+        </div>
+        <button class="settings-close" id="historyCloseButton" type="button" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="history-body" id="historyBody">
+        <p class="history-empty">Loading…</p>
+      </div>
+      <div class="settings-footer">
+        <p class="history-hint">Restoring changes files only — your chat stays as it is.</p>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="settings-dialog" id="settingsDialog">
     <form method="dialog" class="settings-card">
       <div class="settings-header">
@@ -593,6 +621,7 @@
   <script src="/js/toast.js"></script>
   <script src="/js/sessions.js"></script>
   <script src="/js/start.js"></script>
+  <script src="/js/history.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
