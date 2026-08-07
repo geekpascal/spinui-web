@@ -152,6 +152,7 @@ body.spinui-app:not(.project-active) .shell {
 
 .start-prompt {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -165,11 +166,30 @@ body.spinui-app:not(.project-active) .shell {
   background: var(--input-bg, var(--surface-2));
   color: var(--text);
   font: 400 13px/1 var(--font-display);
+  box-sizing: border-box;
 }
 
 .start-prompt input:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+.start-prompt .material-button {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  gap: 8px;
+}
+
+.start-prompt .material-button .codicon-loading {
+  font-size: 14px;
+}
+
+.start-prompt input:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 /* ── Top bar (project chrome) ───────────────────────────────── */

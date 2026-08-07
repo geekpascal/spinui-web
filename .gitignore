@@ -19,5 +19,4 @@ playwright/.cache/
 # Coverage
 coverage.out
 coverage.html
-.agent
 .spinui

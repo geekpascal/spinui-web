@@ -98,6 +98,7 @@ func warnMissingKeys() {
 		{"GEMINI_API_KEY", "Gemini", "https://aistudio.google.com/apikey"},
 		{"OPENAI_API_KEY", "OpenAI", "https://platform.openai.com/api-keys"},
 		{"ANTHROPIC_API_KEY", "Anthropic", "https://console.anthropic.com/settings/keys"},
+		{"MOONSHOT_API_KEY", "Kimi", "https://platform.moonshot.ai"},
 		{"GROQ_API_KEY", "Groq", "https://console.groq.com/keys"},
 		{"OPENROUTER_API_KEY", "OpenRouter", "https://openrouter.ai/keys"},
 	}

@@ -29,18 +29,11 @@ func ensureGitignore(projectPath string) {
 	gitignorePath := filepath.Join(projectPath, ".gitignore")
 	data, err := os.ReadFile(gitignorePath)
 	if err != nil {
-		_ = os.WriteFile(gitignorePath, []byte(".agent\n.spinui\nnode_modules\n.DS_Store\n"), 0644)
+		_ = os.WriteFile(gitignorePath, []byte(".spinui\nnode_modules\n.DS_Store\n"), 0644)
 		return
 	}
 	content := string(data)
 	changed := false
-	if !strings.Contains(content, ".agent") {
-		if len(content) > 0 && !strings.HasSuffix(content, "\n") {
-			content += "\n"
-		}
-		content += ".agent\n"
-		changed = true
-	}
 	if !strings.Contains(content, ".spinui") {
 		if len(content) > 0 && !strings.HasSuffix(content, "\n") {
 			content += "\n"

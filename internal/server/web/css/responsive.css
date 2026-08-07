@@ -845,18 +845,24 @@ body.plan-review-pending #composer {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
 .plan-todo-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 10px 10px 10px 8px;
-  border: 1px solid var(--outline);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
   transition: border-color 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.plan-todo-item:hover,
+.plan-todo-item:focus-within {
+  border-color: var(--outline);
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
 }
 
 .plan-todo-item.is-dragging {
@@ -870,7 +876,6 @@ body.plan-review-pending #composer {
 
 .plan-todo-item.is-done .plan-todo-text {
   color: var(--muted);
-  text-decoration: line-through;
 }
 
 .plan-todo-handle {
@@ -879,6 +884,7 @@ body.plan-review-pending #composer {
   justify-content: center;
   flex-shrink: 0;
   width: 18px;
+  height: 1.5em;
   color: color-mix(in srgb, var(--muted) 70%, transparent);
   cursor: grab;
   user-select: none;
@@ -898,6 +904,7 @@ body.plan-review-pending #composer {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  height: 1.5em;
   margin: 0;
   cursor: pointer;
 }
@@ -913,12 +920,19 @@ body.plan-review-pending #composer {
 .plan-todo-text {
   flex: 1;
   min-width: 0;
+  margin: 0;
+  padding: 0;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text);
   font: inherit;
-  line-height: 1.4;
+  line-height: 1.5;
+  /* Auto-grown in JS; never scroll or clip a step. */
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .plan-todo-text::placeholder {

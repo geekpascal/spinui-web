@@ -145,7 +145,7 @@ func TestEnsureBaselineSkipsCleanRepo(t *testing.T) {
 	runGit(t, dir, "init")
 	configureIdentity(t, dir)
 	writeFile(t, dir, "a.txt", "a")
-	writeFile(t, dir, ".gitignore", ".agent\n.spinui\nnode_modules\n.DS_Store\n")
+	writeFile(t, dir, ".gitignore", ".spinui\nnode_modules\n.DS_Store\n")
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-m", "user commit")
 

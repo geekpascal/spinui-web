@@ -10,17 +10,54 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
+// runtimeToken holds a token supplied through the UI. It lives in memory only:
+// never written to disk, never logged, and never returned to the browser. A
+// token in the environment is the way to make it survive a restart.
+var (
+	runtimeTokenMu sync.RWMutex
+	runtimeToken   string
+)
+
+// SetGitHubToken stores a token for this process. Passing "" clears it.
+func SetGitHubToken(token string) {
+	runtimeTokenMu.Lock()
+	defer runtimeTokenMu.Unlock()
+	runtimeToken = strings.TrimSpace(token)
+}
+
 // GitHubToken returns the personal access token SpinUI should use, or "" when
-// none is configured. The token is read from the environment on every call so a
-// user can add it to .env and restart without any in-app credential storage.
+// none is configured. A token entered in the UI wins over the environment so
+// the user can correct an expired .env value without editing files.
 func GitHubToken() string {
+	runtimeTokenMu.RLock()
+	t := runtimeToken
+	runtimeTokenMu.RUnlock()
+	if t != "" {
+		return t
+	}
 	for _, key := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
 		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 			return v
 		}
+	}
+	return ""
+}
+
+// GitHubTokenSource reports where the active token came from, for the UI.
+// It never reveals the token itself.
+func GitHubTokenSource() string {
+	runtimeTokenMu.RLock()
+	t := runtimeToken
+	runtimeTokenMu.RUnlock()
+	if t != "" {
+		return "session"
+	}
+	if GitHubToken() != "" {
+		return "env"
 	}
 	return ""
 }

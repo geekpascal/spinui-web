@@ -1228,6 +1228,21 @@ async function renderExplorer({ preserveScroll = false } = {}) {
     return;
   }
 
+  // Heal a stale selection (e.g. ".spinui" from a mis-parsed memory path).
+  if (currentProject && !projects.some((p) => p.name === currentProject)) {
+    const saved = localStorage.getItem(storage.activeProject);
+    const recovered =
+      (saved && projects.some((p) => p.name === saved) && saved) ||
+      projects.find((p) => p.name && !String(p.name).startsWith("."))?.name ||
+      null;
+    if (recovered) {
+      currentProject = recovered;
+      localStorage.setItem(storage.activeProject, recovered);
+      window.Start?.setProjectLabel?.(recovered);
+      expandedProjects.add(recovered);
+    }
+  }
+
   if (!currentProject) {
     container.innerHTML = `<div class="explorer-empty">No files match your filter.</div>`;
     if (preserveScroll) restoreExplorerScroll(scrollTop);
@@ -1843,7 +1858,7 @@ async function refreshActivePlan() {
     return;
   }
   try {
-    const res = await fetch(`/api/project/raw?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}&path=.agent/plan.md&agent=${encodeURIComponent(currentAgentId)}`);
+    const res = await fetch(`/api/project/raw?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}&path=.spinui/plan.md&agent=${encodeURIComponent(currentAgentId)}`);
     if (res.ok) {
       const content = await res.text();
       renderActivePlan(content);
@@ -2105,10 +2120,38 @@ function updateEditorPanels() {
 }
 
 function splitWorkspacePath(workspacePath) {
-  const clean = String(workspacePath || "").replace(/\\/g, "/");
+  const clean = String(workspacePath || "")
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .trim();
+  if (!clean || clean === "file") return null;
+
+  const isKnownProject = (name) =>
+    Boolean(name) &&
+    (name === currentProject || (Array.isArray(projects) && projects.some((p) => p.name === name)));
+
   const idx = clean.indexOf("/");
-  if (idx <= 0) return null;
-  return { project: clean.slice(0, idx), filePath: clean.slice(idx + 1) };
+  // Project-scoped short path from the agent (e.g. "index.html").
+  if (idx <= 0) {
+    if (!currentProject) return null;
+    return { project: currentProject, filePath: clean };
+  }
+
+  const first = clean.slice(0, idx);
+  const rest = clean.slice(idx + 1);
+
+  if (isKnownProject(first)) {
+    return { project: first, filePath: rest };
+  }
+
+  // Paths like ".spinui/design.md" or "src/app.js" are relative to the open
+  // project — never treat hidden folders (or unknown first segments) as project names.
+  if (currentProject) {
+    return { project: currentProject, filePath: clean };
+  }
+
+  if (first.startsWith(".")) return null;
+  return { project: first, filePath: rest };
 }
 
 function isIndexPath(filePath) {
@@ -2215,12 +2258,17 @@ function updateExplorerFileBadge(projectName, filePath) {
 }
 
 async function liveSyncProjectFiles(workspacePath, change, newContent = "") {
+  // Internal agent memory must not steal the active project (".spinui/..." used
+  // to parse as a project name and blank the explorer).
+  if (isAgentMemoryPath(workspacePath)) return;
+
   const parsed = splitWorkspacePath(workspacePath);
   if (!parsed) return;
 
   const { project, filePath } = parsed;
+  if (!project) return;
 
-  markFileState(workspacePath, change);
+  markFileState(workspacePathFor(project, filePath), change);
 
   if (change === "deleted") {
     if (currentProject === project) {
@@ -2235,7 +2283,11 @@ async function liveSyncProjectFiles(workspacePath, change, newContent = "") {
     return;
   }
 
-  currentProject = project;
+  if (currentProject !== project) {
+    currentProject = project;
+    localStorage.setItem(storage.activeProject, project);
+    window.Start?.setProjectLabel?.(project);
+  }
   expandedProjects.add(project);
   setProjectPill(project);
   updatePreviewAvailability();
@@ -4368,17 +4420,16 @@ function isFileTool(name) {
 }
 
 function agentPlanRelativePath(agentId = currentAgentId) {
-  return `.agent/plan.md`;
+  return `.spinui/plan.md`;
 }
 
 function isAgentMemoryPath(path) {
   if (!path) return false;
   const norm = path.replace(/\\/g, "/");
-  // Hide the folder itself (".agent") and anything under it. Previous checks
-  // missed the bare directory node, so an empty .agent still appeared in explorer.
+  // Hide the folder itself (".spinui") and anything under it.
   return norm
     .split("/")
-    .some((segment) => segment === ".agent" || segment === ".spinui");
+    .some((segment) => segment === ".spinui");
 }
 
 function isSpinuiPath(path) {
@@ -5113,9 +5164,6 @@ function renderActivePlan(content, opts = {}) {
 function addFileChangeCard({ path, change, oldContent = "", newContent = "", linesAdded = 0, linesRemoved = 0, error = "", tool = "" }) {
   const norm = (path || "").replace(/\\/g, "/");
   const isPlanFile =
-    norm.endsWith(".agent/plan.md") ||
-    /\/\.agent\/plan-[^/]+\.md$/.test(norm) ||
-    norm.startsWith(".agent/plan") ||
     norm.endsWith(".spinui/plan.md") ||
     /\/\.spinui\/plan-[^/]+\.md$/.test(norm) ||
     norm.startsWith(".spinui/plan");
@@ -7799,7 +7847,7 @@ function renderPastEvents(feed, events) {
           const path = event.path || extractPath(event.args) || pendingWritePaths.shift();
           if (isAgentMemoryPath(path)) {
             const norm = (path || "").replace(/\\/g, "/");
-            if ((norm.endsWith(".agent/plan.md") || /\/\.agent\/plan-[^/]+\.md$/.test(norm) || norm.endsWith(".spinui/plan.md") || /\/\.spinui\/plan-[^/]+\.md$/.test(norm)) && event.newContent) {
+            if ((norm.endsWith(".spinui/plan.md") || /\/\.spinui\/plan-[^/]+\.md$/.test(norm)) && event.newContent) {
               activePlanAgentId = currentAgentId;
               renderActivePlan(event.newContent);
             }

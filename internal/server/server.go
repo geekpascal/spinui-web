@@ -547,15 +547,15 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		// Build workspace context header
 		ctx := fmt.Sprintf("[Workspace context: the user has project %q open. Work ONLY inside that project — do not list the workspace root, do not list other projects, and do not read or write files outside %q. Modify in-place unless they explicitly ask for a new app.", active, active)
 
-		// Inject .agent memory files when they exist (.spinui fallback for older projects).
+		// Inject .spinui memory files when they exist.
 		var memParts []string
 		for _, spec := range []struct {
 			rel   string
 			intro string
 		}{
-			{agentPlanRelPath(agentID), "Approved / current task plan (.agent/plan.md) — follow this checklist; update checkboxes as you complete steps:"},
-			{agentMemoryDir + "/design.md", "Project design DNA (.agent/design.md) — USE THESE EXACT palette values; do NOT override:"},
-			{agentMemoryDir + "/arch.md", "Project architecture (.agent/arch.md) — follow this structure:"},
+			{agentPlanRelPath(agentID), "Approved / current task plan (.spinui/plan.md) — follow this checklist; update checkboxes as you complete steps:"},
+			{agentMemoryDir + "/design.md", "Project design DNA (.spinui/design.md) — USE THESE EXACT palette values; do NOT override:"},
+			{agentMemoryDir + "/arch.md", "Project architecture (.spinui/arch.md) — follow this structure:"},
 		} {
 			data, err := readAgentMemoryFile(sessionID, active, spec.rel)
 			if err == nil && len(data) > 0 {

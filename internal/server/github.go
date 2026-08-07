@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -11,8 +12,57 @@ import (
 // initGitHubRoutes registers the publish-to-GitHub endpoints.
 func (s *Server) initGitHubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/github/status", s.handleGitHubStatus)
+	mux.HandleFunc("/api/github/token", s.handleGitHubToken)
 	mux.HandleFunc("/api/github/publish", s.handleGitHubPublish)
 	mux.HandleFunc("/api/github/push", s.handleGitHubPush)
+}
+
+type githubTokenRequest struct {
+	Token string `json:"token"`
+}
+
+// handleGitHubToken accepts a token typed into the UI and keeps it in memory
+// for this process. It is validated against GitHub before being accepted, and
+// is never written to disk, logged, or returned in any response.
+func (s *Server) handleGitHubToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+
+	var req githubTokenRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		// An empty submit clears a previously entered token.
+		tools.SetGitHubToken("")
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": tools.GitHubConfigured()})
+		return
+	}
+
+	// Verify before storing so a typo does not sit around failing later.
+	previous := tools.GitHubTokenSource()
+	tools.SetGitHubToken(token)
+	user, err := tools.GitHubWhoAmI()
+	if err != nil {
+		tools.SetGitHubToken("")
+		if previous == "session" {
+			slog.Info("github: replacement token rejected, cleared")
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"configured": true,
+		"login":      user.Login,
+		"source":     "session",
+	})
 }
 
 // handleGitHubStatus reports whether GitHub is configured, who the token belongs
@@ -23,7 +73,10 @@ func (s *Server) handleGitHubStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := map[string]any{"configured": tools.GitHubConfigured()}
+	out := map[string]any{
+		"configured": tools.GitHubConfigured(),
+		"source":     tools.GitHubTokenSource(),
+	}
 
 	if !tools.GitHubConfigured() {
 		out["hint"] = "Set GITHUB_TOKEN in your .env to publish projects to GitHub."

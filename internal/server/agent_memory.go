@@ -5,10 +5,7 @@ import (
 	"strings"
 )
 
-const (
-	agentMemoryDir  = ".agent"
-	legacySpinuiDir = ".spinui"
-)
+const agentMemoryDir = ".spinui"
 
 func agentPlanRelPath(agentID string) string {
 	return agentMemoryDir + "/plan.md"
@@ -17,20 +14,10 @@ func agentPlanRelPath(agentID string) string {
 func normalizePlanRequestPath(filePath, agentID string) string {
 	filePath = strings.TrimSpace(filePath)
 	switch filePath {
-	case agentMemoryDir + "/plan.md", legacySpinuiDir + "/plan.md", "plan.md":
+	case agentMemoryDir + "/plan.md", "plan.md":
 		return agentPlanRelPath(agentID)
 	}
-	if strings.HasPrefix(filePath, legacySpinuiDir+"/") {
-		return strings.Replace(filePath, legacySpinuiDir+"/", agentMemoryDir+"/", 1)
-	}
 	return filePath
-}
-
-func legacyAgentMemoryRel(relPath string) string {
-	if strings.HasPrefix(relPath, agentMemoryDir+"/") {
-		return strings.Replace(relPath, agentMemoryDir+"/", legacySpinuiDir+"/", 1)
-	}
-	return relPath
 }
 
 func resolveAgentMemoryFile(sessionID, project, relPath string) (abs string, resolvedRel string, err error) {
@@ -38,20 +25,6 @@ func resolveAgentMemoryFile(sessionID, project, relPath string) (abs string, res
 	abs, err = resolveProjectFilePath(sessionID, project, relPath)
 	if err != nil {
 		return "", "", err
-	}
-	if _, statErr := os.Stat(abs); statErr == nil {
-		return abs, resolvedRel, nil
-	}
-	legacyRel := legacyAgentMemoryRel(relPath)
-	if legacyRel == relPath {
-		return abs, resolvedRel, nil
-	}
-	legacyAbs, err := resolveProjectFilePath(sessionID, project, legacyRel)
-	if err != nil {
-		return abs, resolvedRel, nil
-	}
-	if _, statErr := os.Stat(legacyAbs); statErr == nil {
-		return legacyAbs, legacyRel, nil
 	}
 	return abs, resolvedRel, nil
 }

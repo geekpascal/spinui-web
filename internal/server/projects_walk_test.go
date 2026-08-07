@@ -9,7 +9,7 @@ import (
 func TestShouldSkipProjectDir(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"node_modules", ".git", ".agent", ".spinui", ".next", "dist", "build"} {
+	for _, name := range []string{"node_modules", ".git", ".spinui", ".next", "dist", "build"} {
 		if !shouldSkipProjectDir(name) {
 			t.Fatalf("expected %q to be skipped", name)
 		}

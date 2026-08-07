@@ -121,13 +121,41 @@ const GitHub = {
       }
       wrap.append(steps);
 
+      const or = document.createElement("p");
+      or.className = "github-or";
+      or.textContent = "Or paste one here to use for this session:";
+      wrap.append(or);
+
+      const tokenField = document.createElement("label");
+      tokenField.className = "github-field";
+      tokenField.textContent = "Personal access token";
+      const tokenInput = document.createElement("input");
+      tokenInput.type = "password";
+      tokenInput.id = "githubTokenInput";
+      tokenInput.autocomplete = "off";
+      tokenInput.spellcheck = false;
+      tokenInput.placeholder = "ghp_…";
+      tokenInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void this.saveToken();
+        }
+      });
+      tokenField.append(tokenInput);
+      wrap.append(tokenField);
+
       const note = document.createElement("p");
       note.className = "github-note";
-      note.textContent = "The token stays in your environment — SpinUI never stores it or sends it to the browser.";
+      note.textContent =
+        "Kept in memory on the server only — never written to disk and never sent back to the browser. " +
+        "It is forgotten when SpinUI restarts; put it in .env to keep it.";
       wrap.append(note);
 
       body.append(wrap);
-      btn.hidden = true;
+      btn.textContent = "Save token";
+      btn.dataset.mode = "token";
+      btn.hidden = false;
+      btn.disabled = false;
       return;
     }
 
@@ -221,11 +249,13 @@ const GitHub = {
     this._busy = true;
     const label = btn.textContent;
     btn.disabled = true;
-    btn.textContent = mode === "publish" ? "Creating…" : "Pushing…";
+    btn.textContent = { publish: "Creating…", push: "Pushing…", token: "Checking…" }[mode] || "Working…";
 
     try {
       if (mode === "publish") {
         await this.publish();
+      } else if (mode === "token") {
+        await this.saveToken();
       } else {
         await this.push();
       }
@@ -236,6 +266,26 @@ const GitHub = {
       btn.disabled = false;
       btn.textContent = label;
     }
+  },
+
+  /** Hand a pasted token to the server, which validates and holds it. */
+  async saveToken() {
+    const input = document.getElementById("githubTokenInput");
+    const token = input?.value.trim();
+    if (!token) throw new Error("Paste a personal access token first");
+
+    const res = await fetch("/api/github/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    const data = await res.json();
+    // Clear the field either way — the value should not linger in the DOM.
+    if (input) input.value = "";
+    if (!res.ok) throw new Error(data.error || "Could not verify token");
+
+    showToast(`Connected to GitHub as ${data.login}`, "success");
+    await this.load();
   },
 
   async publish() {

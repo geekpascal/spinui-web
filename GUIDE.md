@@ -76,7 +76,7 @@ Path resolution refuses anything that escapes the workspace root or a mounted fo
 
 ## Advanced features
 
-### Task planner (`.agent/plan.md`)
+### Task planner (`.spinui/plan.md`)
 
 The `manage_plan` tool requires the agent to keep a structured markdown checklist. The UI renders it as a reviewable plan: you can edit steps, approve, or send it back for revision before any code is written.
 

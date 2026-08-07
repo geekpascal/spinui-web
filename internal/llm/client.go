@@ -180,6 +180,18 @@ func Providers() []Provider {
 			Description:  "Claude via Anthropic's native Messages API. Set ANTHROPIC_API_KEY.",
 		},
 		{
+			ID:           "moonshot",
+			Name:         "Kimi (Moonshot AI)",
+			BaseURL:      "https://api.moonshot.ai/v1",
+			DefaultModel: "kimi-k3",
+			// The kimi-k2-* previews and moonshot-v1-* series are deprecated;
+			// only currently-served IDs are listed.
+			Models:      []string{"kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"},
+			EnvKey:      "MOONSHOT_API_KEY",
+			NeedsKey:    true,
+			Description: "Kimi K3 and K2.7 Code via Moonshot's OpenAI-compatible API. Set MOONSHOT_API_KEY.",
+		},
+		{
 			ID:           "groq",
 			Name:         "Groq",
 			BaseURL:      "https://api.groq.com/openai/v1",
@@ -196,6 +208,7 @@ func Providers() []Provider {
 			DefaultModel: "deepseek/deepseek-chat",
 			Models: []string{
 				"deepseek/deepseek-chat",
+				"moonshotai/kimi-k3",
 				"anthropic/claude-sonnet-4",
 				"google/gemini-2.5-flash",
 				"openai/gpt-4o-mini",

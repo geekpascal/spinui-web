@@ -22,8 +22,7 @@ import (
 var skipProjectDirNames = map[string]bool{
 	"node_modules": true,
 	".git":         true,
-	".agent":       true, // agent plan/memory — hidden from user-facing explorer
-	".spinui":      true, // legacy agent memory dir
+	".spinui":      true, // agent plan/memory — hidden from user-facing explorer
 	".next":        true,
 	"dist":         true,
 	"build":        true,

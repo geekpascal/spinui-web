@@ -44,27 +44,17 @@ func (r *Registry) managePlanTool() Tool {
 				return Result{Error: err.Error()}
 			}
 
-			planDir := filepath.Join(projectAbs, ".agent")
-			legacyDir := filepath.Join(projectAbs, ".spinui")
+			planDir := filepath.Join(projectAbs, ".spinui")
 			planFile := filepath.Join(planDir, "plan.md")
 
 			resolvePlanFile := func() string {
 				if _, err := os.Stat(planFile); err == nil {
 					return planFile
 				}
-				// Check fallback paths for existing plans
-				legacyFile := filepath.Join(legacyDir, "plan.md")
-				if _, err := os.Stat(legacyFile); err == nil {
-					return legacyFile
-				}
 				if r.ActiveAgent() != "" {
 					uuidFile := filepath.Join(planDir, "plan-"+r.ActiveAgent()+".md")
 					if _, err := os.Stat(uuidFile); err == nil {
 						return uuidFile
-					}
-					legacyUuidFile := filepath.Join(legacyDir, "plan-"+r.ActiveAgent()+".md")
-					if _, err := os.Stat(legacyUuidFile); err == nil {
-						return legacyUuidFile
 					}
 				}
 				return planFile

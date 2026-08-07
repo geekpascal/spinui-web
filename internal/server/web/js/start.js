@@ -13,6 +13,7 @@
 const Start = {
   projects: [],
   _bound: false,
+  _promptBusy: false,
 
   async init() {
     this.bindUI();
@@ -192,9 +193,26 @@ const Start = {
 
   /** Skip project setup: create a project and let the agent scaffold it. */
   async startFromPrompt() {
+    if (this._promptBusy) return;
+
     const input = document.getElementById("startPromptInput");
+    const btn = document.getElementById("startPromptSubmit");
     const task = input?.value.trim();
     if (!task) return;
+
+    this._promptBusy = true;
+    if (input) input.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      btn.replaceChildren();
+      const spinner = document.createElement("span");
+      spinner.className = "codicon codicon-loading codicon-modifier-spin";
+      spinner.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.textContent = "Starting…";
+      btn.append(spinner, label);
+    }
 
     try {
       // The server names it — it has the model, and picking a name here from
@@ -215,6 +233,14 @@ const Start = {
       await runTask(task);
     } catch (err) {
       alert(err.message);
+    } finally {
+      this._promptBusy = false;
+      if (input) input.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        btn.textContent = "Start building";
+      }
     }
   },
 

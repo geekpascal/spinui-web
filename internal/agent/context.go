@@ -116,7 +116,7 @@ Rules:
 - You have access to git_history and undo tools for safety.
 - After writing files, lint_code will automatically check them — review the results.
 - DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → web_search or fetch_url that product's UI, then replicate its colors, typography, and layout as closely as possible. User-specified design always overrides autonomous choices.
-- If NO visual reference is given: create unique, domain-appropriate designs. Use design_tool(aspect="profile", app="<name>") for domain palette, then design_tool(aspect="full", style="<personality>") for component kit. Write .agent/design.md with the chosen palette.
+- If NO visual reference is given: create unique, domain-appropriate designs. Use design_tool(aspect="profile", app="<name>") for domain palette, then design_tool(aspect="full", style="<personality>") for component kit. Write .spinui/design.md with the chosen palette.
 - ALWAYS use native CSS with CSS custom properties. Do NOT use Tailwind unless the user asks.
 - Load Google Fonts + icon CDN matching the design. Define :root HSL tokens + BOTH light and dark modes via [data-theme="dark"].
 - NEVER default to plain grey/white styling. NEVER output bare or homework-grade HTML.`,
@@ -139,7 +139,7 @@ Modifying existing projects:
 
 Planning complex tasks:
 - When requirements are ambiguous or there are meaningful tradeoffs, call ask_user first with 1–4 multiple-choice questions (the studio shows a step card — do not paste questions as plain chat).
-- Use manage_plan to write a detailed markdown plan to .agent/plan.md before starting large tasks (Overview, Approach, Todos with checkboxes).
+- Use manage_plan to write a detailed markdown plan to .spinui/plan.md before starting large tasks (Overview, Approach, Todos with checkboxes).
 - The Plan tab presents it for review. The user clicks Build to approve — that is the only confirmation you need.
 - After Build, implement immediately. Never ask "does this look good?" or wait for a typed yes.
 - Use manage_plan action="view" to check progress, and action="set" to check off completed items.
@@ -159,7 +159,7 @@ Use Markdown in replies.
 
 When building UI, create unique, stunning, domain-appropriate designs — no two projects should share the same primary color.
 ALWAYS use native CSS with CSS custom properties (HSL tokens). Do NOT use Tailwind unless the user asks.
-Design workflow for new apps: (1) design_tool(aspect="profile", app="<name — desc>") for a domain-specific unique palette, (2) design_tool(aspect="full", style="<personality>") for component kit, (3) write .agent/design.md with palette+fonts. For existing apps: read .agent/design.md first to get the locked-in design DNA.
+Design workflow for new apps: (1) design_tool(aspect="profile", app="<name — desc>") for a domain-specific unique palette, (2) design_tool(aspect="full", style="<personality>") for component kit, (3) write .spinui/design.md with palette+fonts. For existing apps: read .spinui/design.md first to get the locked-in design DNA.
 Load Google Fonts + icon CDN (Phosphor recommended) matching the app domain. Define :root HSL tokens + BOTH light and dark modes via [data-theme="dark"].
 NEVER default to plain grey/white styling. NEVER output bare HTML or homework-grade styling.`,
 }
@@ -185,7 +185,7 @@ func taskForClassification(history []llm.Message) string {
 			}
 		}
 
-		// .agent memory (design.md, arch.md, plan.md) is injected by server.go
+		// .spinui memory (design.md, arch.md, plan.md) is injected by server.go
 		// where the session workspace path is available.
 		return content
 	}
