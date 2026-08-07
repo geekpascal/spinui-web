@@ -37,7 +37,6 @@ const els = {
   terminalContainerView: document.getElementById("terminalContainerView"),
   tabBar: document.getElementById("tabBar"),
   editorEmpty: document.getElementById("editorEmpty"),
-  assessmentBriefView: document.getElementById("assessmentBriefView"),
   planWorkspaceView: document.getElementById("planWorkspaceView"),
   planWorkspaceStatus: document.getElementById("planWorkspaceStatus"),
   planWorkspaceTitle: document.getElementById("planWorkspaceTitle"),
@@ -59,7 +58,6 @@ const els = {
   saveStatus: document.getElementById("saveStatus"),
   saveFileButton: document.getElementById("saveFileButton"),
   viewTabs: document.getElementById("viewTabs"),
-  briefTabButton: document.getElementById("briefTabButton"),
   planTabButton: document.getElementById("planTabButton"),
   planTabStatus: document.getElementById("planTabStatus"),
   editorTabButton: document.getElementById("editorTabButton"),
@@ -438,22 +436,16 @@ function deduplicateProjects(projList) {
 }
 let editorView = "editor";
 
-function isAssessmentActive() {
-  return document.body.classList.contains("assessment-active");
-}
-
 function syncViewTabs() {
-  const inAssessment = isAssessmentActive();
   const hasProject = Boolean(currentProject);
   const hasPlan = Boolean(activePlanContent || pendingPlanApproval?.content);
-  els.briefTabButton?.classList.toggle("hidden", !inAssessment);
   els.planTabButton?.classList.toggle("hidden", !hasPlan);
   els.planTabStatus?.classList.toggle("hidden", !pendingPlanApproval);
   els.terminalTabButton?.classList.toggle("hidden", !hasProject);
-  els.viewTabs.classList.toggle("hidden", !hasProject && !inAssessment && !hasPlan);
+  els.viewTabs.classList.toggle("hidden", !hasProject && !hasPlan);
   if (!hasPlan && editorView === "plan") {
     setEditorView("editor");
-  } else if (!hasProject && !inAssessment && (editorView === "brief" || editorView === "terminal")) {
+  } else if (!hasProject && editorView === "terminal") {
     setEditorView("editor");
   }
 }
@@ -490,57 +482,6 @@ let lastBlockType = "text";
 let currentActivityFeed = null;
 let activityItems = new Map();
 
-const ASSESSMENT_TEXT_CAPTURE_LIMIT = 12000;
-
-function capturedAssessmentText(value, limit = ASSESSMENT_TEXT_CAPTURE_LIMIT) {
-  const text = String(value || "");
-  if (text.length <= limit) return { text, truncated: false, originalLength: text.length };
-  return {
-    text: `${text.slice(0, limit)}\n\n[truncated after ${limit} characters]`,
-    truncated: true,
-    originalLength: text.length,
-  };
-}
-
-/** Record candidate-originated Studio activity during an active assessment. */
-function logCandidateActivity(eventType, payload = {}) {
-  if (
-    typeof Assessment === "undefined" ||
-    !Assessment.run?.runId ||
-    typeof Assessment.logEvent !== "function"
-  ) return;
-  Assessment.logEvent(eventType, {
-    actor: "candidate",
-    project: currentProject || "",
-    agentId: currentAgentId || "",
-    ...payload,
-  });
-}
-
-function textChangeSummary(beforeValue, afterValue) {
-  const before = String(beforeValue || "");
-  const after = String(afterValue || "");
-  let prefix = 0;
-  const maxPrefix = Math.min(before.length, after.length);
-  while (prefix < maxPrefix && before[prefix] === after[prefix]) prefix++;
-  let suffix = 0;
-  const maxSuffix = Math.min(before.length - prefix, after.length - prefix);
-  while (
-    suffix < maxSuffix &&
-    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
-  ) suffix++;
-  const removed = before.slice(prefix, before.length - suffix);
-  const added = after.slice(prefix, after.length - suffix);
-  const removedCapture = capturedAssessmentText(removed, 6000);
-  const addedCapture = capturedAssessmentText(added, 6000);
-  return {
-    removed: removedCapture.text,
-    added: addedCapture.text,
-    removedLength: removed.length,
-    addedLength: added.length,
-    truncated: removedCapture.truncated || addedCapture.truncated,
-  };
-}
 let pendingWritePaths = [];
 let activePlanExpanded = true;
 let activePlanAgentId = null; // tracks which agent's plan is currently displayed
@@ -656,22 +597,7 @@ async function init() {
   preloadCommonHljsLanguages();
 
   try {
-    // Assessment launch/resume is independent of health/providers — start it
-    // immediately so the timed session appears as fast as possible.
-    const assessmentPromise = window.Assessment?.init ? Assessment.init() : Promise.resolve(false);
-
     await Promise.all([checkServerHealth(), loadProviders()]);
-
-    // Assessment launch/resume owns the rest of boot when active.
-    const assessmentActive = await assessmentPromise;
-    if (assessmentActive) {
-      // Still load agent tabs so New agent / session chips render.
-      await loadAgents();
-      renderModelLabel();
-      setRunning(false);
-      els.taskInput?.focus();
-      return;
-    }
 
     await loadAgents();
 
@@ -689,6 +615,9 @@ async function init() {
 
     await restoreCurrentAgent();
     await loadApps();
+
+    // Show the start screen when there is no project open yet.
+    await window.Start?.init?.();
   } catch (error) {
     console.error("Startup failed:", error);
     addSystemNotice("Some features failed to load. Refresh the page or check the server.", "error");
@@ -815,7 +744,6 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         hidePreviewError();
         els.previewFrame.classList.remove("hidden");
         els.previewFrame.src = `${status.url}?_=${Date.now()}`;
-        if (window.Assessment?.onPreviewOpened) window.Assessment.onPreviewOpened(source);
         return true;
       }
       if (status.state === "failed") {
@@ -995,12 +923,10 @@ function openPreviewInNewTab() {
   if (!currentProject) return;
   if (devPreviewUrl) {
     window.open(devPreviewUrl, "_blank", "noopener,noreferrer");
-    if (window.Assessment?.onPreviewOpened) window.Assessment.onPreviewOpened("candidate");
     return;
   }
   const previewPath = currentFilePath?.endsWith(".html") ? currentFilePath : "index.html";
   window.open(getPreviewDocUrl(currentSessionId, currentProject, previewPath), "_blank", "noopener,noreferrer");
-  if (window.Assessment?.onPreviewOpened) window.Assessment.onPreviewOpened("candidate");
 }
 
 function showExplorerLoading(message = "Opening project...") {
@@ -1088,11 +1014,7 @@ async function openApp(sessionId, projectName, { sourceCard = null } = {}) {
     await selectProjectByName(projectName, true, forceSwitch, { skipAgentSwitch: true });
     if (token !== projectOpenToken) return;
 
-    if (isAssessmentActive()) {
-      syncViewTabs();
-    } else {
-      setEditorView("preview");
-    }
+    setEditorView("preview");
     void loadApps(projectName, { autoSelect: false });
   } catch (error) {
     if (token !== projectOpenToken) return;
@@ -1110,14 +1032,14 @@ async function loadApps(selectProject = currentProject, { autoSelect = true } = 
     projects = deduplicateProjects(data.projects || []);
 
     if (selectProject && projects.some((p) => p.name === selectProject)) {
-      await selectProjectByName(selectProject, true, false, { skipAgentSwitch: isAssessmentActive() });
+      await selectProjectByName(selectProject, true, false, { skipAgentSwitch: false });
     } else if (autoSelect && projects.length === 1) {
-      await selectProjectByName(projects[0].name, true, false, { skipAgentSwitch: isAssessmentActive() });
+      await selectProjectByName(projects[0].name, true, false, { skipAgentSwitch: false });
     } else if (autoSelect && projects.length > 0 && !currentProject) {
       const activeAgent = agentThreads.find((agent) => agent.id === currentAgentId);
       const agentHasNoProject = activeAgent && !activeAgent.project;
       if (!agentHasNoProject) {
-        await selectProjectByName(projects[projects.length - 1].name, true, false, { skipAgentSwitch: isAssessmentActive() });
+        await selectProjectByName(projects[projects.length - 1].name, true, false, { skipAgentSwitch: false });
       } else {
         await renderExplorer({ preserveScroll: true });
       }
@@ -1298,7 +1220,7 @@ async function renderExplorer({ preserveScroll = false } = {}) {
   const filter = explorerFilterText.trim().toLowerCase();
 
   if (projects.length === 0) {
-    container.innerHTML = `<div class="explorer-empty">Your challenge project will appear here.</div>`;
+    container.innerHTML = `<div class="explorer-empty">Your project files will appear here.</div>`;
     if (preserveScroll) restoreExplorerScroll(scrollTop);
     else updateExplorerSelection();
     return;
@@ -1533,11 +1455,6 @@ function renderTreeNode(node, depth, container, projectName, filter) {
           if (!res.ok) throw new Error(data.error || "Could not create folder");
 
           await syncProjectListCounts();
-          logCandidateActivity("file_created", {
-            path: normalizedPath,
-            itemType: "folder",
-            source: "explorer",
-          });
           await refreshProjectTreeInExplorer(currentProject, { preserveScroll: true, expandPath: normalizedPath });
           showToast(`Created folder ${normalizedPath}`, "success", { duration: 2000 });
         } catch (error) {
@@ -1559,11 +1476,6 @@ function renderTreeNode(node, depth, container, projectName, filter) {
           if (!res.ok) throw new Error(data.error || "Could not create file");
 
           await syncProjectListCounts();
-          logCandidateActivity("file_created", {
-            path: normalizedPath,
-            itemType: "file",
-            source: "explorer",
-          });
           await refreshProjectTreeInExplorer(currentProject, { preserveScroll: true, expandPath: normalizedPath });
           await openFile(normalizedPath, true, { source: "created_file" });
           showToast(`Created ${normalizedPath}`, "success", { duration: 2000 });
@@ -1723,12 +1635,6 @@ function renderTreeNode(node, depth, container, projectName, filter) {
           if (tabsChanged) {
             renderTabs();
           }
-          logCandidateActivity("file_renamed", {
-            path: entry.path,
-            newPath,
-            itemType: isDir ? "folder" : "file",
-            source: "explorer",
-          });
           await refreshProjectTreeInExplorer(projectName, { preserveScroll: true, expandPath: newPath });
         } catch(e) {
           showToast(e.message, 'error');
@@ -1875,6 +1781,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   }
 
   currentProject = name;
+  window.Start?.setProjectLabel?.(name);
   if (name) {
     localStorage.setItem(storage.activeProject, name);
   } else {
@@ -2168,23 +2075,21 @@ function updateEditorPanels() {
   const isTerminal = editorView === "terminal" || isLegacyTerminalTab;
   const hasFile = Boolean(currentProject && currentFilePath) && !isLegacyTerminalTab;
   const inAppPreview = editorView === "preview" && Boolean(currentProject);
-  const inBrief = editorView === "brief" && isAssessmentActive();
   const inPlan = editorView === "plan" && Boolean(activePlanContent || pendingPlanApproval?.content);
   const showText = hasFile && editorView === "editor" && currentFileViewMode === "text";
   const showFilePreview = hasFile && editorView === "editor" && currentFileViewMode !== "text";
 
-  els.assessmentBriefView?.classList.toggle("hidden", !inBrief);
   els.planWorkspaceView?.classList.toggle("hidden", !inPlan);
   els.editorArea?.classList.toggle("hidden", !showText);
   els.filePreviewArea?.classList.toggle("hidden", !showFilePreview);
   els.terminalContainerView?.classList.toggle("hidden", !isTerminal);
 
-  if (inBrief || inPlan || isTerminal) {
+  if (inPlan || isTerminal) {
     hidePreviewLoading();
     hidePreviewError();
   }
 
-  const showEmpty = !hasFile && !isTerminal && !inBrief && !inPlan && !inAppPreview;
+  const showEmpty = !hasFile && !isTerminal && !inPlan && !inAppPreview;
   if (showEmpty) {
     els.editorEmpty?.classList.remove("hidden");
   } else {
@@ -2397,7 +2302,6 @@ async function openFile(path, force = false, { silent = false, source = "system"
   if (viewMode !== "text") {
     displayFilePreview(path, viewMode);
     if (source !== "system") {
-      logCandidateActivity("file_opened", { path, viewMode, source });
     }
     updateExplorerSelection();
     return true;
@@ -2412,7 +2316,6 @@ async function openFile(path, force = false, { silent = false, source = "system"
 
     displayFileInEditor(path, data.content || "");
     if (source !== "system") {
-      logCandidateActivity("file_opened", { path, viewMode: "text", source });
     }
     updateExplorerSelection();
     return true;
@@ -2755,15 +2658,6 @@ function addEditorSelectionToChat() {
   const startLine = startMeta.line + 1;
   const endLine = endMeta.line + 1;
   const text = sel.text.replace(/\n$/, "");
-  const captured = capturedAssessmentText(text);
-  logCandidateActivity("selection_added_to_chat", {
-    path,
-    startLine,
-    endLine,
-    text: captured.text,
-    length: captured.originalLength,
-    truncated: captured.truncated,
-  });
 
   const existing = attachedContext.findIndex(
     (item) =>
@@ -2823,17 +2717,6 @@ ${sel.text.replace(/\n$/, "")}
 
 Apply the change directly in the file with your editing tools. Keep unrelated code unchanged.`;
 
-  const selectedCapture = capturedAssessmentText(sel.text);
-  const instructionCapture = capturedAssessmentText(instruction);
-  logCandidateActivity("quick_edit_requested", {
-    path: currentFilePath,
-    startLine,
-    endLine,
-    instruction: instructionCapture.text,
-    selectedText: selectedCapture.text,
-    selectionLength: selectedCapture.originalLength,
-    truncated: instructionCapture.truncated || selectedCapture.truncated,
-  });
 
   hideEditorQuickEdit();
   hideEditorSelectionToolbar();
@@ -2849,22 +2732,6 @@ function initEditorSelectionActions() {
   ta.addEventListener("select", onMaybeSelection);
   ta.addEventListener("keyup", onMaybeSelection);
   ta.addEventListener("mouseup", onMaybeSelection);
-  ta.addEventListener("copy", () => {
-    const sel = getEditorSelection();
-    if (!sel?.text) return;
-    const captured = capturedAssessmentText(sel.text);
-    const startMeta = lineColFromOffset(ta.value, sel.start);
-    const endMeta = lineColFromOffset(ta.value, Math.max(sel.start, sel.end - 1));
-    logCandidateActivity("content_copied", {
-      source: "editor",
-      path: currentFilePath || "",
-      startLine: startMeta.line + 1,
-      endLine: endMeta.line + 1,
-      text: captured.text,
-      length: captured.originalLength,
-      truncated: captured.truncated,
-    });
-  });
   ta.addEventListener("scroll", () => {
     if (editorSelectionState) scheduleEditorSelectionUi();
   });
@@ -2941,7 +2808,7 @@ function updatePreviewAvailability() {
   syncViewTabs();
   const canPreview = Boolean(currentProject);
   els.openPreviewButton?.classList.toggle("hidden", !canPreview);
-  if (!canPreview && !isAssessmentActive()) {
+  if (!canPreview) {
     if (editorView === "preview" || editorView === "terminal") {
       setEditorView("editor");
     }
@@ -2952,7 +2819,6 @@ function resetEditorPanel() {
   editorView = "editor";
   currentFileViewMode = "text";
   els.editorEmpty.classList.remove("hidden");
-  els.assessmentBriefView?.classList.add("hidden");
   els.planWorkspaceView?.classList.add("hidden");
   els.editorArea.classList.add("hidden");
   clearFilePreviewMedia();
@@ -2961,14 +2827,11 @@ function resetEditorPanel() {
   els.previewFrame.src = "about:blank";
   hidePreviewError();
   els.viewTabs.classList.add("hidden");
-  els.briefTabButton?.classList.add("hidden");
   els.openPreviewButton?.classList.add("hidden");
   els.editorTabButton.classList.add("active");
   els.previewTabButton.classList.remove("active");
-  els.briefTabButton?.classList.remove("active");
   els.planTabButton?.classList.remove("active");
   els.terminalTabButton?.classList.remove("active");
-  document.getElementById("assessmentBriefToggle")?.classList.remove("active");
   els.tabBar.classList.add("hidden");
   els.tabBar.innerHTML = "";
   setOpenFileLabel("");
@@ -2988,23 +2851,16 @@ function setEditorView(view, { previewSource = "candidate" } = {}) {
   editorView = view;
   const showEditor = view === "editor";
   const showPreview = view === "preview";
-  const showBrief = view === "brief";
   const showPlan = view === "plan";
   const showTerminal = view === "terminal";
   els.editorTabButton.classList.toggle("active", showEditor);
   els.previewTabButton.classList.toggle("active", showPreview);
-  els.briefTabButton?.classList.toggle("active", showBrief);
   els.planTabButton?.classList.toggle("active", showPlan);
   els.terminalTabButton?.classList.toggle("active", showTerminal);
   els.editorTabButton?.setAttribute("aria-selected", showEditor ? "true" : "false");
   els.previewTabButton?.setAttribute("aria-selected", showPreview ? "true" : "false");
-  els.briefTabButton?.setAttribute("aria-selected", showBrief ? "true" : "false");
   els.planTabButton?.setAttribute("aria-selected", showPlan ? "true" : "false");
   els.terminalTabButton?.setAttribute("aria-selected", showTerminal ? "true" : "false");
-  document.getElementById("assessmentBriefToggle")?.classList.toggle("active", showBrief);
-  if (showBrief) {
-    document.getElementById("assessmentBriefToggle")?.classList.add("brief-read");
-  }
   updateEditorPanels();
   if (showEditor) {
     setOpenFileLabel(currentFilePath || "");
@@ -3023,11 +2879,6 @@ function setEditorViewFromCandidate(view) {
   const previousView = editorView;
   setEditorView(view);
   if (previousView !== view) {
-    logCandidateActivity("view_changed", {
-      from: previousView || "",
-      to: view,
-      path: currentFilePath || "",
-    });
   }
 }
 
@@ -3071,7 +2922,6 @@ async function refreshPreview({ source = "candidate" } = {}) {
     els.previewFrame.classList.remove("hidden");
     const docUrl = getPreviewDocUrl(currentSessionId, currentProject, previewPath);
     els.previewFrame.src = `${docUrl}?_=${Date.now()}`;
-    if (window.Assessment?.onPreviewOpened) window.Assessment.onPreviewOpened(source);
   } catch (error) {
     markServerUnreachable();
     showPreviewError(error.message || "Could not reach the preview server");
@@ -3102,7 +2952,6 @@ async function closeTab(path) {
   }
 
   openTabs.splice(index, 1);
-  logCandidateActivity("file_closed", { path, source: "file_tab" });
 
   if (path === currentFilePath) {
     if (openTabs.length > 0) {
@@ -3216,12 +3065,6 @@ async function saveCurrentFile() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Save failed");
 
-    const change = textChangeSummary(currentFileContent, els.codeEditor.value);
-    logCandidateActivity("file_saved", {
-      path: currentFilePath,
-      source: "editor",
-      ...change,
-    });
     currentFileContent = els.codeEditor.value;
     setDirty(false);
     addSystemNotice({ kind: "save", path: currentFilePath, project: currentProject }, "success");
@@ -3600,7 +3443,6 @@ function bindEvents() {
   });
 
   els.editorTabButton.addEventListener("click", () => setEditorViewFromCandidate("editor"));
-  els.briefTabButton?.addEventListener("click", () => setEditorViewFromCandidate("brief"));
   els.planTabButton?.addEventListener("click", () => setEditorViewFromCandidate("plan"));
   els.previewTabButton.addEventListener("click", () => setEditorViewFromCandidate("preview"));
   els.terminalTabButton?.addEventListener("click", () => setEditorViewFromCandidate("terminal"));
@@ -4056,7 +3898,6 @@ function setRunning(running) {
 }
 
 function stopAgent() {
-  logCandidateActivity("agent_stopped", { source: "composer" });
   if (activeAskUser && !activeAskUser.resolved && !activeAskUser.historical) {
     void submitAskUserAnswers({ cancelled: true });
   }
@@ -4432,16 +4273,6 @@ function handleEvent(event, assistantBody, appendToken) {
           planPath,
         };
         pendingPlanReviewPath = planPath;
-        if (typeof Assessment !== "undefined" && Assessment.run?.runId && typeof Assessment.logEvent === "function") {
-          const planCapture = capturedAssessmentText(content);
-          Assessment.logEvent("plan_reviewed", {
-            actor: "candidate",
-            approvalId: event.approvalId,
-            stepCount: parsePlanChecklist(content).length,
-            content: planCapture.text,
-            truncated: planCapture.truncated,
-          });
-        }
         // Open a first-class plan review instead of exposing internal memory files.
         void openPlanForReview(planPath, project);
         renderActivePlan(content, { mode: "review", approvalId: event.approvalId, planPath });
@@ -4798,15 +4629,6 @@ function commitPlanChecklist(items, opts = {}) {
   const source = activePlanContent || pendingPlanApproval?.content || "# Implementation plan\n";
   const next = withPlanChecklist(source, items, { keepEmpty: Boolean(opts.keepEmpty) });
   if (next !== source && next !== lastCandidatePlanContent) {
-    const capture = capturedAssessmentText(next);
-    logCandidateActivity("plan_edited", {
-      action: opts.action || "updated",
-      content: capture.text,
-      stepCount: items.length,
-      completedSteps: items.filter((item) => item.done).length,
-      truncated: capture.truncated,
-      originalLength: capture.originalLength,
-    });
     lastCandidatePlanContent = next;
   }
   syncPlanContent(next);
@@ -5092,18 +4914,6 @@ async function resolvePlanApproval(approved, opts = {}) {
   const content = getPlanReviewContent();
   const feedback = String(opts.feedback || "").trim();
 
-  if (typeof Assessment !== "undefined" && Assessment.run?.runId && typeof Assessment.logEvent === "function") {
-    const planCapture = capturedAssessmentText(content);
-    const feedbackCapture = capturedAssessmentText(feedback);
-    Assessment.logEvent(approved ? "plan_approved" : "plan_revised", {
-      actor: "candidate",
-      approvalId,
-      stepCount: parsePlanChecklist(content).length,
-      content: planCapture.text,
-      feedback: feedbackCapture.text,
-      truncated: planCapture.truncated || feedbackCapture.truncated,
-    });
-  }
 
   try {
     const response = await fetch("/api/plan/approve", {
@@ -5395,7 +5205,6 @@ function addFileChangeCard({ path, change, oldContent = "", newContent = "", lin
       toggle.setAttribute("aria-expanded", String(!open));
       toggle.textContent = open ? "Diff" : "Hide";
       if (!open) {
-        logCandidateActivity("diff_viewed", { path, change });
         if (!panel.innerHTML) {
           panel.innerHTML = renderDiffHTML(oldContent, newContent, change);
         }
@@ -5496,14 +5305,6 @@ function addAutoApprovedCommandCard(command, cwd = "") {
   const feed = getActivityFeed();
   if (!feed) return;
 
-  const captured = capturedAssessmentText(command);
-  logCandidateActivity("command_decision", {
-    approved: true,
-    auto: true,
-    command: captured.text,
-    cwd,
-    truncated: captured.truncated,
-  });
 
   const card = document.createElement("div");
   card.className = "command-card state-running resolved";
@@ -5561,13 +5362,6 @@ function addCommandApprovalCard(approvalId, command, cwd = "") {
 
   const resolve = async (approved) => {
     const cmd = input.value.trim();
-    const captured = capturedAssessmentText(cmd);
-    logCandidateActivity("command_decision", {
-      approved,
-      command: captured.text,
-      cwd,
-      truncated: captured.truncated,
-    });
     if (approved) {
       setCommandCardRunning(card, cmd);
     } else {
@@ -5966,12 +5760,6 @@ async function submitAskUserAnswers({ cancelled = false } = {}) {
     };
   });
 
-  logCandidateActivity("ask_user_answered", {
-    approvalId,
-    cancelled,
-    answerCount: payloadAnswers.length,
-    skippedCount: payloadAnswers.filter((a) => a.skipped).length,
-  });
 
   clearAskUserCard();
   if (!cancelled) {
@@ -6435,12 +6223,6 @@ async function handleRevert(turnEl) {
     const data = await res.json();
     showToast("Reverted successfully", "success");
     const fallbackText = turnEl.querySelector('.user-brief-text')?.textContent || "";
-    const revertedCapture = capturedAssessmentText(data.revertedText || fallbackText || "");
-    logCandidateActivity("conversation_reverted", {
-      turnIndex,
-      prompt: revertedCapture.text,
-      truncated: revertedCapture.truncated,
-    });
     
     // Set the prompt text to the reverted user message so they can edit it
     if (data.revertedText || fallbackText) {
@@ -6631,7 +6413,7 @@ function addMessage(role, content, { images = [], files = [], selections = [], i
     </div>
     <div class="turn-content">
       <header class="turn-header">
-        <span class="turn-kicker">Hyperhat Studio</span>
+        <span class="turn-kicker">SpinUI</span>
         <span class="streaming-pill" aria-label="Loading">
           <span class="loading-dots"><span></span><span></span><span></span></span>
         </span>
@@ -6828,7 +6610,7 @@ function friendlyError(text) {
   if (raw.toLowerCase().includes("timeout") || raw.toLowerCase().includes("deadline")) {
     return {
       title: "Request timed out",
-      hint: "Hyperhat Studio retried automatically but the provider did not respond in time. Check your network, try again, use a smaller prompt, or switch models.",
+      hint: "SpinUI retried automatically but the provider did not respond in time. Check your network, try again, use a smaller prompt, or switch models.",
     };
   }
   if (raw.toLowerCase().includes("failed after") && raw.toLowerCase().includes("attempt")) {
@@ -7148,11 +6930,6 @@ async function switchAgent(agentId) {
   const oldAgentId = currentAgentId;
 
   currentAgentId = agentId;
-  logCandidateActivity("agent_thread_switched", {
-    fromAgentId: oldAgentId,
-    toAgentId: agentId,
-    title: agentThreads.find((agent) => agent.id === agentId)?.title || "",
-  });
   persistActiveAgentId(agentId);
   await restoreChatFromAgent(agentId);
 
@@ -7194,10 +6971,6 @@ async function createNewAgent(withProjectContext = true) {
     updatedAt: "",
   });
   currentAgentId = newId;
-  logCandidateActivity("agent_thread_created", {
-    newAgentId: newId,
-    carriedProjectContext: Boolean(withProjectContext && currentProject),
-  });
   persistActiveAgentId(newId);
   
   // Clear the active project if we don't want to carry it over.
@@ -7753,27 +7526,12 @@ async function handleComposerPaste(event) {
   // pastes as an anti-gaming signal.
   const pastedText = event.clipboardData?.getData("text/plain") || "";
   if (pastedText) {
-    const captured = capturedAssessmentText(pastedText);
-    logCandidateActivity("paste_detected", {
-      length: pastedText.length,
-      source: "composer",
-      text: captured.text,
-      truncated: captured.truncated,
-    });
   }
 }
 
 function handleEditorPaste(event) {
   const pastedText = event.clipboardData?.getData("text/plain") || "";
   if (!pastedText) return;
-  const captured = capturedAssessmentText(pastedText);
-  logCandidateActivity("paste_detected", {
-    length: pastedText.length,
-    source: "editor",
-    path: currentFilePath || "",
-    text: captured.text,
-    truncated: captured.truncated,
-  });
 }
 
 async function attachImageFile(file) {
@@ -7807,12 +7565,6 @@ async function attachImageFile(file) {
     } else {
       showToast(`Attached ${file.name || "image"}`, "success", { duration: 2000 });
     }
-    logCandidateActivity("attachment_added", {
-      source: "upload",
-      name: file.name || "pasted-image.png",
-      mimeType: file.type || "image/png",
-      size: file.size || 0,
-    });
   } catch (error) {
     showToast(`Failed to upload ${file.name || "image"}: ${error.message}`, "error");
   }
@@ -8171,7 +7923,6 @@ restoreChatFromAgent = async function(agentId) {
 window.StudioEditor = {
   setView: setEditorView,
   getView: () => editorView,
-  showBriefTab: syncViewTabs,
 };
 
 // Run main app initialization after everything is loaded
@@ -8179,12 +7930,6 @@ init();
 
 function addToAgentFiles(project, path, isDir) {
   attachedContext.push({ type: 'file', project, path, isDir });
-  logCandidateActivity("attachment_added", {
-    source: "explorer",
-    project,
-    path,
-    itemType: isDir ? "folder" : "file",
-  });
   renderImageChips();
 }
 
@@ -8230,20 +7975,10 @@ function showExplorerContextMenu(event, entry, project, isDir) {
 
     addMenuItem('copy', 'Copy', () => {
       explorerClipboard = { type: 'copy', project, path: targetPath, isDir };
-      logCandidateActivity("file_copy_staged", {
-        project,
-        path: targetPath,
-        itemType: isDir ? "folder" : "file",
-      });
     });
 
     addMenuItem('debug-step-over', 'Cut', () => {
       explorerClipboard = { type: 'cut', project, path: targetPath, isDir };
-      logCandidateActivity("file_cut_staged", {
-        project,
-        path: targetPath,
-        itemType: isDir ? "folder" : "file",
-      });
     });
   }
 
@@ -8286,37 +8021,6 @@ document.addEventListener('click', (e) => {
   if (els.explorerContextMenu && !els.explorerContextMenu.contains(e.target)) {
     hideExplorerContextMenu();
   }
-});
-
-document.addEventListener("copy", (event) => {
-  if (event.target === els.codeEditor) return; // captured with exact editor line metadata above
-  let text = "";
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
-    const start = event.target.selectionStart || 0;
-    const end = event.target.selectionEnd || 0;
-    text = event.target.value.slice(start, end);
-  } else {
-    text = window.getSelection()?.toString() || "";
-  }
-  if (!text) return;
-  const target = event.target instanceof Element ? event.target : null;
-  const source = target?.closest(".agent-response")
-    ? "agent_response"
-    : target?.closest("#planWorkspaceView")
-      ? "plan"
-      : target?.closest("#terminalContainerView")
-        ? "terminal"
-        : target === els.taskInput
-          ? "composer"
-          : "studio";
-  const captured = capturedAssessmentText(text);
-  logCandidateActivity("content_copied", {
-    source,
-    path: source === "plan" ? (pendingPlanReviewPath || "plan") : (currentFilePath || ""),
-    text: captured.text,
-    length: captured.originalLength,
-    truncated: captured.truncated,
-  });
 });
 
 async function promptRenameFile(project, targetPath, isDir) {
@@ -8391,12 +8095,6 @@ async function promptDeleteFileItem(project, targetPath, isDir) {
     }
 
     markFileState(workspacePathFor(project, targetPath), "deleted");
-    logCandidateActivity("file_deleted", {
-      project,
-      path: targetPath,
-      itemType: isDir ? "folder" : "file",
-      source: "explorer",
-    });
     await refreshProjectTreeInExplorer(project, { preserveScroll: true });
   } catch (e) {
     showToast(e.message, 'error');
@@ -8419,12 +8117,6 @@ async function executePaste(project, targetPath) {
     if (type === 'cut') explorerClipboard = null;
 
     markFileState(workspacePathFor(project, newPath), "created");
-    logCandidateActivity(type === "cut" ? "file_moved" : "file_copied", {
-      project,
-      path: srcPath,
-      newPath,
-      source: "explorer",
-    });
     await refreshProjectTreeInExplorer(project, { preserveScroll: true, expandPath: newPath });
   } catch (e) {
     showToast(e.message, 'error');
@@ -8562,12 +8254,6 @@ async function onTerminalInputKeydown(event, term, inputEl) {
         if (!cmd) return;
 
     const promptPath = terminalPromptPath(term);
-    const captured = capturedAssessmentText(cmd);
-    logCandidateActivity("terminal_command", {
-      command: captured.text,
-      cwd: promptPath,
-      truncated: captured.truncated,
-    });
         term.history.push(cmd);
         term.historyIndex = term.history.length;
 

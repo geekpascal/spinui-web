@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"spinui/internal/agent"
-	"spinui/internal/assess"
 	"spinui/internal/llm"
 	"spinui/internal/store"
 	"spinui/internal/tools"
@@ -118,12 +117,6 @@ func (s *Server) ListenAndServe() error {
 	if err := store.Open(); err != nil {
 		return fmt.Errorf("database init failed: %w", err)
 	}
-	if err := assess.Init(); err != nil {
-		return fmt.Errorf("assessment init failed: %w", err)
-	}
-	if err := assess.InitSchema(store.DB); err != nil {
-		return fmt.Errorf("assessment schema failed: %w", err)
-	}
 
 	mux := http.NewServeMux()
 
@@ -155,6 +148,8 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/providers", s.handleProviders)
 	mux.HandleFunc("/api/projects", s.handleProjects)
 	mux.HandleFunc("/api/project", s.handleProjectDelete)
+	mux.HandleFunc("/api/project/create", s.handleProjectCreate)
+	mux.HandleFunc("/api/project/open", s.handleProjectOpen)
 	mux.HandleFunc("/api/project/tree", s.handleProjectTree)
 	mux.HandleFunc("/api/project/file", s.handleProjectFile)
 	mux.HandleFunc("/api/project/mkdir", s.handleProjectMkdir)
@@ -181,8 +176,6 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/file/copy", s.handleFileCopy)
 	mux.HandleFunc("/api/project/file/move", s.handleFileMove)
 
-	s.initAssessmentRoutes(mux)
-
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})
@@ -197,7 +190,7 @@ func (s *Server) ListenAndServe() error {
 		WriteTimeout:      900 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
-	fmt.Printf("HyperHat Harness -> http://localhost%s\n", addr)
+	fmt.Printf("SpinUI -> http://localhost%s\n", addr)
 	return s.httpServer.ListenAndServe()
 }
 
@@ -325,8 +318,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.getSession(sessionID)
-	s.logAssessmentPrompt(sessionID, agentID, task)
-	promptTurn := assess.CountPromptTurnsForSession(sessionID) + 1
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -672,7 +663,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			partialAnswer.WriteString(e.Content)
 		} else {
 			turnEvents = append(turnEvents, e)
-			s.logAssessmentAgentEvent(sessionID, agentID, promptTurn, e)
 		}
 		return true
 	})
@@ -830,9 +820,7 @@ func productionAllowedOrigins() []string {
 		seen[key] = struct{}{}
 		out = append(out, key)
 	}
-	add(os.Getenv("HYPERHAT_APP_URL"))
-	add(os.Getenv("HYPERHAT_URL"))
-	add(os.Getenv("STUDIO_PUBLIC_URL"))
+	add(os.Getenv("SPINUI_PUBLIC_URL"))
 	for _, part := range strings.Split(os.Getenv("CORS_ALLOWED_ORIGINS"), ",") {
 		add(part)
 	}

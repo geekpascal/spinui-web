@@ -1,0 +1,301 @@
+/**
+ * SpinUI — start screen and project chrome.
+ *
+ * The workspace stays hidden until a project is open. This module owns that
+ * gate: it lists existing projects, creates new ones, opens folders from the
+ * host machine, and hands control back to app.js once a project is active.
+ *
+ * Depends on globals defined in app.js (currentSessionId, currentProject,
+ * loadApps, selectProjectByName, showPromptDialog, runTask). All of them are
+ * only touched after app.js has finished loading.
+ */
+
+const Start = {
+  projects: [],
+  _bound: false,
+
+  async init() {
+    this.bindUI();
+    await this.refreshProjects();
+
+    // A project may already be restored from the previous session.
+    if (typeof currentProject !== "undefined" && currentProject) {
+      this.activateWorkspace(currentProject);
+      return;
+    }
+    this.show();
+  },
+
+  bindUI() {
+    if (this._bound) return;
+    this._bound = true;
+
+    document.getElementById("startNewProject")?.addEventListener("click", () => this.promptNewProject());
+    document.getElementById("startOpenFolder")?.addEventListener("click", () => this.promptOpenFolder());
+    document.getElementById("newProjectButton")?.addEventListener("click", () => this.promptNewProject());
+    document.getElementById("openFolderButton")?.addEventListener("click", () => this.promptOpenFolder());
+    document.getElementById("projectSwitcher")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.toggleProjectMenu();
+    });
+
+    document.getElementById("startPromptForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.startFromPrompt();
+    });
+  },
+
+  // ── Project list ────────────────────────────────────────────
+
+  async refreshProjects() {
+    try {
+      const res = await fetch(`/api/projects?session=${encodeURIComponent(currentSessionId)}`);
+      if (!res.ok) throw new Error("Could not load projects");
+      const data = await res.json();
+      this.projects = data.projects || [];
+    } catch (err) {
+      console.error("Start: project list failed", err);
+      this.projects = [];
+    }
+    this.renderRecent();
+    return this.projects;
+  },
+
+  renderRecent() {
+    const wrap = document.getElementById("startRecent");
+    const list = document.getElementById("startRecentList");
+    if (!wrap || !list) return;
+
+    if (this.projects.length === 0) {
+      wrap.hidden = true;
+      list.innerHTML = "";
+      return;
+    }
+
+    wrap.hidden = false;
+    list.innerHTML = "";
+    for (const project of this.projects) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+
+      const icon = document.createElement("span");
+      icon.className = `codicon codicon-${project.external ? "folder-opened" : "folder"}`;
+      const name = document.createElement("span");
+      name.textContent = project.name;
+      const meta = document.createElement("span");
+      meta.className = "start-recent-meta";
+      meta.textContent = project.external
+        ? project.localPath || "local folder"
+        : `${project.fileCount || 0} file${project.fileCount === 1 ? "" : "s"}`;
+
+      btn.append(icon, name, meta);
+      btn.addEventListener("click", () => this.openProject(project.name));
+      li.append(btn);
+      list.append(li);
+    }
+  },
+
+  // ── Gate ────────────────────────────────────────────────────
+
+  show() {
+    document.body.classList.remove("project-active");
+    const screen = document.getElementById("startScreen");
+    if (screen) screen.hidden = false;
+    document.getElementById("startPromptInput")?.focus();
+  },
+
+  hide() {
+    const screen = document.getElementById("startScreen");
+    if (screen) screen.hidden = true;
+  },
+
+  activateWorkspace(projectName) {
+    document.body.classList.add("project-active");
+    this.hide();
+    this.setProjectLabel(projectName);
+    if (typeof els !== "undefined") els.taskInput?.focus();
+  },
+
+  setProjectLabel(projectName) {
+    const label = document.getElementById("projectSwitcherName");
+    if (label) label.textContent = projectName || "No project";
+  },
+
+  async openProject(name) {
+    try {
+      await selectProjectByName(name, true, true);
+      this.activateWorkspace(name);
+    } catch (err) {
+      console.error("Start: could not open project", err);
+      alert(`Could not open ${name}: ${err.message}`);
+    }
+  },
+
+  // ── Actions ─────────────────────────────────────────────────
+
+  async promptNewProject() {
+    const name = await showPromptDialog({
+      title: "New project",
+      subtitle: "Creates an empty folder in your workspace",
+      label: "Project name",
+      placeholder: "my-app",
+      confirmLabel: "Create project",
+      iconClass: "codicon-new-folder",
+    });
+    if (!name) return;
+
+    try {
+      const res = await fetch("/api/project/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: currentSessionId, name }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not create project");
+
+      await loadApps(data.name, { autoSelect: false });
+      await this.refreshProjects();
+      await this.openProject(data.name);
+    } catch (err) {
+      alert(err.message);
+    }
+  },
+
+  async promptOpenFolder() {
+    const path = await showPromptDialog({
+      title: "Open folder",
+      subtitle: "Work on code that already lives on this machine",
+      label: "Folder path",
+      placeholder: "C:\\Users\\you\\projects\\my-app",
+      confirmLabel: "Open folder",
+      iconClass: "codicon-folder-opened",
+    });
+    if (!path) return;
+
+    try {
+      const res = await fetch("/api/project/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: currentSessionId, path }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not open folder");
+
+      await loadApps(data.name, { autoSelect: false });
+      await this.refreshProjects();
+      await this.openProject(data.name);
+    } catch (err) {
+      alert(err.message);
+    }
+  },
+
+  /** Skip project setup: create a project and let the agent scaffold it. */
+  async startFromPrompt() {
+    const input = document.getElementById("startPromptInput");
+    const task = input?.value.trim();
+    if (!task) return;
+
+    const name = this.deriveProjectName(task);
+    try {
+      const res = await fetch("/api/project/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: currentSessionId, name }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not create project");
+
+      await loadApps(data.name, { autoSelect: false });
+      await this.refreshProjects();
+      await this.openProject(data.name);
+
+      if (input) input.value = "";
+      await runTask(task);
+    } catch (err) {
+      alert(err.message);
+    }
+  },
+
+  /** Turn "Build a kanban board…" into a plausible folder name. */
+  deriveProjectName(task) {
+    const words = String(task)
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w && !["a", "an", "the", "build", "make", "create", "me", "my"].includes(w))
+      .slice(0, 3);
+    const base = words.join("-") || "app";
+    const taken = new Set(this.projects.map((p) => p.name.toLowerCase()));
+    if (!taken.has(base)) return base;
+    let n = 2;
+    while (taken.has(`${base}-${n}`)) n++;
+    return `${base}-${n}`;
+  },
+
+  // ── Project switcher menu ───────────────────────────────────
+
+  async toggleProjectMenu() {
+    const existing = document.querySelector(".project-menu");
+    if (existing) {
+      existing.remove();
+      return;
+    }
+
+    await this.refreshProjects();
+
+    const menu = document.createElement("div");
+    menu.className = "project-menu";
+
+    for (const project of this.projects) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      if (project.name === currentProject) btn.classList.add("active");
+      const icon = document.createElement("span");
+      icon.className = `codicon codicon-${project.external ? "folder-opened" : "folder"}`;
+      const name = document.createElement("span");
+      name.textContent = project.name;
+      btn.append(icon, name);
+      btn.addEventListener("click", () => {
+        menu.remove();
+        void this.openProject(project.name);
+      });
+      menu.append(btn);
+    }
+
+    if (this.projects.length > 0) {
+      const sep = document.createElement("div");
+      sep.className = "project-menu-sep";
+      menu.append(sep);
+    }
+
+    const back = document.createElement("button");
+    back.type = "button";
+    const backIcon = document.createElement("span");
+    backIcon.className = "codicon codicon-home";
+    const backLabel = document.createElement("span");
+    backLabel.textContent = "Start screen";
+    back.append(backIcon, backLabel);
+    back.addEventListener("click", () => {
+      menu.remove();
+      this.show();
+    });
+    menu.append(back);
+
+    const anchor = document.getElementById("projectSwitcher");
+    const rect = anchor.getBoundingClientRect();
+    menu.style.left = `${rect.left}px`;
+    menu.style.top = `${rect.bottom + 6}px`;
+    document.body.append(menu);
+
+    const close = (event) => {
+      if (!menu.contains(event.target)) {
+        menu.remove();
+        document.removeEventListener("click", close);
+      }
+    };
+    setTimeout(() => document.addEventListener("click", close), 0);
+  },
+};
+
+window.Start = Start;

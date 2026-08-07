@@ -1,19 +1,17 @@
-# Render Blueprint — HyperHat Studio (studio.hyperhat.com)
-# Prefer the root render.yaml in the monorepo (deploys Flask + Studio together).
-# Use this file only if deploying Studio as a standalone service from hyperhatstudio/.
+# Render Blueprint — SpinUI
 
 services:
   - type: web
-    name: hyperhat-studio
+    name: spinui
     runtime: go
-    # Assessments need always-on; free tier sleeps and loses in-flight sessions.
+    # Agent runs are long-lived; the free tier sleeps and drops in-flight work.
     plan: starter
     rootDir: .
     buildCommand: go build -o spinui .
     startCommand: ./spinui
     healthCheckPath: /api/health
     disk:
-      name: studio-data
+      name: spinui-data
       mountPath: /var/data/spinui
       sizeGB: 10
     envVars:
@@ -21,9 +19,8 @@ services:
         value: "1.25.0"
       - key: SPINUI_DATA_DIR
         value: /var/data/spinui
-      - key: HYPERHAT_APP_URL
-        value: https://hyperhat.com
-      - key: STUDIO_INTEGRATION_SECRET
+      # Public URL of this service, used for CORS on a custom domain.
+      - key: SPINUI_PUBLIC_URL
         sync: false
       # Paste LLM keys in the Render dashboard after apply:
       # DEEPSEEK_API_KEY (required), GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.

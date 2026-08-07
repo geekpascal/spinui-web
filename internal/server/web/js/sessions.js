@@ -80,17 +80,6 @@ function mergeAgentLists(serverAgents) {
     });
   }
 
-  // Keep the assessment project on the primary agent, but do not force the
-  // challenge title onto the tab before the candidate has sent a message.
-  if (
-    typeof Assessment !== "undefined" &&
-    Assessment.run?.agentId &&
-    byId.has(Assessment.run.agentId)
-  ) {
-    const primary = byId.get(Assessment.run.agentId);
-    primary.project = Assessment.run.project || primary.project || "";
-  }
-
   const order = loadAgentOrder();
   const ordered = [];
   for (const id of order) {

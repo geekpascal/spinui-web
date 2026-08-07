@@ -720,7 +720,6 @@ body.plan-review-pending #composer {
   margin: 0 0 6px;
   max-width: none;
   color: var(--text);
-  /* Match Brief document title scale (.assessment-brief-doc-head h1). */
   font: 600 20px/1.35 var(--font-display);
   letter-spacing: -0.01em;
 }

@@ -1,91 +1,133 @@
-# HyperHat — Harness for AI Pro Assessments Guide
+# SpinUI developer guide
 
-Welcome to the **HyperHat Harness** developer guide! This document explains the architecture, design principles, and mechanics of the harness, along with how to run professional AI agent assessments locally.
-
----
-
-## 📖 Table of Contents
-
-1. [What Is HyperHat?](#what-is-hyperhat)
-2. [Core Architecture](#core-architecture)
-3. [Agent Mechanics & Loop](#agent-mechanics--loop)
-4. [Self-Healing & Quality Feedback](#self-healing--quality-feedback)
-5. [Advanced Features](#advanced-features)
-6. [File-by-File Walkthrough](#file-by-file-walkthrough)
-7. [Running Assessments](#running-assessments)
+This document explains how SpinUI is put together — the architecture, the agent loop, and where to look when you want to change something.
 
 ---
 
-## What Is HyperHat?
+## Table of contents
 
-HyperHat is a premium **AI agent execution and assessment harness**. Rather than a generic app generator, it is designed to measure, evaluate, and benchmark LLMs as they attempt to solve software engineering tasks in real time.
+1. [What is SpinUI?](#what-is-spinui)
+2. [Core architecture](#core-architecture)
+3. [Agent mechanics and loop](#agent-mechanics-and-loop)
+4. [Projects and workspaces](#projects-and-workspaces)
+5. [Advanced features](#advanced-features)
+6. [File-by-file walkthrough](#file-by-file-walkthrough)
+7. [HTTP API](#http-api)
+8. [Extending SpinUI](#extending-spinui)
+
+---
+
+## What is SpinUI?
+
+SpinUI is a coding agent plus the IDE you need to supervise it. You give it a task; it plans, writes files, runs commands, and iterates on its own errors — all inside a workspace you control and can inspect at every step.
 
 ```
-You ──task/prompt──► HyperHat Harness ──messages──► Target LLM
-                           ▲                          │
-                           │                          ▼
-                           └────auto-feedback◄─── Tool Calls / Execution
-                                  (Git & Linters)
+You ──task──► SpinUI agent ──messages──► LLM
+                    ▲                     │
+                    │                     ▼
+                    └──auto-feedback◄─ tool calls / execution
+                         (git & linters)
 ```
 
-As the target model processes your request, HyperHat executes its file operations and terminal instructions inside a secure, sandboxed workspace, logs every git revision, automatically runs syntax checkers/linters, and tracks agent capability indicators.
+---
+
+## Core architecture
+
+A **Go backend** handles orchestration, tool execution, and file serving. A **vanilla-JS web IDE** (no build step) provides the explorer, editor, terminal, preview, and chat.
+
+### Workspace isolation
+
+Each session gets its own folder. By default these live under your OS config directory; set `SPINUI_DATA_DIR=./generated` in `.env` to keep them in the project during development. Session folders older than 7 days are pruned at startup.
+
+### Git version control
+
+SpinUI initializes a local git repo in each workspace. Every file-modifying tool call is committed, which is what makes the revert-to-any-step timeline in the UI work.
 
 ---
 
-## Core Architecture
+## Agent mechanics and loop
 
-HyperHat is split into a **Go Backend** (providing speed, concurrency, and local tool execution) and a **React-like IDE Web Interface** (providing visual inspection of files, git history, and agent state in real time).
+The orchestrator in `internal/agent/` runs a state machine:
 
-### 1. Workspace Isolation
-Each assessment session gets a unique workspace folder.
-By default, files are created in your operating system's default config directory under `HyperHat/` or `./generated` if `SPINUI_DATA_DIR` is set in your `.env`.
+1. **State gathering** — read the workspace structure, the current plan, design guidelines, and the latest lint feedback.
+2. **Context trim** — summarize and trim history so the model sees only what matters (`internal/summarize/`, `internal/llm/trim.go`).
+3. **Execution** — the model replies with a message or calls a tool (`write_file`, `edit_file`, `run_command`, `grep_files`, `fetch_url`, `web_search`, …).
+4. **Validation** — after writes, linters run; any errors are fed back as system messages for the next turn (`internal/agent/selfheal.go`, `lint_feedback.go`).
 
-### 2. Git Version-Control
-HyperHat initializes a local git repository in every workspace automatically. Each tool call that modifies files is committed as a unique revision:
-- This allows tracking agent "edit distance" and step progression.
-- Users can roll back the workspace to any previous step using the git timeline in the visual panel.
+Loop safety lives in `loopguard.go` (detects repeated no-progress turns) and `salvage.go` (recovers usable output from a failed or truncated turn).
 
 ---
 
-## Agent Mechanics & Loop
+## Projects and workspaces
 
-The agent orchestrator inside HyperHat operates as a classic state-machine loop:
+A **project** is a top-level folder the agent works in. There are two kinds:
 
-1. **State Gathering**: Read the workspace structure, read existing agent plans, design guidelines, and latest lint feedback.
-2. **Context Trim**: Trim and summarize prompts to feed the model only the relevant files and system guides (saving up to 40% in token overhead).
-3. **Execution**: The LLM chooses to either reply with a message or call a tool (e.g., `write_file`, `edit_file`, `run_command`).
-4. **Validation (Self-Healing)**: If files are written, HyperHat runs syntax linters. If errors are found, they are formatted as system feedback for the next turn.
+- **Workspace projects** live inside the session folder. Created from the start screen or by the agent itself.
+- **Opened folders** live anywhere on your machine and are recorded in `.mounts.json` inside the session folder. `internal/tools/mounts.go` maps a project name to its real path, and `Workspace.Resolve` transparently routes paths into it.
 
----
-
-## Advanced Features
-
-### 🧠 Task Planner (`.spinui/plan.md`)
-The harness utilizes the `manage_plan` tool to mandate that the agent creates and continuously updates a structured markdown checklist. This allows assessors to watch the agent's step-by-step logic and pivot actions.
-
-### ✂️ High-Efficiency Surgical Edits
-HyperHat instructs models to prefer `edit_file` (targeted search-and-replace) rather than fully rewriting files. This makes execution:
-- Extremely fast and cost-effective.
-- Free of truncation errors.
-- Trackable with clean, diff-based git commits.
-
-### 🛡️ Consent Gated Tool Execution
-All safe read/write operations execute automatically, but shell/terminal commands (like `npm run build`, `python main.py`) are queued in a **Pending Approval** state. Assessors must review and approve or deny the command before it runs.
+Path resolution refuses anything that escapes the workspace root or a mounted folder — see `pathWithinAllowedRoots` in `internal/tools/mounts.go`.
 
 ---
 
-## File-by-File Walkthrough
+## Advanced features
 
-- **`main.go`**: Entry point. Loads environments, initializes dependencies, and starts the web panel on port `8080`.
-- **`internal/server/`**: Custom HTTP/WebSocket API server handling workspace streaming, file exploration, model configuration, and server-sent event (SSE) streams.
-- **`internal/agent/`**: Core orchestrator and agent loops. Extends capabilities by setting prompt context and loading on-demand skills.
-- **`internal/tools/`**: Go implementation of system capabilities (e.g., file find, grep, directory explorer, execution approval tracker).
+### Task planner (`.agent/plan.md`)
+
+The `manage_plan` tool requires the agent to keep a structured markdown checklist. The UI renders it as a reviewable plan: you can edit steps, approve, or send it back for revision before any code is written.
+
+### Surgical edits
+
+SpinUI pushes models toward `edit_file` (targeted search-and-replace) over rewriting whole files. It is faster, cheaper, avoids truncation, and produces clean diffs.
+
+### Consent-gated execution
+
+Reads and writes run automatically. Shell commands queue in a **Pending approval** state until you approve or deny them (`internal/agent/approval.go`, `internal/server/approvals.go`).
+
+### Live preview
+
+`internal/server/preview_mode.go` detects the project type (static, Node, Go, Python) and either serves files directly or starts a dev server, then proxies it into the preview pane.
 
 ---
 
-## Running Assessments
+## File-by-file walkthrough
 
-1. Set up your `.env` key configurations.
-2. Launch with `go run .`.
-3. Open `http://localhost:8080`.
-4. Enter an engineering task, and observe the target model navigate, design, write, test, lint, and finalize its implementation within the HyperHat sandbox.
+- **`main.go`** — entry point. Loads env, prunes old sessions, and either runs a one-shot CLI task or starts the web server.
+- **`internal/server/`** — HTTP API, static assets, NDJSON event streaming, preview proxying, and file operations.
+  - `server.go` — routes and the chat streaming endpoint.
+  - `projects.go` — project listing, tree, file read/write, deletion.
+  - `project_create.go` — creating projects and opening local folders.
+  - `preview_*.go`, `devserver.go` — the preview pipeline.
+- **`internal/agent/`** — the orchestrator: prompts, context assembly, event stream, self-healing, loop guards, plan approval, git commits.
+- **`internal/tools/`** — the tool implementations the model calls, plus workspace scoping and the undo service.
+- **`internal/llm/`** — provider clients, retries, history trimming, vision support.
+- **`internal/store/`** — SQLite persistence for sessions, agents, and message history.
+- **`internal/server/web/`** — the front end. `app.js` is the bulk of it; `js/start.js` owns the start screen and project chrome; `css/` is split by concern.
+
+---
+
+## HTTP API
+
+Selected endpoints (all JSON):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/projects?session=` | List projects in a session |
+| `POST` | `/api/project/create` | Create an empty project (`{sessionId, name}`) |
+| `POST` | `/api/project/open` | Open a local folder (`{sessionId, path, name?}`) |
+| `DELETE` | `/api/project?session=&project=` | Delete a project, or unmount an opened folder |
+| `GET` | `/api/project/tree` | File tree for a project |
+| `GET`/`PUT` | `/api/project/file` | Read and write a file |
+| `POST` | `/api/chat` | Run the agent; streams NDJSON events |
+| `POST` | `/api/command/approve` | Approve or deny a pending shell command |
+| `POST` | `/api/plan/approve` | Approve or revise a plan |
+| `GET` | `/api/health` | Health and configured providers |
+
+---
+
+## Extending SpinUI
+
+**Adding a tool.** Implement the `Tool` interface in `internal/tools/`, register it in `NewRegistry` (`tools.go`), and describe it in the system prompt (`internal/agent/prompt.go`) so the model knows when to reach for it.
+
+**Adding a provider.** Add a `ProviderConfig` entry in `internal/llm/client.go`. OpenAI-compatible APIs need only a base URL and model list; anything else needs its own client, as Anthropic has in `anthropic.go`.
+
+**Front-end changes.** There is no build step — edit `web/app.js`, `web/js/*.js`, and `web/css/*.css` directly and reload. New JS modules go in `web/js/` and are loaded from `index.html` before `app.js`.

@@ -657,7 +657,7 @@ func (s *Server) handleProjectPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 // previewShellCSS is shared chrome for the markdown/text preview documents so
-// non-HTML challenge artifacts (READMEs, reports, data files) look presentable.
+// non-HTML project files (READMEs, reports, data files) look presentable.
 const previewShellCSS = `:root{color-scheme:light dark}
 body{margin:0;background:#0f1115;color:#e6e8ee;font-family:ui-sans-serif,system-ui,'Segoe UI',sans-serif;line-height:1.6}
 .preview-head{position:sticky;top:0;display:flex;align-items:center;gap:8px;padding:10px 20px;background:#161922;border-bottom:1px solid #262b38;font-size:12px;color:#9aa3b5}

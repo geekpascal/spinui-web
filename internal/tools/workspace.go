@@ -219,3 +219,12 @@ func sanitizeID(id string) string {
 	}
 	return out
 }
+
+// SanitizeProjectName normalizes a user-supplied project name into a safe
+// folder name. It returns "" when the input has no usable characters.
+func SanitizeProjectName(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return ""
+	}
+	return sanitizeProjectFolderName(name)
+}

@@ -1,0 +1,354 @@
+/* SpinUI — harness shell chrome and start screen */
+
+/* Hide the workspace until a project is open. */
+body.spinui-app:not(.project-active) .shell {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ── Start screen ───────────────────────────────────────────── */
+.start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--editor-bg, #1e1e1e);
+  color: var(--text, #cccccc);
+}
+
+.start-screen[hidden] {
+  display: none !important;
+}
+
+.start-card {
+  width: 100%;
+  max-width: 34rem;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.start-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.start-brand h1 {
+  margin: 0;
+  font: 700 24px/1.2 var(--font-display);
+  color: var(--text);
+}
+
+.start-tagline {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.start-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.start-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.start-action:hover {
+  background: var(--surface-3);
+  border-color: var(--outline-strong);
+}
+
+.start-action .codicon {
+  font-size: 20px;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.start-action-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.start-action-copy strong {
+  font: 600 14px/1.3 var(--font-display);
+}
+
+.start-action-copy small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.start-recent[hidden] {
+  display: none !important;
+}
+
+.start-recent-title {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.start-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.start-recent-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: 500 13px/1.3 var(--font-display);
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-recent-list button:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+.start-recent-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.start-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.start-prompt {
+  display: flex;
+  gap: 8px;
+}
+
+.start-prompt input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--input-bg, var(--surface-2));
+  color: var(--text);
+  font: 400 13px/1 var(--font-display);
+}
+
+.start-prompt input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* ── Top bar (project chrome) ───────────────────────────────── */
+.app-header-left {
+  display: none;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1;
+}
+
+.project-block {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+}
+
+.project-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 600 13px/1 var(--font-display);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.project-switcher:hover {
+  background: var(--surface-3);
+  border-color: var(--outline-strong);
+}
+
+.project-switcher .codicon {
+  font-size: 14px;
+  opacity: 0.8;
+  flex-shrink: 0;
+}
+
+.project-switcher-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-bar {
+  display: none;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.app-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.app-bar-divider {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+}
+
+.app-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--outline);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: 999px;
+  font: 600 12px/1 var(--font-display);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.app-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--outline-strong);
+}
+
+.app-btn-icon {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+}
+
+.app-btn-icon .codicon {
+  font-size: 16px !important;
+}
+
+body.spinui-app.project-active .top-app-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+}
+
+body.spinui-app.project-active .brand-copy {
+  display: none;
+}
+
+body.spinui-app.project-active .brand-cluster {
+  padding-right: 16px;
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+body.spinui-app.project-active .app-header-left,
+body.spinui-app.project-active .app-bar {
+  display: flex;
+}
+
+body.spinui-app.project-active .top-app-bar-spacer {
+  display: none;
+}
+
+body.spinui-app.project-active .shell {
+  grid-template-rows: 64px minmax(0, 1fr);
+}
+
+/* ── Project switcher menu ──────────────────────────────────── */
+.project-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 240px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+.project-menu[hidden] {
+  display: none !important;
+}
+
+.project-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: 500 13px/1.3 var(--font-display);
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-menu button:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+.project-menu button.active {
+  color: var(--accent-text, var(--accent));
+}
+
+.project-menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--outline);
+}

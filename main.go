@@ -144,7 +144,7 @@ func runCLI(task string) {
 	}
 	ag := agent.New(client, registry)
 
-	fmt.Println("HyperHat Harness starting...")
+	fmt.Println("SpinUI starting...")
 	fmt.Printf("Task: %s\n", task)
 
 	answer, err := ag.Run(context.Background(), task)

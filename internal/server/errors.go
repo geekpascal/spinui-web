@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-const brandMarkHTML = `<img class="brand-mark-img" src="/images/hyperhat_logo.png" alt="Hyperhat Studio Logo" width="25" height="28" decoding="async" />`
+const brandMarkHTML = `<img class="brand-mark-img" src="/images/spinui_logo.png" alt="SpinUI Logo" width="25" height="28" decoding="async" />`
 
 var errorPageTemplate = template.Must(template.New("error").Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{.Code}} — Hyperhat Studio</title>
+  <title>{{.Code}} — SpinUI</title>
   <script>
     (function () {
       var stored = localStorage.getItem("spinui.theme") || localStorage.getItem("go-agent.theme");
@@ -29,7 +29,7 @@ var errorPageTemplate = template.Must(template.New("error").Parse(`<!DOCTYPE htm
   <div class="error-page">
     <header class="error-top-bar">
       <div class="error-brand-mark" aria-hidden="true">{{.BrandMark}}</div>
-      <p class="error-brand-name">Hyperhat Studio</p>
+      <p class="error-brand-name">SpinUI</p>
     </header>
     <main class="error-main">
       <div class="error-content">
@@ -37,7 +37,7 @@ var errorPageTemplate = template.Must(template.New("error").Parse(`<!DOCTYPE htm
         <h1>{{.Title}}</h1>
         <p>{{.Message}}</p>
         <div class="error-actions">
-          <a class="error-btn primary" href="/"><span class="error-btn-icon" aria-hidden="true"><svg viewBox="-0.5 0 34 34" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M2.003 16.822C.897 16.822 0 15.967 0 14.913c0-.526.228-1.029.63-1.39L15.127.52a2.075 2.075 0 0 1 2.746 0L32.37 13.523c.805.723.844 1.93.086 2.698a2.05 2.05 0 0 1-1.459.6h-.479v13.362c0 2.108-1.793 3.817-4.005 3.817h-4.01a3 3 0 0 1-3-3v-6.543c0-1.013-.829-1.848-1.854-1.905l-.148-.004H15.5c-1.062 0-1.938.79-1.998 1.768l-.005.14V31a3 3 0 0 1-3 3h-4.01c-2.211 0-4.004-1.71-4.004-3.817V16.822zm21.104 15.27h3.406c1.106 0 2.003-.855 2.003-1.91V15.114c0-.11.09-.2.2-.2h1.759a.2.2 0 0 0 .133-.349L17.168 2.509a1 1 0 0 0-1.336 0L2.392 14.565a.2.2 0 0 0 .133.35h1.76a.2.2 0 0 1 .2.2v15.069c0 1.054.896 1.908 2.002 1.908h3.406a1.6 1.6 0 0 0 1.6-1.6V24.43l.007-.196c.123-2.013 1.874-3.594 3.999-3.594h2.031l.206.007c2.112.116 3.77 1.786 3.77 3.81v6.035a1.6 1.6 0 0 0 1.6 1.6"/></svg></span>Go to Hyperhat Studio</a>
+          <a class="error-btn primary" href="/"><span class="error-btn-icon" aria-hidden="true"><svg viewBox="-0.5 0 34 34" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M2.003 16.822C.897 16.822 0 15.967 0 14.913c0-.526.228-1.029.63-1.39L15.127.52a2.075 2.075 0 0 1 2.746 0L32.37 13.523c.805.723.844 1.93.086 2.698a2.05 2.05 0 0 1-1.459.6h-.479v13.362c0 2.108-1.793 3.817-4.005 3.817h-4.01a3 3 0 0 1-3-3v-6.543c0-1.013-.829-1.848-1.854-1.905l-.148-.004H15.5c-1.062 0-1.938.79-1.998 1.768l-.005.14V31a3 3 0 0 1-3 3h-4.01c-2.211 0-4.004-1.71-4.004-3.817V16.822zm21.104 15.27h3.406c1.106 0 2.003-.855 2.003-1.91V15.114c0-.11.09-.2.2-.2h1.759a.2.2 0 0 0 .133-.349L17.168 2.509a1 1 0 0 0-1.336 0L2.392 14.565a.2.2 0 0 0 .133.35h1.76a.2.2 0 0 1 .2.2v15.069c0 1.054.896 1.908 2.002 1.908h3.406a1.6 1.6 0 0 0 1.6-1.6V24.43l.007-.196c.123-2.013 1.874-3.594 3.999-3.594h2.031l.206.007c2.112.116 3.77 1.786 3.77 3.81v6.035a1.6 1.6 0 0 0 1.6 1.6"/></svg></span>Go to SpinUI</a>
           {{if .ShowRetry}}<button class="error-btn secondary" type="button" onclick="location.reload()">Try again</button>{{end}}
         </div>
       </div>
@@ -106,7 +106,7 @@ func withRecovery(next http.Handler) http.Handler {
 					return
 				}
 				serveErrorPage(w, http.StatusInternalServerError, "500", "Something went wrong",
-					"Hyperhat Studio hit an unexpected error. Try again, or return to the home page.", true)
+					"SpinUI hit an unexpected error. Try again, or return to the home page.", true)
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -138,7 +138,7 @@ func (s *notFoundStaticFS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f, err := s.fs.Open(path)
 	if err != nil {
 		serveErrorPage(w, http.StatusNotFound, "404", "Page not found",
-			fmt.Sprintf("There is no page at %s. Check the URL or head back to Hyperhat Studio.", r.URL.Path), false)
+			fmt.Sprintf("There is no page at %s. Check the URL or head back to SpinUI.", r.URL.Path), false)
 		return
 	}
 	defer f.Close()
@@ -146,7 +146,7 @@ func (s *notFoundStaticFS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stat, err := f.Stat()
 	if err != nil || stat.IsDir() {
 		serveErrorPage(w, http.StatusNotFound, "404", "Page not found",
-			fmt.Sprintf("There is no page at %s. Check the URL or head back to Hyperhat Studio.", r.URL.Path), false)
+			fmt.Sprintf("There is no page at %s. Check the URL or head back to SpinUI.", r.URL.Path), false)
 		return
 	}
 
@@ -161,7 +161,7 @@ func serveIndex(w http.ResponseWriter) {
 	data, err := webFS.ReadFile(path)
 	if err != nil {
 		serveErrorPage(w, http.StatusNotFound, "404", "Page not found",
-			"The Hyperhat Studio home page could not be loaded.", false)
+			"The SpinUI home page could not be loaded.", false)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

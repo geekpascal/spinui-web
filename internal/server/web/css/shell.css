@@ -84,18 +84,6 @@
   color: var(--muted);
 }
 
-.top-bar-btn .assess-btn-icon {
-  display: inline-flex;
-  align-items: center;
-  color: var(--accent);
-}
-
-.assess-btn-icon svg {
-  display: block;
-  width: 18px;
-  height: 18px;
-}
-
 .settings-gear-icon svg,
 .settings-icon svg {
   display: block;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HyperHat Assessment</title>
+  <title>SpinUI</title>
   <link rel="apple-touch-icon" sizes="180x180" href="/images/favicon/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon/favicon-16x16.png" />
@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="/css/extras.css" />
   <link rel="stylesheet" href="/css/terminal.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
-  <link rel="stylesheet" href="/css/assess.css" />
+  <link rel="stylesheet" href="/css/start.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -44,7 +44,7 @@
     })();
   </script>
 </head>
-<body class="assessment-app">
+<body class="spinui-app">
   <div class="mobile-warning-screen" id="mobileWarningScreen" role="alert">
     <div class="mobile-warning-content">
       <div class="mobile-warning-illustration">
@@ -52,7 +52,7 @@
       </div>
       <h2 class="mobile-warning-title">Desktop Recommended</h2>
       <p class="mobile-warning-text">
-        HyperHat Assessment works best on a desktop or wide screen display with a full keyboard.
+        SpinUI works best on a desktop or wide screen display with a full keyboard.
       </p>
       <div class="mobile-warning-badge">
         <span class="codicon codicon-screen-normal"></span>
@@ -64,7 +64,7 @@
   <div class="server-offline-banner hidden" id="serverOfflineBanner" role="alert">
     <span class="codicon codicon-cloud-offline"></span>
     <span class="offline-banner-copy">
-      <strong>Can't reach Hyperhat Studio</strong>
+      <strong>Can't reach SpinUI</strong>
       <span>Check that the server is running and your connection is active.</span>
     </span>
     <button class="offline-retry-btn" id="offlineRetryButton" type="button">Retry</button>
@@ -72,42 +72,41 @@
 
   <div class="shell">
     <header class="top-app-bar">
-      <div class="assessment-header-left">
+      <div class="app-header-left">
         <div class="brand-cluster">
           <div class="brand">
             <div class="brand-mark" aria-hidden="true">
-              <img class="brand-mark-img" src="/images/hyperhat_logo.png" alt="Hyperhat Studio Logo" width="28" height="32" decoding="async" />
+              <img class="brand-mark-img" src="/images/spinui_logo.png" alt="SpinUI logo" width="28" height="32" decoding="async" />
             </div>
             <div class="brand-copy">
-              <h1>HyperHat Assessment</h1>
+              <h1>SpinUI</h1>
             </div>
           </div>
         </div>
 
-        <div class="assessment-task-block">
-          <p class="assessment-task-title" id="assessmentBarLabel" title=""></p>
-          <p class="assessment-task-meta" id="assessmentBarMeta"></p>
+        <div class="project-block">
+          <button class="project-switcher" id="projectSwitcher" type="button" title="Switch project">
+            <span class="codicon codicon-folder"></span>
+            <span class="project-switcher-name" id="projectSwitcherName">No project</span>
+            <span class="codicon codicon-chevron-down"></span>
+          </button>
         </div>
       </div>
 
-      <div class="assessment-bar" id="assessmentBar">
-        <div class="assessment-bar-controls">
-          <span class="assessment-timer" id="assessmentTimer">
-            <span class="codicon codicon-watch"></span>
-            <span id="assessmentTimerText">60:00</span>
-          </span>
-
-          <span class="assessment-bar-divider" aria-hidden="true"></span>
-
-          <button class="assessment-btn" id="assessmentBriefToggle" type="button">
-            <span class="codicon codicon-book"></span>
-            <span class="assessment-btn-label">Task Brief</span>
+      <div class="app-bar" id="appBar">
+        <div class="app-bar-controls">
+          <button class="app-btn" id="newProjectButton" type="button" title="New project">
+            <span class="codicon codicon-add"></span>
+            <span class="app-btn-label">New project</span>
           </button>
-          <button class="assessment-btn assessment-btn-primary" id="assessmentSubmitBtn" type="button">Submit</button>
+          <button class="app-btn" id="openFolderButton" type="button" title="Open a folder from this machine">
+            <span class="codicon codicon-folder-opened"></span>
+            <span class="app-btn-label">Open folder</span>
+          </button>
 
-          <span class="assessment-bar-divider" aria-hidden="true"></span>
+          <span class="app-bar-divider" aria-hidden="true"></span>
 
-          <button class="assessment-btn assessment-btn-icon" id="settingsButton" type="button" title="Settings" aria-label="Settings">
+          <button class="app-btn app-btn-icon" id="settingsButton" type="button" title="Settings" aria-label="Settings">
             <span class="codicon codicon-settings-gear"></span>
           </button>
         </div>
@@ -140,7 +139,7 @@
               <span class="codicon codicon-new-folder"></span>
               <input type="text" class="explorer-action-input" id="newFolderInput" placeholder="New folder name" />
             </div>
-            <div class="explorer-empty">Your challenge project will appear here.</div>
+            <div class="explorer-empty">Your project files will appear here.</div>
             <div class="new-item-input-wrap hidden" id="newItemInputWrap">
               <span class="codicon codicon-blank newItemTypeIcon" id="newItemTypeIcon"></span>
               <input class="new-item-input" id="newItemInput" type="text" value="" autocomplete="off" spellcheck="false" />
@@ -167,7 +166,6 @@
           </div>
           <div class="editor-actions">
             <div class="toolbar-cluster toolbar-cluster-view hidden" id="viewTabs" role="tablist" aria-label="Editor view">
-              <button class="view-tab hidden" id="briefTabButton" type="button" role="tab" aria-selected="false">Brief</button>
               <button class="view-tab hidden" id="planTabButton" type="button" role="tab" aria-selected="false">
                 <span>Plan</span>
                 <span class="plan-tab-status hidden" id="planTabStatus" aria-label="Plan awaiting review"></span>
@@ -199,18 +197,7 @@
               </svg>
             </div>
             <h2 id="editorEmptyTitle">No file open</h2>
-            <p id="editorEmptyMessage">Open a file from the explorer, or use the agent to work on your challenge.</p>
-          </div>
-          <div class="assessment-brief-view hidden" id="assessmentBriefView" aria-label="Task brief">
-            <div class="assessment-brief-scroll">
-              <article class="assessment-brief-doc">
-                <header class="assessment-brief-doc-head">
-                  <h1 id="assessmentBriefTitle"></h1>
-                  <p class="assessment-brief-doc-meta" id="assessmentBriefMeta"></p>
-                </header>
-                <div class="assessment-brief-doc-body" id="assessmentBriefBody"></div>
-              </article>
-            </div>
+            <p id="editorEmptyMessage">Open a file from the explorer, or ask the agent to build something.</p>
           </div>
           <section class="plan-workspace-view hidden" id="planWorkspaceView" aria-label="Implementation plan review">
             <div class="plan-workspace-scroll">
@@ -556,39 +543,47 @@
 
   <div class="explorer-context-menu" id="explorerContextMenu" role="menu" aria-hidden="true"></div>
 
-  <dialog class="confirm-dialog" id="assessmentSubmitDialog">
-    <form method="dialog" class="confirm-card">
-      <div class="confirm-header">
-        <div class="confirm-header-main">
-          <span class="confirm-icon" aria-hidden="true">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" xml:space="preserve">
-              <path style="fill:#027372" d="m97.478 235.728 49.618 242.514L512 33.758z"/>
-              <path style="fill:#02acab" d="M251.837 373.231 147.096 478.242l17.836-152.711 66.841 1.829z"/>
-              <path style="fill:#81e3e2" d="M512 33.758 109.455 294.271 0 232.606zm0 0-.529 1.474-211.225 364.567-135.314-74.268z"/>
-              <path style="fill:#42c8c6" d="M300.246 399.799 511.471 35.232 367.526 436.73z"/>
-            </svg>
-          </span>
-          <div>
-            <h2>Submit assessment</h2>
-            <p class="confirm-subtitle">This will finalize your work</p>
-          </div>
+  <div class="start-screen" id="startScreen" hidden>
+    <div class="start-card">
+      <div class="start-brand">
+        <img src="/images/spinui_logo.png" alt="" width="40" height="46" decoding="async" />
+        <div>
+          <h1>SpinUI</h1>
+          <p class="start-tagline">An agentic harness for building things.</p>
         </div>
-        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
-          <span class="material-icon">close</span>
+      </div>
+
+      <div class="start-actions">
+        <button class="start-action" id="startNewProject" type="button">
+          <span class="codicon codicon-add"></span>
+          <span class="start-action-copy">
+            <strong>New project</strong>
+            <small>Start an empty project in the workspace</small>
+          </span>
+        </button>
+        <button class="start-action" id="startOpenFolder" type="button">
+          <span class="codicon codicon-folder-opened"></span>
+          <span class="start-action-copy">
+            <strong>Open folder</strong>
+            <small>Work on a folder already on this machine</small>
+          </span>
         </button>
       </div>
-      <div class="confirm-body">
-        <p>Submit your assessment? You won't be able to make more changes after this.</p>
-      </div>
-      <div class="settings-footer">
-        <button class="material-button text" value="cancel" type="submit">Cancel</button>
-        <button class="material-button filled" value="confirm" type="submit">Submit assessment</button>
-      </div>
-    </form>
-  </dialog>
 
-  <div class="assessment-gate" id="assessmentGate" hidden>
-    <p>Start an assessment from your HyperHat dashboard.</p>
+      <div class="start-recent" id="startRecent" hidden>
+        <p class="start-recent-title">Recent projects</p>
+        <ul class="start-recent-list" id="startRecentList"></ul>
+      </div>
+
+      <p class="start-hint">
+        Or just describe what you want to build &mdash; the agent will create the project for you.
+      </p>
+      <form class="start-prompt" id="startPromptForm">
+        <input id="startPromptInput" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Build a kanban board with drag and drop&hellip;" />
+        <button class="material-button filled" type="submit">Start building</button>
+      </form>
+    </div>
   </div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.1/marked.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -597,7 +592,7 @@
   <script src="/js/theme.js"></script>
   <script src="/js/toast.js"></script>
   <script src="/js/sessions.js"></script>
-  <script src="/js/assess.js"></script>
+  <script src="/js/start.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
