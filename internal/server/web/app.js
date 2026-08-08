@@ -8284,6 +8284,7 @@ function createNewTerminal() {
   col.activeIndex = col.list.length - 1;
   renderTerminalTabs();
   setEditorView("terminal");
+  scrollActiveTerminalTabIntoView();
 }
 
 function selectTerminal(index) {
@@ -8293,6 +8294,19 @@ function selectTerminal(index) {
   setOpenFileLabel(col.list[index].title);
   renderTerminalTabs();
   renderActiveTerminal();
+  scrollActiveTerminalTabIntoView();
+}
+
+/** Keep the active tab visible when the strip overflows. */
+function scrollActiveTerminalTabIntoView() {
+  const container = els.terminalContainerView;
+  if (!container) return;
+  const scroll = container.querySelector(".terminal-tab-scroll");
+  if (!scroll) return;
+  const active = scroll.querySelector(".terminal-tab.active");
+  if (!active) return;
+  active.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+  updateTabScrollFades(container.querySelector(".terminal-tab-bar"));
 }
 
 function closeTerminal(index) {
