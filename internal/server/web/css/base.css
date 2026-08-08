@@ -134,7 +134,7 @@ body.has-offline-banner .shell {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
   flex-shrink: 0;
 }
