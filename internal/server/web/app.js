@@ -3518,6 +3518,7 @@ function hidePromptBrowser() {
   if (els.promptBrowseUp) els.promptBrowseUp.disabled = true;
   if (els.promptBrowseHome) els.promptBrowseHome.disabled = true;
   promptBrowserState.current = "";
+  promptBrowserState.parent = "";
   promptBrowserState.home = "";
   promptBrowserState.entries = [];
   promptBrowserState.selected = null;
