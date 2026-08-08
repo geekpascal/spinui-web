@@ -3337,6 +3337,7 @@ async function loadPromptBrowser(path) {
     }
 
     promptBrowserState.current = data.path || "";
+    promptBrowserState.parent = data.parent || "";
     promptBrowserState.home = data.home || "";
     promptBrowserState.entries = data.entries || [];
     promptBrowserState.selected = null;
