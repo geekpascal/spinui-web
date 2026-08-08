@@ -3205,13 +3205,8 @@ function initPromptDialog() {
 
   // Folder browser navigation (Open folder dialog).
   els.promptBrowseUp?.addEventListener("click", () => {
-    if (promptBrowserState.loading || !promptBrowserState.current) return;
-    const parent = promptBrowserState.current.includes("/")
-      ? promptBrowserState.current.slice(0, promptBrowserState.current.lastIndexOf("/"))
-      : promptBrowserState.current.slice(0, promptBrowserState.current.lastIndexOf("\\"));
-    // The server returns the canonical parent; the last-indexOf approach can
-    // leave trailing slashes on roots — ask the server for the parent instead.
-    void loadPromptBrowser(promptBrowserState.current.replace(/[\\/][^\\/]*$/, ""));
+    if (promptBrowserState.loading) return;
+    void loadPromptBrowser(promptBrowserState.parent || "");
   });
   els.promptBrowseHome?.addEventListener("click", () => {
     if (promptBrowserState.loading) return;
