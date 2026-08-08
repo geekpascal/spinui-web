@@ -10,10 +10,9 @@
 
 .brand-mark-img {
   display: block;
-  width: 28px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   object-fit: contain;
-  border-radius: 6px;
 }
 
 .brand-copy {

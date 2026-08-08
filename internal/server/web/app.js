@@ -616,7 +616,9 @@ async function init() {
     }
 
     await restoreCurrentAgent();
-    await loadApps();
+    // Boot never auto-picks a project: with nothing restored we want the start
+    // screen, not whichever project happens to be last in the workspace.
+    await loadApps(currentProject, { autoSelect: false });
 
     // Show the start screen when there is no project open yet.
     await window.Start?.init?.();
@@ -6906,7 +6908,7 @@ function titleFromAgentMeta(meta) {
   return defaultSessionTitle(meta?.title);
 }
 
-async function restoreChatFromAgent(agentId) {
+async function restoreChatFromAgent(agentId, { adoptProject = true } = {}) {
   clearChatUI();
   try {
     const res = await fetch(
@@ -6932,7 +6934,7 @@ async function restoreChatFromAgent(agentId) {
         updatedAt: meta.updatedAt || localEntry?.updatedAt || "",
       });
     }
-    await syncProjectForAgent(meta);
+    if (adoptProject) await syncProjectForAgent(meta);
     if (!messages.length) {
       if (currentProject) {
         const spinner = document.createElement("div");
@@ -7054,7 +7056,11 @@ async function restoreCurrentAgent() {
       updatedAt: "",
     });
   }
-  await restoreChatFromAgent(currentAgentId);
+  // Only adopt the restored agent's project when that project was actually
+  // open last time. An old chat thread pointing at some project is not a
+  // reason to skip the start screen.
+  const hadStoredProject = Boolean(localStorage.getItem(storage.activeProject));
+  await restoreChatFromAgent(currentAgentId, { adoptProject: hadStoredProject });
 }
 
 function renderProviderOptions() {
@@ -7923,7 +7929,7 @@ function renderPastEvents(feed, events) {
 }
 
 // Override restoreChatFromAgent to fetch events and render traces on reload!
-restoreChatFromAgent = async function(agentId) {
+restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
   clearChatUI();
   try {
     const res = await fetch(
@@ -7949,7 +7955,7 @@ restoreChatFromAgent = async function(agentId) {
         updatedAt: meta.updatedAt || localEntry?.updatedAt || "",
       });
     }
-    await syncProjectForAgent(meta);
+    if (adoptProject) await syncProjectForAgent(meta);
     if (!messages.length) {
       if (currentProject) {
         const spinner = document.createElement("div");

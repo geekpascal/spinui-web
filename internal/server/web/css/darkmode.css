@@ -1005,10 +1005,10 @@
   background: #2d2d2d;
 }
 
-/* Grayscale logo in dark mode */
+/* The SVG mark already carries its own blue gradient — no inversion (which
+   turned it orange/red) and no dimming. */
 [data-theme="dark"] .brand-mark-img {
-  filter: invert(1) brightness(0.9);
-  opacity: 0.85;
-  transition: filter 0.2s ease, opacity 0.2s ease;
+  filter: none;
+  opacity: 1;
 }
 
