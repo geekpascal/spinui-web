@@ -303,10 +303,6 @@ body.spinui-app.project-active .top-app-bar {
   padding: 0 16px;
 }
 
-body.spinui-app.project-active .brand-copy {
-  display: none;
-}
-
 body.spinui-app.project-active .brand-cluster {
   padding-right: 16px;
   border-right: 1px solid rgba(255, 255, 255, 0.16);
