@@ -56,6 +56,27 @@ const GitHub = {
     document.getElementById("githubDialog")?.close();
   },
 
+  /** Refresh status in the background without opening the dialog. */
+  async refresh() {
+    if (!currentProject) {
+      this.updateStatusDot("unknown", "Publish this project to GitHub");
+      return;
+    }
+    this.updateStatusDot("loading", "Checking GitHub…");
+    try {
+      const res = await fetch(
+        `/api/github/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
+      this.status = data;
+      this.updateStatusDot(data.configured ? "connected" : "error", this.statusHint());
+    } catch (err) {
+      this.status = null;
+      this.updateStatusDot("error", `GitHub unavailable: ${err.message}`);
+    }
+  },
+
   async load() {
     try {
       const res = await fetch(
