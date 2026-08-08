@@ -8222,20 +8222,36 @@ function terminalStorageKey() {
   return currentProject || "";
 }
 
-function ensureProjectTerminal() {
+/** Collection of terminals for the current project: list + active index. */
+function getTerminalCollection() {
   const key = terminalStorageKey();
   if (!key) return null;
   if (!terminals[key]) {
-    terminals[key] = {
-      project: currentProject,
-      cwd: "",
-      log: [{ type: "welcome", text: `Terminal — ${currentProject}` }],
-      history: [],
-      historyIndex: -1,
-      busy: false,
-    };
+    terminals[key] = { list: [], activeIndex: -1 };
   }
   return terminals[key];
+}
+
+function createTerminalObject(project, index) {
+  return {
+    project,
+    cwd: "",
+    log: [{ type: "welcome", text: `Terminal ${index + 1} — ${project}` }],
+    history: [],
+    historyIndex: -1,
+    busy: false,
+    title: `Terminal ${index + 1}`,
+  };
+}
+
+function ensureProjectTerminal() {
+  const col = getTerminalCollection();
+  if (!col) return null;
+  if (col.list.length === 0) {
+    col.list.push(createTerminalObject(currentProject, 0));
+    col.activeIndex = 0;
+  }
+  return col.list[col.activeIndex] || null;
 }
 
 function openTerminalView({ focusOnly = false } = {}) {
@@ -8243,8 +8259,8 @@ function openTerminalView({ focusOnly = false } = {}) {
     showToast("Select a project first", "error");
     return;
   }
-  ensureProjectTerminal();
-  setOpenFileLabel("Terminal");
+  const term = ensureProjectTerminal();
+  setOpenFileLabel(term ? term.title : "Terminal");
   if (focusOnly) {
     renderActiveTerminal();
     return;
@@ -8253,7 +8269,42 @@ function openTerminalView({ focusOnly = false } = {}) {
 }
 
 function createNewTerminal() {
-  openTerminalView();
+  if (!currentProject) {
+    showToast("Select a project first", "error");
+    return;
+  }
+  const col = getTerminalCollection();
+  if (!col) return;
+  const term = createTerminalObject(currentProject, col.list.length);
+  col.list.push(term);
+  col.activeIndex = col.list.length - 1;
+  renderTerminalTabs();
+  setEditorView("terminal");
+}
+
+function selectTerminal(index) {
+  const col = getTerminalCollection();
+  if (!col || index < 0 || index >= col.list.length) return;
+  col.activeIndex = index;
+  setOpenFileLabel(col.list[index].title);
+  renderTerminalTabs();
+  renderActiveTerminal();
+}
+
+function closeTerminal(index) {
+  const col = getTerminalCollection();
+  if (!col || col.list.length === 0) return;
+  if (col.list.length === 1) {
+    // Never leave the project with zero terminals — reset to a fresh one.
+    col.list = [createTerminalObject(currentProject, 0)];
+    col.activeIndex = 0;
+  } else {
+    col.list.splice(index, 1);
+    if (col.activeIndex >= col.list.length) col.activeIndex = col.list.length - 1;
+    else if (index < col.activeIndex) col.activeIndex -= 1;
+  }
+  renderTerminalTabs();
+  renderActiveTerminal();
 }
 
 function terminalPromptPath(term) {
