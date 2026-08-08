@@ -287,30 +287,53 @@ body.spinui-app:not(.project-active) .shell {
 
 /* Primary action — New project stands out as the main CTA. */
 .app-btn-primary {
-  background: var(--blue);
-  border-color: var(--blue);
+  background: linear-gradient(180deg, var(--blue) 0%, #0b6cbc 100%);
+  border-color: rgba(255, 255, 255, 0.18);
   color: #fff;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.15) inset,
+              0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .app-btn-primary:hover {
-  background: var(--blue-hover);
-  border-color: var(--blue-hover);
+  background: linear-gradient(180deg, var(--blue-hover) 0%, #0a63af 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset,
+              0 2px 6px rgba(0, 122, 204, 0.35);
 }
 
 .app-btn-primary:active {
   background: #0066aa;
   border-color: #0066aa;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset;
 }
 
-/* GitHub — explicit "Publish to GitHub" with a live status dot. */
+/* Open folder — neutral tool with a subtle folder accent. */
+.app-btn-folder .codicon-folder-opened {
+  color: var(--accent-text, #4fc1ff);
+}
+
+/* GitHub — recognizable octocat button; the label spells out the action. */
 .app-btn-github {
   position: relative;
   gap: 7px;
+  background: #24292f;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f6f8fa;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+}
+
+.app-btn-github:hover {
+  background: #2d333b;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.app-btn-github:active {
+  background: #1f2428;
 }
 
 .app-btn-github .codicon-github {
-  font-size: 15px;
-  opacity: 0.9;
+  font-size: 16px;
+  color: #f6f8fa;
 }
 
 .app-btn-status-dot {
