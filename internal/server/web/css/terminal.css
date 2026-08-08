@@ -47,8 +47,295 @@
   align-items: center;
   gap: 7px;
   flex: 0 1 200px;
-  min-width: 90px;
+  min-width: 92px;
   height: 100%;
-  padding: 0 10px;
+  padding: 0 8px;
   font-family: var(--font-body);
   font-size: 12px;
+  color: var(--text-secondary, #969696);
+  background: transparent;
+  border: none;
+  border-right: 1px solid transparent;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.terminal-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent, #007acc);
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.terminal-tab:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+  color: var(--text, #cccccc);
+}
+
+.terminal-tab.active {
+  color: var(--text, #cccccc);
+  background: var(--terminal-bg, #1e1e1e);
+  border-right-color: var(--border-muted, #2d2d2d);
+}
+
+.terminal-tab.active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.terminal-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--muted, #858585);
+  font-size: 14px;
+}
+
+.terminal-tab.active .terminal-tab-icon {
+  color: var(--accent-text, #4fc1ff);
+}
+
+.terminal-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.terminal-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--muted, #858585);
+  border-radius: 3px;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.terminal-tab:hover .terminal-tab-close,
+.terminal-tab.active .terminal-tab-close {
+  opacity: 1;
+}
+
+.terminal-tab-close:hover {
+  background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.18));
+  color: var(--red, #f14c4c);
+}
+
+/* Running indicator — pulsing dot + spinner on the active running tab */
+.terminal-tab-busy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--yellow, #cca700);
+}
+
+.terminal-tab-busy .codicon-loading {
+  font-size: 13px;
+  animation: spin 0.9s linear infinite;
+}
+
+.terminal-tab-busy-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--yellow, #cca700);
+  animation: terminal-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes terminal-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+/* New-terminal split button, pinned at the strip's right edge */
+.terminal-tab-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 100%;
+  flex-shrink: 0;
+  color: var(--muted, #858585);
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--border-muted, #2d2d2d);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.terminal-tab-add .codicon {
+  font-size: 15px;
+}
+
+.terminal-tab-add:hover {
+  color: var(--accent-text, #4fc1ff);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+/* Edge fades hint at overflow */
+.terminal-tab-bar::before,
+.terminal-tab-bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.terminal-tab-bar::before {
+  left: 0;
+  background: linear-gradient(to right, var(--tab-inactive-bg, #252526), transparent);
+}
+
+.terminal-tab-bar::after {
+  right: 34px;
+  background: linear-gradient(to left, var(--tab-inactive-bg, #252526), transparent);
+}
+
+.terminal-tab-bar.can-scroll-left::before { opacity: 1; }
+.terminal-tab-bar.can-scroll-right::after { opacity: 1; }
+
+/* Inline rename input (double-click a tab title) */
+.terminal-tab-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  font: 500 12px/1.3 var(--font-body);
+  color: var(--text, #cccccc);
+  background: var(--input-bg, #3c3c3c);
+  border: 1px solid var(--accent, #007acc);
+  border-radius: 3px;
+  outline: none;
+}
+
+/* ── Terminal body ───────────────────────────────────────────────────────── */
+.terminal-instance {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-strong) transparent;
+}
+
+.terminal-instance::-webkit-scrollbar {
+  width: 10px;
+}
+
+.terminal-instance::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.terminal-instance::-webkit-scrollbar-thumb {
+  background: var(--outline-strong, #3e4048);
+  border-radius: 5px;
+}
+
+.terminal-instance::-webkit-scrollbar-thumb:hover {
+  background: var(--muted, #8b8f98);
+}
+
+.terminal-stream {
+  min-height: 100%;
+  padding: 14px 16px 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.terminal-welcome {
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.terminal-welcome-title {
+  color: var(--accent-text, #a8b8d4);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.terminal-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+}
+
+.terminal-line.command-entered {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--accent-text, #a8b8d4);
+  font-weight: 500;
+  margin-top: 6px;
+}
+
+.terminal-line.command-entered:first-child {
+  margin-top: 0;
+}
+
+.terminal-line.output {
+  color: var(--text, #e8eaed);
+}
+
+.terminal-line.error-output {
+  color: var(--red, #f87171);
+}
+
+.terminal-line.system {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.terminal-line.pending {
+  color: var(--muted);
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.terminal-prompt-prefix {
+  color: var(--green, #3dd68c);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.terminal-prompt-cwd {
+  color: var(--accent-text, #a8b8d4);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.terminal-prompt-char {
+  color: var(--text);
+  flex-shrink: 0;
+}
