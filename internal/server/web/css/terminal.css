@@ -170,9 +170,32 @@
 .ansi-bright-magenta { color: #e694e6; }
 .ansi-bright-cyan { color: #5ed2ec; }
 .ansi-bright-white { color: #ffffff; }
+.ansi-bg-black { background-color: #666666; }
+.ansi-bg-red { background-color: #f14c4c; }
+.ansi-bg-green { background-color: #23d18b; }
+.ansi-bg-yellow { background-color: #f5f543; }
+.ansi-bg-blue { background-color: #3b8eea; }
+.ansi-bg-magenta { background-color: #d670d6; }
+.ansi-bg-cyan { background-color: #29b8db; }
+.ansi-bg-white { background-color: #e5e5e5; }
+.ansi-bg-bright-black { background-color: #8b8f98; }
+.ansi-bg-bright-red { background-color: #f88070; }
+.ansi-bg-bright-green { background-color: #4ee6a3; }
+.ansi-bg-bright-yellow { background-color: #f9f97e; }
+.ansi-bg-bright-blue { background-color: #6bb2f2; }
+.ansi-bg-bright-magenta { background-color: #e694e6; }
+.ansi-bg-bright-cyan { background-color: #5ed2ec; }
+.ansi-bg-bright-white { background-color: #ffffff; }
+
 .ansi-bold { font-weight: 700; }
 .ansi-dim { opacity: 0.7; }
 .ansi-underline { text-decoration: underline; }
+.ansi-italic { font-style: italic; }
+.ansi-inverse {
+  color: var(--terminal-bg, #1e1e1e);
+  background-color: var(--text, #cccccc);
+}
+.ansi-strike { text-decoration: line-through; }
 
 /* Echoed commands keep the token colours, so drop the flat accent colour. */
 .terminal-line.command-entered .terminal-command-text {

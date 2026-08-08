@@ -301,32 +301,101 @@
     96: "ansi-bright-cyan", 97: "ansi-bright-white",
   };
 
+  const ANSI_BG = {
+    40: "ansi-bg-black", 41: "ansi-bg-red", 42: "ansi-bg-green", 43: "ansi-bg-yellow",
+    44: "ansi-bg-blue", 45: "ansi-bg-magenta", 46: "ansi-bg-cyan", 47: "ansi-bg-white",
+    100: "ansi-bg-bright-black", 101: "ansi-bg-bright-red", 102: "ansi-bg-bright-green",
+    103: "ansi-bg-bright-yellow", 104: "ansi-bg-bright-blue", 105: "ansi-bg-bright-magenta",
+    106: "ansi-bg-bright-cyan", 107: "ansi-bg-bright-white",
+  };
+
+  /** The 16 palette slots, as hex, for 38;5;N indices 0–15. */
+  const ANSI_256_BASE = [
+    "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#e5e5e5",
+    "#8b8f98", "#f88070", "#4ee6a3", "#f9f97e", "#6bb2f2", "#e694e6", "#5ed2ec", "#ffffff",
+  ];
+
+  /** Resolve an xterm-256 index to a hex colour (cube + grayscale ramp). */
+  function xterm256(index) {
+    const n = Number(index);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    if (n < 16) return ANSI_256_BASE[n];
+    if (n < 232) {
+      const steps = [0, 95, 135, 175, 215, 255];
+      const c = n - 16;
+      const r = steps[Math.floor(c / 36)];
+      const g = steps[Math.floor((c % 36) / 6)];
+      const b = steps[c % 6];
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+    const level = 8 + (n - 232) * 10;
+    return `rgb(${level}, ${level}, ${level})`;
+  }
+
+  const freshAnsiState = () => ({
+    fg: null, bg: null, fgHex: null, bgHex: null,
+    bold: false, dim: false, underline: false, italic: false, strike: false, inverse: false,
+  });
+
+  /**
+   * Consume one extended-colour sequence (38/48) starting at codes[i], and
+   * return the index of the last code it used. Supports both 5;N (256-colour)
+   * and 2;R;G;B (truecolor) forms.
+   */
+  function applyExtendedColor(codes, i, state, isBg) {
+    const mode = codes[i + 1];
+    if (mode === 5) {
+      const hex = xterm256(codes[i + 2]);
+      if (isBg) { state.bg = null; state.bgHex = hex; } else { state.fg = null; state.fgHex = hex; }
+      return i + 2;
+    }
+    if (mode === 2) {
+      const [r, g, b] = [codes[i + 2] || 0, codes[i + 3] || 0, codes[i + 4] || 0];
+      const hex = `rgb(${r}, ${g}, ${b})`;
+      if (isBg) { state.bg = null; state.bgHex = hex; } else { state.fg = null; state.fgHex = hex; }
+      return i + 4;
+    }
+    return i;
+  }
+
   /** Convert a line containing ANSI SGR escapes into escaped HTML spans. */
   function ansiToHTML(text) {
     const src = String(text == null ? "" : text);
     let out = "";
     let last = 0;
-    let state = { fg: null, bold: false, dim: false, underline: false };
-    let open = false;
-
-    const classesFor = () => {
-      const cls = [];
-      if (state.fg) cls.push(state.fg);
-      if (state.bold) cls.push("ansi-bold");
-      if (state.dim) cls.push("ansi-dim");
-      if (state.underline) cls.push("ansi-underline");
-      return cls;
-    };
+    let state = freshAnsiState();
 
     const emit = (chunk) => {
       if (!chunk) return;
-      const cls = classesFor();
-      if (cls.length) {
-        out += `<span class="${cls.join(" ")}">${esc(chunk)}</span>`;
-        open = true;
-      } else {
+      const cls = [];
+      const style = [];
+      // Inverse swaps fg/bg the way a real terminal does.
+      const fgCls = state.inverse ? state.bg : state.fg;
+      const bgCls = state.inverse ? state.fg : state.bg;
+      const fgHex = state.inverse ? state.bgHex : state.fgHex;
+      const bgHex = state.inverse ? state.fgHex : state.bgHex;
+
+      // Inverse with no colours set swaps the terminal's own default pair.
+      if (state.inverse && !fgCls && !bgCls && !fgHex && !bgHex) cls.push("ansi-inverse");
+      if (fgCls) cls.push(state.inverse ? fgCls.replace("ansi-bg-", "ansi-") : fgCls);
+      if (bgCls) cls.push(state.inverse ? bgCls.replace("ansi-", "ansi-bg-") : bgCls);
+      if (fgHex) style.push(`color:${fgHex}`);
+      if (bgHex) style.push(`background-color:${bgHex}`);
+      if (state.bold) cls.push("ansi-bold");
+      if (state.dim) cls.push("ansi-dim");
+      if (state.underline) cls.push("ansi-underline");
+      if (state.italic) cls.push("ansi-italic");
+      if (state.strike) cls.push("ansi-strike");
+
+      if (!cls.length && !style.length) {
         out += esc(chunk);
+        return;
       }
+      const attrs = [
+        cls.length ? ` class="${cls.join(" ")}"` : "",
+        style.length ? ` style="${style.join(";")}"` : "",
+      ].join("");
+      out += `<span${attrs}>${esc(chunk)}</span>`;
     };
 
     ANSI_RE.lastIndex = 0;
@@ -334,21 +403,31 @@
     while ((m = ANSI_RE.exec(src)) !== null) {
       emit(src.slice(last, m.index));
       last = m.index + m[0].length;
-      if (m[1] === undefined) continue; // non-SGR escape: drop it
+      if (m[1] === undefined) continue; // cursor move, OSC title, …: drop it
       const codes = m[1] === "" ? [0] : m[1].split(";").map((c) => parseInt(c, 10) || 0);
-      for (const code of codes) {
-        if (code === 0) state = { fg: null, bold: false, dim: false, underline: false };
+      for (let i = 0; i < codes.length; i++) {
+        const code = codes[i];
+        if (code === 0) state = freshAnsiState();
         else if (code === 1) state.bold = true;
         else if (code === 2) state.dim = true;
+        else if (code === 3) state.italic = true;
         else if (code === 4) state.underline = true;
+        else if (code === 7) state.inverse = true;
+        else if (code === 9) state.strike = true;
         else if (code === 22) { state.bold = false; state.dim = false; }
+        else if (code === 23) state.italic = false;
         else if (code === 24) state.underline = false;
-        else if (code === 39) state.fg = null;
-        else if (ANSI_FG[code]) state.fg = ANSI_FG[code];
+        else if (code === 27) state.inverse = false;
+        else if (code === 29) state.strike = false;
+        else if (code === 38 || code === 48) i = applyExtendedColor(codes, i, state, code === 48);
+        else if (code === 39) { state.fg = null; state.fgHex = null; }
+        else if (code === 49) { state.bg = null; state.bgHex = null; }
+        else if (ANSI_FG[code]) { state.fg = ANSI_FG[code]; state.fgHex = null; }
+        else if (ANSI_BG[code]) { state.bg = ANSI_BG[code]; state.bgHex = null; }
       }
     }
     emit(src.slice(last));
-    return open || out ? out : esc(src);
+    return out;
   }
 
   /** True when the text carries ANSI escape sequences worth converting. */

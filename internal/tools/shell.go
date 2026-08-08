@@ -441,7 +441,28 @@ func stripRedundantCd(command, cwdRel string) string {
 	return strings.TrimSpace(rest)
 }
 
-func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string) Result {
+// colorEnv makes CLI tools emit ANSI colour even though they are not attached
+// to a TTY. Tools like git, npm and go check isatty and fall back to plain
+// text otherwise, which is why the terminal pane showed uncoloured output
+// while the same command is colourful in PowerShell.
+//
+// Only the interactive terminal asks for this. Agent tool calls stay plain:
+// escape sequences in a tool result are noise the model has to pay for.
+func colorEnv() []string {
+	return append(os.Environ(),
+		"TERM=xterm-256color",
+		"CLICOLOR=1",
+		"CLICOLOR_FORCE=1", // BSD/macOS conventions (ls, grep, …)
+		"FORCE_COLOR=1",    // node, npm, jest, vite, …
+		"PY_COLORS=1",
+		"GIT_PAGER=cat", // never hand output to a pager we cannot drive
+		// git reads this before any config file; the value is a space
+		// separated list of single-quoted key=value pairs.
+		"GIT_CONFIG_PARAMETERS='color.ui=always'",
+	)
+}
+
+func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, color bool) Result {
 	command = strings.TrimSpace(command)
 	if strings.TrimSpace(cwdRel) == "" && strings.TrimSpace(defaultProject) != "" && ws.ProjectExists(defaultProject) {
 		cwdRel = defaultProject
@@ -463,6 +484,9 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string) Resu
 
 	cmd := newShellCommand(ctx, execCommand)
 	cmd.Dir = cwdAbs
+	if color {
+		cmd.Env = colorEnv()
+	}
 
 	out, runErr := cmd.CombinedOutput()
 	output := truncateCommandOutput(strings.TrimSpace(string(out)))

@@ -674,7 +674,7 @@ func (r *Registry) runCommandTool() Tool {
 		Execute: func(args map[string]any) Result {
 			command, _ := args["command"].(string)
 			cwd, _ := args["cwd"].(string)
-			return runShellCommand(r.workspace, command, cwd, r.ActiveProjectName())
+			return runShellCommand(r.workspace, command, cwd, r.ActiveProjectName(), false)
 		},
 	}
 }
@@ -686,9 +686,11 @@ func (r *Registry) ActiveProjectName() string {
 	return r.activeProject
 }
 
-// RunShellCommand executes a shell command in the given relative cwd and active project.
+// RunShellCommand executes a shell command in the given relative cwd and active
+// project. It backs the interactive terminal pane, so it asks tools for
+// coloured output; the agent-facing shell tool stays plain.
 func (r *Registry) RunShellCommand(command, cwd string) Result {
-	return runShellCommand(r.workspace, command, cwd, r.ActiveProjectName())
+	return runShellCommand(r.workspace, command, cwd, r.ActiveProjectName(), true)
 }
 
 // ImageTool returns a tool that lets the agent list available uploaded images.

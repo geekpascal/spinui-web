@@ -140,5 +140,5 @@ func TestRunShellCommandUsesActiveProjectAsDefaultCwd(t *testing.T) {
 }
 
 func (r *Registry) runShell(command, cwd string) Result {
-	return runShellCommand(r.workspace, command, cwd, r.activeProject)
+	return runShellCommand(r.workspace, command, cwd, r.activeProject, false)
 }

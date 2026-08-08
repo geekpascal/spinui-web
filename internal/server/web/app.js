@@ -8263,8 +8263,9 @@ function terminalPromptPath(term) {
 
 function appendTerminalLines(term, text, type = "output") {
   if (text === undefined || text === null || text === "") return;
+  // cmd.exe emits CRLF; a stray \r would render as a blank glyph.
   for (const line of String(text).split("\n")) {
-    term.log.push({ type, text: line });
+    term.log.push({ type, text: line.replace(/\r$/, "") });
   }
 }
 
