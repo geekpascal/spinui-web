@@ -8446,8 +8446,10 @@ async function onTerminalInputKeydown(event, term, inputEl) {
     }
 
     term.busy = true;
-        await executeTerminalCommand(term, cmd);
-        term.busy = false;
+    renderTerminalTabs(); // live "running" spinner on the tab
+    await executeTerminalCommand(term, cmd);
+    term.busy = false;
+    renderTerminalTabs();
 
     const primary = cmd.split(/\s+/)[0].toLowerCase();
     if (primary === "clear") {
