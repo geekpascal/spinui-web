@@ -3465,7 +3465,6 @@ function selectPromptBrowserRow(row, entry) {
     els.promptInput.value = entry.path;
     els.promptInput.classList.remove("is-invalid");
   }
-  if (els.promptConfirmButton) els.promptConfirmButton.focus();
 }
 
 function navigatePromptBrowser(path) {
