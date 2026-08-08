@@ -3243,6 +3243,7 @@ function closePromptDialog(result) {
   els.promptDialog?.close();
   els.promptInput?.classList.remove("is-invalid");
   els.promptTextarea?.classList.remove("is-invalid");
+  hidePromptBrowser();
   if (promptDialogResolver) {
     promptDialogResolver(result);
     promptDialogResolver = null;
