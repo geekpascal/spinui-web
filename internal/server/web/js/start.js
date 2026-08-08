@@ -171,6 +171,7 @@ const Start = {
       placeholder: "C:\\Users\\you\\projects\\my-app",
       confirmLabel: "Open folder",
       iconClass: "codicon-folder-opened",
+      browser: true,
     });
     if (!path) return;
 
