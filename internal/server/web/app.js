@@ -8398,7 +8398,8 @@ function mountTerminalInput(stream, term, container) {
   }
 
   inputEl.focus();
-    container.onclick = () => {
+    const instanceEl = stream.parentElement;
+    instanceEl.onclick = () => {
       if (window.getSelection().toString() === "") {
         inputEl.focus();
       }
