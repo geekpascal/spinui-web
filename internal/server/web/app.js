@@ -8612,11 +8612,15 @@ function renderActiveTerminal() {
 
   const term = getActiveTerminal();
   if (!term) {
-    container.innerHTML = `<div class="terminal-line system" style="padding:16px">Select a project to use the terminal.</div>`;
+    container.querySelectorAll(".terminal-instance").forEach((el) => el.remove());
+    container.insertAdjacentHTML(
+      "beforeend",
+      `<div class="terminal-line system" style="padding:16px">Select a project to use the terminal.</div>`
+    );
     return;
   }
 
-  // Remove previously mounted terminal instances (keep the tab bar).
+  // Remove previously mounted terminal instances (keep the persistent tab bar).
   container.querySelectorAll(".terminal-instance").forEach((el) => el.remove());
 
   const instance = document.createElement("div");
