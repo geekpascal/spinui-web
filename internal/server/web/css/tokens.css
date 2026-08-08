@@ -58,6 +58,10 @@
   --composer-bg: #252526;
   --toolbar-bg: #252526;
 
+  /* Panel tab counters (Problems / Ports) */
+  --badge-bg: #4d4d4d;
+  --badge-text: #ffffff;
+
   --outline: #3c3c3c;
   --outline-strong: #454545;
   --border-subtle: #3c3c3c;

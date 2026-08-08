@@ -14,8 +14,9 @@ type terminalRunRequest struct {
 }
 
 type terminalRunResponse struct {
-	Output string `json:"output"`
-	Error  string `json:"error"`
+	Output   string `json:"output"`
+	Error    string `json:"error"`
+	ExitCode int    `json:"exitCode"`
 }
 
 // terminalCwd converts the terminal's project-relative working directory into
@@ -69,7 +70,8 @@ func (s *Server) handleTerminalRun(w http.ResponseWriter, r *http.Request) {
 	res := reg.RunShellCommand(req.Command, terminalCwd(project, req.Cwd))
 
 	writeJSON(w, http.StatusOK, terminalRunResponse{
-		Output: res.Output,
-		Error:  res.Error,
+		Output:   res.Output,
+		Error:    res.Error,
+		ExitCode: res.ExitCode,
 	})
 }

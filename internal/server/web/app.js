@@ -35,6 +35,24 @@ const els = {
   explorerFilter: document.getElementById("explorerFilter"),
   newTerminalButton: document.getElementById("newTerminalButton"),
   terminalContainerView: document.getElementById("terminalContainerView"),
+  panelTabs: document.getElementById("panelTabs"),
+  panelBarActions: document.getElementById("panelBarActions"),
+  panelTerminal: document.getElementById("panelTerminal"),
+  terminalMain: document.getElementById("terminalMain"),
+  terminalRail: document.getElementById("terminalRail"),
+  problemsBadge: document.getElementById("problemsBadge"),
+  problemsList: document.getElementById("problemsList"),
+  problemsFilter: document.getElementById("problemsFilter"),
+  problemsClearButton: document.getElementById("problemsClearButton"),
+  outputChannelSelect: document.getElementById("outputChannelSelect"),
+  outputClearButton: document.getElementById("outputClearButton"),
+  outputLog: document.getElementById("outputLog"),
+  debugTarget: document.getElementById("debugTarget"),
+  debugLog: document.getElementById("debugLog"),
+  debugInput: document.getElementById("debugInput"),
+  debugClearButton: document.getElementById("debugClearButton"),
+  portsBadge: document.getElementById("portsBadge"),
+  portsList: document.getElementById("portsList"),
   tabBar: document.getElementById("tabBar"),
   editorEmpty: document.getElementById("editorEmpty"),
   planWorkspaceView: document.getElementById("planWorkspaceView"),
@@ -748,10 +766,14 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         hidePreviewError();
         els.previewFrame.classList.remove("hidden");
         els.previewFrame.src = `${status.url}?_=${Date.now()}`;
+        void refreshPorts();
         return true;
       }
       if (status.state === "failed") {
-        showPreviewError(status.error || "Preview server failed to start", { canDevPreview: true });
+        const message = status.error || "Preview server failed to start";
+        showPreviewError(message, { canDevPreview: true });
+        addProblem({ severity: "error", message, source: "Dev Server" });
+        void refreshPorts();
         return false;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -6376,6 +6398,21 @@ function setupUserBriefCollapse(turn) {
   const clip = turn?.querySelector(".user-brief-clip");
   if (!clip) return;
 
+  // A fade alone doesn't tell anyone the text is clickable, so a clipped brief
+  // also gets an explicit toggle button underneath it.
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = "user-brief-toggle hidden";
+  const setToggleLabel = (expanded) => {
+    toggleBtn.innerHTML = `
+      <span class="codicon codicon-chevron-${expanded ? "up" : "down"}" aria-hidden="true"></span>
+      <span>${expanded ? "Show less" : "Show more"}</span>
+    `;
+    toggleBtn.setAttribute("aria-expanded", String(expanded));
+  };
+  setToggleLabel(false);
+  clip.insertAdjacentElement("afterend", toggleBtn);
+
   const applyCollapseState = () => {
     clip.classList.remove("is-expanded", "is-collapsible");
     clip.classList.add("is-collapsed");
@@ -6386,6 +6423,7 @@ function setupUserBriefCollapse(turn) {
       clip.removeAttribute("tabindex");
       clip.removeAttribute("aria-expanded");
       clip.removeAttribute("aria-label");
+      toggleBtn.classList.add("hidden");
       return;
     }
 
@@ -6394,6 +6432,8 @@ function setupUserBriefCollapse(turn) {
     clip.tabIndex = 0;
     clip.setAttribute("aria-expanded", "false");
     clip.setAttribute("aria-label", "Show full message");
+    toggleBtn.classList.remove("hidden");
+    setToggleLabel(false);
   };
 
   const toggle = () => {
@@ -6406,8 +6446,13 @@ function setupUserBriefCollapse(turn) {
     clip.classList.toggle("is-collapsed", !expanded);
     clip.setAttribute("aria-expanded", String(expanded));
     clip.setAttribute("aria-label", expanded ? "Hide full message" : "Show full message");
+    setToggleLabel(expanded);
   };
 
+  toggleBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggle();
+  });
   clip.addEventListener("click", toggle);
   clip.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -8265,9 +8310,11 @@ function openTerminalView({ focusOnly = false } = {}) {
   }
   const term = ensureProjectTerminal();
   if (focusOnly) {
-    renderActiveTerminal();
+    // Returning to the view keeps whichever panel tab was last open.
+    setPanelTab(activePanelTab);
     return;
   }
+  setPanelTab("terminal");
   setOpenFileLabel(term ? term.title : "Terminal");
   setEditorView("terminal");
 }
@@ -8282,7 +8329,8 @@ function createNewTerminal() {
   const term = createTerminalObject(currentProject, col.list.length);
   col.list.push(term);
   col.activeIndex = col.list.length - 1;
-  renderTerminalTabs();
+  setPanelTab("terminal");
+  setOpenFileLabel(term.title);
   setEditorView("terminal");
   scrollActiveTerminalTabIntoView();
 }
@@ -8297,16 +8345,11 @@ function selectTerminal(index) {
   scrollActiveTerminalTabIntoView();
 }
 
-/** Keep the active tab visible when the strip overflows. */
+/** Keep the active terminal visible when the rail overflows. */
 function scrollActiveTerminalTabIntoView() {
-  const container = els.terminalContainerView;
-  if (!container) return;
-  const scroll = container.querySelector(".terminal-tab-scroll");
-  if (!scroll) return;
-  const active = scroll.querySelector(".terminal-tab.active");
+  const active = els.terminalRail?.querySelector(".terminal-rail-item.active");
   if (!active) return;
   active.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-  updateTabScrollFades(container.querySelector(".terminal-tab-bar"));
 }
 
 function closeTerminal(index) {
@@ -8330,6 +8373,7 @@ function closeTerminal(index) {
   }
   renderTerminalTabs();
   renderActiveTerminal();
+  updatePanelLabel();
 }
 
 function terminalPromptPath(term) {
@@ -8513,57 +8557,68 @@ function getActiveTerminal() {
   return ensureProjectTerminal();
 }
 
-/** Build the terminal tab strip (VS Code-grade: icon + name + busy + close, "+" to split). */
+/**
+ * Build the vertical terminal rail on the right of the panel (VS Code / Cursor
+ * layout): a header with the new/split actions and one row per terminal.
+ */
 function renderTerminalTabs() {
-  const container = els.terminalContainerView;
-  if (!container) return;
+  const rail = els.terminalRail;
+  if (!rail) return;
 
   const col = getTerminalCollection();
   if (!col) return;
 
-  let tabBar = container.querySelector(".terminal-tab-bar");
-  if (!tabBar) {
-    tabBar = document.createElement("div");
-    tabBar.className = "terminal-tab-bar";
-    tabBar.innerHTML = `
-      <div class="terminal-tab-scroll" role="tablist" aria-label="Terminals"></div>
-      <button type="button" class="terminal-tab-add" title="New terminal (Ctrl+Shift+\`)">
-        <span class="codicon codicon-split-horizontal" aria-hidden="true"></span>
+  let head = rail.querySelector(".terminal-rail-head");
+  let list = rail.querySelector(".terminal-rail-list");
+  if (!head) {
+    head = document.createElement("div");
+    head.className = "terminal-rail-head";
+    head.innerHTML = `
+      <button type="button" class="panel-icon-btn" data-rail-action="new" title="New terminal (Ctrl+Shift+\`)">
+        <span class="codicon codicon-add" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="panel-icon-btn" data-rail-action="collapse" title="Toggle rail width">
+        <span class="codicon codicon-chevron-right" aria-hidden="true"></span>
       </button>
     `;
-    container.insertBefore(tabBar, container.firstChild);
-    tabBar.querySelector(".terminal-tab-add").addEventListener("click", () => createNewTerminal());
-    const scroll = tabBar.querySelector(".terminal-tab-scroll");
-    scroll.addEventListener("scroll", () => updateTabScrollFades(tabBar));
+    list = document.createElement("div");
+    list.className = "terminal-rail-list";
+    list.setAttribute("role", "tablist");
+    list.setAttribute("aria-label", "Terminals");
+    rail.append(head, list);
+
+    head.querySelector('[data-rail-action="new"]').addEventListener("click", () => createNewTerminal());
+    head.querySelector('[data-rail-action="collapse"]').addEventListener("click", () => {
+      rail.classList.toggle("collapsed");
+    });
   }
 
-  const scroll = tabBar.querySelector(".terminal-tab-scroll");
-  scroll.innerHTML = "";
+  list.innerHTML = "";
 
   col.list.forEach((term, index) => {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = "terminal-tab" + (index === col.activeIndex ? " active" : "");
-    tab.title = `${term.title} — ${term.cwd || term.project}`;
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "terminal-rail-item" + (index === col.activeIndex ? " active" : "");
+    item.title = `${term.title} — ${term.cwd || term.project}`;
+    item.setAttribute("role", "tab");
+    item.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
 
     const icon = document.createElement("span");
     icon.className = "terminal-tab-icon";
     icon.innerHTML = `<span class="codicon codicon-terminal" aria-hidden="true"></span>`;
-    tab.appendChild(icon);
+    item.appendChild(icon);
 
     const name = document.createElement("span");
     name.className = "terminal-tab-name";
     name.textContent = term.title;
-    tab.appendChild(name);
+    item.appendChild(name);
 
     if (term.busy) {
       const busy = document.createElement("span");
       busy.className = "terminal-tab-busy";
       busy.title = "Running…";
       busy.innerHTML = `<span class="codicon codicon-loading" aria-hidden="true"></span>`;
-      tab.appendChild(busy);
+      item.appendChild(busy);
     }
 
     const close = document.createElement("span");
@@ -8574,32 +8629,19 @@ function renderTerminalTabs() {
       e.stopPropagation();
       closeTerminal(index);
     });
-    tab.appendChild(close);
+    item.appendChild(close);
 
-    tab.addEventListener("click", () => selectTerminal(index));
-    tab.addEventListener("dblclick", (e) => {
+    item.addEventListener("click", () => selectTerminal(index));
+    item.addEventListener("dblclick", (e) => {
       if (e.target.closest(".terminal-tab-close")) return;
       e.stopPropagation();
-      beginTerminalRename(tab, term);
+      beginTerminalRename(item, term);
     });
-    scroll.appendChild(tab);
+    list.appendChild(item);
   });
-
-  updateTabScrollFades(tabBar);
 }
 
-/** Toggle the overflow fade hints on the tab strip. */
-function updateTabScrollFades(tabBar) {
-  const scroll = tabBar.querySelector(".terminal-tab-scroll");
-  if (!scroll) return;
-  tabBar.classList.toggle("can-scroll-left", scroll.scrollLeft > 2);
-  tabBar.classList.toggle(
-    "can-scroll-right",
-    scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 2
-  );
-}
-
-/** VS Code-style inline rename: double-click a tab title. */
+/** VS Code-style inline rename: double-click a rail item title. */
 function beginTerminalRename(tab, term) {
   const nameEl = tab.querySelector(".terminal-tab-name");
   if (!nameEl) return;
@@ -8628,23 +8670,19 @@ function beginTerminalRename(tab, term) {
 }
 
 function renderActiveTerminal() {
-  const container = els.terminalContainerView;
+  const container = els.terminalMain;
   if (!container) return;
 
   renderTerminalTabs();
 
   const term = getActiveTerminal();
   if (!term) {
-    container.querySelectorAll(".terminal-instance").forEach((el) => el.remove());
-    container.insertAdjacentHTML(
-      "beforeend",
-      `<div class="terminal-line system" style="padding:16px">Select a project to use the terminal.</div>`
-    );
+    container.innerHTML =
+      `<div class="terminal-line system" style="padding:16px">Select a project to use the terminal.</div>`;
     return;
   }
 
-  // Remove previously mounted terminal instances (keep the persistent tab bar).
-  container.querySelectorAll(".terminal-instance").forEach((el) => el.remove());
+  container.innerHTML = "";
 
   const instance = document.createElement("div");
   instance.className = "terminal-instance";
@@ -8794,19 +8832,801 @@ async function executeTerminalCommand(term, commandStr) {
       }),
     });
     const data = await res.json();
+    appendOutputChannelLines("terminal", `$ ${commandStr}`, "system");
     if (!res.ok) {
-      appendTerminalLines(term, data.error || "Failed to execute command", "error");
+      const message = data.error || "Failed to execute command";
+      appendTerminalLines(term, message, "error");
+      appendOutputChannelLines("terminal", message, "stderr");
+      reportTerminalProblem(term, commandStr, message);
       void refreshExplorerFromTerminal(term, commandStr);
       return;
     }
 
+    const failed = Boolean(data.error) || (typeof data.exitCode === "number" && data.exitCode !== 0);
     appendTerminalLines(term, data.output, "output");
+    appendOutputChannelLines("terminal", data.output, failed ? "stderr" : "stdout");
     if (data.error) {
       appendTerminalLines(term, data.error, "error");
+      appendOutputChannelLines("terminal", data.error, "stderr");
+    }
+    if (failed) {
+      // A non-zero exit with no separate error text means the diagnostic is in
+      // the combined output — that is what belongs in Problems.
+      reportTerminalProblem(term, commandStr, data.error || data.output, data.exitCode);
     }
     void refreshExplorerFromTerminal(term, commandStr);
   } catch (err) {
     appendTerminalLines(term, err.message, "error");
+    appendOutputChannelLines("terminal", err.message, "stderr");
+    reportTerminalProblem(term, commandStr, err.message);
     void refreshExplorerFromTerminal(term, commandStr);
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PANEL — Problems / Output / Debug Console / Terminal / Ports
+//
+// The bottom panel is a single view (#terminalContainerView) with a tab bar and
+// one pane per tab. Terminal keeps its own vertical rail of terminals on the
+// right, the way VS Code and Cursor lay it out.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports"];
+let activePanelTab = "terminal";
+let panelPollTimer = null;
+
+/** Per-tab action buttons rendered at the right edge of the panel tab bar. */
+const PANEL_ACTIONS = {
+  problems: [
+    { icon: "codicon-refresh", title: "Re-check problems", run: () => void refreshPanelData({ force: true }) },
+    { icon: "codicon-clear-all", title: "Clear all problems", run: () => clearProblems() },
+  ],
+  output: [
+    { icon: "codicon-clear-all", title: "Clear output", run: () => clearActiveOutputChannel() },
+  ],
+  debug: [
+    { icon: "codicon-clear-all", title: "Clear console", run: () => clearDebugConsole() },
+  ],
+  terminal: [
+    { icon: "codicon-add", title: "New terminal (Ctrl+Shift+`)", run: () => createNewTerminal() },
+    { icon: "codicon-trash", title: "Kill active terminal", run: () => killActiveTerminal() },
+  ],
+  ports: [
+    { icon: "codicon-refresh", title: "Refresh ports", run: () => void refreshPorts() },
+  ],
+};
+
+function setPanelTab(name) {
+  if (!PANEL_TABS.includes(name)) return;
+  activePanelTab = name;
+
+  els.panelTabs?.querySelectorAll(".panel-tab").forEach((tab) => {
+    const active = tab.dataset.panel === name;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  els.terminalContainerView?.querySelectorAll(".panel-pane").forEach((pane) => {
+    pane.classList.toggle("active", pane.dataset.panel === name);
+  });
+
+  renderPanelBarActions();
+  updatePanelLabel();
+
+  if (name === "terminal") {
+    renderActiveTerminal();
+  } else if (name === "problems") {
+    renderProblems();
+  } else if (name === "output") {
+    void refreshOutputChannels();
+  } else if (name === "debug") {
+    updateDebugTargetLabel();
+    renderDebugLog();
+    els.debugInput?.focus();
+  } else if (name === "ports") {
+    void refreshPorts();
+  }
+}
+
+const PANEL_LABELS = {
+  problems: "Problems",
+  output: "Output",
+  debug: "Debug Console",
+  terminal: "Terminal",
+  ports: "Ports",
+};
+
+/** The breadcrumb above the panel names whatever the panel is currently showing. */
+function updatePanelLabel() {
+  if (editorView !== "terminal") return;
+  const term = activePanelTab === "terminal" ? getActiveTerminal() : null;
+  setOpenFileLabel(term ? term.title : PANEL_LABELS[activePanelTab] || "Panel");
+}
+
+function renderPanelBarActions() {
+  const host = els.panelBarActions;
+  if (!host) return;
+  host.innerHTML = "";
+  for (const action of PANEL_ACTIONS[activePanelTab] || []) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "panel-icon-btn";
+    btn.title = action.title;
+    btn.innerHTML = `<span class="codicon ${action.icon}" aria-hidden="true"></span>`;
+    btn.addEventListener("click", action.run);
+    host.appendChild(btn);
+  }
+}
+
+// ── Problems ────────────────────────────────────────────────────────────────
+// Diagnostics collected from what the IDE actually observes: failed terminal
+// commands, dev-server failures and preview runtime errors.
+
+const problems = [];
+let problemsFilterText = "";
+
+/** file.ext:line[:col] anywhere in a compiler/runtime message. */
+const PROBLEM_LOCATION_RE = /([\w./\\@-]+\.[A-Za-z]\w*):(\d+)(?::(\d+))?/;
+
+function parseProblemLocation(message) {
+  // Runtime-internal frames (node:internal/..., webpack://) aren't openable
+  // files in the project, so they must not become clickable locations.
+  const cleaned = String(message || "").replace(/\b\w+:(?:\/\/)?internal\/\S+/g, "");
+  const match = PROBLEM_LOCATION_RE.exec(cleaned);
+  if (!match) return null;
+  return {
+    file: match[1].replace(/\\/g, "/").replace(/^\.\//, ""),
+    line: Number(match[2]),
+    col: match[3] ? Number(match[3]) : null,
+  };
+}
+
+/**
+ * Record a diagnostic. Repeats of the same message from the same source only
+ * bump a counter, so a dev server looping on one error can't flood the list.
+ */
+function addProblem({ severity = "error", message, source = "spinui", file = null, line = null, col = null }) {
+  const text = String(message || "").trim();
+  if (!text) return;
+
+  const location = file ? { file, line, col } : parseProblemLocation(text);
+  const key = `${source}::${severity}::${text}`;
+  const existing = problems.find((p) => p.key === key);
+  if (existing) {
+    existing.count += 1;
+    existing.time = Date.now();
+  } else {
+    problems.push({
+      key,
+      severity,
+      message: text,
+      source,
+      count: 1,
+      time: Date.now(),
+      file: location?.file || null,
+      line: location?.line || null,
+      col: location?.col ?? null,
+    });
+    // Keep the list bounded; oldest entries fall off first.
+    if (problems.length > 200) problems.splice(0, problems.length - 200);
+  }
+  updateProblemsBadge();
+  if (activePanelTab === "problems") renderProblems();
+}
+
+function clearProblems(source = null) {
+  if (source) {
+    for (let i = problems.length - 1; i >= 0; i--) {
+      if (problems[i].source === source) problems.splice(i, 1);
+    }
+  } else {
+    problems.length = 0;
+  }
+  updateProblemsBadge();
+  renderProblems();
+}
+
+function updateProblemsBadge() {
+  const badge = els.problemsBadge;
+  if (!badge) return;
+  const total = problems.reduce((sum, p) => sum + p.count, 0);
+  const hasErrors = problems.some((p) => p.severity === "error");
+  badge.textContent = String(total);
+  badge.classList.toggle("hidden", total === 0);
+  badge.closest(".panel-tab")?.classList.toggle("has-errors", hasErrors);
+}
+
+/** A failed terminal command becomes a problem, tagged with its terminal. */
+function reportTerminalProblem(term, commandStr, message, exitCode) {
+  const text = stripANSI(String(message || "")).trim();
+  if (!text) return;
+  // Prefer the line that names the failure; runtimes like Node print several
+  // lines of stack framing first. Full output stays in the terminal either way.
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const summary =
+    lines.find((l) => /(^|\s)(error|fatal|exception|failed|cannot|not found)\b/i.test(l)) ||
+    lines[0];
+  const status = typeof exitCode === "number" && exitCode > 0 ? ` (exit ${exitCode})` : "";
+  addProblem({
+    severity: "error",
+    message: summary,
+    source: `${term?.title || "Terminal"}: ${commandStr}${status}`,
+  });
+}
+
+/** Problems render as plain text, so escape codes have to come off first. */
+function stripANSI(text) {
+  return String(text).replace(/\[[0-9;]*[A-Za-z]/g, "");
+}
+
+function renderProblems() {
+  const host = els.problemsList;
+  if (!host) return;
+
+  const filter = problemsFilterText.trim().toLowerCase();
+  const visible = filter
+    ? problems.filter(
+        (p) => p.message.toLowerCase().includes(filter) || p.source.toLowerCase().includes(filter)
+      )
+    : problems;
+
+  host.innerHTML = "";
+  if (visible.length === 0) {
+    host.innerHTML = `<div class="panel-empty">${
+      problems.length === 0
+        ? "No problems have been detected in this project."
+        : "No problems match the filter."
+    }</div>`;
+    return;
+  }
+
+  // Group by source (the command or subsystem that produced the diagnostic).
+  const groups = new Map();
+  for (const problem of visible) {
+    if (!groups.has(problem.source)) groups.set(problem.source, []);
+    groups.get(problem.source).push(problem);
+  }
+
+  for (const [source, items] of groups) {
+    const group = document.createElement("div");
+    group.className = "problem-group";
+
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "problem-group-head";
+    head.innerHTML = `
+      <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+      <span class="problem-group-source">${escapeHTML(source)}</span>
+      <span class="problem-group-count">${items.reduce((n, p) => n + p.count, 0)}</span>
+    `;
+    const body = document.createElement("div");
+    head.addEventListener("click", () => {
+      const collapsed = body.hasAttribute("hidden");
+      body.toggleAttribute("hidden", !collapsed);
+      head.querySelector(".codicon").className =
+        `codicon codicon-chevron-${collapsed ? "down" : "right"}`;
+    });
+    group.appendChild(head);
+
+    for (const problem of items) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = `problem-row severity-${problem.severity}`;
+      const iconName =
+        problem.severity === "error" ? "error" : problem.severity === "warning" ? "warning" : "info";
+      const location = problem.file
+        ? `${problem.file}${problem.line ? `:${problem.line}` : ""}`
+        : "";
+      row.innerHTML = `
+        <span class="codicon codicon-${iconName}" aria-hidden="true"></span>
+        <span class="problem-message">${escapeHTML(problem.message)}${
+          problem.count > 1 ? ` <span class="problem-location">(×${problem.count})</span>` : ""
+        }</span>
+        ${location ? `<span class="problem-location">${escapeHTML(location)}</span>` : ""}
+      `;
+      if (problem.file) {
+        row.title = `Open ${location}`;
+        row.addEventListener("click", () => void openProblemLocation(problem));
+      }
+      body.appendChild(row);
+    }
+
+    group.appendChild(body);
+    host.appendChild(group);
+  }
+}
+
+/** Jump to the file a problem points at, scrolling the editor to its line. */
+async function openProblemLocation(problem) {
+  if (!problem.file || !currentProject) return;
+  const path = problem.file.startsWith(`${currentProject}/`)
+    ? problem.file.slice(currentProject.length + 1)
+    : problem.file;
+  try {
+    await openFile(path, false, { source: "problems" });
+    setEditorView("editor");
+    if (problem.line && els.codeEditor) {
+      const lines = els.codeEditor.value.split("\n");
+      const offset = lines.slice(0, problem.line - 1).join("\n").length + (problem.line > 1 ? 1 : 0);
+      els.codeEditor.focus();
+      els.codeEditor.setSelectionRange(offset, offset);
+      // Approximate scroll: line height × line index, centred in the viewport.
+      const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 20;
+      els.codeEditor.scrollTop = Math.max(
+        0,
+        (problem.line - 1) * lineHeight - els.codeEditor.clientHeight / 2
+      );
+    }
+  } catch {
+    showToast(`Could not open ${problem.file}`, "error");
+  }
+}
+
+// ── Output ──────────────────────────────────────────────────────────────────
+// Channels: "Dev Server" (streamed from the Go backend's log buffer) and
+// "Terminal" (everything the panel's terminals produced this session).
+
+const outputChannels = {
+  dev: { label: "Dev Server", lines: [], nextSeq: 0 },
+  terminal: { label: "Terminal", lines: [], nextSeq: 0 },
+};
+let activeOutputChannel = "dev";
+const OUTPUT_MAX_LINES = 2000;
+
+function appendOutputChannelLines(channelId, text, stream = "stdout") {
+  const channel = outputChannels[channelId];
+  if (!channel || text === undefined || text === null || text === "") return;
+  for (const line of String(text).split("\n")) {
+    channel.lines.push({ stream, text: line.replace(/\r$/, "") });
+  }
+  if (channel.lines.length > OUTPUT_MAX_LINES) {
+    channel.lines.splice(0, channel.lines.length - OUTPUT_MAX_LINES);
+  }
+  if (activePanelTab === "output" && activeOutputChannel === channelId) renderOutputLog();
+}
+
+function clearActiveOutputChannel() {
+  const channel = outputChannels[activeOutputChannel];
+  if (!channel) return;
+  channel.lines = [];
+  renderOutputLog();
+}
+
+function renderOutputChannelSelect() {
+  const select = els.outputChannelSelect;
+  if (!select) return;
+  const current = activeOutputChannel;
+  select.innerHTML = "";
+  for (const [id, channel] of Object.entries(outputChannels)) {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = channel.label;
+    select.appendChild(option);
+  }
+  select.value = current;
+}
+
+function renderOutputLog() {
+  const host = els.outputLog;
+  if (!host) return;
+  const channel = outputChannels[activeOutputChannel];
+  const atBottom = host.scrollHeight - host.scrollTop - host.clientHeight < 40;
+
+  host.innerHTML = "";
+  if (!channel || channel.lines.length === 0) {
+    host.innerHTML = `<div class="panel-empty">${
+      activeOutputChannel === "dev"
+        ? "No dev server output yet. Start the preview to see the server log here."
+        : "No terminal output yet."
+    }</div>`;
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const line of channel.lines) {
+    const el = document.createElement("div");
+    el.className = `panel-log-line stream-${line.stream}`;
+    if (typeof hasANSI === "function" && hasANSI(line.text)) {
+      el.innerHTML = ansiToHTML(line.text);
+    } else {
+      el.textContent = line.text;
+    }
+    frag.appendChild(el);
+  }
+  host.appendChild(frag);
+  if (atBottom) host.scrollTop = host.scrollHeight;
+}
+
+// Two overlapping polls would both fetch from the same `since` cursor and
+// append the same lines twice, so only one request is ever in flight.
+let outputFetchInFlight = false;
+
+/** Pull new dev-server log lines for the open project. */
+async function refreshOutputChannels() {
+  renderOutputChannelSelect();
+  const channel = outputChannels.dev;
+  if (currentProject && !outputFetchInFlight) {
+    outputFetchInFlight = true;
+    try {
+      const params = new URLSearchParams({
+        session: currentSessionId,
+        project: currentProject,
+        since: String(channel.nextSeq),
+      });
+      const res = await fetch(`/api/project/dev/logs?${params}`);
+      if (res.ok) {
+        const data = await res.json();
+        // A restarted server resets the sequence — drop the stale tail.
+        if (typeof data.nextSeq === "number" && data.nextSeq < channel.nextSeq) {
+          channel.lines = [];
+          channel.nextSeq = 0;
+        }
+        for (const line of data.lines || []) {
+          channel.lines.push({ stream: line.stream, text: line.text });
+          if (line.stream === "stderr" && /\berror\b|\bfailed\b|cannot find|not found/i.test(line.text)) {
+            addProblem({ severity: "error", message: line.text, source: "Dev Server" });
+          }
+        }
+        if (typeof data.nextSeq === "number") channel.nextSeq = data.nextSeq;
+        if (channel.lines.length > OUTPUT_MAX_LINES) {
+          channel.lines.splice(0, channel.lines.length - OUTPUT_MAX_LINES);
+        }
+        if (data.state === "failed" && data.error) {
+          addProblem({ severity: "error", message: data.error, source: "Dev Server" });
+        }
+      }
+    } catch {
+      /* polling is best-effort */
+    } finally {
+      outputFetchInFlight = false;
+    }
+  }
+  if (activePanelTab === "output") renderOutputLog();
+}
+
+// ── Debug Console ───────────────────────────────────────────────────────────
+// Evaluates expressions inside the running preview iframe (same-origin) and
+// mirrors its console output.
+
+const debugLogLines = [];
+const debugHistory = [];
+let debugHistoryIndex = -1;
+let debugConsoleHookedFrame = null;
+
+/**
+ * The preview window, when the browser lets us reach into it.
+ *
+ * Static previews are served from this origin, so they can be inspected. A dev
+ * server runs on its own port, which makes the iframe cross-origin — the
+ * browser blocks both console mirroring and eval there, and no amount of
+ * client-side code can work around that.
+ */
+function debugPreviewWindow() {
+  const frame = els.previewFrame;
+  // The frame keeps its loaded page while the panel is on screen, so being
+  // hidden doesn't detach it — only a blank/unloaded frame does.
+  if (!frame || !frame.src || frame.src === "about:blank") return null;
+  try {
+    return frame.contentWindow?.document ? frame.contentWindow : null;
+  } catch {
+    return null;
+  }
+}
+
+function debugAttachState() {
+  const frame = els.previewFrame;
+  if (!frame || !frame.src || frame.src === "about:blank") return "none";
+  return debugPreviewWindow() ? "attached" : "cross-origin";
+}
+
+function updateDebugTargetLabel() {
+  const label = els.debugTarget;
+  if (!label) return;
+  switch (debugAttachState()) {
+    case "attached":
+      label.textContent = `Attached to preview — ${devPreviewUrl || "loaded page"}`;
+      break;
+    case "cross-origin":
+      label.textContent = `Dev server preview (${devPreviewUrl || "another origin"}) runs on its own origin — the browser blocks console access`;
+      break;
+    default:
+      label.textContent = "Preview not running — open the Preview tab to attach";
+  }
+  hookDebugConsole();
+}
+
+/** Mirror the preview's console into the Debug Console pane. */
+function hookDebugConsole() {
+  const win = debugPreviewWindow();
+  if (!win || debugConsoleHookedFrame === win) return;
+  debugConsoleHookedFrame = win;
+
+  for (const level of ["log", "info", "warn", "error"]) {
+    const original = win.console[level].bind(win.console);
+    win.console[level] = (...args) => {
+      const text = args.map(formatDebugValue).join(" ");
+      appendDebugLine(text, level === "log" || level === "info" ? "output" : level);
+      if (level === "error") {
+        addProblem({ severity: "error", message: text, source: "Preview" });
+      }
+      original(...args);
+    };
+  }
+  win.addEventListener("error", (event) => {
+    const where = event.filename ? ` (${event.filename}:${event.lineno})` : "";
+    appendDebugLine(`${event.message}${where}`, "error");
+    addProblem({
+      severity: "error",
+      message: `${event.message}${where}`,
+      source: "Preview",
+      file: event.filename ? String(event.filename).split("/").pop() : null,
+      line: event.lineno || null,
+    });
+  });
+  win.addEventListener("unhandledrejection", (event) => {
+    appendDebugLine(`Unhandled rejection: ${formatDebugValue(event.reason)}`, "error");
+  });
+}
+
+function formatDebugValue(value) {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function appendDebugLine(text, level = "output") {
+  debugLogLines.push({ text: String(text), level });
+  if (debugLogLines.length > 1000) debugLogLines.splice(0, debugLogLines.length - 1000);
+  if (activePanelTab === "debug") renderDebugLog();
+}
+
+function clearDebugConsole() {
+  debugLogLines.length = 0;
+  renderDebugLog();
+}
+
+function renderDebugLog() {
+  const host = els.debugLog;
+  if (!host) return;
+  host.innerHTML = "";
+  if (debugLogLines.length === 0) {
+    host.innerHTML = `<div class="panel-empty">Console output from the preview appears here. Type an expression below to evaluate it in the page.</div>`;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const line of debugLogLines) {
+    const el = document.createElement("div");
+    el.className = `panel-log-line level-${line.level}`;
+    el.textContent = line.text;
+    frag.appendChild(el);
+  }
+  host.appendChild(frag);
+  host.scrollTop = host.scrollHeight;
+}
+
+function evaluateDebugExpression(expression) {
+  const code = String(expression || "").trim();
+  if (!code) return;
+  debugHistory.push(code);
+  debugHistoryIndex = debugHistory.length;
+  appendDebugLine(`> ${code}`, "input");
+
+  const win = debugPreviewWindow();
+  if (!win) {
+    appendDebugLine(
+      debugAttachState() === "cross-origin"
+        ? "The dev server preview runs on its own origin, so the browser blocks evaluation here. Use the browser devtools on that tab instead."
+        : "No preview attached. Open the Preview tab and start the app first.",
+      "error"
+    );
+    return;
+  }
+  try {
+    // Evaluate in the preview's realm so the expression sees the page's globals.
+    const result = win.eval(code);
+    if (result && typeof result.then === "function") {
+      result.then(
+        (value) => appendDebugLine(formatDebugValue(value), "result"),
+        (err) => appendDebugLine(formatDebugValue(err), "error")
+      );
+    } else {
+      appendDebugLine(formatDebugValue(result), "result");
+    }
+  } catch (err) {
+    appendDebugLine(formatDebugValue(err), "error");
+  }
+}
+
+// ── Ports ───────────────────────────────────────────────────────────────────
+
+let knownPorts = [];
+
+async function refreshPorts() {
+  try {
+    const res = await fetch(`/api/ports?session=${encodeURIComponent(currentSessionId)}`);
+    if (res.ok) {
+      const data = await res.json();
+      knownPorts = Array.isArray(data.ports) ? data.ports : [];
+    }
+  } catch {
+    /* leave the last known list in place when the poll fails */
+  }
+  updatePortsBadge();
+  if (activePanelTab === "ports") renderPorts();
+}
+
+function updatePortsBadge() {
+  const badge = els.portsBadge;
+  if (!badge) return;
+  const running = knownPorts.filter((p) => p.state === "ready" || p.state === "starting").length;
+  badge.textContent = String(running);
+  badge.classList.toggle("hidden", running === 0);
+}
+
+function renderPorts() {
+  const host = els.portsList;
+  if (!host) return;
+
+  if (knownPorts.length === 0) {
+    host.innerHTML = `<div class="panel-empty">No forwarded ports. Start the preview for a project and its dev server port shows up here.</div>`;
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "ports-table";
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th>Port</th><th>Project</th><th>Status</th><th>Local address</th><th></th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  `;
+  const body = table.querySelector("tbody");
+
+  for (const port of knownPorts) {
+    const url = port.url || (port.port ? `http://127.0.0.1:${port.port}/` : "");
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${escapeHTML(String(port.port || "—"))}</td>
+      <td>${escapeHTML(port.project || "")}</td>
+      <td>
+        <span class="port-state ${escapeHTML(port.state || "")}">
+          <span class="port-state-dot" aria-hidden="true"></span>${escapeHTML(port.state || "unknown")}
+        </span>
+      </td>
+      <td>${
+        url
+          ? `<a class="port-address" href="${escapeHTML(url)}" target="_blank" rel="noopener">${escapeHTML(url)}</a>`
+          : "—"
+      }</td>
+      <td>
+        <div class="port-actions">
+          <button type="button" class="panel-icon-btn" data-port-action="copy" title="Copy address">
+            <span class="codicon codicon-copy"></span>
+          </button>
+          <button type="button" class="panel-icon-btn" data-port-action="open" title="Open in browser">
+            <span class="codicon codicon-link-external"></span>
+          </button>
+          <button type="button" class="panel-icon-btn" data-port-action="stop" title="Stop dev server">
+            <span class="codicon codicon-debug-stop"></span>
+          </button>
+        </div>
+      </td>
+    `;
+    row.querySelector('[data-port-action="copy"]').addEventListener("click", async () => {
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("Address copied", "success");
+      } catch {
+        showToast("Could not copy address", "error");
+      }
+    });
+    row.querySelector('[data-port-action="open"]').addEventListener("click", () => {
+      if (url) window.open(url, "_blank", "noopener");
+    });
+    row.querySelector('[data-port-action="stop"]').addEventListener("click", async () => {
+      await stopDevPreview(currentSessionId, port.project);
+      await refreshPorts();
+      showToast(`Stopped dev server for ${port.project}`, "success");
+    });
+    body.appendChild(row);
+  }
+
+  host.innerHTML = "";
+  host.appendChild(table);
+}
+
+// ── Panel wiring ────────────────────────────────────────────────────────────
+
+/** Poll the sources that change on their own: dev-server logs and ports. */
+async function refreshPanelData({ force = false } = {}) {
+  const panelVisible = !els.terminalContainerView?.classList.contains("hidden");
+  if (!panelVisible && !force) return;
+  if (activePanelTab === "output" || force) await refreshOutputChannels();
+  if (activePanelTab === "ports" || force) await refreshPorts();
+  if (activePanelTab === "debug") updateDebugTargetLabel();
+}
+
+/** Close the active terminal (panel "kill" action). */
+function killActiveTerminal() {
+  const col = getTerminalCollection();
+  if (!col || col.activeIndex < 0) return;
+  closeTerminal(col.activeIndex);
+}
+
+function initPanel() {
+  if (!els.terminalContainerView) return;
+
+  // Tag each pane so setPanelTab can toggle them by name.
+  const paneIds = {
+    problems: "panelProblems",
+    output: "panelOutput",
+    debug: "panelDebug",
+    terminal: "panelTerminal",
+    ports: "panelPorts",
+  };
+  for (const [name, id] of Object.entries(paneIds)) {
+    document.getElementById(id)?.setAttribute("data-panel", name);
+  }
+
+  els.panelTabs?.querySelectorAll(".panel-tab").forEach((tab) => {
+    tab.addEventListener("click", () => setPanelTab(tab.dataset.panel));
+  });
+
+  els.problemsFilter?.addEventListener("input", () => {
+    problemsFilterText = els.problemsFilter.value;
+    renderProblems();
+  });
+  els.problemsClearButton?.addEventListener("click", () => clearProblems());
+
+  els.outputChannelSelect?.addEventListener("change", () => {
+    activeOutputChannel = els.outputChannelSelect.value;
+    renderOutputLog();
+  });
+  els.outputClearButton?.addEventListener("click", () => clearActiveOutputChannel());
+
+  els.debugClearButton?.addEventListener("click", () => clearDebugConsole());
+  els.debugInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      evaluateDebugExpression(els.debugInput.value);
+      els.debugInput.value = "";
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (debugHistoryIndex > 0) {
+        debugHistoryIndex--;
+        els.debugInput.value = debugHistory[debugHistoryIndex] || "";
+      }
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (debugHistoryIndex < debugHistory.length - 1) {
+        debugHistoryIndex++;
+        els.debugInput.value = debugHistory[debugHistoryIndex] || "";
+      } else {
+        debugHistoryIndex = debugHistory.length;
+        els.debugInput.value = "";
+      }
+    }
+  });
+
+  els.previewFrame?.addEventListener("load", () => {
+    debugConsoleHookedFrame = null;
+    updateDebugTargetLabel();
+  });
+
+  renderOutputChannelSelect();
+  setPanelTab("terminal");
+  updateProblemsBadge();
+
+  if (panelPollTimer) clearInterval(panelPollTimer);
+  panelPollTimer = setInterval(() => void refreshPanelData(), 2000);
+}
+
+// The panel module is declared at the bottom of this file, so it is initialised
+// here rather than from init() — init() runs before these bindings exist.
+initPanel();

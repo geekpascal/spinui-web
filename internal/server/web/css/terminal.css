@@ -15,19 +15,18 @@
   box-sizing: border-box;
 }
 
-/* ── Terminal tab strip (VS Code-grade) ─────────────────────────────────── */
-.terminal-tab-bar {
-  position: relative;
+/* ── Panel tab bar (Problems / Output / Debug Console / Terminal / Ports) ── */
+.panel-tab-bar {
   display: flex;
   align-items: stretch;
   flex-shrink: 0;
   height: 35px;
+  padding-left: 8px;
   background: var(--tab-inactive-bg, #252526);
   border-bottom: 1px solid var(--border-muted, #2d2d2d);
-  overflow: hidden;
 }
 
-.terminal-tab-scroll {
+.panel-tabs {
   display: flex;
   align-items: stretch;
   flex: 1;
@@ -37,58 +36,473 @@
   scrollbar-width: none;
 }
 
-.terminal-tab-scroll::-webkit-scrollbar {
+.panel-tabs::-webkit-scrollbar {
   height: 0;
 }
 
-.terminal-tab {
+.panel-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  flex: 0 1 200px;
-  min-width: 92px;
+  gap: 6px;
+  flex-shrink: 0;
   height: 100%;
+  padding: 0 10px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-secondary, #969696);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.12s ease;
+}
+
+.panel-tab::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent-text, #4fc1ff);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.panel-tab:hover {
+  color: var(--text, #cccccc);
+}
+
+.panel-tab.active {
+  color: var(--text, #e8eaed);
+}
+
+.panel-tab.active::after {
+  opacity: 1;
+}
+
+.panel-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--badge-text, #ffffff);
+  background: var(--badge-bg, #4d4d4d);
+  border-radius: 8px;
+}
+
+.panel-tab.has-errors .panel-badge {
+  background: var(--red, #f14c4c);
+}
+
+.panel-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 0 6px;
+}
+
+.panel-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  color: var(--muted, #858585);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.panel-icon-btn .codicon {
+  font-size: 15px;
+}
+
+.panel-icon-btn:hover {
+  color: var(--text, #e8eaed);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.08));
+}
+
+/* ── Panel body / panes ──────────────────────────────────────────────────── */
+.panel-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.panel-pane {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.panel-pane.active {
+  display: flex;
+}
+
+.panel-pane-terminal {
+  flex-direction: row;
+}
+
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  height: 30px;
   padding: 0 8px;
+  border-bottom: 1px solid var(--border-muted, #2d2d2d);
+  font-family: var(--font-body);
+}
+
+.panel-toolbar-spacer {
+  flex: 1;
+}
+
+.panel-filter,
+.panel-select {
+  height: 21px;
+  padding: 0 6px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text, #e8eaed);
+  background: var(--input-bg, #3c3c3c);
+  border: 1px solid var(--outline-strong, #3e4048);
+  border-radius: 3px;
+  outline: none;
+}
+
+.panel-filter {
+  flex: 1;
+  min-width: 0;
+  max-width: 320px;
+}
+
+.panel-filter:focus,
+.panel-select:focus {
+  border-color: var(--accent, #007acc);
+}
+
+.panel-select-label,
+.panel-hint {
+  font-size: 11px;
+  color: var(--muted, #858585);
+}
+
+.panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-strong) transparent;
+}
+
+.panel-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: var(--outline-strong, #3e4048);
+  border-radius: 5px;
+}
+
+.panel-empty {
+  padding: 12px 16px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--muted, #858585);
+}
+
+/* ── Problems ────────────────────────────────────────────────────────────── */
+.problem-group {
+  margin-bottom: 2px;
+}
+
+.problem-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 12px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text, #e8eaed);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.problem-group-head:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+.problem-group-count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: var(--badge-text, #fff);
+  background: var(--badge-bg, #4d4d4d);
+  border-radius: 8px;
+}
+
+.problem-group-source {
+  color: var(--muted, #858585);
+  font-size: 11px;
+}
+
+.problem-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 12px 3px 30px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-secondary, #cccccc);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.problem-row:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+.problem-row .codicon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  font-size: 14px;
+}
+
+.problem-row.severity-error .codicon { color: var(--red, #f14c4c); }
+.problem-row.severity-warning .codicon { color: var(--yellow, #cca700); }
+.problem-row.severity-info .codicon { color: var(--accent-text, #4fc1ff); }
+
+.problem-message {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.problem-location {
+  flex-shrink: 0;
+  color: var(--muted, #858585);
+  font-size: 11px;
+}
+
+/* ── Output / Debug log lines ────────────────────────────────────────────── */
+.panel-log {
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.panel-log-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.panel-log-line.stream-stderr { color: var(--red, #f87171); }
+.panel-log-line.stream-system { color: var(--accent-text, #a8b8d4); }
+.panel-log-line.level-error { color: var(--red, #f87171); }
+.panel-log-line.level-warn { color: var(--yellow, #cca700); }
+.panel-log-line.level-result { color: var(--sh-num, #b5cea8); }
+.panel-log-line.level-input { color: var(--accent-text, #a8b8d4); }
+
+.debug-input-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border-muted, #2d2d2d);
+}
+
+.debug-prompt-char {
+  color: var(--accent-text, #4fc1ff);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.debug-input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text, #e8eaed) !important;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  font-family: var(--font-mono) !important;
+  font-size: 12px !important;
+  padding: 0 !important;
+}
+
+/* ── Ports ───────────────────────────────────────────────────────────────── */
+.ports-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+.ports-table th {
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--muted, #858585);
+  border-bottom: 1px solid var(--border-muted, #2d2d2d);
+}
+
+.ports-table td {
+  padding: 5px 12px;
+  color: var(--text, #e8eaed);
+  vertical-align: middle;
+}
+
+.ports-table tr:hover td {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+.port-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.port-state-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted, #858585);
+}
+
+.port-state.ready .port-state-dot { background: var(--green, #3dd68c); }
+.port-state.starting .port-state-dot {
+  background: var(--yellow, #cca700);
+  animation: terminal-pulse 1.4s ease-in-out infinite;
+}
+.port-state.failed .port-state-dot { background: var(--red, #f14c4c); }
+
+.port-address {
+  color: var(--accent-text, #4fc1ff);
+  text-decoration: none;
+}
+
+.port-address:hover {
+  text-decoration: underline;
+}
+
+.port-actions {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+/* ── Terminal rail — vertical tab list on the right (Cursor / VS Code) ───── */
+.terminal-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-rail {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 168px;
+  min-width: 34px;
+  background: var(--tab-inactive-bg, #252526);
+  border-left: 1px solid var(--border-muted, #2d2d2d);
+}
+
+.terminal-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border-muted, #2d2d2d);
+}
+
+.terminal-rail-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-strong) transparent;
+}
+
+.terminal-rail-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.terminal-rail-list::-webkit-scrollbar-thumb {
+  background: var(--outline-strong, #3e4048);
+  border-radius: 4px;
+}
+
+.terminal-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 26px;
+  padding: 0 6px 0 8px;
   font-family: var(--font-body);
   font-size: 12px;
   color: var(--text-secondary, #969696);
   background: transparent;
   border: none;
-  border-right: 1px solid transparent;
+  border-left: 2px solid transparent;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  text-align: left;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.terminal-tab::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--accent, #007acc);
-  opacity: 0;
-  transform: scaleX(0.6);
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-.terminal-tab:hover {
+.terminal-rail-item:hover {
   background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
   color: var(--text, #cccccc);
 }
 
-.terminal-tab.active {
-  color: var(--text, #cccccc);
+.terminal-rail-item.active {
+  color: var(--text, #e8eaed);
   background: var(--terminal-bg, #1e1e1e);
-  border-right-color: var(--border-muted, #2d2d2d);
-}
-
-.terminal-tab.active::after {
-  opacity: 1;
-  transform: scaleX(1);
+  border-left-color: var(--accent-text, #4fc1ff);
 }
 
 .terminal-tab-icon {
@@ -102,7 +516,7 @@
   font-size: 14px;
 }
 
-.terminal-tab.active .terminal-tab-icon {
+.terminal-rail-item.active .terminal-tab-icon {
   color: var(--accent-text, #4fc1ff);
 }
 
@@ -130,14 +544,24 @@
   transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
 }
 
-.terminal-tab:hover .terminal-tab-close,
-.terminal-tab.active .terminal-tab-close {
+.terminal-rail-item:hover .terminal-tab-close,
+.terminal-rail-item.active .terminal-tab-close {
   opacity: 1;
 }
 
 .terminal-tab-close:hover {
   background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.18));
   color: var(--red, #f14c4c);
+}
+
+/* Collapsed rail — icons only, for narrow panels */
+.terminal-rail.collapsed {
+  width: 34px;
+}
+
+.terminal-rail.collapsed .terminal-tab-name,
+.terminal-rail.collapsed .terminal-tab-close {
+  display: none;
 }
 
 /* Running indicator — pulsing dot + spinner on the active running tab */
@@ -173,59 +597,7 @@
   50% { opacity: 1; transform: scale(1); }
 }
 
-/* New-terminal split button, pinned at the strip's right edge */
-.terminal-tab-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 100%;
-  flex-shrink: 0;
-  color: var(--muted, #858585);
-  background: transparent;
-  border: none;
-  border-left: 1px solid var(--border-muted, #2d2d2d);
-  cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease;
-}
-
-.terminal-tab-add .codicon {
-  font-size: 15px;
-}
-
-.terminal-tab-add:hover {
-  color: var(--accent-text, #4fc1ff);
-  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
-}
-
-/* Edge fades hint at overflow */
-.terminal-tab-bar::before,
-.terminal-tab-bar::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 12px;
-  pointer-events: none;
-  z-index: 1;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.terminal-tab-bar::before {
-  left: 0;
-  background: linear-gradient(to right, var(--tab-inactive-bg, #252526), transparent);
-}
-
-.terminal-tab-bar::after {
-  right: 34px;
-  background: linear-gradient(to left, var(--tab-inactive-bg, #252526), transparent);
-}
-
-.terminal-tab-bar.can-scroll-left::before { opacity: 1; }
-.terminal-tab-bar.can-scroll-right::after { opacity: 1; }
-
-/* Inline rename input (double-click a tab title) */
+/* Inline rename input (double-click a rail item) */
 .terminal-tab-rename {
   flex: 1;
   min-width: 0;

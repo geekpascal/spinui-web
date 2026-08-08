@@ -2,8 +2,10 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -479,7 +481,7 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, colo
 
 	execCommand := command
 	if runtime.GOOS == "windows" {
-		execCommand = rewriteWindowsUnixAliases(command)
+		execCommand = ensurePowerShellUTF8(rewriteWindowsUnixAliases(command))
 	}
 
 	cmd := newShellCommand(ctx, execCommand)
@@ -493,17 +495,23 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, colo
 
 	if ctx.Err() == context.DeadlineExceeded {
 		return Result{
-			Output: output,
-			Error:  fmt.Sprintf("command timed out after %s and was stopped", commandTimeout),
+			Output:   output,
+			Error:    fmt.Sprintf("command timed out after %s and was stopped", commandTimeout),
+			ExitCode: -1,
 		}
 	}
 	if runErr != nil {
+		exitCode := -1
+		var exitErr *exec.ExitError
+		if errors.As(runErr, &exitErr) {
+			exitCode = exitErr.ExitCode()
+		}
 		// Prefer real stderr/stdout; hide bare "exit status N" when output already explains the failure.
 		errText := runErr.Error()
 		if output != "" && strings.HasPrefix(errText, "exit status ") {
-			return Result{Output: output, Error: ""}
+			return Result{Output: output, Error: "", ExitCode: exitCode}
 		}
-		return Result{Output: output, Error: errText}
+		return Result{Output: output, Error: errText, ExitCode: exitCode}
 	}
 	return Result{Output: output}
 }
@@ -512,6 +520,41 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, colo
 // the Studio terminal feels closer to a normal shell on Windows (e.g. ls → dir).
 func rewriteWindowsUnixAliases(command string) string {
 	return rewriteWindowsUnixChain(command)
+}
+
+// psUTF8Preamble makes Windows PowerShell read and write UTF-8.
+//
+// Windows PowerShell 5.1 decodes files without a BOM using the ANSI code page,
+// so `Get-Content` on a UTF-8 source file turns every non-ASCII character into
+// mojibake ("─" arrives as "â”€") before the output ever reaches us. Setting the
+// default only for the reading cmdlets is deliberate: applying it to writers
+// too would make 5.1 add a BOM to every file the agent creates.
+//
+// Only single quotes appear here, so the preamble can be injected into a
+// double-quoted -Command argument without disturbing its quoting.
+const psUTF8Preamble = `$PSDefaultParameterValues['Get-Content:Encoding']='utf8';` +
+	`$PSDefaultParameterValues['Select-String:Encoding']='utf8';` +
+	`[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;`
+
+// psInvocationRe matches a powershell/pwsh call up to the opening quote of its
+// command text, including any flags in between (-NoProfile, -Command, …).
+var psInvocationRe = regexp.MustCompile(`(?i)(^|[\s&|(])(powershell|pwsh)(\.exe)?((?:\s+-{1,2}[A-Za-z]+)*)\s+"`)
+
+// ensurePowerShellUTF8 prefixes the encoding preamble to PowerShell commands
+// passed as a double-quoted string. Invocations we cannot safely rewrite —
+// -File scripts, -EncodedCommand payloads, single-quoted command text — are
+// left untouched; the console code page still fixes their output encoding.
+func ensurePowerShellUTF8(command string) string {
+	if strings.Contains(command, psUTF8Preamble) {
+		return command
+	}
+	return psInvocationRe.ReplaceAllStringFunc(command, func(match string) string {
+		lower := strings.ToLower(match)
+		if strings.Contains(lower, "-file") || strings.Contains(lower, "-encodedcommand") {
+			return match
+		}
+		return match + psUTF8Preamble
+	})
 }
 
 func rewriteWindowsUnixChain(command string) string {

@@ -271,7 +271,83 @@
                 </div>
               </div>
             </div>
-            <div class="terminal-container-view hidden" id="terminalContainerView"></div>
+            <div class="terminal-container-view hidden" id="terminalContainerView">
+              <div class="panel-tab-bar">
+                <div class="panel-tabs" id="panelTabs" role="tablist" aria-label="Panel">
+                  <button type="button" class="panel-tab" data-panel="problems" role="tab" aria-selected="false">
+                    <span class="panel-tab-label">Problems</span>
+                    <span class="panel-badge hidden" id="problemsBadge">0</span>
+                  </button>
+                  <button type="button" class="panel-tab" data-panel="output" role="tab" aria-selected="false">
+                    <span class="panel-tab-label">Output</span>
+                  </button>
+                  <button type="button" class="panel-tab" data-panel="debug" role="tab" aria-selected="false">
+                    <span class="panel-tab-label">Debug Console</span>
+                  </button>
+                  <button type="button" class="panel-tab active" data-panel="terminal" role="tab" aria-selected="true">
+                    <span class="panel-tab-label">Terminal</span>
+                  </button>
+                  <button type="button" class="panel-tab" data-panel="ports" role="tab" aria-selected="false">
+                    <span class="panel-tab-label">Ports</span>
+                    <span class="panel-badge hidden" id="portsBadge">0</span>
+                  </button>
+                </div>
+                <div class="panel-bar-actions" id="panelBarActions"></div>
+              </div>
+
+              <div class="panel-body">
+                <!-- Problems -->
+                <section class="panel-pane" id="panelProblems" role="tabpanel" aria-label="Problems">
+                  <div class="panel-toolbar">
+                    <input type="text" class="panel-filter" id="problemsFilter" placeholder="Filter problems" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="panel-icon-btn" id="problemsClearButton" title="Clear all problems">
+                      <span class="codicon codicon-clear-all"></span>
+                    </button>
+                  </div>
+                  <div class="panel-scroll" id="problemsList"></div>
+                </section>
+
+                <!-- Output -->
+                <section class="panel-pane" id="panelOutput" role="tabpanel" aria-label="Output">
+                  <div class="panel-toolbar">
+                    <label class="panel-select-label" for="outputChannelSelect">Channel</label>
+                    <select class="panel-select" id="outputChannelSelect"></select>
+                    <span class="panel-toolbar-spacer"></span>
+                    <button type="button" class="panel-icon-btn" id="outputClearButton" title="Clear output">
+                      <span class="codicon codicon-clear-all"></span>
+                    </button>
+                  </div>
+                  <div class="panel-scroll panel-log" id="outputLog"></div>
+                </section>
+
+                <!-- Debug Console -->
+                <section class="panel-pane" id="panelDebug" role="tabpanel" aria-label="Debug Console">
+                  <div class="panel-toolbar">
+                    <span class="panel-hint" id="debugTarget">Preview not running</span>
+                    <span class="panel-toolbar-spacer"></span>
+                    <button type="button" class="panel-icon-btn" id="debugClearButton" title="Clear console">
+                      <span class="codicon codicon-clear-all"></span>
+                    </button>
+                  </div>
+                  <div class="panel-scroll panel-log" id="debugLog"></div>
+                  <div class="debug-input-line">
+                    <span class="debug-prompt-char">&gt;</span>
+                    <input type="text" class="debug-input" id="debugInput" placeholder="Evaluate an expression in the preview" autocomplete="off" spellcheck="false" />
+                  </div>
+                </section>
+
+                <!-- Terminal (tab rail on the right, VS Code / Cursor style) -->
+                <section class="panel-pane panel-pane-terminal active" id="panelTerminal" role="tabpanel" aria-label="Terminal">
+                  <div class="terminal-main" id="terminalMain"></div>
+                  <aside class="terminal-rail" id="terminalRail" aria-label="Terminals"></aside>
+                </section>
+
+                <!-- Ports -->
+                <section class="panel-pane" id="panelPorts" role="tabpanel" aria-label="Ports">
+                  <div class="panel-scroll" id="portsList"></div>
+                </section>
+              </div>
+            </div>
           <iframe class="preview-frame hidden" id="previewFrame" title="App preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
           <div class="preview-loading hidden" id="previewLoading">
             <img src="/images/spinner.gif" alt="" width="80" height="80" class="spinner-gif" loading="eager" decoding="async" aria-hidden="true" />

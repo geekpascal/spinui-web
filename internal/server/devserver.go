@@ -41,6 +41,9 @@ type devServerEntry struct {
 	cmd       *exec.Cmd
 	cancel    context.CancelFunc
 	lastUsed  time.Time
+	startedAt time.Time
+	logs      []devServerLogLine
+	logSeq    int64
 	mu        sync.Mutex
 }
 
@@ -110,6 +113,9 @@ func (e *devServerEntry) snapshot() map[string]any {
 		"state":   string(e.state),
 		"port":    e.port,
 		"project": e.project,
+	}
+	if !e.startedAt.IsZero() {
+		out["startedAt"] = e.startedAt.UTC().Format(time.RFC3339)
 	}
 	if e.port > 0 && e.state == devServerReady {
 		out["url"] = fmt.Sprintf("http://127.0.0.1:%d/", e.port)
@@ -364,9 +370,14 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 		return
 	}
 
+	entry.mu.Lock()
+	entry.startedAt = time.Now()
+	entry.mu.Unlock()
+	entry.appendLog("system", "$ "+command)
+
 	readyCh := make(chan struct{}, 1)
-	go watchDevServerOutput(stdout, entry.port, readyCh)
-	go watchDevServerOutput(stderr, entry.port, readyCh)
+	go watchDevServerOutput(stdout, entry, "stdout", readyCh)
+	go watchDevServerOutput(stderr, entry, "stderr", readyCh)
 	go probeDevServerUntilReady(ctx, entry.port, readyCh)
 
 	select {
@@ -425,12 +436,13 @@ func probeDevServerUntilReady(ctx context.Context, port int, readyCh chan<- stru
 	}
 }
 
-func watchDevServerOutput(r io.Reader, port int, readyCh chan<- struct{}) {
+func watchDevServerOutput(r io.Reader, entry *devServerEntry, stream string, readyCh chan<- struct{}) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	portNeedle := fmt.Sprintf(":%d", port)
+	portNeedle := fmt.Sprintf(":%d", entry.port)
 	for scanner.Scan() {
 		line := scanner.Text()
+		entry.appendLog(stream, line)
 		lower := strings.ToLower(line)
 		// Require the allocated port when possible so we don't mark ready on
 		// Vite's default :5173 while the iframe points elsewhere.

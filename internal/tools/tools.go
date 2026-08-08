@@ -13,6 +13,10 @@ import (
 type Result struct {
 	Output string
 	Error  string
+	// ExitCode is the shell exit status for command results. It stays 0 for
+	// tools that don't run a process, and lets the UI tell a command that
+	// merely printed to stderr apart from one that actually failed.
+	ExitCode int
 }
 
 // Tool is one capability the agent can invoke.
