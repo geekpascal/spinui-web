@@ -8298,6 +8298,13 @@ function selectTerminal(index) {
 function closeTerminal(index) {
   const col = getTerminalCollection();
   if (!col || col.list.length === 0) return;
+
+  const closing = col.list[index];
+  if (closing && closing.busy) {
+    const ok = window.confirm(`Terminal "${closing.title}" is still running a command. Close it anyway?`);
+    if (!ok) return;
+  }
+
   if (col.list.length === 1) {
     // Never leave the project with zero terminals — reset to a fresh one.
     col.list = [createTerminalObject(currentProject, 0)];
