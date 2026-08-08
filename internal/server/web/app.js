@@ -3226,11 +3226,8 @@ function initPromptDialog() {
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       rows[(idx - 1 + rows.length) % rows.length].focus();
-    } else if (event.key === "Enter" && idx >= 0) {
-      event.preventDefault();
-      const path = rows[idx].dataset.path;
-      if (path) navigatePromptBrowser(path);
     }
+    // Enter is handled by each row's own keydown (navigates into the folder).
   });
 }
 
