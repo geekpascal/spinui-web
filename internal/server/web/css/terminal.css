@@ -15,6 +15,95 @@
   box-sizing: border-box;
 }
 
+/* ── Terminal tab strip (VS Code style) ─────────────────────────────────── */
+.terminal-tab-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 0 6px;
+  height: 34px;
+  background: var(--tab-inactive-bg, #2d2d2d);
+  border-bottom: 1px solid var(--border-muted, #2d2d2d);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-strong) transparent;
+}
+
+.terminal-tab-bar::-webkit-scrollbar {
+  height: 4px;
+}
+
+.terminal-tab-bar::-webkit-scrollbar-thumb {
+  background: var(--outline-strong, #454545);
+  border-radius: 2px;
+}
+
+.terminal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 100%;
+  padding: 0 10px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-secondary, #969696);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.terminal-tab:hover {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.1));
+  color: var(--text, #cccccc);
+}
+
+.terminal-tab.active {
+  color: var(--text, #cccccc);
+  background: var(--terminal-bg, #1e1e1e);
+  border-bottom: 1px solid var(--accent-text, #4fc1ff);
+}
+
+.terminal-tab-name {
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.terminal-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted, #858585);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.terminal-tab-close:hover {
+  background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.2));
+  color: var(--red, #f14c4c);
+}
+
+.terminal-tab-add {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--muted, #858585);
+}
+
+.terminal-tab-add:hover {
+  color: var(--accent-text, #4fc1ff);
+}
+
 .terminal-instance {
   flex: 1;
   min-height: 0;
