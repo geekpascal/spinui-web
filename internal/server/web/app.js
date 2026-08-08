@@ -3342,7 +3342,7 @@ async function loadPromptBrowser(path) {
       els.promptInput.classList.remove("is-invalid");
     }
     if (els.promptBrowseUp) {
-      els.promptBrowseUp.disabled = !data.parent && !data.isRoot;
+      els.promptBrowseUp.disabled = !data.parent;
     }
     setPromptBrowserHint(
       data.isRoot
