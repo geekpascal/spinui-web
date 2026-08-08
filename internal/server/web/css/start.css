@@ -288,47 +288,6 @@ body.spinui-app:not(.project-active) .shell {
 /* Top-bar actions (New project / Open folder / Publish to GitHub)
    share the neutral .app-btn style above — no color accents. */
 
-.app-btn-status-dot {
-  width: 8px;
-  height: 8px;
-  margin-left: 1px;
-  border-radius: 50%;
-  background: var(--muted);
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
-  flex-shrink: 0;
-  transition: background 0.2s ease, box-shadow 0.2s ease;
-}
-
-.app-btn-status-dot[data-state="unknown"] {
-  background: var(--muted);
-}
-
-.app-btn-status-dot[data-state="connected"] {
-  background: var(--green);
-  box-shadow: 0 0 6px rgba(137, 209, 133, 0.7);
-}
-
-.app-btn-status-dot[data-state="error"] {
-  background: var(--red);
-  box-shadow: 0 0 6px rgba(241, 76, 76, 0.7);
-}
-
-/* Loading state on GitHub — pulsing dot. */
-.app-btn-github.loading .app-btn-status-dot {
-  animation: status-dot-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes status-dot-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.75); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-btn-github.loading .app-btn-status-dot {
-    animation: none;
-  }
-}
-
 .app-btn-icon {
   width: 34px;
   min-width: 34px;
