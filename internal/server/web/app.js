@@ -3462,7 +3462,11 @@ function bindEvents() {
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === "textarea" || tag === "input") return;
       event.preventDefault();
-      openTerminalView();
+      if (event.shiftKey) {
+        createNewTerminal();
+      } else {
+        openTerminalView();
+      }
     }
   });
 
