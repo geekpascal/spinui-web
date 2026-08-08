@@ -185,6 +185,13 @@
   background: var(--surface-3);
 }
 
+/* Only inline code wears the chip background; inside a fence the block itself
+ * provides the surface, and the chip would band every line. */
+[data-theme="dark"] .turn-body pre code,
+[data-theme="dark"] .code-block-body code {
+  background: transparent;
+}
+
 [data-theme="dark"] .chat-turn.user .turn-body code {
   color: var(--text);
   background: rgba(255, 255, 255, 0.06);
@@ -193,6 +200,26 @@
 [data-theme="dark"] .turn-body pre {
   background: #1e1e1e;
   border-color: var(--outline);
+}
+
+[data-theme="dark"] .code-block {
+  background: #1e1e1e;
+  border-color: var(--outline);
+}
+
+[data-theme="dark"] .code-block-head {
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom-color: var(--outline);
+}
+
+[data-theme="dark"] .code-block-copy:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--outline);
+}
+
+[data-theme="dark"] .code-block-copy.is-copied {
+  color: var(--success, #4ec9b0);
 }
 
 [data-theme="dark"] .turn-body.streaming:not(:has(.agent-working-placeholder)) .tool-state-text::after,

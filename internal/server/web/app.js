@@ -606,6 +606,7 @@ function preloadExplorerIcons() {
 
 async function init() {
   configureMarkdown();
+  setupCodeBlockCopy();
   initTheme();
   preloadExplorerIcons();
   initServerStatus();
@@ -7628,7 +7629,53 @@ function parseMarkdown(source) {
   return marked.parse(source);
 }
 
-/** Render model HTML tokens as visible text rather than live markup. */
+/** Display names for fenced-code languages; anything else is title-cased. */
+const CODE_LANG_LABELS = {
+  js: "JavaScript",
+  jsx: "JSX",
+  ts: "TypeScript",
+  tsx: "TSX",
+  py: "Python",
+  rb: "Ruby",
+  go: "Go",
+  rs: "Rust",
+  sh: "Shell",
+  bash: "Bash",
+  zsh: "Zsh",
+  ps1: "PowerShell",
+  powershell: "PowerShell",
+  html: "HTML",
+  css: "CSS",
+  scss: "SCSS",
+  json: "JSON",
+  yaml: "YAML",
+  yml: "YAML",
+  toml: "TOML",
+  sql: "SQL",
+  md: "Markdown",
+  http: "HTTP",
+  xml: "XML",
+  java: "Java",
+  c: "C",
+  cpp: "C++",
+  cs: "C#",
+  php: "PHP",
+  swift: "Swift",
+  kotlin: "Kotlin",
+  dockerfile: "Dockerfile",
+  diff: "Diff",
+};
+
+function codeLanguageLabel(lang) {
+  const key = String(lang || "").trim().toLowerCase();
+  if (!key) return "Code";
+  return CODE_LANG_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+/**
+ * Render model HTML tokens as visible text rather than live markup, and give
+ * fenced code its own framed block with a language label and a copy button.
+ */
 function configureMarkdown() {
   if (typeof marked === "undefined" || !marked.use) return;
   marked.use({
@@ -7637,7 +7684,102 @@ function configureMarkdown() {
         const raw = typeof token === "string" ? token : (token.raw ?? token.text ?? "");
         return escapeHTML(raw);
       },
+      code(token, infoString) {
+        const source = typeof token === "string" ? token : (token.text ?? "");
+        const rawLang = String(
+          (typeof token === "object" ? token.lang : infoString) || ""
+        )
+          .trim()
+          .split(/\s+/)[0]
+          .toLowerCase();
+
+        // Highlight when the grammar is on hand; otherwise fetch it so the next
+        // render (streaming repaints constantly) picks the colours up.
+        let body = escapeHTML(source);
+        const resolved = resolveHljsLanguage(rawLang);
+        if (resolved) {
+          try {
+            body = hljs.highlight(source, { language: resolved, ignoreIllegals: true }).value;
+          } catch {
+            body = escapeHTML(source);
+          }
+        } else if (rawLang) {
+          void ensureHljsLanguage(rawLang);
+        }
+
+        const langClass = rawLang ? ` class="language-${escapeHTML(rawLang)}"` : "";
+        return `
+          <div class="code-block">
+            <div class="code-block-head">
+              <span class="code-block-lang">${escapeHTML(codeLanguageLabel(rawLang))}</span>
+              <button type="button" class="code-block-copy" data-code-copy title="Copy code" aria-label="Copy code">
+                <span class="codicon codicon-copy" aria-hidden="true"></span>
+                <span class="code-block-copy-label">Copy</span>
+              </button>
+            </div>
+            <pre class="code-block-body"><code${langClass}>${body}</code></pre>
+          </div>`;
+      },
     },
+  });
+}
+
+/**
+ * Copy text, falling back to a hidden textarea.
+ *
+ * navigator.clipboard rejects outside a secure context and whenever the
+ * document has lost focus, which is easy to hit in an embedded preview.
+ */
+async function copyTextToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const scratch = document.createElement("textarea");
+      scratch.value = text;
+      scratch.setAttribute("readonly", "");
+      scratch.style.cssText = "position:fixed;top:-1000px;opacity:0;";
+      document.body.appendChild(scratch);
+      scratch.select();
+      const ok = document.execCommand("copy");
+      scratch.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Copy handling is delegated from the document: code blocks are re-rendered on
+ * every streaming tick, so per-button listeners would not survive.
+ */
+function setupCodeBlockCopy() {
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest?.("[data-code-copy]");
+    if (!button) return;
+    event.preventDefault();
+
+    const code = button.closest(".code-block")?.querySelector("code");
+    if (!code) return;
+
+    const label = button.querySelector(".code-block-copy-label");
+    const icon = button.querySelector(".codicon");
+    const copied = await copyTextToClipboard(code.innerText.replace(/\n$/, ""));
+    if (!copied) {
+      showToast?.("Could not copy to clipboard", "error");
+      return;
+    }
+
+    button.classList.add("is-copied");
+    if (label) label.textContent = "Copied";
+    icon?.classList.replace("codicon-copy", "codicon-check");
+    setTimeout(() => {
+      button.classList.remove("is-copied");
+      if (label) label.textContent = "Copy";
+      icon?.classList.replace("codicon-check", "codicon-copy");
+    }, 1600);
   });
 }
 

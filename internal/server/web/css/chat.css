@@ -623,12 +623,84 @@
   background: transparent;
 }
 
-/* Trailing dots as normal inline periods (same baseline as a full stop). */
+/* Fenced code: a framed block with a language label and a copy button, so the
+ * snippet reads as an artifact rather than as loose indented text. */
+.code-block {
+  margin: 12px 0 0;
+  background: #f6f8fa;
+  border: 1px solid #e8eaed;
+  border-radius: 8px;
+  /* Clips the body's scroll area to the rounded corners. */
+  overflow: hidden;
+}
+
+.code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: rgba(0, 0, 0, 0.03);
+  border-bottom: 1px solid #e8eaed;
+}
+
+.code-block-lang {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted, #6b7280);
+  user-select: none;
+}
+
+.code-block-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  color: var(--muted, #6b7280);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.code-block-copy .codicon {
+  font-size: 13px;
+}
+
+.code-block-copy:hover {
+  color: var(--text, #1f2328);
+  background: rgba(0, 0, 0, 0.05);
+  border-color: var(--outline, #e8eaed);
+}
+
+.code-block-copy.is-copied {
+  color: var(--success, #1a7f37);
+}
+
+/* The block owns the frame now, so the inner pre only scrolls. */
+.turn-body .code-block-body {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Trailing dots as normal inline periods (same baseline as a full stop).
+ *
+ * The element always holds three dots and stays inline-block, so its advance
+ * width never changes; the cycle is drawn by clipping instead. Animating the
+ * `content` string re-flowed the line on every tick, which nudged the last
+ * word across the wrap boundary and made the whole paragraph twitch. */
 .typing-dots::after,
 .chat-turn.is-streaming .turn-body.agent-response.streaming .agent-working-placeholder::after,
 .chat-turn.is-streaming .turn-body.agent-response.streaming:not(:has(.agent-working-placeholder)):not(:has(.typing-dots)) > :last-child:not(pre):not(.agent-tool-state-row)::after {
-  content: ".";
-  display: inline;
+  content: "...";
+  display: inline-block;
   margin: 0;
   padding: 0;
   font: inherit;
@@ -642,19 +714,29 @@
 @keyframes typing-ellipsis {
   0%,
   24% {
-    content: ".";
+    clip-path: inset(0 66.66% 0 0); /* one dot */
   }
   25%,
   49% {
-    content: "..";
+    clip-path: inset(0 33.33% 0 0); /* two dots */
   }
   50%,
   74% {
-    content: "...";
+    clip-path: inset(0 0 0 0); /* three dots */
   }
   75%,
   100% {
-    content: "";
+    clip-path: inset(0 100% 0 0); /* none */
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots::after,
+  .chat-turn.is-streaming .turn-body.agent-response.streaming .agent-working-placeholder::after,
+  .chat-turn.is-streaming
+    .turn-body.agent-response.streaming:not(:has(.agent-working-placeholder)):not(:has(.typing-dots))
+    > :last-child:not(pre):not(.agent-tool-state-row)::after {
+    animation: none;
   }
 }
 
