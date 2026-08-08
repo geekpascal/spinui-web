@@ -3202,6 +3202,41 @@ function initPromptDialog() {
   });
   els.promptInput?.addEventListener("input", () => els.promptInput?.classList.remove("is-invalid"));
   els.promptTextarea?.addEventListener("input", () => els.promptTextarea?.classList.remove("is-invalid"));
+
+  // Folder browser navigation (Open folder dialog).
+  els.promptBrowseUp?.addEventListener("click", () => {
+    if (promptBrowserState.loading || !promptBrowserState.current) return;
+    const parent = promptBrowserState.current.includes("/")
+      ? promptBrowserState.current.slice(0, promptBrowserState.current.lastIndexOf("/"))
+      : promptBrowserState.current.slice(0, promptBrowserState.current.lastIndexOf("\\"));
+    // The server returns the canonical parent; the last-indexOf approach can
+    // leave trailing slashes on roots — ask the server for the parent instead.
+    void loadPromptBrowser(promptBrowserState.current.replace(/[\\/][^\\/]*$/, ""));
+  });
+  els.promptBrowseHome?.addEventListener("click", () => {
+    if (promptBrowserState.loading) return;
+    if (promptBrowserState.home) {
+      void loadPromptBrowser(promptBrowserState.home);
+    } else {
+      void loadPromptBrowser("");
+    }
+  });
+  els.promptBrowseList?.addEventListener("keydown", (event) => {
+    const rows = [...(els.promptBrowseList?.querySelectorAll(".prompt-browser-row") || [])];
+    if (rows.length === 0) return;
+    const idx = rows.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      rows[(idx + 1) % rows.length].focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      rows[(idx - 1 + rows.length) % rows.length].focus();
+    } else if (event.key === "Enter" && idx >= 0) {
+      event.preventDefault();
+      const path = rows[idx].dataset.path;
+      if (path) navigatePromptBrowser(path);
+    }
+  });
 }
 
 function closePromptDialog(result) {
