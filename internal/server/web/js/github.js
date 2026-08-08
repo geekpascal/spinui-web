@@ -22,6 +22,22 @@ const GitHub = {
     document.getElementById("githubPrimaryButton")?.addEventListener("click", () => this.submit());
   },
 
+  // ── Top-bar status dot ──────────────────────────────────────
+
+  statusDot() {
+    return document.querySelector("#githubButton .app-btn-status-dot");
+  },
+
+  updateStatusDot(state, hint) {
+    const btn = document.getElementById("githubButton");
+    const dot = this.statusDot();
+    if (dot) dot.dataset.state = state || "unknown";
+    if (btn) {
+      if (hint) btn.title = hint;
+      btn.classList.toggle("loading", state === "loading");
+    }
+  },
+
   async open() {
     if (!currentProject) {
       showToast("Open a project first", "info");
@@ -31,6 +47,7 @@ const GitHub = {
     if (!dialog) return;
 
     dialog.showModal();
+    this.updateStatusDot("loading", "Checking GitHub…");
     this.renderLoading();
     await this.load();
   },
@@ -48,10 +65,23 @@ const GitHub = {
       if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
       this.status = data;
       this.render();
+      this.updateStatusDot(data.configured ? "connected" : "error", this.statusHint());
     } catch (err) {
       this.status = null;
       this.renderMessage(err.message);
+      this.updateStatusDot("error", `GitHub unavailable: ${err.message}`);
     }
+  },
+
+  statusHint() {
+    if (!this.status) return "Publish this project to GitHub";
+    if (!this.status.configured) return "GitHub not configured — click to add a token";
+    const remote = this.status.remote || {};
+    if (remote.hasRemote && remote.ahead > 0) {
+      return `GitHub — ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} not pushed yet`;
+    }
+    if (remote.hasRemote) return `GitHub — connected to ${remote.htmlURL || "repository"}`;
+    return "GitHub — connected, click to create a repository";
   },
 
   // ── Rendering ───────────────────────────────────────────────
