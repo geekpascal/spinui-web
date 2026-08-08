@@ -8490,7 +8490,7 @@ function getActiveTerminal() {
   return ensureProjectTerminal();
 }
 
-/** Build the terminal tab strip (VS Code style: tab + close + "+" to spawn). */
+/** Build the terminal tab strip (VS Code-grade: icon + name + busy + close, "+" to split). */
 function renderTerminalTabs() {
   const container = els.terminalContainerView;
   if (!container) return;
@@ -8502,9 +8502,20 @@ function renderTerminalTabs() {
   if (!tabBar) {
     tabBar = document.createElement("div");
     tabBar.className = "terminal-tab-bar";
+    tabBar.innerHTML = `
+      <div class="terminal-tab-scroll" role="tablist" aria-label="Terminals"></div>
+      <button type="button" class="terminal-tab-add" title="New terminal (Ctrl+Shift+\`)">
+        <span class="codicon codicon-split-horizontal" aria-hidden="true"></span>
+      </button>
+    `;
     container.insertBefore(tabBar, container.firstChild);
+    tabBar.querySelector(".terminal-tab-add").addEventListener("click", () => createNewTerminal());
+    const scroll = tabBar.querySelector(".terminal-tab-scroll");
+    scroll.addEventListener("scroll", () => updateTabScrollFades(tabBar));
   }
-  tabBar.innerHTML = "";
+
+  const scroll = tabBar.querySelector(".terminal-tab-scroll");
+  scroll.innerHTML = "";
 
   col.list.forEach((term, index) => {
     const tab = document.createElement("button");
@@ -8514,15 +8525,28 @@ function renderTerminalTabs() {
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
 
+    const icon = document.createElement("span");
+    icon.className = "terminal-tab-icon";
+    icon.innerHTML = `<span class="codicon codicon-terminal" aria-hidden="true"></span>`;
+    tab.appendChild(icon);
+
     const name = document.createElement("span");
     name.className = "terminal-tab-name";
     name.textContent = term.title;
     tab.appendChild(name);
 
+    if (term.busy) {
+      const busy = document.createElement("span");
+      busy.className = "terminal-tab-busy";
+      busy.title = "Running…";
+      busy.innerHTML = `<span class="codicon codicon-loading" aria-hidden="true"></span>`;
+      tab.appendChild(busy);
+    }
+
     const close = document.createElement("span");
     close.className = "terminal-tab-close";
     close.title = "Close terminal";
-    close.textContent = "×";
+    close.innerHTML = `<span class="codicon codicon-close" aria-hidden="true"></span>`;
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       closeTerminal(index);
@@ -8530,16 +8554,54 @@ function renderTerminalTabs() {
     tab.appendChild(close);
 
     tab.addEventListener("click", () => selectTerminal(index));
-    tabBar.appendChild(tab);
+    tab.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".terminal-tab-close")) return;
+      e.stopPropagation();
+      beginTerminalRename(tab, term);
+    });
+    scroll.appendChild(tab);
   });
 
-  const addBtn = document.createElement("button");
-  addBtn.type = "button";
-  addBtn.className = "terminal-tab terminal-tab-add";
-  addBtn.title = "New terminal (Ctrl+Shift+`)";
-  addBtn.textContent = "+";
-  addBtn.addEventListener("click", () => createNewTerminal());
-  tabBar.appendChild(addBtn);
+  updateTabScrollFades(tabBar);
+}
+
+/** Toggle the overflow fade hints on the tab strip. */
+function updateTabScrollFades(tabBar) {
+  const scroll = tabBar.querySelector(".terminal-tab-scroll");
+  if (!scroll) return;
+  tabBar.classList.toggle("can-scroll-left", scroll.scrollLeft > 2);
+  tabBar.classList.toggle(
+    "can-scroll-right",
+    scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 2
+  );
+}
+
+/** VS Code-style inline rename: double-click a tab title. */
+function beginTerminalRename(tab, term) {
+  const nameEl = tab.querySelector(".terminal-tab-name");
+  if (!nameEl) return;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "terminal-tab-rename";
+  input.value = term.title;
+  input.maxLength = 40;
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+
+  const commit = (save) => {
+    const title = save ? input.value.trim() : "";
+    if (title) term.title = title;
+    renderTerminalTabs();
+  };
+
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") commit(true);
+    else if (e.key === "Escape") commit(false);
+  });
+  input.addEventListener("blur", () => commit(true));
+  input.addEventListener("click", (e) => e.stopPropagation());
 }
 
 function renderActiveTerminal() {
