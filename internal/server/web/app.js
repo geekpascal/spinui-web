@@ -8264,11 +8264,11 @@ function openTerminalView({ focusOnly = false } = {}) {
     return;
   }
   const term = ensureProjectTerminal();
-  setOpenFileLabel(term ? term.title : "Terminal");
   if (focusOnly) {
     renderActiveTerminal();
     return;
   }
+  setOpenFileLabel(term ? term.title : "Terminal");
   setEditorView("terminal");
 }
 
