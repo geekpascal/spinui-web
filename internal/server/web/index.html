@@ -644,6 +644,19 @@
                   <input class="prompt-input" id="promptInput" type="text" autocomplete="off" spellcheck="false" />
                   <textarea class="prompt-textarea hidden" id="promptTextarea" rows="3" autocomplete="off" spellcheck="false"></textarea>
                 </label>
+                <div class="prompt-browser hidden" id="promptBrowser" hidden>
+                  <div class="prompt-browser-toolbar">
+                    <button class="prompt-browser-btn" id="promptBrowseUp" type="button" aria-label="Up one level" title="Up one level" disabled>
+                      <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
+                    </button>
+                    <button class="prompt-browser-btn" id="promptBrowseHome" type="button" aria-label="Go to home folder" title="Go to home folder">
+                      <span class="codicon codicon-home" aria-hidden="true"></span>
+                    </button>
+                    <div class="prompt-browser-crumbs" id="promptBrowseCrumbs" role="navigation" aria-label="Current folder"></div>
+                  </div>
+                  <div class="prompt-browser-list" id="promptBrowseList" role="listbox" aria-label="Folders"></div>
+                  <p class="prompt-browser-hint" id="promptBrowseHint"></p>
+                </div>
               </div>
               <div class="settings-footer">
                 <button class="material-button text" id="promptCancelButton" type="button">Cancel</button>
