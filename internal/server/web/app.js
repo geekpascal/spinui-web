@@ -8572,7 +8572,7 @@ function renderActiveTerminal() {
   instance.scrollTop = instance.scrollHeight;
 
   if (term.busy) {
-    container.onclick = null;
+    instance.onclick = null;
     return;
   }
 
