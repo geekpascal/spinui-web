@@ -339,3 +339,158 @@
   color: var(--text);
   flex-shrink: 0;
 }
+
+/* ── Shell syntax highlighting ───────────────────────────────────────────── */
+/* Token palette follows VS Code Dark+ so echoed commands, the live input and
+   command cards all read the same way. */
+:root {
+  --sh-cmd: #dcdcaa;
+  --sh-builtin: #c586c0;
+  --sh-keyword: #569cd6;
+  --sh-flag: #9cdcfe;
+  --sh-str: #ce9178;
+  --sh-var: #4fc1ff;
+  --sh-op: #d4d4d4;
+  --sh-num: #b5cea8;
+  --sh-path: #a3d0b8;
+  --sh-arg: #d4d4d4;
+  --sh-comment: #6a9955;
+  --sh-assign: #9cdcfe;
+}
+
+.sh-cmd { color: var(--sh-cmd); }
+.sh-builtin { color: var(--sh-builtin); }
+.sh-keyword { color: var(--sh-keyword); }
+.sh-flag { color: var(--sh-flag); }
+.sh-str { color: var(--sh-str); }
+.sh-var { color: var(--sh-var); }
+.sh-op { color: var(--sh-op); font-weight: 600; }
+.sh-num { color: var(--sh-num); }
+.sh-path { color: var(--sh-path); }
+.sh-arg { color: var(--sh-arg); }
+.sh-comment { color: var(--sh-comment); font-style: italic; }
+.sh-assign { color: var(--sh-assign); }
+.sh-prompt { color: var(--green, #89d185); font-weight: 700; }
+
+/* ── ANSI output colours ─────────────────────────────────────────────────── */
+.ansi-black { color: #666666; }
+.ansi-red { color: #f14c4c; }
+.ansi-green { color: #23d18b; }
+.ansi-yellow { color: #f5f543; }
+.ansi-blue { color: #3b8eea; }
+.ansi-magenta { color: #d670d6; }
+.ansi-cyan { color: #29b8db; }
+.ansi-white { color: #e5e5e5; }
+.ansi-bright-black { color: #8b8f98; }
+.ansi-bright-red { color: #f88070; }
+.ansi-bright-green { color: #4ee6a3; }
+.ansi-bright-yellow { color: #f9f97e; }
+.ansi-bright-blue { color: #6bb2f2; }
+.ansi-bright-magenta { color: #e694e6; }
+.ansi-bright-cyan { color: #5ed2ec; }
+.ansi-bright-white { color: #ffffff; }
+.ansi-bg-black { background-color: #666666; }
+.ansi-bg-red { background-color: #f14c4c; }
+.ansi-bg-green { background-color: #23d18b; }
+.ansi-bg-yellow { background-color: #f5f543; }
+.ansi-bg-blue { background-color: #3b8eea; }
+.ansi-bg-magenta { background-color: #d670d6; }
+.ansi-bg-cyan { background-color: #29b8db; }
+.ansi-bg-white { background-color: #e5e5e5; }
+.ansi-bg-bright-black { background-color: #8b8f98; }
+.ansi-bg-bright-red { background-color: #f88070; }
+.ansi-bg-bright-green { background-color: #4ee6a3; }
+.ansi-bg-bright-yellow { background-color: #f9f97e; }
+.ansi-bg-bright-blue { background-color: #6bb2f2; }
+.ansi-bg-bright-magenta { background-color: #e694e6; }
+.ansi-bg-bright-cyan { background-color: #5ed2ec; }
+.ansi-bg-bright-white { background-color: #ffffff; }
+
+.ansi-bold { font-weight: 700; }
+.ansi-dim { opacity: 0.7; }
+.ansi-underline { text-decoration: underline; }
+.ansi-italic { font-style: italic; }
+.ansi-inverse {
+  color: var(--terminal-bg, #1e1e1e);
+  background-color: var(--text, #cccccc);
+}
+.ansi-strike { text-decoration: line-through; }
+
+/* Echoed commands keep the token colours, so drop the flat accent colour. */
+.terminal-line.command-entered .terminal-command-text {
+  color: var(--text);
+  font-weight: 400;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Input sits in the stream, directly under the last output line */
+.terminal-input-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 0;
+  background: transparent;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.terminal-input-wrapper {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* Highlight layer painted underneath the (transparent-text) real input.
+   Font metrics must match .terminal-input exactly or the tokens drift. */
+.terminal-input-ghost {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 0;
+  margin: 0;
+}
+
+/* Selecting transparent text would otherwise show an empty highlight. */
+.terminal-input::selection {
+  color: var(--text, #e8eaed);
+  background: var(--blue-container, rgba(0, 122, 204, 0.35));
+}
+
+.terminal-input {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  color: transparent !important;
+  font-family: var(--font-mono) !important;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  caret-color: var(--text, #e8eaed);
+  caret-shape: block;
+  box-shadow: none !important;
+}
+
+.terminal-input:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.file-tab.active .tab-icon-terminal svg {
+  color: var(--accent-text, #a8b8d4) !important;
+}
