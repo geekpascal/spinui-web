@@ -3223,6 +3223,7 @@ function showPromptDialog({
   confirmLabel = "Create",
   iconClass = "codicon-new-file",
   multiline = false,
+  browser = false,
 } = {}) {
   return new Promise((resolve) => {
     if (!els.promptDialog) {
@@ -3253,12 +3254,241 @@ function showPromptDialog({
       field.classList.remove("is-invalid");
     }
 
+    // Optional host-filesystem folder browser (Open folder dialog).
+    if (browser) {
+      showPromptBrowser();
+    } else {
+      hidePromptBrowser();
+    }
+
     els.promptDialog.showModal();
     requestAnimationFrame(() => {
       field?.focus();
       if (!useTextarea && field?.select) field.select();
     });
   });
+}
+
+// ── Prompt dialog: host filesystem browser ────────────────────
+// Lets the user navigate the machine's folders and select a directory to
+// open. The chosen folder path is written into the prompt input; the dialog
+// submit flow (validation + /api/project/open) is untouched.
+
+const promptBrowserState = {
+  active: false,
+  current: "",
+  home: "",
+  entries: [],
+  selected: null,
+  requestId: 0,
+  loading: false,
+};
+
+async function loadPromptBrowser(path) {
+  const requestId = ++promptBrowserState.requestId;
+  promptBrowserState.loading = true;
+  setPromptBrowserBusy(true);
+  setPromptBrowserHint("Loading…");
+
+  try {
+    const url = "/api/fs/list?path=" + encodeURIComponent(path || "");
+    const res = await fetch(url);
+    const data = await res.json();
+    if (requestId !== promptBrowserState.requestId) return; // stale response
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "Could not read folder");
+    }
+
+    promptBrowserState.current = data.path || "";
+    promptBrowserState.home = data.home || "";
+    promptBrowserState.entries = data.entries || [];
+    promptBrowserState.selected = null;
+    renderPromptBrowser();
+    setPromptBrowserBusy(false);
+
+    // Keep the path input in sync with the browsed location.
+    if (els.promptInput) {
+      els.promptInput.value = promptBrowserState.current || "";
+      els.promptInput.classList.remove("is-invalid");
+    }
+    if (els.promptBrowseUp) {
+      els.promptBrowseUp.disabled = !data.parent && !data.isRoot;
+    }
+    setPromptBrowserHint(
+      data.isRoot
+        ? "Pick a drive, then browse into it."
+        : `Showing ${promptBrowserState.entries.length} folder${promptBrowserState.entries.length === 1 ? "" : "s"}`
+    );
+  } catch (err) {
+    if (requestId !== promptBrowserState.requestId) return;
+    promptBrowserState.loading = false;
+    setPromptBrowserBusy(false);
+    setPromptBrowserHint("");
+    renderPromptBrowserError(err.message);
+  }
+}
+
+function renderPromptBrowser() {
+  if (!els.promptBrowseList) return;
+  els.promptBrowseList.innerHTML = "";
+  els.promptBrowseList.classList.remove("is-error", "is-empty");
+
+  if (promptBrowserState.entries.length === 0) {
+    els.promptBrowseList.classList.add("is-empty");
+    const empty = document.createElement("div");
+    empty.className = "prompt-browser-empty";
+    empty.textContent = "No folders here";
+    els.promptBrowseList.append(empty);
+    renderPromptBrowserCrumbs();
+    return;
+  }
+
+  for (const entry of promptBrowserState.entries) {
+    const row = document.createElement("div");
+    row.className = "prompt-browser-row";
+    row.setAttribute("role", "option");
+    row.dataset.path = entry.path;
+    row.tabIndex = -1;
+
+    const icon = document.createElement("span");
+    icon.className = "codicon codicon-folder";
+    icon.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "prompt-browser-row-name";
+    name.textContent = entry.name;
+    name.title = entry.path;
+
+    row.append(icon, name);
+    row.addEventListener("click", () => selectPromptBrowserRow(row, entry));
+    row.addEventListener("dblclick", () => navigatePromptBrowser(entry.path));
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        navigatePromptBrowser(entry.path);
+      }
+    });
+    els.promptBrowseList.append(row);
+  }
+  renderPromptBrowserCrumbs();
+}
+
+function renderPromptBrowserCrumbs() {
+  if (!els.promptBrowseCrumbs) return;
+  els.promptBrowseCrumbs.innerHTML = "";
+
+  if (!promptBrowserState.current) {
+    const root = document.createElement("button");
+    root.type = "button";
+    root.className = "prompt-browser-crumb is-current";
+    root.textContent = "This PC";
+    root.disabled = true;
+    els.promptBrowseCrumbs.append(root);
+    return;
+  }
+
+  // Split "C:\Users\you\app" into ["C:", "Users", "you", "app"].
+  const parts = promptBrowserState.current
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter(Boolean);
+
+  const rootCrumb = document.createElement("button");
+  rootCrumb.type = "button";
+  rootCrumb.className = "prompt-browser-crumb";
+  rootCrumb.textContent = parts[0] && /^[A-Za-z]:$/.test(parts[0]) ? parts[0] : "This PC";
+  rootCrumb.title = "Go to volume roots";
+  rootCrumb.addEventListener("click", () => navigatePromptBrowser(""));
+  els.promptBrowseCrumbs.append(rootCrumb);
+
+  let acc = "";
+  for (let i = 1; i < parts.length; i++) {
+    acc = acc ? `${acc}/${parts[i]}` : parts[i];
+    const full = /^[A-Za-z]:$/.test(parts[0])
+      ? `${parts[0]}\\${acc.replace(/\//g, "\\")}`
+      : `/${acc}`;
+    const crumb = document.createElement("button");
+    crumb.type = "button";
+    crumb.className = "prompt-browser-crumb" + (i === parts.length - 1 ? " is-current" : "");
+    crumb.textContent = parts[i];
+    crumb.title = full;
+    const isLast = i === parts.length - 1;
+    crumb.disabled = isLast;
+    if (!isLast) {
+      crumb.addEventListener("click", () => navigatePromptBrowser(full));
+    }
+    els.promptBrowseCrumbs.append(crumb);
+  }
+}
+
+function selectPromptBrowserRow(row, entry) {
+  if (promptBrowserState.selected) {
+    promptBrowserState.selected.classList.remove("is-selected");
+  }
+  promptBrowserState.selected = row;
+  row.classList.add("is-selected");
+  row.focus();
+  if (els.promptInput) {
+    els.promptInput.value = entry.path;
+    els.promptInput.classList.remove("is-invalid");
+  }
+  if (els.promptConfirmButton) els.promptConfirmButton.focus();
+}
+
+function navigatePromptBrowser(path) {
+  if (promptBrowserState.loading) return;
+  void loadPromptBrowser(path);
+}
+
+function setPromptBrowserBusy(busy) {
+  promptBrowserState.loading = busy;
+  els.promptBrowseList?.classList.toggle("is-busy", busy);
+  els.promptBrowseUp?.toggleAttribute("disabled", busy);
+  els.promptBrowseHome?.toggleAttribute("disabled", busy);
+}
+
+function setPromptBrowserHint(message) {
+  if (els.promptBrowseHint) els.promptBrowseHint.textContent = message;
+}
+
+function renderPromptBrowserError(message) {
+  if (!els.promptBrowseList) return;
+  els.promptBrowseList.innerHTML = "";
+  els.promptBrowseList.classList.add("is-error");
+  const error = document.createElement("div");
+  error.className = "prompt-browser-error";
+  const icon = document.createElement("span");
+  icon.className = "codicon codicon-error";
+  icon.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  text.textContent = message;
+  error.append(icon, text);
+  els.promptBrowseList.append(error);
+  renderPromptBrowserCrumbs();
+}
+
+function showPromptBrowser() {
+  promptBrowserState.active = true;
+  promptBrowserState.requestId = 0;
+  els.promptBrowser?.classList.remove("hidden");
+  // Start at the volume roots so navigation always has an entry point.
+  void loadPromptBrowser("");
+}
+
+function hidePromptBrowser() {
+  promptBrowserState.active = false;
+  promptBrowserState.requestId++; // invalidate in-flight loads
+  els.promptBrowser?.classList.add("hidden");
+  els.promptBrowseList && (els.promptBrowseList.innerHTML = "");
+  els.promptBrowseCrumbs && (els.promptBrowseCrumbs.innerHTML = "");
+  els.promptBrowseHint && (els.promptBrowseHint.textContent = "");
+  if (els.promptBrowseUp) els.promptBrowseUp.disabled = true;
+  if (els.promptBrowseHome) els.promptBrowseHome.disabled = true;
+  promptBrowserState.current = "";
+  promptBrowserState.home = "";
+  promptBrowserState.entries = [];
+  promptBrowserState.selected = null;
+  promptBrowserState.loading = false;
 }
 
 async function promptNewFile() {
