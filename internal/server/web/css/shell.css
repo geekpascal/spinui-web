@@ -41,6 +41,8 @@
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 .top-app-bar-actions {
