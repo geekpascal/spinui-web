@@ -115,6 +115,7 @@ const Start = {
     document.body.classList.add("project-active");
     this.hide();
     this.setProjectLabel(projectName);
+    window.GitHub?.refresh?.();
     if (typeof els !== "undefined") els.taskInput?.focus();
   },
 
