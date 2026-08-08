@@ -22,22 +22,6 @@ const GitHub = {
     document.getElementById("githubPrimaryButton")?.addEventListener("click", () => this.submit());
   },
 
-  // ── Top-bar status dot ──────────────────────────────────────
-
-  statusDot() {
-    return document.querySelector("#githubButton .app-btn-status-dot");
-  },
-
-  updateStatusDot(state, hint) {
-    const btn = document.getElementById("githubButton");
-    const dot = this.statusDot();
-    if (dot) dot.dataset.state = state || "unknown";
-    if (btn) {
-      if (hint) btn.title = hint;
-      btn.classList.toggle("loading", state === "loading");
-    }
-  },
-
   async open() {
     if (!currentProject) {
       showToast("Open a project first", "info");
@@ -47,7 +31,6 @@ const GitHub = {
     if (!dialog) return;
 
     dialog.showModal();
-    this.updateStatusDot("loading", "Checking GitHub…");
     this.renderLoading();
     await this.load();
   },
@@ -58,11 +41,11 @@ const GitHub = {
 
   /** Refresh status in the background without opening the dialog. */
   async refresh() {
+    const btn = document.getElementById("githubButton");
     if (!currentProject) {
-      this.updateStatusDot("unknown", "Publish this project to GitHub");
+      if (btn) btn.title = "Publish this project to GitHub";
       return;
     }
-    this.updateStatusDot("loading", "Checking GitHub…");
     try {
       const res = await fetch(
         `/api/github/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`
@@ -70,10 +53,10 @@ const GitHub = {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
       this.status = data;
-      this.updateStatusDot(data.configured ? "connected" : "error", this.statusHint());
+      if (btn) btn.title = this.statusHint();
     } catch (err) {
       this.status = null;
-      this.updateStatusDot("error", `GitHub unavailable: ${err.message}`);
+      if (btn) btn.title = `GitHub unavailable: ${err.message}`;
     }
   },
 
@@ -86,11 +69,13 @@ const GitHub = {
       if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
       this.status = data;
       this.render();
-      this.updateStatusDot(data.configured ? "connected" : "error", this.statusHint());
+      const btn = document.getElementById("githubButton");
+      if (btn) btn.title = this.statusHint();
     } catch (err) {
       this.status = null;
       this.renderMessage(err.message);
-      this.updateStatusDot("error", `GitHub unavailable: ${err.message}`);
+      const btn = document.getElementById("githubButton");
+      if (btn) btn.title = `GitHub unavailable: ${err.message}`;
     }
   },
 
