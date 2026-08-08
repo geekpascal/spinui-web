@@ -8485,9 +8485,63 @@ function getActiveTerminal() {
   return ensureProjectTerminal();
 }
 
+/** Build the terminal tab strip (VS Code style: tab + close + "+" to spawn). */
+function renderTerminalTabs() {
+  const container = els.terminalContainerView;
+  if (!container) return;
+
+  const col = getTerminalCollection();
+  if (!col) return;
+
+  let tabBar = container.querySelector(".terminal-tab-bar");
+  if (!tabBar) {
+    tabBar = document.createElement("div");
+    tabBar.className = "terminal-tab-bar";
+    container.insertBefore(tabBar, container.firstChild);
+  }
+  tabBar.innerHTML = "";
+
+  col.list.forEach((term, index) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "terminal-tab" + (index === col.activeIndex ? " active" : "");
+    tab.title = `${term.title} — ${term.cwd || term.project}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
+
+    const name = document.createElement("span");
+    name.className = "terminal-tab-name";
+    name.textContent = term.title;
+    tab.appendChild(name);
+
+    const close = document.createElement("span");
+    close.className = "terminal-tab-close";
+    close.title = "Close terminal";
+    close.textContent = "×";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeTerminal(index);
+    });
+    tab.appendChild(close);
+
+    tab.addEventListener("click", () => selectTerminal(index));
+    tabBar.appendChild(tab);
+  });
+
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "terminal-tab terminal-tab-add";
+  addBtn.title = "New terminal (Ctrl+Shift+`)";
+  addBtn.textContent = "+";
+  addBtn.addEventListener("click", () => createNewTerminal());
+  tabBar.appendChild(addBtn);
+}
+
 function renderActiveTerminal() {
   const container = els.terminalContainerView;
   if (!container) return;
+
+  renderTerminalTabs();
 
   const term = getActiveTerminal();
   if (!term) {
@@ -8495,7 +8549,8 @@ function renderActiveTerminal() {
     return;
   }
 
-  container.innerHTML = "";
+  // Remove previously mounted terminal instances (keep the tab bar).
+  container.querySelectorAll(".terminal-instance").forEach((el) => el.remove());
 
   const instance = document.createElement("div");
   instance.className = "terminal-instance";
