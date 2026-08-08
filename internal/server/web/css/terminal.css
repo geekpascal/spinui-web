@@ -153,7 +153,11 @@
 
 .terminal-tab-busy .codicon-loading {
   font-size: 13px;
-  animation: spin 0.9s linear infinite;
+  animation: terminal-spin 0.9s linear infinite;
+}
+
+@keyframes terminal-spin {
+  to { transform: rotate(360deg); }
 }
 
 .terminal-tab-busy-dot {
