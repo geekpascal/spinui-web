@@ -49,9 +49,7 @@
   height: 100%;
   padding: 0 10px;
   font-family: var(--font-body);
-  font-size: 11px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--text-secondary, #969696);
   background: transparent;
   border: none;
@@ -176,7 +174,7 @@
 
 .panel-filter,
 .panel-select {
-  height: 21px;
+  height: 24px;
   padding: 0 6px;
   font-family: var(--font-body);
   font-size: 12px;
@@ -187,15 +185,113 @@
   outline: none;
 }
 
-.panel-filter {
-  flex: 1;
-  min-width: 0;
-  max-width: 320px;
-}
-
-.panel-filter:focus,
 .panel-select:focus {
   border-color: var(--accent, #007acc);
+}
+
+/* The filter row spans the pane, the way VS Code's Problems filter does. */
+.panel-toolbar-filter {
+  height: 34px;
+}
+
+.filter-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-field .panel-filter {
+  width: 100%;
+  /* Room for the filter button sitting inside the field's right edge. */
+  padding-right: 26px;
+}
+
+.filter-field .panel-filter:focus {
+  border-color: var(--accent, #007acc);
+}
+
+.filter-menu-btn {
+  position: absolute;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--muted, #858585);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.filter-menu-btn .codicon {
+  font-size: 14px;
+}
+
+.filter-menu-btn:hover {
+  color: var(--text, #e8eaed);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.1));
+}
+
+/* Accent marks the button when the filter is narrowing results. */
+.filter-menu-btn.is-active {
+  color: var(--accent-text, #4fc1ff);
+}
+
+.filter-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 200px;
+  padding: 4px 0;
+  background: var(--dropdown-bg, #252526);
+  border: 1px solid var(--outline-strong, #454545);
+  border-radius: 5px;
+  box-shadow: var(--shadow-2, 0 8px 24px rgba(0, 0, 0, 0.55));
+}
+
+.filter-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 12px 5px 8px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text, #e8eaed);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.filter-menu-item:hover {
+  background: var(--accent, #007acc);
+  color: var(--accent-foreground, #ffffff);
+}
+
+.filter-menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.filter-menu-item[aria-checked="false"] .filter-menu-check {
+  visibility: hidden;
+}
+
+.filter-menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--outline, #3c3c3c);
 }
 
 .panel-select-label,
@@ -433,25 +529,14 @@
   flex-direction: column;
 }
 
+/* Shown only when there are at least two terminals to switch between. */
 .terminal-rail {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 168px;
-  min-width: 34px;
+  width: 160px;
   background: var(--tab-inactive-bg, #252526);
   border-left: 1px solid var(--border-muted, #2d2d2d);
-}
-
-.terminal-rail-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-  flex-shrink: 0;
-  height: 28px;
-  padding: 0 4px;
-  border-bottom: 1px solid var(--border-muted, #2d2d2d);
 }
 
 .terminal-rail-list {
@@ -552,16 +637,6 @@
 .terminal-tab-close:hover {
   background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.18));
   color: var(--red, #f14c4c);
-}
-
-/* Collapsed rail — icons only, for narrow panels */
-.terminal-rail.collapsed {
-  width: 34px;
-}
-
-.terminal-rail.collapsed .terminal-tab-name,
-.terminal-rail.collapsed .terminal-tab-close {
-  display: none;
 }
 
 /* Running indicator — pulsing dot + spinner on the active running tab */

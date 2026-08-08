@@ -298,11 +298,14 @@
               <div class="panel-body">
                 <!-- Problems -->
                 <section class="panel-pane" id="panelProblems" role="tabpanel" aria-label="Problems">
-                  <div class="panel-toolbar">
-                    <input type="text" class="panel-filter" id="problemsFilter" placeholder="Filter problems" autocomplete="off" spellcheck="false" />
-                    <button type="button" class="panel-icon-btn" id="problemsClearButton" title="Clear all problems">
-                      <span class="codicon codicon-clear-all"></span>
-                    </button>
+                  <div class="panel-toolbar panel-toolbar-filter">
+                    <div class="filter-field">
+                      <input type="text" class="panel-filter" id="problemsFilter" placeholder="Filter (e.g. text, **/*.js, !**/node_modules/**)" autocomplete="off" spellcheck="false" />
+                      <button type="button" class="filter-menu-btn" id="problemsFilterMenuButton" title="Filter options" aria-haspopup="true" aria-expanded="false" aria-controls="problemsFilterMenu">
+                        <span class="codicon codicon-filter" aria-hidden="true"></span>
+                      </button>
+                      <div class="filter-menu hidden" id="problemsFilterMenu" role="menu" aria-label="Filter options"></div>
+                    </div>
                   </div>
                   <div class="panel-scroll" id="problemsList"></div>
                 </section>
@@ -312,10 +315,6 @@
                   <div class="panel-toolbar">
                     <label class="panel-select-label" for="outputChannelSelect">Channel</label>
                     <select class="panel-select" id="outputChannelSelect"></select>
-                    <span class="panel-toolbar-spacer"></span>
-                    <button type="button" class="panel-icon-btn" id="outputClearButton" title="Clear output">
-                      <span class="codicon codicon-clear-all"></span>
-                    </button>
                   </div>
                   <div class="panel-scroll panel-log" id="outputLog"></div>
                 </section>
@@ -324,10 +323,6 @@
                 <section class="panel-pane" id="panelDebug" role="tabpanel" aria-label="Debug Console">
                   <div class="panel-toolbar">
                     <span class="panel-hint" id="debugTarget">Preview not running</span>
-                    <span class="panel-toolbar-spacer"></span>
-                    <button type="button" class="panel-icon-btn" id="debugClearButton" title="Clear console">
-                      <span class="codicon codicon-clear-all"></span>
-                    </button>
                   </div>
                   <div class="panel-scroll panel-log" id="debugLog"></div>
                   <div class="debug-input-line">

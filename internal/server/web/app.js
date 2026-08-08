@@ -43,14 +43,13 @@ const els = {
   problemsBadge: document.getElementById("problemsBadge"),
   problemsList: document.getElementById("problemsList"),
   problemsFilter: document.getElementById("problemsFilter"),
-  problemsClearButton: document.getElementById("problemsClearButton"),
+  problemsFilterMenu: document.getElementById("problemsFilterMenu"),
+  problemsFilterMenuButton: document.getElementById("problemsFilterMenuButton"),
   outputChannelSelect: document.getElementById("outputChannelSelect"),
-  outputClearButton: document.getElementById("outputClearButton"),
   outputLog: document.getElementById("outputLog"),
   debugTarget: document.getElementById("debugTarget"),
   debugLog: document.getElementById("debugLog"),
   debugInput: document.getElementById("debugInput"),
-  debugClearButton: document.getElementById("debugClearButton"),
   portsBadge: document.getElementById("portsBadge"),
   portsList: document.getElementById("portsList"),
   tabBar: document.getElementById("tabBar"),
@@ -8559,7 +8558,11 @@ function getActiveTerminal() {
 
 /**
  * Build the vertical terminal rail on the right of the panel (VS Code / Cursor
- * layout): a header with the new/split actions and one row per terminal.
+ * layout): one row per terminal.
+ *
+ * The rail only earns its space once there is something to switch between, so
+ * a lone terminal gets the full panel width — same as VS Code. Its actions
+ * live in the panel tab bar, so the rail carries no buttons of its own.
  */
 function renderTerminalTabs() {
   const rail = els.terminalRail;
@@ -8568,29 +8571,15 @@ function renderTerminalTabs() {
   const col = getTerminalCollection();
   if (!col) return;
 
-  let head = rail.querySelector(".terminal-rail-head");
+  rail.classList.toggle("hidden", col.list.length < 2);
+
   let list = rail.querySelector(".terminal-rail-list");
-  if (!head) {
-    head = document.createElement("div");
-    head.className = "terminal-rail-head";
-    head.innerHTML = `
-      <button type="button" class="panel-icon-btn" data-rail-action="new" title="New terminal (Ctrl+Shift+\`)">
-        <span class="codicon codicon-add" aria-hidden="true"></span>
-      </button>
-      <button type="button" class="panel-icon-btn" data-rail-action="collapse" title="Toggle rail width">
-        <span class="codicon codicon-chevron-right" aria-hidden="true"></span>
-      </button>
-    `;
+  if (!list) {
     list = document.createElement("div");
     list.className = "terminal-rail-list";
     list.setAttribute("role", "tablist");
     list.setAttribute("aria-label", "Terminals");
-    rail.append(head, list);
-
-    head.querySelector('[data-rail-action="new"]').addEventListener("click", () => createNewTerminal());
-    head.querySelector('[data-rail-action="collapse"]').addEventListener("click", () => {
-      rail.classList.toggle("collapsed");
-    });
+    rail.appendChild(list);
   }
 
   list.innerHTML = "";
@@ -8875,10 +8864,23 @@ const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports"];
 let activePanelTab = "terminal";
 let panelPollTimer = null;
 
-/** Per-tab action buttons rendered at the right edge of the panel tab bar. */
+/**
+ * Per-tab action buttons rendered at the right edge of the panel tab bar.
+ *
+ * This bar is the only place panel actions live — panes carry their own
+ * filter/channel controls but never a second copy of these buttons.
+ */
 const PANEL_ACTIONS = {
   problems: [
     { icon: "codicon-refresh", title: "Re-check problems", run: () => void refreshPanelData({ force: true }) },
+    {
+      icon: "codicon-collapse-all",
+      title: "Collapse all",
+      run: () => {
+        problemsGroupsCollapsed = !problemsGroupsCollapsed;
+        renderProblems();
+      },
+    },
     { icon: "codicon-clear-all", title: "Clear all problems", run: () => clearProblems() },
   ],
   output: [
@@ -8889,6 +8891,7 @@ const PANEL_ACTIONS = {
   ],
   terminal: [
     { icon: "codicon-add", title: "New terminal (Ctrl+Shift+`)", run: () => createNewTerminal() },
+    { icon: "codicon-clear-all", title: "Clear terminal (Ctrl+L)", run: () => clearActiveTerminal() },
     { icon: "codicon-trash", title: "Kill active terminal", run: () => killActiveTerminal() },
   ],
   ports: [
@@ -8963,6 +8966,150 @@ function renderPanelBarActions() {
 
 const problems = [];
 let problemsFilterText = "";
+
+let problemsGroupsCollapsed = false;
+
+/** Severity/scope toggles behind the funnel button, mirroring VS Code's menu. */
+const problemsFilters = {
+  error: true,
+  warning: true,
+  info: true,
+  activeFileOnly: false,
+};
+
+/**
+ * Compile one filter term into a matcher.
+ *
+ * Terms containing glob syntax or a path separator are matched against the
+ * problem's file path (so `**​/*.js` and `!**​/node_modules/**` behave as the
+ * placeholder promises); anything else is a plain substring match over the
+ * message, source and file.
+ */
+function globToRegExp(glob) {
+  let out = "";
+  for (let i = 0; i < glob.length; i++) {
+    const char = glob[i];
+    if (char === "*") {
+      if (glob[i + 1] === "*") {
+        i++;
+        if (glob[i + 1] === "/") {
+          i++;
+          out += "(?:.*\\/)?"; // **/ may match zero directories
+        } else {
+          out += ".*";
+        }
+      } else {
+        out += "[^/]*";
+      }
+    } else if (char === "?") {
+      out += "[^/]";
+    } else {
+      out += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`^${out}$`, "i");
+}
+
+function problemMatchesTerm(problem, term) {
+  if (/[*?]/.test(term) || term.includes("/")) {
+    return Boolean(problem.file) && globToRegExp(term).test(problem.file);
+  }
+  const needle = term.toLowerCase();
+  return (
+    problem.message.toLowerCase().includes(needle) ||
+    problem.source.toLowerCase().includes(needle) ||
+    (problem.file || "").toLowerCase().includes(needle)
+  );
+}
+
+/** Comma-separated terms; a leading "!" excludes. */
+function problemMatchesFilterText(problem) {
+  const terms = problemsFilterText
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (terms.length === 0) return true;
+
+  const includes = terms.filter((t) => !t.startsWith("!"));
+  const excludes = terms.filter((t) => t.startsWith("!")).map((t) => t.slice(1)).filter(Boolean);
+
+  if (excludes.some((term) => problemMatchesTerm(problem, term))) return false;
+  if (includes.length === 0) return true;
+  return includes.some((term) => problemMatchesTerm(problem, term));
+}
+
+/** True when the problem points at the file currently open in the editor. */
+function problemIsInActiveFile(problem) {
+  if (!problem.file || !currentFilePath) return false;
+  const open = currentFilePath.replace(/\\/g, "/");
+  const target = problem.file.replace(/\\/g, "/");
+  return open === target || open.endsWith(`/${target}`) || target.endsWith(`/${open}`);
+}
+
+function problemPassesFilters(problem) {
+  if (!problemsFilters[problem.severity]) return false;
+  if (problemsFilters.activeFileOnly && !problemIsInActiveFile(problem)) return false;
+  return problemMatchesFilterText(problem);
+}
+
+/** Any setting that hides rows lights up the funnel button. */
+function problemsFiltersAreNarrowing() {
+  return (
+    !problemsFilters.error ||
+    !problemsFilters.warning ||
+    !problemsFilters.info ||
+    problemsFilters.activeFileOnly ||
+    problemsFilterText.trim() !== ""
+  );
+}
+
+const PROBLEMS_FILTER_MENU = [
+  { key: "error", label: "Show Errors" },
+  { key: "warning", label: "Show Warnings" },
+  { key: "info", label: "Show Infos" },
+  { separator: true },
+  { key: "activeFileOnly", label: "Show Active File Only" },
+];
+
+function renderProblemsFilterMenu() {
+  const menu = els.problemsFilterMenu;
+  if (!menu) return;
+  menu.innerHTML = "";
+  for (const entry of PROBLEMS_FILTER_MENU) {
+    if (entry.separator) {
+      const sep = document.createElement("div");
+      sep.className = "filter-menu-separator";
+      menu.appendChild(sep);
+      continue;
+    }
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "filter-menu-item";
+    item.setAttribute("role", "menuitemcheckbox");
+    item.setAttribute("aria-checked", String(Boolean(problemsFilters[entry.key])));
+    item.innerHTML = `
+      <span class="filter-menu-check codicon codicon-check" aria-hidden="true"></span>
+      <span>${escapeHTML(entry.label)}</span>
+    `;
+    item.addEventListener("click", () => {
+      problemsFilters[entry.key] = !problemsFilters[entry.key];
+      renderProblemsFilterMenu();
+      renderProblems();
+    });
+    menu.appendChild(item);
+  }
+  els.problemsFilterMenuButton?.classList.toggle("is-active", problemsFiltersAreNarrowing());
+}
+
+function toggleProblemsFilterMenu(force) {
+  const menu = els.problemsFilterMenu;
+  const button = els.problemsFilterMenuButton;
+  if (!menu || !button) return;
+  const open = force !== undefined ? force : menu.classList.contains("hidden");
+  menu.classList.toggle("hidden", !open);
+  button.setAttribute("aria-expanded", String(open));
+  if (open) renderProblemsFilterMenu();
+}
 
 /** file.ext:line[:col] anywhere in a compiler/runtime message. */
 const PROBLEM_LOCATION_RE = /([\w./\\@-]+\.[A-Za-z]\w*):(\d+)(?::(\d+))?/;
@@ -9062,19 +9209,16 @@ function renderProblems() {
   const host = els.problemsList;
   if (!host) return;
 
-  const filter = problemsFilterText.trim().toLowerCase();
-  const visible = filter
-    ? problems.filter(
-        (p) => p.message.toLowerCase().includes(filter) || p.source.toLowerCase().includes(filter)
-      )
-    : problems;
+  const visible = problems.filter(problemPassesFilters);
+
+  els.problemsFilterMenuButton?.classList.toggle("is-active", problemsFiltersAreNarrowing());
 
   host.innerHTML = "";
   if (visible.length === 0) {
     host.innerHTML = `<div class="panel-empty">${
       problems.length === 0
-        ? "No problems have been detected in this project."
-        : "No problems match the filter."
+        ? "No problems have been detected in the workspace."
+        : "No results found with the provided filter criteria."
     }</div>`;
     return;
   }
@@ -9094,11 +9238,12 @@ function renderProblems() {
     head.type = "button";
     head.className = "problem-group-head";
     head.innerHTML = `
-      <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+      <span class="codicon codicon-chevron-${problemsGroupsCollapsed ? "right" : "down"}" aria-hidden="true"></span>
       <span class="problem-group-source">${escapeHTML(source)}</span>
       <span class="problem-group-count">${items.reduce((n, p) => n + p.count, 0)}</span>
     `;
     const body = document.createElement("div");
+    body.toggleAttribute("hidden", problemsGroupsCollapsed);
     head.addEventListener("click", () => {
       const collapsed = body.hasAttribute("hidden");
       body.toggleAttribute("hidden", !collapsed);
@@ -9345,8 +9490,12 @@ function hookDebugConsole() {
     win.console[level] = (...args) => {
       const text = args.map(formatDebugValue).join(" ");
       appendDebugLine(text, level === "log" || level === "info" ? "output" : level);
-      if (level === "error") {
-        addProblem({ severity: "error", message: text, source: "Preview" });
+      if (level === "error" || level === "warn") {
+        addProblem({
+          severity: level === "warn" ? "warning" : "error",
+          message: text,
+          source: "Preview",
+        });
       }
       original(...args);
     };
@@ -9552,6 +9701,14 @@ async function refreshPanelData({ force = false } = {}) {
   if (activePanelTab === "debug") updateDebugTargetLabel();
 }
 
+/** Wipe the active terminal's scrollback, keeping its welcome line. */
+function clearActiveTerminal() {
+  const term = getActiveTerminal();
+  if (!term) return;
+  term.log = term.log.filter((line) => line.type === "welcome");
+  renderActiveTerminal();
+}
+
 /** Close the active terminal (panel "kill" action). */
 function killActiveTerminal() {
   const col = getTerminalCollection();
@@ -9582,15 +9739,26 @@ function initPanel() {
     problemsFilterText = els.problemsFilter.value;
     renderProblems();
   });
-  els.problemsClearButton?.addEventListener("click", () => clearProblems());
+  els.problemsFilterMenuButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleProblemsFilterMenu();
+  });
+  // Clicking anywhere else, or Escape, dismisses the menu.
+  document.addEventListener("click", (event) => {
+    if (!els.problemsFilterMenu || els.problemsFilterMenu.classList.contains("hidden")) return;
+    if (event.target.closest?.(".filter-field")) return;
+    toggleProblemsFilterMenu(false);
+  });
+  els.problemsFilterMenu?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") toggleProblemsFilterMenu(false);
+  });
+  renderProblemsFilterMenu();
 
   els.outputChannelSelect?.addEventListener("change", () => {
     activeOutputChannel = els.outputChannelSelect.value;
     renderOutputLog();
   });
-  els.outputClearButton?.addEventListener("click", () => clearActiveOutputChannel());
 
-  els.debugClearButton?.addEventListener("click", () => clearDebugConsole());
   els.debugInput?.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
