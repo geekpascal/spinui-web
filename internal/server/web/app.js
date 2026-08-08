@@ -3313,6 +3313,7 @@ function showPromptDialog({
 const promptBrowserState = {
   active: false,
   current: "",
+  parent: "",
   home: "",
   entries: [],
   selected: null,
