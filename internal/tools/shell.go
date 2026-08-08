@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -462,12 +461,7 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string) Resu
 		execCommand = rewriteWindowsUnixAliases(command)
 	}
 
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(ctx, "cmd", "/C", execCommand)
-	} else {
-		cmd = exec.CommandContext(ctx, "sh", "-c", execCommand)
-	}
+	cmd := newShellCommand(ctx, execCommand)
 	cmd.Dir = cwdAbs
 
 	out, runErr := cmd.CombinedOutput()
