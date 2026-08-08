@@ -1208,6 +1208,184 @@
   box-shadow: 0 0 0 2px rgba(217, 48, 37, 0.14);
 }
 
+/* ── Prompt folder browser (Open folder dialog) ─────────────── */
+.prompt-browser {
+  margin-top: 12px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.prompt-browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--outline);
+}
+
+.prompt-browser-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.prompt-browser-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+
+.prompt-browser-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.prompt-browser-btn .codicon {
+  font-size: 16px;
+}
+
+.prompt-browser-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.prompt-browser-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.prompt-browser-crumb:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+
+.prompt-browser-crumb.is-current {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.prompt-browser-crumb:disabled {
+  cursor: default;
+}
+
+.prompt-browser-crumb + .prompt-browser-crumb::before {
+  content: "/";
+  margin-right: 4px;
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.prompt-browser-list {
+  max-height: 220px;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.prompt-browser-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  outline: 0;
+  transition: background 0.1s;
+}
+
+.prompt-browser-row:hover {
+  background: var(--hover-overlay);
+}
+
+.prompt-browser-row:focus-visible,
+.prompt-browser-row.is-selected {
+  background: var(--selection-bg);
+}
+
+.prompt-browser-row.is-selected {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.prompt-browser-row .codicon {
+  flex-shrink: 0;
+  color: var(--accent-text);
+  font-size: 15px;
+}
+
+.prompt-browser-row-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-browser-empty,
+.prompt-browser-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 120px;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.prompt-browser-error {
+  color: var(--red);
+}
+
+.prompt-browser-error .codicon {
+  font-size: 16px;
+}
+
+.prompt-browser-list.is-busy .prompt-browser-row {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.prompt-browser-hint {
+  margin: 0;
+  padding: 6px 10px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  border-top: 1px solid var(--outline);
+}
+
 .material-button.filled.danger {
   background: #d93025;
 }
