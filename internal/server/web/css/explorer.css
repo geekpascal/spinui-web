@@ -221,6 +221,17 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Marks a folder whose subtree holds changes — the only cue available while
+ * the branch is collapsed and its file badges are out of sight. */
+.tree-folder-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: #1a73e8;
+}
+
 .status-u {
   color: #188038;
   background: #e6f4ea;

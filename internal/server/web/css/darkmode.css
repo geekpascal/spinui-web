@@ -789,6 +789,10 @@
   background: var(--sidebar-hover);
 }
 
+[data-theme="dark"] .tree-folder-dot {
+  background: var(--accent-text);
+}
+
 [data-theme="dark"] .status-u {
   color: var(--green);
   background: rgba(78, 201, 176, 0.15);

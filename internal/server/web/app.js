@@ -1245,6 +1245,7 @@ async function syncProjectListCounts() {
 
 async function renderExplorer({ preserveScroll = false } = {}) {
   const renderId = ++explorerRenderId;
+  recomputeDirtyFolders();
   projects = deduplicateProjects(projects);
   const scrollTop = preserveScroll ? saveExplorerScroll() : 0;
   const container = els.explorerTree;
@@ -1604,6 +1605,12 @@ function renderTreeNode(node, depth, container, projectName, filter) {
 
     const state = !isDir ? fileStates[`${projectName}/${entry.path}`] : null;
     const stateBadge = state ? `<span class="tree-status-badge status-${state.toLowerCase()}">${state}</span>` : "";
+    // Folders carry a dot when something beneath them changed, so collapsing a
+    // branch never hides the fact that it holds edits.
+    const folderDot =
+      isDir && dirtyFolderPaths.has(`${projectName}/${entry.path}`)
+        ? `<span class="tree-folder-dot" title="Contains changed files"></span>`
+        : "";
 
     const isBeingRenamed = inlineRenameState && inlineRenameState.project === projectName && inlineRenameState.path === entry.path;
 
@@ -1735,7 +1742,7 @@ function renderTreeNode(node, depth, container, projectName, filter) {
       ${isDir ? `<button class="tree-twistie" type="button"><span class="codicon codicon-chevron-${isExpanded ? "down" : "right"}"></span></button>` : `<span class="tree-twistie hidden"></span>`}
       <img class="tree-icon-img" src="${fileIconSrc(entry.name, isDir, isExpanded)}" alt="" width="16" height="16" decoding="async" onerror="this.onerror=null;this.src='${ICON_BASE}/default_file.svg'" />
       <span class="tree-name">${escapeHTML(entry.name)}</span>
-      ${stateBadge}
+      ${stateBadge}${folderDot}
     `;
 
     if (isDir) {
@@ -2241,27 +2248,54 @@ function markFileState(workspacePath, change) {
     fileStates[workspacePath] = "U";
   }
   
-  // Try to sync states from git directly so we don't assume U/M statically if there's a git repo
-  if (currentProject) {
-    fetch(`/api/git/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data && data.status) {
-          // Instead of assuming "U" for everything created, actually trust git status
-          Object.keys(fileStates).forEach(k => {
-             if (k.startsWith(currentProject + "/")) delete fileStates[k];
-          });
-          Object.keys(data.status).forEach(p => fileStates[`${currentProject}/${p}`] = data.status[p]);
-          if (els.explorerTree) {
-             renderExplorer({ preserveScroll: true });
-          }
-        }
-      }).catch(() => {});
-  }
+  // The optimistic state above is a placeholder; git is the authority on
+  // whether a file reads as new, modified or deleted.
+  void refreshGitFileStatus();
   // Immediately refresh explorer tree to load newly created/deleted files
   if (change === "created" || change === "deleted") {
     window.explorerNeedsRefresh = true;
   }
+}
+
+/**
+ * Workspace paths of folders holding a changed file somewhere beneath them.
+ *
+ * Keyed the same way as fileStates ("project/rel/path"), so a folder row can
+ * check membership directly. Rebuilt whenever fileStates changes — it is a walk
+ * over the changed files only, not the tree.
+ */
+let dirtyFolderPaths = new Set();
+
+function recomputeDirtyFolders() {
+  dirtyFolderPaths = new Set();
+  for (const [key, state] of Object.entries(fileStates)) {
+    if (!state) continue;
+    const parts = key.split("/");
+    // Walk up from the file's own folder to the project root, marking each
+    // ancestor so the change stays visible however deeply the tree is collapsed.
+    for (let i = parts.length - 1; i > 1; i--) {
+      dirtyFolderPaths.add(parts.slice(0, i).join("/"));
+    }
+  }
+}
+
+/** Sync folder dots against the current fileStates without a full re-render. */
+function updateExplorerFolderDots() {
+  if (!els.explorerTree) return;
+  recomputeDirtyFolders();
+  els.explorerTree.querySelectorAll(".tree-item.folder-item").forEach((row) => {
+    const key = `${row.dataset.project}/${row.dataset.path}`;
+    const shouldShow = dirtyFolderPaths.has(key);
+    const dot = row.querySelector(".tree-folder-dot");
+    if (shouldShow && !dot) {
+      const marker = document.createElement("span");
+      marker.className = "tree-folder-dot";
+      marker.title = "Contains changed files";
+      row.appendChild(marker);
+    } else if (!shouldShow && dot) {
+      dot.remove();
+    }
+  });
 }
 
 function updateExplorerFileBadge(projectName, filePath) {
@@ -2272,19 +2306,24 @@ function updateExplorerFileBadge(projectName, filePath) {
   const row = els.explorerTree.querySelector(
     `.tree-item.file-item[data-project="${CSS.escape(projectName)}"][data-path="${CSS.escape(filePath)}"]`
   );
-  if (!row) return;
 
-  let badge = row.querySelector(".tree-status-badge");
-  if (!state) {
-    badge?.remove();
-    return;
+  // The file's own row may be scrolled out of an unexpanded branch, but its
+  // ancestors still have to pick the change up.
+  if (row) {
+    let badge = row.querySelector(".tree-status-badge");
+    if (!state) {
+      badge?.remove();
+    } else {
+      if (!badge) {
+        badge = document.createElement("span");
+        row.appendChild(badge);
+      }
+      badge.className = `tree-status-badge status-${state.toLowerCase()}`;
+      badge.textContent = state;
+    }
   }
-  if (!badge) {
-    badge = document.createElement("span");
-    row.appendChild(badge);
-  }
-  badge.className = `tree-status-badge status-${state.toLowerCase()}`;
-  badge.textContent = state;
+
+  updateExplorerFolderDots();
 }
 
 async function liveSyncProjectFiles(workspacePath, change, newContent = "") {

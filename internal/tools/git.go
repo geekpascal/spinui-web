@@ -292,8 +292,13 @@ func (g *GitService) StatusMap(projectPath string) (map[string]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	// If it's not a repo, return empty cleanly
-	cmd := exec.Command("git", "status", "--porcelain")
+	// -z gives NUL-separated records with paths left verbatim; the default
+	// output quotes and escapes anything non-ASCII ("caf\303\251.go"), which
+	// then matches no row in the explorer. -uall lists files inside untracked
+	// directories one by one instead of collapsing them to "dir/".
+	//
+	// If it's not a repo, return empty cleanly.
+	cmd := exec.Command("git", "status", "--porcelain", "-z", "-uall")
 	cmd.Dir = projectPath
 	out, err := cmd.Output()
 	if err != nil {
@@ -302,29 +307,34 @@ func (g *GitService) StatusMap(projectPath string) (map[string]string, error) {
 	}
 
 	status := make(map[string]string)
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines {
-		if len(line) < 4 {
+	records := strings.Split(string(out), "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if len(record) < 4 {
 			continue
 		}
-		stateCode := line[0:2]
-		filePath := strings.TrimSpace(line[3:])
+		index, worktree := record[0], record[1]
+		filePath := record[3:]
 
-		// Git status codes:
-		// ?? = Untracked -> U
-		//  M, M , MM = Modified -> M
-		//  A, A  = Added -> A (we'll map to U for the UI since it's functionally 'new')
-		//  D, D  = Deleted -> D
-		
-		mappedState := "M" // default to Modified if unknown but listed
-		if strings.Contains(stateCode, "?") {
+		// Rename and copy records are followed by a second record holding the
+		// original path. Consume it so it is not parsed as its own entry - that
+		// is what produced the unusable "old -> new" key.
+		if index == 'R' || index == 'C' || worktree == 'R' || worktree == 'C' {
+			i++
+		}
+
+		// Git status codes, mapped onto the U / M / D vocabulary the explorer
+		// draws. A renamed or copied file is new at this path, so it reads as U.
+		var mappedState string
+		switch {
+		case index == '?' || worktree == '?':
 			mappedState = "U"
-		} else if strings.Contains(stateCode, "D") {
+		case index == 'A' || index == 'R' || index == 'C':
+			mappedState = "U"
+		case index == 'D' || worktree == 'D':
 			mappedState = "D"
-		} else if strings.Contains(stateCode, "A") {
-			mappedState = "U"
-		} else if strings.Contains(stateCode, "M") {
-			mappedState = "M"
+		default:
+			mappedState = "M" // edits, type changes, and unmerged paths
 		}
 
 		status[filePath] = mappedState
