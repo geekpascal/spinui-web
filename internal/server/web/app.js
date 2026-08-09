@@ -106,6 +106,7 @@ const els = {
   promptBrowseUp: document.getElementById("promptBrowseUp"),
   promptBrowseHome: document.getElementById("promptBrowseHome"),
   promptBrowseCrumbs: document.getElementById("promptBrowseCrumbs"),
+  promptBrowseSearch: document.getElementById("promptBrowseSearch"),
   promptBrowseList: document.getElementById("promptBrowseList"),
   promptBrowseHint: document.getElementById("promptBrowseHint"),
   providerSelect: document.getElementById("providerSelect"),
@@ -3287,8 +3288,43 @@ function initPromptDialog() {
       void loadPromptBrowser("");
     }
   });
+  els.promptBrowseSearch?.addEventListener("input", (e) => {
+    const term = e.target.value.toLowerCase();
+    const rows = els.promptBrowseList?.querySelectorAll(".prompt-browser-row") || [];
+    let visibleCount = 0;
+    for (const row of rows) {
+      const name = row.querySelector(".prompt-browser-row-name")?.textContent.toLowerCase() || "";
+      if (name.includes(term)) {
+        row.style.display = "";
+        visibleCount++;
+      } else {
+        row.style.display = "none";
+      }
+    }
+    const total = promptBrowserState.entries.length;
+    setPromptBrowserHint(
+      promptBrowserState.current === "" 
+        ? "Pick a drive, then browse into it."
+        : `Showing ${visibleCount} of ${total} folder${total === 1 ? "" : "s"}`
+    );
+  });
+
+  els.promptBrowseSearch?.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      const rows = [...(els.promptBrowseList?.querySelectorAll(".prompt-browser-row") || [])].filter(r => r.style.display !== "none");
+      if (rows.length > 0) rows[0].focus();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const rows = [...(els.promptBrowseList?.querySelectorAll(".prompt-browser-row") || [])].filter(r => r.style.display !== "none");
+      if (rows.length > 0) {
+        navigatePromptBrowser(rows[0].dataset.path);
+      }
+    }
+  });
+
   els.promptBrowseList?.addEventListener("keydown", (event) => {
-    const rows = [...(els.promptBrowseList?.querySelectorAll(".prompt-browser-row") || [])];
+    const rows = [...(els.promptBrowseList?.querySelectorAll(".prompt-browser-row") || [])].filter(r => r.style.display !== "none");
     if (rows.length === 0) return;
     const idx = rows.indexOf(document.activeElement);
     if (event.key === "ArrowDown") {
@@ -3408,6 +3444,7 @@ async function loadPromptBrowser(path) {
     promptBrowserState.home = data.home || "";
     promptBrowserState.entries = data.entries || [];
     promptBrowserState.selected = null;
+    if (els.promptBrowseSearch) els.promptBrowseSearch.value = "";
     renderPromptBrowser();
     setPromptBrowserBusy(false);
 

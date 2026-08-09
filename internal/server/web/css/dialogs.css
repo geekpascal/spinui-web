@@ -1305,8 +1305,8 @@
 }
 
 .prompt-browser-list {
-  max-height: 220px;
-  min-height: 120px;
+  max-height: 130px;
+  min-height: 80px;
   overflow-y: auto;
   padding: 4px;
 }
