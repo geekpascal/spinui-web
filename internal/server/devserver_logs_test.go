@@ -112,13 +112,27 @@ func TestHandlePortsListsOnlyTheRequestedSession(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if len(body.Ports) != 1 {
-		t.Fatalf("returned %d ports, want 1", len(body.Ports))
+	// The response also carries ports detected on the machine, so assert against
+	// the dev-server rows: those are the ones scoped to a session.
+	var devPorts []map[string]any
+	for _, port := range body.Ports {
+		if port["source"] == "dev" {
+			devPorts = append(devPorts, port)
+		}
 	}
-	if body.Ports[0]["project"] != "alpha" {
-		t.Errorf("project = %v, want alpha", body.Ports[0]["project"])
+
+	if len(devPorts) != 1 {
+		t.Fatalf("returned %d dev-server ports, want 1: %v", len(devPorts), devPorts)
 	}
-	if body.Ports[0]["url"] != "http://127.0.0.1:4001/" {
-		t.Errorf("url = %v, want the ready server's address", body.Ports[0]["url"])
+	if devPorts[0]["project"] != "alpha" {
+		t.Errorf("project = %v, want alpha", devPorts[0]["project"])
+	}
+	if devPorts[0]["url"] != "http://127.0.0.1:4001/" {
+		t.Errorf("url = %v, want the ready server's address", devPorts[0]["url"])
+	}
+	for _, port := range devPorts {
+		if port["project"] == "beta" {
+			t.Errorf("session s1 must not see another session's dev server: %v", port)
+		}
 	}
 }

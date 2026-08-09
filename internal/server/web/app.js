@@ -10070,7 +10070,7 @@ function renderPorts() {
   if (!host) return;
 
   if (knownPorts.length === 0) {
-    host.innerHTML = `<div class="panel-empty">No forwarded ports. Start the preview for a project and its dev server port shows up here.</div>`;
+    host.innerHTML = `<div class="panel-empty">No ports in use. Start the preview, or run a server from the terminal, and its port shows up here.</div>`;
     return;
   }
 
@@ -10088,10 +10088,14 @@ function renderPorts() {
 
   for (const port of knownPorts) {
     const url = port.url || (port.port ? `http://127.0.0.1:${port.port}/` : "");
+    // Detected ports belong to a process we did not start, so there is nothing
+    // of ours to stop — the row names the process instead of a project.
+    const isDetected = port.source === "detected";
+    const owner = port.project || (port.process ? `${port.process}${port.pid ? ` (${port.pid})` : ""}` : "—");
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>${escapeHTML(String(port.port || "—"))}</td>
-      <td>${escapeHTML(port.project || "")}</td>
+      <td>${escapeHTML(owner)}</td>
       <td>
         <span class="port-state ${escapeHTML(port.state || "")}">
           <span class="port-state-dot" aria-hidden="true"></span>${escapeHTML(port.state || "unknown")}
@@ -10110,9 +10114,13 @@ function renderPorts() {
           <button type="button" class="panel-icon-btn" data-port-action="open" title="Open in browser">
             <span class="codicon codicon-link-external"></span>
           </button>
-          <button type="button" class="panel-icon-btn" data-port-action="stop" title="Stop dev server">
+          ${
+            isDetected
+              ? ""
+              : `<button type="button" class="panel-icon-btn" data-port-action="stop" title="Stop dev server">
             <span class="codicon codicon-debug-stop"></span>
-          </button>
+          </button>`
+          }
         </div>
       </td>
     `;
@@ -10128,7 +10136,7 @@ function renderPorts() {
     row.querySelector('[data-port-action="open"]').addEventListener("click", () => {
       if (url) window.open(url, "_blank", "noopener");
     });
-    row.querySelector('[data-port-action="stop"]').addEventListener("click", async () => {
+    row.querySelector('[data-port-action="stop"]')?.addEventListener("click", async () => {
       await stopDevPreview(currentSessionId, port.project);
       await refreshPorts();
       showToast(`Stopped dev server for ${port.project}`, "success");

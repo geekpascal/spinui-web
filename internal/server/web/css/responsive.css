@@ -698,12 +698,66 @@ body.plan-review-pending #composer {
   text-transform: uppercase;
 }
 
-.plan-workspace-status-dot {
-  width: 8px;
-  height: 8px;
+/* Ring marker. Drawn entirely from border colours, so it carries no background
+ * of its own at any size. Static by default — it only spins where the rule
+ * below turns the animation on. */
+.loader {
+  --color-1: rgba(255, 255, 255, 0.15);
+  --color-2: rgba(255, 255, 255, 0.25);
+  --color-3: rgba(255, 255, 255, 0.35);
+  --color-4: rgba(255, 255, 255, 0.5);
+  --color-5: rgba(255, 255, 255, 0.75);
+  --size: 1px;
+
+  border: calc(24 * var(--size)) solid;
+  border-color: var(--color-1) var(--color-2) var(--color-3) var(--color-4);
   border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 14%, transparent);
+  display: inline-block;
+  box-sizing: border-box;
+}
+
+/* The ring is pure white; on a light surface it needs the inverse. */
+[data-theme="light"] .loader {
+  --color-1: rgba(0, 0, 0, 0.15);
+  --color-2: rgba(0, 0, 0, 0.25);
+  --color-3: rgba(0, 0, 0, 0.35);
+  --color-4: rgba(0, 0, 0, 0.5);
+  --color-5: rgba(0, 0, 0, 0.75);
+}
+
+@keyframes animloader {
+  0% {
+    border-color: var(--color-1) var(--color-2) var(--color-3) var(--color-5);
+  }
+  33% {
+    border-color: var(--color-5) var(--color-1) var(--color-2) var(--color-3);
+  }
+  66% {
+    border-color: var(--color-3) var(--color-5) var(--color-1) var(--color-2);
+  }
+  100% {
+    border-color: var(--color-2) var(--color-3) var(--color-5) var(--color-1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader {
+    animation: none !important;
+  }
+}
+
+/* The ring marks every plan state; it has no width/height of its own — the
+ * diameter is twice the border, so --size scales it level with the eyebrow. */
+.plan-workspace-status-loader {
+  flex-shrink: 0;
+  --size: 0.25px; /* 6px border -> 12px ring */
+}
+
+/* It turns only while the agent is working; idle states keep the same ring
+ * standing still rather than swapping in a different shape. */
+.plan-workspace-view[data-state="building"] .plan-workspace-status-loader,
+.plan-workspace-view[data-state="revising"] .plan-workspace-status-loader {
+  animation: animloader 1s linear infinite;
 }
 
 .plan-workspace-view[data-state="revising"] .plan-workspace-eyebrow,

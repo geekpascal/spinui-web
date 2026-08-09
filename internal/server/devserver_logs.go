@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -110,12 +111,36 @@ func (s *Server) handlePorts(w http.ResponseWriter, r *http.Request) {
 	s.devServers.mu.Unlock()
 
 	ports := make([]map[string]any, 0, len(entries))
+	claimed := make(map[int]bool, len(entries))
 	for _, entry := range entries {
-		ports = append(ports, entry.snapshot())
+		snapshot := entry.snapshot()
+		snapshot["source"] = "dev"
+		if port, ok := snapshot["port"].(int); ok {
+			claimed[port] = true
+		}
+		ports = append(ports, snapshot)
 	}
 	sort.Slice(ports, func(i, j int) bool {
 		return firstNonEmpty(asString(ports[i]["project"]), "") < firstNonEmpty(asString(ports[j]["project"]), "")
 	})
+
+	// Servers the user starts themselves — from the terminal or anywhere else —
+	// are not dev-server entries, so the panel would otherwise stay empty while
+	// something is plainly listening. Find those too.
+	ownPort, _ := strconv.Atoi(strings.TrimPrefix(s.port, ":"))
+	for _, found := range detectListeningPorts() {
+		if claimed[found.Port] || found.Port == ownPort {
+			continue
+		}
+		ports = append(ports, map[string]any{
+			"port":    found.Port,
+			"pid":     found.PID,
+			"process": found.Process,
+			"state":   "ready",
+			"source":  "detected",
+			"url":     fmt.Sprintf("http://127.0.0.1:%d/", found.Port),
+		})
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"ports": ports})
 }
