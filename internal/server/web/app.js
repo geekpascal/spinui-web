@@ -5433,8 +5433,11 @@ function renderActivePlan(content, opts = {}) {
 
   const header = document.createElement("div");
   header.className = `todo-header active-plan-header${isExpanded ? "" : " collapsed"}`;
+  // The header tracks the same phase as the status button — reading "Build"
+  // over a finished checklist made a done plan look like it still owed work.
+  const headerLabel = isComplete ? "Built" : isRunning ? "Building" : "Build";
   header.innerHTML = `
-    <span class="active-plan-title">Build</span>
+    <span class="active-plan-title">${headerLabel}</span>
     <span class="active-plan-progress-label">${completed} of ${total}</span>
     <div style="flex: 1;"></div>
     <span class="codicon codicon-chevron-${isExpanded ? "up" : "down"} active-plan-chevron"></span>

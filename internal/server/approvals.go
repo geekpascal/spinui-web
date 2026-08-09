@@ -421,6 +421,24 @@ func isPlanProgressOnlyUpdate(existing, proposed string) bool {
 	return true
 }
 
+// planUpdateNeedsReview reports whether a manage_plan "set" has to pause for
+// user review.
+//
+// Ticking checkboxes on a plan the user already approved is progress
+// reporting, not a new plan, so it applies straight through — otherwise the
+// agent is sent back to the approval gate every time it marks a step done, and
+// the user is asked to approve work that is already finished.
+//
+// The comparison is against the *approved* plan, never the draft on disk: a
+// draft is written before review, so comparing to it would let a rejected plan
+// back in by resubmitting the same todos.
+func planUpdateNeedsReview(approved, proposed string) bool {
+	if strings.TrimSpace(proposed) == "" || strings.TrimSpace(approved) == "" {
+		return true
+	}
+	return !isPlanProgressOnlyUpdate(approved, proposed)
+}
+
 func readPlanMarkdown(sessionID, project, agentID string) string {
 	rel := agentPlanRelPath(agentID)
 	abs, err := resolveProjectFilePath(sessionID, project, rel)
@@ -432,6 +450,31 @@ func readPlanMarkdown(sessionID, project, agentID string) string {
 		return ""
 	}
 	return string(data)
+}
+
+// The approved plan is kept beside the draft so the build phase survives a
+// server restart or an agent switch — the in-memory approval flag does not.
+func readApprovedPlanMarkdown(sessionID, project, agentID string) string {
+	abs, err := resolveProjectFilePath(sessionID, project, approvedPlanRelPath(agentID))
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func writeApprovedPlanMarkdown(sessionID, project, agentID, content string) error {
+	abs, err := resolveProjectFilePath(sessionID, project, approvedPlanRelPath(agentID))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(abs, []byte(content), 0o644)
 }
 
 func writePlanMarkdown(sessionID, project, agentID, content string) error {

@@ -11,6 +11,12 @@ func agentPlanRelPath(agentID string) string {
 	return agentMemoryDir + "/plan.md"
 }
 
+// approvedPlanRelPath holds the last plan the user approved, so later checkbox
+// updates can be told apart from a genuinely new plan.
+func approvedPlanRelPath(agentID string) string {
+	return agentMemoryDir + "/plan.approved.md"
+}
+
 func normalizePlanRequestPath(filePath, agentID string) string {
 	filePath = strings.TrimSpace(filePath)
 	switch filePath {

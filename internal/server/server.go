@@ -407,10 +407,22 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			planArgs := extractManagePlanArgs(args)
 			planPath := agentPlanRelPath(agentID)
 			content := strings.TrimSpace(planArgs.Content)
-			if content != "" && s.isPlanExecutionApproved(sessionID, active, agentID) {
+
+			// Two ways past the gate: this agent already got approval in
+			// memory, or the update only ticks checkboxes on the plan the user
+			// approved earlier — which, unlike the in-memory flag, survives a
+			// server restart or an agent switch.
+			approvedThisRun := s.isPlanExecutionApproved(sessionID, active, agentID)
+			progressUpdate := !approvedThisRun && active != "" &&
+				!planUpdateNeedsReview(readApprovedPlanMarkdown(sessionID, active, agentID), content)
+
+			if content != "" && (approvedThisRun || progressUpdate) {
 				if active != "" {
 					_ = writePlanMarkdown(sessionID, active, agentID, content)
 				}
+				// Reinstate the flag so the rest of the build phase skips the
+				// disk read on every checkbox update.
+				s.markPlanExecutionApproved(sessionID, active, agentID, true)
 				return true, rebuildManagePlanArgs("set", content), nil
 			}
 			// Pre-write internal plan memory before presenting the dedicated review surface.
@@ -439,6 +451,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				approvedContent = planArgs.Content
 			}
 			s.markPlanExecutionApproved(sessionID, active, agentID, res.Approved)
+			if res.Approved && active != "" {
+				// Recorded only on approval, so a rejected draft can never pass
+				// later as a "progress only" update.
+				_ = writeApprovedPlanMarkdown(sessionID, active, agentID, approvedContent)
+			}
 			if !res.Approved {
 				// Return conversational feedback with the draft so the agent can
 				// revise the plan without exposing or manually editing plan.md.
