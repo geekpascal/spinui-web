@@ -45,23 +45,6 @@ Active Connections
 	}
 }
 
-func TestParseTasklistCSV(t *testing.T) {
-	t.Parallel()
-
-	const out = `"python.exe","12345","Console","1","30,000 K"
-"node.exe","2222","Console","1","120,500 K"
-"svchost.exe","1044","Services","0","8,120 K"
-`
-
-	names := parseTasklistCSV(out)
-	if names[12345] != "python" {
-		t.Errorf("pid 12345 = %q, want %q", names[12345], "python")
-	}
-	if names[2222] != "node" {
-		t.Errorf("pid 2222 = %q, want %q", names[2222], "node")
-	}
-}
-
 func TestParseLsofListening(t *testing.T) {
 	t.Parallel()
 
@@ -105,24 +88,95 @@ ESTAB  0      0      127.0.0.1:5000      127.0.0.1:51001
 	}
 }
 
-func TestSystemProcessesAreFiltered(t *testing.T) {
-	t.Parallel()
-
-	// Windows desktops keep a dozen service listeners open; none of them is the
-	// server the user just started.
-	for _, name := range []string{"svchost", "SVCHOST", "lsass", "wininit.exe ", "systemd"} {
-		trimmed := name
-		if trimmed == "wininit.exe " {
-			trimmed = "wininit" // names arrive already stripped of the .exe suffix
-		}
-		if !isSystemProcess(trimmed) {
-			t.Errorf("isSystemProcess(%q) = false, want true", trimmed)
-		}
+// portOwnershipTree models a desktop where SpinUI (pid 100) has started a
+// shell that started a dev server, alongside the machine's own services.
+func portOwnershipTree() map[int]procInfo {
+	return map[int]procInfo{
+		1:     {PID: 1, PPID: 0, Name: "services"},
+		100:   {PID: 100, PPID: 1, Name: "spinui"},
+		200:   {PID: 200, PPID: 100, Name: "cmd"},
+		12345: {PID: 12345, PPID: 200, Name: "python"},
+		5908:  {PID: 5908, PPID: 1, Name: "postgres"},
+		4448:  {PID: 4448, PPID: 1, Name: "httpd"},
 	}
-	for _, name := range []string{"python", "node", "go", "postgres", "httpd", ""} {
-		if isSystemProcess(name) {
-			t.Errorf("isSystemProcess(%q) = true, want false", name)
-		}
+}
+
+func TestKeepOwnedPortsDropsForeignServices(t *testing.T) {
+	ownedPIDs = map[int]bool{}
+
+	ports := []listeningPort{
+		{Port: 5000, PID: 12345},
+		{Port: 5432, PID: 5908},
+		{Port: 8080, PID: 4448},
+		{Port: 8085, PID: 100},
+	}
+
+	kept := keepOwnedPorts(ports, portOwnershipTree(), 100)
+	got := map[int]string{}
+	for _, p := range kept {
+		got[p.Port] = p.Process
+	}
+
+	// The dev server two levels below us stays, and picks up its name from the
+	// process table; the machine's own services do not.
+	if got[5000] != "python" {
+		t.Errorf("port 5000 = %q, want the owned python listener", got[5000])
+	}
+	if got[8085] != "spinui" {
+		t.Errorf("port 8085 = %q, want SpinUI's own listener", got[8085])
+	}
+	if _, ok := got[5432]; ok {
+		t.Error("postgres is not ours and must not be listed")
+	}
+	if _, ok := got[8080]; ok {
+		t.Error("apache is not ours and must not be listed")
+	}
+}
+
+func TestKeepOwnedPortsSurvivesTheParentExiting(t *testing.T) {
+	ownedPIDs = map[int]bool{}
+
+	tree := portOwnershipTree()
+	if kept := keepOwnedPorts([]listeningPort{{Port: 5000, PID: 12345}}, tree, 100); len(kept) != 1 {
+		t.Fatalf("first scan kept %d ports, want 1", len(kept))
+	}
+
+	// The shell that launched the server exits, orphaning it. The chain back to
+	// SpinUI is gone, but the port is still ours and must keep showing.
+	delete(tree, 200)
+	if kept := keepOwnedPorts([]listeningPort{{Port: 5000, PID: 12345}}, tree, 100); len(kept) != 1 {
+		t.Errorf("orphaned dev server dropped from the panel: %+v", kept)
+	}
+
+	// Once the server itself exits, the pid is forgotten, so a recycled pid
+	// does not inherit its ownership.
+	delete(tree, 12345)
+	keepOwnedPorts(nil, tree, 100)
+	if ownedPIDs[12345] {
+		t.Error("pid 12345 exited but is still remembered as ours")
+	}
+}
+
+func TestKeepOwnedPortsWithoutAProcessTable(t *testing.T) {
+	ownedPIDs = map[int]bool{}
+
+	// If the process table cannot be read we cannot tell our servers from the
+	// machine's, so the panel shows nothing rather than everything.
+	if kept := keepOwnedPorts([]listeningPort{{Port: 5432, PID: 5908}}, nil, 100); len(kept) != 0 {
+		t.Errorf("kept %+v with no process table, want none", kept)
+	}
+}
+
+func TestIsOwnedPIDStopsOnCycles(t *testing.T) {
+	ownedPIDs = map[int]bool{}
+
+	// A pid reused between the two snapshots can appear to be its own ancestor.
+	tree := map[int]procInfo{
+		300: {PID: 300, PPID: 400},
+		400: {PID: 400, PPID: 300},
+	}
+	if isOwnedPID(tree, 100, 300) {
+		t.Error("a cycle that never reaches us must not report ownership")
 	}
 }
 

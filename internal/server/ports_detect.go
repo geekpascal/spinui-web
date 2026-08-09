@@ -1,7 +1,7 @@
 package server
 
 import (
-	"encoding/csv"
+	"os"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -11,13 +11,25 @@ import (
 	"time"
 )
 
-// listeningPort is a TCP port some process on this machine is listening on,
-// whether or not SpinUI started it.
+// listeningPort is a TCP port a process started from inside SpinUI is
+// listening on.
 type listeningPort struct {
 	Port    int    `json:"port"`
 	PID     int    `json:"pid"`
 	Process string `json:"process"`
 }
+
+// procInfo is one row of the machine's process table.
+type procInfo struct {
+	PID  int
+	PPID int
+	Name string
+}
+
+// ancestryDepthLimit stops the walk from spinning if the process table is
+// inconsistent between the two snapshots we take (a pid can be its own
+// ancestor once pids are reused mid-scan).
+const ancestryDepthLimit = 64
 
 // Ports below minDetectedPort are system services. Ports at or above
 // maxDetectedPort are the OS dynamic range — handed out to RPC endpoints and
@@ -27,41 +39,31 @@ const (
 	maxDetectedPort = 49151
 )
 
-// Processes that always hold listening ports on a desktop and are never the
-// server the user just started.
-var systemProcessNames = map[string]bool{
-	"svchost":       true,
-	"lsass":         true,
-	"wininit":       true,
-	"services":      true,
-	"spoolsv":       true,
-	"system":        true,
-	"csrss":         true,
-	"smss":          true,
-	"dwm":           true,
-	"searchapp":     true,
-	"systemd":       true,
-	"launchd":       true,
-	"rpcbind":       true,
-	"sshd":          true,
-	"cupsd":         true,
-	"mdnsresponder": true,
-}
-
-func isSystemProcess(name string) bool {
-	return systemProcessNames[strings.ToLower(strings.TrimSpace(name))]
-}
-
 var (
 	detectedPortsMu   sync.Mutex
 	detectedPortsAt   time.Time
 	detectedPortsLast []listeningPort
+
+	// ownedPIDs remembers processes already shown to descend from SpinUI.
+	//
+	// A server launched from the terminal is a grandchild via a shell, and that
+	// shell usually exits straight after. Once it does, the live process table
+	// no longer connects the server back to us, so ancestry alone would make
+	// the port vanish. Descendants are recorded while the chain is still
+	// intact, and forgotten once the process itself is gone.
+	ownedPIDs = map[int]bool{}
 )
 
-// detectListeningPorts lists local TCP listeners.
+// detectListeningPorts lists local TCP listeners belonging to SpinUI and to
+// anything started from inside it.
 //
-// The Ports panel polls every couple of seconds while it is open, so results
-// are cached briefly — each poll would otherwise spawn two processes.
+// The Ports panel is scoped to this app on purpose. A desktop runs a dozen
+// background services — a database, Apache, an FTP daemon, a design tool's
+// helper — and listing those would put the same irrelevant rows in front of
+// the user in every project, with no way to act on any of them.
+//
+// The panel polls every couple of seconds while it is open, so results are
+// cached briefly; each poll would otherwise spawn a process or two.
 func detectListeningPorts() []listeningPort {
 	detectedPortsMu.Lock()
 	defer detectedPortsMu.Unlock()
@@ -76,6 +78,7 @@ func detectListeningPorts() []listeningPort {
 	} else {
 		ports = detectUnixListeningPorts()
 	}
+	ports = keepOwnedPorts(ports, processTree(), os.Getpid())
 
 	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
 	detectedPortsLast = ports
@@ -83,28 +86,75 @@ func detectListeningPorts() []listeningPort {
 	return ports
 }
 
+// keepOwnedPorts drops listeners that do not descend from self, and fills in
+// any process name the listener scan could not resolve.
+//
+// An unreadable process table means we cannot tell our own servers from the
+// machine's, so nothing is reported rather than everything.
+func keepOwnedPorts(ports []listeningPort, tree map[int]procInfo, self int) []listeningPort {
+	if len(tree) == 0 {
+		return nil
+	}
+	pruneOwnedPIDs(tree)
+
+	kept := make([]listeningPort, 0, len(ports))
+	for _, entry := range ports {
+		if !isOwnedPID(tree, self, entry.PID) {
+			continue
+		}
+		if entry.Process == "" {
+			entry.Process = tree[entry.PID].Name
+		}
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
+// isOwnedPID reports whether pid is self or descends from it, remembering the
+// whole chain so a later scan still recognises it after the parents exit.
+func isOwnedPID(tree map[int]procInfo, self, pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+
+	chain := make([]int, 0, 8)
+	for depth := 0; depth < ancestryDepthLimit; depth++ {
+		if pid == self || ownedPIDs[pid] {
+			for _, seen := range chain {
+				ownedPIDs[seen] = true
+			}
+			ownedPIDs[pid] = true
+			return true
+		}
+		proc, ok := tree[pid]
+		if !ok || proc.PPID <= 0 || proc.PPID == pid {
+			return false
+		}
+		chain = append(chain, pid)
+		pid = proc.PPID
+	}
+	return false
+}
+
+// pruneOwnedPIDs forgets processes that have exited, so the memo cannot
+// mistake a recycled pid for a server we started.
+func pruneOwnedPIDs(tree map[int]procInfo) {
+	for pid := range ownedPIDs {
+		if _, alive := tree[pid]; !alive {
+			delete(ownedPIDs, pid)
+		}
+	}
+}
+
+// detectWindowsListeningPorts reports listeners with their pid only; names are
+// filled in from the process table during the ownership pass, which has to run
+// anyway.
 func detectWindowsListeningPorts() []listeningPort {
 	out, err := exec.Command("netstat", "-ano", "-p", "TCP").Output()
 	if err != nil {
 		return nil
 	}
-	ports := parseNetstatListening(string(out))
-	if len(ports) == 0 {
-		return ports
-	}
-
-	// Process names arrive only after the netstat pass, so the system-process
-	// filter has to run here rather than inside the parser.
-	names := windowsProcessNames()
-	kept := ports[:0]
-	for _, entry := range ports {
-		entry.Process = names[entry.PID]
-		if isSystemProcess(entry.Process) {
-			continue
-		}
-		kept = append(kept, entry)
-	}
-	return kept
+	return parseNetstatListening(string(out))
 }
 
 // parseNetstatListening reads `netstat -ano -p TCP` rows:
@@ -134,38 +184,6 @@ func parseNetstatListening(out string) []listeningPort {
 		ports = append(ports, listeningPort{Port: port, PID: pid})
 	}
 	return ports
-}
-
-func windowsProcessNames() map[int]string {
-	out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
-	if err != nil {
-		return map[int]string{}
-	}
-	return parseTasklistCSV(string(out))
-}
-
-// parseTasklistCSV reads `tasklist /FO CSV /NH` rows:
-//
-//	"python.exe","12345","Console","1","30,000 K"
-func parseTasklistCSV(out string) map[int]string {
-	names := make(map[int]string)
-	reader := csv.NewReader(strings.NewReader(out))
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
-	if err != nil {
-		return names
-	}
-	for _, record := range records {
-		if len(record) < 2 {
-			continue
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(record[1]))
-		if err != nil {
-			continue
-		}
-		names[pid] = strings.TrimSuffix(strings.TrimSpace(record[0]), ".exe")
-	}
-	return names
 }
 
 func detectUnixListeningPorts() []listeningPort {
@@ -211,9 +229,6 @@ func parseLsofListening(out string) []listeningPort {
 		if err != nil {
 			continue
 		}
-		if isSystemProcess(fields[0]) {
-			continue
-		}
 		seen[port] = true
 		ports = append(ports, listeningPort{Port: port, PID: pid, Process: fields[0]})
 	}
@@ -249,9 +264,6 @@ func parseSSListening(out string) []listeningPort {
 					entry.PID, _ = strconv.Atoi(digits[:cut])
 				}
 			}
-		}
-		if isSystemProcess(entry.Process) {
-			continue
 		}
 		seen[port] = true
 		ports = append(ports, entry)
