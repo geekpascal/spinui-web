@@ -685,19 +685,24 @@
   background: var(--editor-bg);
 }
 
-.spinner-gif {
-  width: 5rem;
-  height: 5rem;
-  object-fit: contain;
-  mix-blend-mode: multiply;
+/* Morphing infinity loader (replaces spinner.gif) */
+.morphing-infinity {
+  display: block;
+  flex-shrink: 0;
+  color: var(--accent-text);
 }
 
-[data-theme="dark"] .spinner-gif {
-  mix-blend-mode: screen;
-  filter: invert(1);
+.preview-loading .morphing-infinity {
+  width: 80px;
+  height: 80px;
 }
 
-/* Transparent CSS ring spinner â€” no background, works in all themes */
+.global-loading-content .morphing-infinity {
+  width: 64px;
+  height: 64px;
+}
+
+/* Transparent CSS ring spinner — no background, works in all themes */
 .ring-spinner {
   animation: spin 0.75s linear infinite;
   display: block;

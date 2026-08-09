@@ -6,8 +6,9 @@
  * host machine, and hands control back to app.js once a project is active.
  *
  * Depends on globals defined in app.js (currentSessionId, currentProject,
- * loadApps, selectProjectByName, showPromptDialog, runTask). All of them are
- * only touched after app.js has finished loading.
+ * loadApps, selectProjectByName, showPromptDialog, showGlobalLoading,
+ * hideGlobalLoading, runTask). All of them are only touched after app.js
+ * has finished loading.
  */
 
 const Start = {
@@ -184,6 +185,7 @@ const Start = {
     });
     if (!path) return;
 
+    showGlobalLoading("Opening folder…");
     try {
       const res = await fetch("/api/project/open", {
         method: "POST",
@@ -198,6 +200,8 @@ const Start = {
       await this.openProject(data.name);
     } catch (err) {
       alert(err.message);
+    } finally {
+      hideGlobalLoading();
     }
   },
 
