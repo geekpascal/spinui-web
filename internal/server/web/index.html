@@ -650,7 +650,10 @@
               </div>
               <div class="confirm-body prompt-body">
                 <label class="prompt-field">
-                  <span class="settings-label" id="promptLabel">Path</span>
+                  <div style="display: flex; justify-content: space-between; align-items: baseline;">
+                    <span class="settings-label" id="promptLabel">Path</span>
+                    <button class="material-button text" id="promptToggleBrowserButton" type="button" style="padding: 2px 8px; font-size: 11px; height: 24px; min-width: 0;" hidden>Browse...</button>
+                  </div>
                   <input class="prompt-input" id="promptInput" type="text" autocomplete="off" spellcheck="false" />
                   <textarea class="prompt-textarea hidden" id="promptTextarea" rows="3" autocomplete="off" spellcheck="false"></textarea>
                 </label>

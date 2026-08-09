@@ -102,6 +102,7 @@ const els = {
   promptCancelButton: document.getElementById("promptCancelButton"),
   promptCloseButton: document.getElementById("promptCloseButton"),
   promptBrowser: document.getElementById("promptBrowser"),
+  promptToggleBrowserButton: document.getElementById("promptToggleBrowserButton"),
   promptBrowseUp: document.getElementById("promptBrowseUp"),
   promptBrowseHome: document.getElementById("promptBrowseHome"),
   promptBrowseCrumbs: document.getElementById("promptBrowseCrumbs"),
@@ -3265,6 +3266,14 @@ function initPromptDialog() {
   els.promptInput?.addEventListener("input", () => els.promptInput?.classList.remove("is-invalid"));
   els.promptTextarea?.addEventListener("input", () => els.promptTextarea?.classList.remove("is-invalid"));
 
+  els.promptToggleBrowserButton?.addEventListener("click", () => {
+    if (promptBrowserState.active) {
+      hidePromptBrowser();
+    } else {
+      showPromptBrowser();
+    }
+  });
+
   // Folder browser navigation (Open folder dialog).
   els.promptBrowseUp?.addEventListener("click", () => {
     if (promptBrowserState.loading) return;
@@ -3346,15 +3355,19 @@ function showPromptDialog({
 
     // Optional host-filesystem folder browser (Open folder dialog).
     if (browser) {
-      showPromptBrowser();
+      if (els.promptToggleBrowserButton) els.promptToggleBrowserButton.hidden = false;
+      hidePromptBrowser();
     } else {
+      if (els.promptToggleBrowserButton) els.promptToggleBrowserButton.hidden = true;
       hidePromptBrowser();
     }
 
     els.promptDialog.showModal();
     requestAnimationFrame(() => {
       field?.focus();
-      if (!useTextarea && field?.select) field.select();
+      if (!useTextarea && field?.setSelectionRange) {
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
     });
   });
 }
@@ -3562,14 +3575,15 @@ function showPromptBrowser() {
   promptBrowserState.active = true;
   promptBrowserState.requestId = 0;
   els.promptBrowser?.classList.remove("hidden");
-  // Start at the volume roots so navigation always has an entry point.
-  void loadPromptBrowser("");
+  if (els.promptToggleBrowserButton) els.promptToggleBrowserButton.textContent = "Hide";
+  void loadPromptBrowser(els.promptInput?.value || "");
 }
 
 function hidePromptBrowser() {
   promptBrowserState.active = false;
   promptBrowserState.requestId++; // invalidate in-flight loads
   els.promptBrowser?.classList.add("hidden");
+  if (els.promptToggleBrowserButton) els.promptToggleBrowserButton.textContent = "Browse...";
   els.promptBrowseList && (els.promptBrowseList.innerHTML = "");
   els.promptBrowseCrumbs && (els.promptBrowseCrumbs.innerHTML = "");
   els.promptBrowseHint && (els.promptBrowseHint.textContent = "");

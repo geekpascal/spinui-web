@@ -34,6 +34,14 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = home
+		} else {
+			path = ""
+		}
+	}
+
 	if path == "" {
 		s.writeFSRoots(w)
 		return

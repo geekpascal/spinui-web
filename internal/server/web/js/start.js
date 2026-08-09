@@ -165,11 +165,19 @@ const Start = {
   },
 
   async promptOpenFolder() {
+    let homePath = "";
+    try {
+      const res = await fetch("/api/fs/list?path=");
+      const data = await res.json();
+      homePath = data.home || "";
+    } catch (e) {}
+
     const path = await showPromptDialog({
       title: "Open folder",
       subtitle: "Work on code that already lives on this machine",
       label: "Folder path",
       placeholder: "C:\\Users\\you\\projects\\my-app",
+      defaultValue: homePath,
       confirmLabel: "Open folder",
       iconClass: "codicon-folder-opened",
       browser: true,
