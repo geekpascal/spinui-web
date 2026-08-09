@@ -723,6 +723,30 @@ function hidePreviewLoading() {
   els.previewLoading?.classList.add("hidden");
 }
 
+/**
+ * Point the preview iframe at a running dev server.
+ *
+ * The URL is used exactly as the server reported it — no cache-busting query
+ * appended. That parameter is invisible to a bundler but not to an app that
+ * routes on the raw path: a handler checking `path == "/"` sees `/?_=1712…`
+ * instead and falls through to its 404, so the preview showed the error page
+ * rather than the site. Reloading is forced by blanking the frame first,
+ * which costs nothing and leaves the request the app receives untouched.
+ */
+function loadPreviewFrame(url) {
+  const frame = els.previewFrame;
+  if (!frame) return;
+  frame.classList.remove("hidden");
+  frame.src = "about:blank";
+  // Let the blank document commit, or assigning the same URL is a no-op.
+  // This has to be a timer rather than requestAnimationFrame: rAF does not run
+  // while the tab is in the background, which would strand the preview on the
+  // blank page until the user came back to it.
+  setTimeout(() => {
+    frame.src = url;
+  }, 0);
+}
+
 async function stopDevPreview(sessionId = currentSessionId, project = currentProject) {
   if (!project) return;
   if (project === currentProject) {
@@ -770,8 +794,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         devPreviewUrl = status.url;
         hidePreviewLoading();
         hidePreviewError();
-        els.previewFrame.classList.remove("hidden");
-        els.previewFrame.src = `${status.url}?_=${Date.now()}`;
+        loadPreviewFrame(status.url);
         void refreshPorts();
         return true;
       }
@@ -2223,8 +2246,7 @@ async function maybeRefreshPreview(project, filePath) {
   if (!isPreviewAffectingPath(filePath)) return;
   // Live preview servers (Vite/Next/Express) already hot-reload; just nudge the iframe.
   if (devPreviewUrl) {
-    els.previewFrame.classList.remove("hidden");
-    els.previewFrame.src = `${devPreviewUrl}${devPreviewUrl.includes("?") ? "&" : "?"}_=${Date.now()}`;
+    loadPreviewFrame(devPreviewUrl);
     return;
   }
   await refreshPreview({ source: "auto" });
@@ -8738,6 +8760,9 @@ function createTerminalObject(project, index) {
     history: [],
     historyIndex: -1,
     busy: false,
+    runId: null,
+    live: null,
+    stopRequested: false,
     title: `Terminal ${index + 1}`,
   };
 }
@@ -8922,6 +8947,57 @@ function mountTerminalInput(stream, term, container) {
   inputEl.addEventListener("keydown", (event) => onTerminalInputKeydown(event, term, inputEl));
 }
 
+/**
+ * Turn the prompt into a read-only status line for the duration of a command.
+ *
+ * Keeping it mounted (rather than removing it, as a blocking terminal could
+ * afford to) gives the running command a visible state and keeps keyboard
+ * focus where Ctrl+C is handled.
+ */
+function renderTerminalRunningLine(inputEl, label) {
+  if (!inputEl) return;
+  inputEl.value = "";
+  inputEl.readOnly = true;
+  inputEl.placeholder = label;
+  inputEl.closest(".terminal-input-line")?.classList.add("running");
+  syncTerminalInputHighlight(inputEl);
+}
+
+/**
+ * Build a sink that paints output into the live terminal as it arrives.
+ *
+ * A progress redraw reuses the element it replaces, so a download bar animates
+ * in place instead of scrolling hundreds of near-identical rows past the user.
+ */
+function makeTerminalLiveAppender(stream) {
+  let lastLine = null;
+  return (item) => {
+    // Switching terminals or panel tabs rebuilds the pane, detaching this
+    // stream. The item is already in term.log, so a repaint has it covered.
+    if (!stream.isConnected) {
+      if (activePanelTab === "terminal") renderActiveTerminal();
+      return;
+    }
+
+    const instance = stream.parentElement;
+    // Only chase the tail if the user has not scrolled up to read something.
+    const pinned =
+      !instance || instance.scrollHeight - instance.scrollTop - instance.clientHeight < 40;
+
+    if (item.replace && lastLine?.isConnected) {
+      lastLine.className = item.type === "error" ? "terminal-line error-output" : "terminal-line output";
+      setTerminalOutputText(lastLine, item.text);
+    } else {
+      lastLine = createTerminalLineElement(item);
+      const inputLine = stream.querySelector(".terminal-input-line");
+      if (inputLine) stream.insertBefore(lastLine, inputLine);
+      else stream.appendChild(lastLine);
+    }
+
+    if (pinned && instance) instance.scrollTop = instance.scrollHeight;
+  };
+}
+
 function appendTerminalLogItems(stream, items) {
   const inputLine = stream.querySelector(".terminal-input-line");
   for (const item of items) {
@@ -8936,7 +9012,24 @@ function appendTerminalLogItems(stream, items) {
 }
 
 async function onTerminalInputKeydown(event, term, inputEl) {
-      if (term.busy) return;
+      // Ctrl+C interrupts the running command, exactly as in a real shell —
+      // unless there is a selection, where it still has to mean "copy".
+      if (event.key === "c" && event.ctrlKey && window.getSelection().toString() === "") {
+        if (term.busy) {
+          event.preventDefault();
+          emitTerminalItem(term, { type: "system", text: "^C" }, term.live);
+          renderTerminalRunningLine(inputEl, "Stopping…");
+          void stopTerminalRun(term);
+        }
+        return;
+      }
+
+      if (term.busy) {
+        // No stdin plumbing yet: swallow keystrokes rather than letting them
+        // pile up in an input the command will never see.
+        if (event.key.length === 1 || event.key === "Enter") event.preventDefault();
+        return;
+      }
 
       if (event.key === "Enter") {
         const cmd = inputEl.value.trim();
@@ -8947,7 +9040,6 @@ async function onTerminalInputKeydown(event, term, inputEl) {
         term.historyIndex = term.history.length;
 
     const promptItem = { type: "prompt", text: cmd, cwd: promptPath };
-    const logLenBefore = term.log.length;
     term.log.push(promptItem);
         inputEl.value = "";
     syncTerminalInputHighlight(inputEl);
@@ -8956,14 +9048,22 @@ async function onTerminalInputKeydown(event, term, inputEl) {
     const inputLine = inputEl.closest(".terminal-input-line");
     if (stream && inputLine) {
       stream.insertBefore(createTerminalLineElement(promptItem), inputLine);
-      inputLine.remove();
     }
 
+    // The prompt stays on screen while the command runs so Ctrl+C has
+    // somewhere to land, and so output has an anchor to appear above.
+    renderTerminalRunningLine(inputEl, "Running… Ctrl+C to stop");
+
     term.busy = true;
+    // Held on the terminal so Ctrl+C can paint into the same live stream.
+    term.live = stream ? makeTerminalLiveAppender(stream) : null;
     renderTerminalTabs(); // live "running" spinner on the tab
-    await executeTerminalCommand(term, cmd);
+    renderPanelBarActions(); // reveal the stop button
+    await executeTerminalCommand(term, cmd, term.live);
     term.busy = false;
+    term.live = null;
     renderTerminalTabs();
+    renderPanelBarActions();
 
     const primary = cmd.split(/\s+/)[0].toLowerCase();
     if (primary === "clear") {
@@ -8971,9 +9071,9 @@ async function onTerminalInputKeydown(event, term, inputEl) {
       return;
     }
 
-    if (stream) {
-      const newItems = term.log.slice(logLenBefore + 1);
-      appendTerminalLogItems(stream, newItems);
+    if (stream && inputLine?.isConnected) {
+      // Output was painted live; just hand the prompt back.
+      inputLine.remove();
       mountTerminalInput(stream, term, els.terminalContainerView);
     } else {
       renderActiveTerminal();
@@ -9137,12 +9237,13 @@ function renderActiveTerminal() {
   container.appendChild(instance);
   instance.scrollTop = instance.scrollHeight;
 
-  if (term.busy) {
-    instance.onclick = null;
-    return;
-  }
-
   mountTerminalInput(stream, term, container);
+
+  // A terminal reopened mid-command keeps its running prompt, so Ctrl+C still
+  // has somewhere to land.
+  if (term.busy) {
+    renderTerminalRunningLine(stream.querySelector(".terminal-input"), "Running… Ctrl+C to stop");
+  }
 }
 
 /** Commands that only inspect state — skip explorer refresh. */
@@ -9204,7 +9305,27 @@ async function refreshExplorerFromTerminal(term, commandStr) {
   }
 }
 
-async function executeTerminalCommand(term, commandStr) {
+/** How often a running command is polled for new output. */
+const TERMINAL_POLL_MS = 150;
+
+/**
+ * Record one line of terminal output and, when the terminal is on screen,
+ * paint it immediately.
+ *
+ * `replace` marks a progress redraw — pip's download bar, npm's spinner —
+ * which overwrites the previous line the way a carriage return does in a real
+ * terminal, instead of leaving hundreds of stale frames behind.
+ */
+function emitTerminalItem(term, item, onLive) {
+  if (item.replace && term.log.length > 0) {
+    term.log[term.log.length - 1] = item;
+  } else {
+    term.log.push(item);
+  }
+  onLive?.(item);
+}
+
+async function executeTerminalCommand(term, commandStr, onLive) {
   const parts = commandStr.split(/\s+/);
   const primary = parts[0].toLowerCase();
 
@@ -9214,14 +9335,17 @@ async function executeTerminalCommand(term, commandStr) {
   }
 
   if (primary === "help") {
-    appendTerminalLines(term, [
+    for (const text of [
       "Built-in commands:",
       "  clear       Clear output",
       "  help        Show this help",
       "  cd [dir]    Change directory within the project",
       "",
       "Other commands run in the project folder (git, npm, go, python, etc.).",
-    ].join("\n"));
+      "Press Ctrl+C to stop a running command.",
+    ]) {
+      emitTerminalItem(term, { type: "output", text }, onLive);
+    }
     return;
   }
 
@@ -9259,8 +9383,10 @@ async function executeTerminalCommand(term, commandStr) {
     return;
   }
 
+  appendOutputChannelLines("terminal", `$ ${commandStr}`, "system");
+
   try {
-    const res = await fetch("/api/terminal/run", {
+    const res = await fetch("/api/terminal/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -9270,35 +9396,81 @@ async function executeTerminalCommand(term, commandStr) {
         cwd: term.cwd,
       }),
     });
-    const data = await res.json();
-    appendOutputChannelLines("terminal", `$ ${commandStr}`, "system");
-    if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && res.status !== 202) {
       const message = data.error || "Failed to execute command";
-      appendTerminalLines(term, message, "error");
+      emitTerminalItem(term, { type: "error", text: message }, onLive);
       appendOutputChannelLines("terminal", message, "stderr");
       reportTerminalProblem(term, commandStr, message);
       void refreshExplorerFromTerminal(term, commandStr);
       return;
     }
 
-    const failed = Boolean(data.error) || (typeof data.exitCode === "number" && data.exitCode !== 0);
-    appendTerminalLines(term, data.output, "output");
-    appendOutputChannelLines("terminal", data.output, failed ? "stderr" : "stdout");
-    if (data.error) {
-      appendTerminalLines(term, data.error, "error");
-      appendOutputChannelLines("terminal", data.error, "stderr");
-    }
-    if (failed) {
-      // A non-zero exit with no separate error text means the diagnostic is in
-      // the combined output — that is what belongs in Problems.
-      reportTerminalProblem(term, commandStr, data.error || data.output, data.exitCode);
-    }
-    void refreshExplorerFromTerminal(term, commandStr);
+    term.runId = data.runId || null;
+    await streamTerminalRun(term, commandStr, onLive);
   } catch (err) {
-    appendTerminalLines(term, err.message, "error");
+    emitTerminalItem(term, { type: "error", text: err.message }, onLive);
     appendOutputChannelLines("terminal", err.message, "stderr");
     reportTerminalProblem(term, commandStr, err.message);
+  } finally {
+    term.runId = null;
     void refreshExplorerFromTerminal(term, commandStr);
+  }
+}
+
+/**
+ * Poll a running command and surface its output as it is produced.
+ *
+ * The terminal cannot wait for the process to exit before showing anything: a
+ * dev server never exits, and a long install is silent for minutes if its
+ * output is buffered until the end.
+ */
+async function streamTerminalRun(term, commandStr, onLive) {
+  let since = 0;
+  let failureText = "";
+  let exitCode = 0;
+
+  for (;;) {
+    const res = await fetch(`/api/terminal/output?run=${encodeURIComponent(term.runId)}&since=${since}`);
+    if (res.status === 404) break; // run was reaped
+    const data = await res.json().catch(() => ({}));
+
+    for (const chunk of data.chunks || []) {
+      const type = chunk.stream === "stderr" ? "error" : "output";
+      emitTerminalItem(term, { type, text: chunk.text, replace: chunk.replace }, onLive);
+      appendOutputChannelLines("terminal", chunk.text, chunk.stream === "stderr" ? "stderr" : "stdout");
+      if (chunk.stream === "stderr") failureText = chunk.text;
+    }
+    if (typeof data.nextSeq === "number") since = data.nextSeq;
+
+    if (data.state !== "running") {
+      exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
+      if (data.error) {
+        emitTerminalItem(term, { type: "error", text: data.error }, onLive);
+        appendOutputChannelLines("terminal", data.error, "stderr");
+        failureText = data.error;
+      }
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, TERMINAL_POLL_MS));
+  }
+
+  if (exitCode !== 0 && !term.stopRequested) {
+    // A non-zero exit with no separate error text means the diagnostic is in
+    // the output itself — that is what belongs in Problems.
+    reportTerminalProblem(term, commandStr, failureText || `exited with code ${exitCode}`, exitCode);
+  }
+  term.stopRequested = false;
+}
+
+/** Ask the server to kill the command this terminal is running. */
+async function stopTerminalRun(term) {
+  if (!term?.runId) return;
+  term.stopRequested = true;
+  try {
+    await fetch(`/api/terminal/stop?run=${encodeURIComponent(term.runId)}`, { method: "POST" });
+  } catch {
+    /* the poll loop ends on its own when the run disappears */
   }
 }
 
@@ -9340,6 +9512,13 @@ const PANEL_ACTIONS = {
     { icon: "codicon-clear-all", title: "Clear console", run: () => clearDebugConsole() },
   ],
   terminal: [
+    {
+      icon: "codicon-debug-stop",
+      title: "Stop running command (Ctrl+C)",
+      // Only meaningful while something is running, so it appears then.
+      visible: () => Boolean(getActiveTerminal()?.busy),
+      run: () => void stopTerminalRun(getActiveTerminal()),
+    },
     { icon: "codicon-add", title: "New terminal (Ctrl+Shift+`)", run: () => createNewTerminal() },
     { icon: "codicon-clear-all", title: "Clear terminal (Ctrl+L)", run: () => clearActiveTerminal() },
     { icon: "codicon-trash", title: "Kill active terminal", run: () => killActiveTerminal() },
@@ -9400,6 +9579,7 @@ function renderPanelBarActions() {
   if (!host) return;
   host.innerHTML = "";
   for (const action of PANEL_ACTIONS[activePanelTab] || []) {
+    if (action.visible && !action.visible()) continue;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "panel-icon-btn";
@@ -10088,8 +10268,8 @@ function renderPorts() {
 
   for (const port of knownPorts) {
     const url = port.url || (port.port ? `http://127.0.0.1:${port.port}/` : "");
-    // Detected ports belong to a process we did not start, so there is nothing
-    // of ours to stop — the row names the process instead of a project.
+    // Detected ports have no dev-server entry behind them, so they are stopped
+    // by pid rather than by project — the row names the process instead.
     const isDetected = port.source === "detected";
     const owner = port.project || (port.process ? `${port.process}${port.pid ? ` (${port.pid})` : ""}` : "—");
     const row = document.createElement("tr");
@@ -10114,13 +10294,11 @@ function renderPorts() {
           <button type="button" class="panel-icon-btn" data-port-action="open" title="Open in browser">
             <span class="codicon codicon-link-external"></span>
           </button>
-          ${
-            isDetected
-              ? ""
-              : `<button type="button" class="panel-icon-btn" data-port-action="stop" title="Stop dev server">
+          <button type="button" class="panel-icon-btn" data-port-action="stop" title="${
+            isDetected ? "Stop this process" : "Stop dev server"
+          }">
             <span class="codicon codicon-debug-stop"></span>
-          </button>`
-          }
+          </button>
         </div>
       </td>
     `;
@@ -10137,9 +10315,23 @@ function renderPorts() {
       if (url) window.open(url, "_blank", "noopener");
     });
     row.querySelector('[data-port-action="stop"]')?.addEventListener("click", async () => {
-      await stopDevPreview(currentSessionId, port.project);
+      if (isDetected) {
+        try {
+          const res = await fetch(`/api/ports?port=${encodeURIComponent(port.port)}`, { method: "DELETE" });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showToast(data.error || "Could not stop that process", "error");
+          } else {
+            showToast(`Stopped ${owner} on port ${port.port}`, "success");
+          }
+        } catch (err) {
+          showToast(err.message || "Could not stop that process", "error");
+        }
+      } else {
+        await stopDevPreview(currentSessionId, port.project);
+        showToast(`Stopped dev server for ${port.project}`, "success");
+      }
       await refreshPorts();
-      showToast(`Stopped dev server for ${port.project}`, "success");
     });
     body.appendChild(row);
   }

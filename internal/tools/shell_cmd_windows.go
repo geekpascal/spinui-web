@@ -4,7 +4,9 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os/exec"
+	"strconv"
 	"syscall"
 )
 
@@ -25,4 +27,29 @@ func newShellCommand(ctx context.Context, command string) *exec.Cmd {
 		CmdLine: `cmd /S /C "chcp 65001>nul & ` + command + `"`,
 	}
 	return cmd
+}
+
+// killProcessTree stops a command and every process it started.
+//
+// Killing the cmd.exe wrapper on its own orphans the real work — a dev server
+// would keep running and keep holding its port. Windows has no process groups
+// to signal, so taskkill walks the tree for us.
+func killProcessTree(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	if err := KillProcessTreeByPID(cmd.Process.Pid); err != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
+// KillProcessTreeByPID stops a process and its children by pid, for callers
+// that hold only the pid — the Ports panel's stop button.
+func KillProcessTreeByPID(pid int) error {
+	if pid <= 0 {
+		return errors.New("invalid pid")
+	}
+	kill := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))
+	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return kill.Run()
 }

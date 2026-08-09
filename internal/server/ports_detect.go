@@ -149,6 +149,16 @@ func pruneOwnedPIDs(tree map[int]procInfo) {
 // detectWindowsListeningPorts reports listeners with their pid only; names are
 // filled in from the process table during the ownership pass, which has to run
 // anyway.
+// invalidateDetectedPorts drops the cached scan so the next call re-reads the
+// machine. Used after we stop a process, whose port would otherwise linger in
+// the panel until the cache expired.
+func invalidateDetectedPorts() {
+	detectedPortsMu.Lock()
+	defer detectedPortsMu.Unlock()
+	detectedPortsAt = time.Time{}
+	detectedPortsLast = nil
+}
+
 func detectWindowsListeningPorts() []listeningPort {
 	out, err := exec.Command("netstat", "-ano", "-p", "TCP").Output()
 	if err != nil {

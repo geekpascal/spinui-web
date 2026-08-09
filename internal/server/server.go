@@ -52,6 +52,7 @@ type Server struct {
 	planExecutionApproved map[string]bool
 	planExecMu            sync.Mutex
 	devServers            *devServerBroker
+	terminalRuns          *terminalRunRegistry
 	httpServer            *http.Server // stored for graceful shutdown
 }
 
@@ -68,6 +69,7 @@ func New(port string) *Server {
 		askUsers:              newAskUserBroker(),
 		planExecutionApproved: make(map[string]bool),
 		devServers:            newDevServerBroker(),
+		terminalRuns:          newTerminalRunRegistry(),
 	}
 }
 
@@ -174,7 +176,9 @@ func (s *Server) ListenAndServe() error {
 	s.initGitHubRoutes(mux)
 	mux.HandleFunc("/api/git/log", s.handleGitLog)
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
-	mux.HandleFunc("/api/terminal/run", s.handleTerminalRun)
+	mux.HandleFunc("/api/terminal/start", s.handleTerminalStart)
+	mux.HandleFunc("/api/terminal/output", s.handleTerminalOutput)
+	mux.HandleFunc("/api/terminal/stop", s.handleTerminalStop)
 
 	// File operations (rename, delete, copy, move) for the explorer context menu
 	mux.HandleFunc("/api/project/file/delete", s.handleFileDelete)
@@ -200,8 +204,12 @@ func (s *Server) ListenAndServe() error {
 	return s.httpServer.ListenAndServe()
 }
 
-// Shutdown gracefully stops the HTTP server.
+// Shutdown gracefully stops the HTTP server, along with anything it started.
+// Terminal commands and dev servers outlive a request by design, so they have
+// to be stopped explicitly or they survive the app that spawned them.
 func (s *Server) Shutdown(ctx context.Context) error {
+	s.terminalRuns.stopAll()
+	s.devServers.stopAll()
 	if s.httpServer != nil {
 		return s.httpServer.Shutdown(ctx)
 	}

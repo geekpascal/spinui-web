@@ -896,6 +896,24 @@
   align-items: center;
 }
 
+/* While a command runs the prompt stays put as a status line: dimmed, with no
+   caret, but still focusable so Ctrl+C reaches it. */
+.terminal-input-line.running .terminal-prompt-prefix,
+.terminal-input-line.running .terminal-prompt-cwd,
+.terminal-input-line.running .terminal-prompt-char {
+  opacity: 0.5;
+}
+
+.terminal-input-line.running .terminal-input {
+  caret-color: transparent;
+}
+
+.terminal-input::placeholder {
+  color: var(--text-muted, #9aa0a6) !important;
+  opacity: 0.75;
+  font-style: italic;
+}
+
 /* Highlight layer painted underneath the (transparent-text) real input.
    Font metrics must match .terminal-input exactly or the tokens drift. */
 .terminal-input-ghost {

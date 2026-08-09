@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,7 +38,10 @@ type devServerEntry struct {
 	project   string
 	root      string
 	port      int
-	state     devServerState
+	// adoptsPort marks a server we could not assign a port to, whose real port
+	// is learned from the URL it prints on startup.
+	adoptsPort bool
+	state      devServerState
 	err       string
 	cmd       *exec.Cmd
 	cancel    context.CancelFunc
@@ -126,6 +131,26 @@ func (e *devServerEntry) snapshot() map[string]any {
 	return out
 }
 
+// livePort reports the port the server is currently expected on.
+func (e *devServerEntry) livePort() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.port
+}
+
+// adoptPort records the port a server announced for itself. Only servers we
+// could not assign a port to are allowed to move, so a framework logging its
+// default cannot pull the preview away from the port we pinned.
+func (e *devServerEntry) adoptPort(port int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.adoptsPort || port <= 0 || port == e.port {
+		return false
+	}
+	e.port = port
+	return true
+}
+
 func (e *devServerEntry) touch() {
 	e.mu.Lock()
 	e.lastUsed = time.Now()
@@ -192,7 +217,7 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	plan := detectPreviewModeAtRoot(sessionID, project, root)
-	if plan.Mode == PreviewModeGoDev {
+	if plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
 		port, err := allocateLocalPort()
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -212,7 +237,15 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		s.devServers.mu.Lock()
 		s.devServers.entries[key] = entry
 		s.devServers.mu.Unlock()
-		go s.runDevServerCommand(ctx, entry, buildGoDevCommand(entry.port), plan.Framework)
+
+		command := buildGoDevCommand(entry.port)
+		if plan.Mode == PreviewModePyDev {
+			command = buildPythonDevCommand(root, plan.Framework, plan.DevEntry, entry.port)
+			// A plain script picks its own port (Flask's 5000, and so on). We
+			// cannot dictate one, so the port is learned from its output.
+			entry.adoptsPort = !pythonCommandPinsPort(plan.Framework)
+		}
+		go s.runDevServerCommand(ctx, entry, command, plan.Framework)
 		writeJSON(w, http.StatusAccepted, entry.snapshot())
 		return
 	}
@@ -324,6 +357,48 @@ func buildGoDevCommand(port int) string {
 	return "go run ."
 }
 
+// pythonCommandPinsPort reports whether we can tell the framework which port to
+// listen on. When we cannot, the port has to be read back from its output.
+func pythonCommandPinsPort(framework string) bool {
+	switch framework {
+	case "django", "flask", "fastapi", "asgi":
+		return true
+	default:
+		return false
+	}
+}
+
+// buildPythonDevCommand builds the launch command for a Python web project.
+//
+// Each framework has an official runner that accepts a host and port, which is
+// what we want: a script calling app.run() would bind whatever port is
+// hardcoded in it, and two projects previewing at once would collide. Anything
+// unrecognised is run as a plain script and its port read from its output.
+func buildPythonDevCommand(root, framework, entry string, port int) string {
+	python := quoteCommandArg(pythonExecutable(root))
+	module := strings.TrimSuffix(entry, ".py")
+
+	switch framework {
+	case "django":
+		return fmt.Sprintf("%s manage.py runserver 127.0.0.1:%d --noreload", python, port)
+	case "flask":
+		return fmt.Sprintf("%s -m flask --app %s run --host 127.0.0.1 --port %d", python, module, port)
+	case "fastapi", "asgi":
+		return fmt.Sprintf("%s -m uvicorn %s:app --host 127.0.0.1 --port %d", python, module, port)
+	default:
+		return fmt.Sprintf("%s -u %s", python, quoteCommandArg(entry))
+	}
+}
+
+// quoteCommandArg quotes a path for the shell only when it needs it, keeping
+// simple commands readable in the Output panel.
+func quoteCommandArg(arg string) string {
+	if !strings.ContainsAny(arg, " \t") {
+		return arg
+	}
+	return `"` + arg + `"`
+}
+
 func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry, command, _framework string) {
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
@@ -378,7 +453,7 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 	readyCh := make(chan struct{}, 1)
 	go watchDevServerOutput(stdout, entry, "stdout", readyCh)
 	go watchDevServerOutput(stderr, entry, "stderr", readyCh)
-	go probeDevServerUntilReady(ctx, entry.port, readyCh)
+	go probeDevServerUntilReady(ctx, entry, readyCh)
 
 	select {
 	case <-readyCh:
@@ -411,9 +486,8 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 	}
 }
 
-func probeDevServerUntilReady(ctx context.Context, port int, readyCh chan<- struct{}) {
+func probeDevServerUntilReady(ctx context.Context, entry *devServerEntry, readyCh chan<- struct{}) {
 	client := &http.Client{Timeout: 1500 * time.Millisecond}
-	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -421,7 +495,9 @@ func probeDevServerUntilReady(ctx context.Context, port int, readyCh chan<- stru
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			resp, err := client.Get(url)
+			// Re-read the port each tick: a server that chose its own port may
+			// have moved us onto it since the last probe.
+			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", entry.livePort()))
 			if err == nil {
 				resp.Body.Close()
 				if resp.StatusCode < 500 {
@@ -436,14 +512,26 @@ func probeDevServerUntilReady(ctx context.Context, port int, readyCh chan<- stru
 	}
 }
 
+// localURLPortPattern matches the address a dev server prints when it starts,
+// e.g. "Running on http://127.0.0.1:5000".
+var localURLPortPattern = regexp.MustCompile(`https?://(?:127\.0\.0\.1|0\.0\.0\.0|localhost|\[::\]):(\d{2,5})`)
+
 func watchDevServerOutput(r io.Reader, entry *devServerEntry, stream string, readyCh chan<- struct{}) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	portNeedle := fmt.Sprintf(":%d", entry.port)
 	for scanner.Scan() {
 		line := scanner.Text()
 		entry.appendLog(stream, line)
 		lower := strings.ToLower(line)
+
+		// A server that chose its own port tells us which one in its banner.
+		if match := localURLPortPattern.FindStringSubmatch(line); match != nil {
+			if found, err := strconv.Atoi(match[1]); err == nil {
+				entry.adoptPort(found)
+			}
+		}
+
+		portNeedle := fmt.Sprintf(":%d", entry.livePort())
 		// Require the allocated port when possible so we don't mark ready on
 		// Vite's default :5173 while the iframe points elsewhere.
 		mentionsPort := strings.Contains(line, portNeedle)
@@ -483,9 +571,8 @@ func (e *devServerEntry) setFailed(msg string) {
 
 func (e *devServerEntry) tryMarkReadyByProbe() bool {
 	client := &http.Client{Timeout: 2 * time.Second}
-	url := fmt.Sprintf("http://127.0.0.1:%d/", e.port)
 	for i := 0; i < 5; i++ {
-		resp, err := client.Get(url)
+		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", e.livePort()))
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode < 500 {

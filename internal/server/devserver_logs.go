@@ -3,10 +3,13 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"spinui/internal/tools"
 )
 
 // devServerLogRetention caps how much dev-server output is kept in memory for
@@ -94,11 +97,57 @@ func (s *Server) handleDevServerLogs(w http.ResponseWriter, r *http.Request) {
 
 // handlePorts lists every dev server running for a session, for the Ports panel.
 func (s *Server) handlePorts(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
+		s.handlePortsList(w, r)
+	case http.MethodDelete:
+		s.handlePortStop(w, r)
+	default:
 		methodNotAllowed(w)
+	}
+}
+
+// handlePortStop kills whatever is holding a detected port.
+//
+// Only ports the detector already accepted can be stopped, which is what makes
+// this safe: that list is restricted to processes descending from SpinUI, so
+// there is no way to reach a pid we did not start.
+func (s *Server) handlePortStop(w http.ResponseWriter, r *http.Request) {
+	port, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("port")))
+	if err != nil || port <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a valid port is required"})
 		return
 	}
 
+	pid := 0
+	for _, found := range detectListeningPorts() {
+		if found.Port == port {
+			pid = found.PID
+			break
+		}
+	}
+	if pid <= 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{
+			"error": "that port is not held by a process SpinUI started",
+		})
+		return
+	}
+	if pid == os.Getpid() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "that port belongs to SpinUI itself"})
+		return
+	}
+
+	if err := tools.KillProcessTreeByPID(pid); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	// The cached scan still lists the port we just killed; clear it so the
+	// panel's next poll reflects reality instead of waiting out the cache.
+	invalidateDetectedPorts()
+	writeJSON(w, http.StatusOK, map[string]any{"state": "stopped", "port": port})
+}
+
+func (s *Server) handlePortsList(w http.ResponseWriter, r *http.Request) {
 	sessionID := firstNonEmpty(r.URL.Query().Get("session"), "default")
 
 	s.devServers.mu.Lock()

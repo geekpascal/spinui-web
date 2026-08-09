@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -16,6 +17,7 @@ const (
 	PreviewModeStaticBuild PreviewMode = "static-build" // Built SPA artifact (dist/build/out)
 	PreviewModeNPMDev      PreviewMode = "npm-dev"      // Needs npm run dev|start
 	PreviewModeGoDev       PreviewMode = "go-dev"       // Needs go run
+	PreviewModePyDev       PreviewMode = "py-dev"       // Needs a Python entry script
 	PreviewModeUnsupported PreviewMode = "unsupported"  // Recognized server stack we can't auto-run
 )
 
@@ -27,8 +29,9 @@ type PreviewPlan struct {
 	Framework          string      `json:"framework,omitempty"`
 	StaticEntry        string      `json:"staticEntry,omitempty"`
 	AllowStaticFallback bool       `json:"allowStaticFallback,omitempty"`
-	DevKind            string      `json:"devKind,omitempty"` // "npm" | "go"
+	DevKind            string      `json:"devKind,omitempty"` // "npm" | "go" | "python"
 	DevScript          string      `json:"devScript,omitempty"`
+	DevEntry           string      `json:"devEntry,omitempty"` // Python entry module, relative to the project
 	NeedsInstall       bool        `json:"needsInstall,omitempty"`
 }
 
@@ -182,35 +185,83 @@ func detectGoEntry(root string) bool {
 	return true
 }
 
-func detectPythonServer(root string) string {
-	markers := []struct {
-		file string
-		name string
-	}{
-		{"manage.py", "django"},
-		{"app.py", "flask"},
-		{"main.py", "python"},
-		{"wsgi.py", "wsgi"},
-		{"asgi.py", "asgi"},
-	}
-	for _, m := range markers {
-		if _, err := os.Stat(filepath.Join(root, m.file)); err == nil {
-			return m.name
+// pythonEntryCandidates are the script names a Python web project is started
+// from, in the order a person would try them.
+var pythonEntryCandidates = []string{
+	"manage.py", // Django's runner takes precedence over any app module
+	"run.py",
+	"app.py",
+	"main.py",
+	"server.py",
+	"wsgi.py",
+	"asgi.py",
+}
+
+// detectPythonServer reports the framework and entry script of a Python web
+// project, or empty strings when it is not one.
+//
+// The framework decides how the server is launched, and the entry script is
+// what identifies the project as runnable at all — requirements.txt naming a
+// framework is a hint, not something we can execute.
+func detectPythonServer(root string) (framework, entry string) {
+	for _, candidate := range pythonEntryCandidates {
+		if _, err := os.Stat(filepath.Join(root, candidate)); err == nil {
+			entry = candidate
+			break
 		}
 	}
-	req := filepath.Join(root, "requirements.txt")
-	if data, err := os.ReadFile(req); err == nil {
-		lower := strings.ToLower(string(data))
+	if entry == "" {
+		return "", ""
+	}
+	if entry == "manage.py" {
+		return "django", entry
+	}
+
+	// The entry script's own imports are the most reliable signal; fall back to
+	// the declared dependencies when it imports indirectly.
+	sources := []string{}
+	if data, err := os.ReadFile(filepath.Join(root, entry)); err == nil {
+		sources = append(sources, strings.ToLower(string(data)))
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "requirements.txt")); err == nil {
+		sources = append(sources, strings.ToLower(string(data)))
+	}
+	for _, src := range sources {
 		switch {
-		case strings.Contains(lower, "django"):
-			return "django"
-		case strings.Contains(lower, "fastapi"):
-			return "fastapi"
-		case strings.Contains(lower, "flask"):
-			return "flask"
+		case strings.Contains(src, "django"):
+			return "django", entry
+		case strings.Contains(src, "fastapi"):
+			return "fastapi", entry
+		case strings.Contains(src, "flask"):
+			return "flask", entry
+		case strings.Contains(src, "uvicorn"), strings.Contains(src, "starlette"):
+			return "asgi", entry
 		}
 	}
-	return ""
+	return "python", entry
+}
+
+// pythonExecutable prefers a virtualenv interpreter in the project over the
+// one on PATH, so a project's own dependencies are the ones that get imported.
+func pythonExecutable(root string) string {
+	relatives := []string{
+		filepath.Join(".venv", "Scripts", "python.exe"),
+		filepath.Join(".venv", "bin", "python"),
+		filepath.Join("venv", "Scripts", "python.exe"),
+		filepath.Join("venv", "bin", "python"),
+		filepath.Join("env", "Scripts", "python.exe"),
+		filepath.Join("env", "bin", "python"),
+	}
+	for _, rel := range relatives {
+		abs := filepath.Join(root, rel)
+		if info, err := os.Stat(abs); err == nil && !info.IsDir() {
+			return abs
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return "python"
+	}
+	return "python3"
 }
 
 // detectPreviewMode classifies how Preview should run for a project.
@@ -354,14 +405,16 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 		}
 	}
 
-	// 6) Python servers — we don't auto-run yet; don't fake HTML preview.
-	if py := detectPythonServer(root); py != "" {
+	// 6) Python servers — run them the same way Node and Go projects are run.
+	if framework, entry := detectPythonServer(root); entry != "" {
 		return PreviewPlan{
-			Mode:                PreviewModeUnsupported,
-			CanDevPreview:       false,
-			Framework:           py,
+			Mode:                PreviewModePyDev,
+			CanDevPreview:       true,
+			Framework:           framework,
+			DevKind:             "python",
+			DevEntry:            entry,
 			AllowStaticFallback: false,
-			Reason:              fmt.Sprintf("%s app detected — start it from the Terminal, then open the local URL", py),
+			Reason:              fmt.Sprintf("%s app — starting live preview with %s", framework, entry),
 		}
 	}
 
@@ -420,7 +473,7 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 // shouldUseLivePreview reports whether Preview should start a process instead of serving files.
 func shouldUseLivePreview(plan PreviewPlan) bool {
 	switch plan.Mode {
-	case PreviewModeNPMDev, PreviewModeGoDev:
+	case PreviewModeNPMDev, PreviewModeGoDev, PreviewModePyDev:
 		return plan.CanDevPreview
 	default:
 		return false

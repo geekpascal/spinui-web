@@ -719,7 +719,7 @@ func resolvePreviewEntry(sessionID, project, requested string) (string, error) {
 	}
 
 	// Live frameworks: only serve a built artifact when that is the intended fallback.
-	if plan.Mode == PreviewModeNPMDev || plan.Mode == PreviewModeGoDev {
+	if plan.Mode == PreviewModeNPMDev || plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
 		if plan.AllowStaticFallback && plan.StaticEntry != "" {
 			return plan.StaticEntry, nil
 		}
