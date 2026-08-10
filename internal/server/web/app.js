@@ -622,6 +622,7 @@ async function init() {
   initEditorSelectionActions();
   window.FileHistory?.bindUI?.();
   window.GitHub?.bindUI?.();
+  window.CloneRepo?.bindUI?.();
   preloadCommonHljsLanguages();
 
   try {

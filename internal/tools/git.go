@@ -25,6 +25,13 @@ func NewGitService(rootDir string) *GitService {
 	}
 }
 
+// ensureGitignore writes SpinUI's defaults into a project's .gitignore.
+//
+// Only ever called on a repository SpinUI itself initialized. A repository that
+// already existed — cloned, or a folder the user opened — belongs to someone
+// else: editing its .gitignore shows up as a change they never made and gets
+// pushed to their remote on the next push. Those repos get the same protection
+// through .git/info/exclude, which is local and untracked.
 func ensureGitignore(projectPath string) {
 	gitignorePath := filepath.Join(projectPath, ".gitignore")
 	data, err := os.ReadFile(gitignorePath)
@@ -51,14 +58,15 @@ func (g *GitService) EnsureInit(projectPath string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	ensureGitignore(projectPath)
-
 	if g.inited[projectPath] {
 		return nil
 	}
 
 	gitDir := filepath.Join(projectPath, ".git")
 	if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+		// Someone else's repository: keep .spinui out of git without touching a
+		// tracked file.
+		excludeSpinUILocally(projectPath)
 		g.inited[projectPath] = true
 		return nil
 	}
@@ -69,6 +77,8 @@ func (g *GitService) EnsureInit(projectPath string) error {
 		return fmt.Errorf("git init failed: %v — %s", err, string(out))
 	}
 
+	ensureGitignore(projectPath)
+	excludeSpinUILocally(projectPath)
 	anchorRepoRoot(projectPath)
 
 	cmd = exec.Command("git", "add", "-A")
@@ -126,8 +136,6 @@ func (g *GitService) Commit(projectPath, message string) (string, error) {
 }
 
 func (g *GitService) ensureRepoLocked(projectPath string) error {
-	ensureGitignore(projectPath)
-
 	gitDir := filepath.Join(projectPath, ".git")
 	if _, err := os.Stat(gitDir); os.IsNotExist(err) {
 		cmd := exec.Command("git", "init")
@@ -135,10 +143,17 @@ func (g *GitService) ensureRepoLocked(projectPath string) error {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git init failed: %v — %s", err, string(out))
 		}
+		ensureGitignore(projectPath)
+		excludeSpinUILocally(projectPath)
 		anchorRepoRoot(projectPath)
 		addCmd := exec.Command("git", "add", "-A")
 		addCmd.Dir = projectPath
 		addCmd.CombinedOutput()
+		g.inited[projectPath] = true
+		return nil
+	}
+	if !g.inited[projectPath] {
+		excludeSpinUILocally(projectPath)
 		g.inited[projectPath] = true
 	}
 	return nil

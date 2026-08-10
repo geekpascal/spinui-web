@@ -32,7 +32,9 @@ const GitHub = {
 
     dialog.showModal();
     this.renderLoading();
-    await this.load();
+    // Opening the dialog is the moment to spend a network round trip finding
+    // out whether the remote has moved ahead of us.
+    await this.load({ refresh: true });
   },
 
   close() {
@@ -60,10 +62,11 @@ const GitHub = {
     }
   },
 
-  async load() {
+  async load({ refresh = false } = {}) {
     try {
       const res = await fetch(
-        `/api/github/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`
+        `/api/github/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}` +
+          (refresh ? "&refresh=1" : "")
       );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
@@ -85,6 +88,9 @@ const GitHub = {
     const remote = this.status.remote || {};
     if (remote.hasRemote && remote.ahead > 0) {
       return `GitHub — ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} not pushed yet`;
+    }
+    if (remote.hasRemote && remote.behind > 0) {
+      return `GitHub — ${remote.behind} commit${remote.behind === 1 ? "" : "s"} to pull`;
     }
     if (remote.hasRemote) return `GitHub — connected to ${remote.htmlURL || "repository"}`;
     return "GitHub — connected, click to create a repository";
@@ -217,12 +223,37 @@ const GitHub = {
 
       const state = document.createElement("p");
       state.className = "github-note";
+      const parts = [];
       if (remote.ahead > 0) {
-        state.textContent = `${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} on ${remote.branch} not pushed yet.`;
-      } else {
-        state.textContent = `${remote.branch} is up to date with GitHub.`;
+        parts.push(`${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} to push`);
       }
+      if (remote.behind > 0) {
+        parts.push(`${remote.behind} commit${remote.behind === 1 ? "" : "s"} to pull`);
+      }
+      state.textContent = parts.length
+        ? `${remote.branch}: ${parts.join(", ")}.`
+        : `${remote.branch} is up to date with GitHub.`;
       connected.append(state);
+
+      // Pushing on top of a stale branch is what produces the rejected-push
+      // dead end, so offer the pull right where the count is shown.
+      if (remote.behind > 0) {
+        const pullBtn = document.createElement("button");
+        pullBtn.type = "button";
+        pullBtn.className = "material-button tonal github-pull";
+        pullBtn.textContent = `Pull ${remote.behind} commit${remote.behind === 1 ? "" : "s"}`;
+        pullBtn.addEventListener("click", async () => {
+          pullBtn.disabled = true;
+          pullBtn.textContent = "Pulling…";
+          try {
+            await this.pull();
+          } catch (err) {
+            showToast(err.message, "error", { duration: 6000 });
+            pullBtn.disabled = false;
+          }
+        });
+        connected.append(pullBtn);
+      }
 
       body.append(connected);
       btn.textContent = remote.ahead > 0 ? "Push changes" : "Push anyway";
@@ -362,6 +393,25 @@ const GitHub = {
 
     showToast("Pushed to GitHub", "success");
     await this.load();
+    if (window.FileHistory?.active) {
+      void window.FileHistory.load(currentProject, { quiet: true });
+    }
+  },
+
+  /** Fast-forward the project from its remote and refresh what the UI shows. */
+  async pull() {
+    const res = await fetch("/api/github/pull", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: currentSessionId, project: currentProject }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Pull failed");
+
+    showToast("Pulled from GitHub", "success");
+    await this.load();
+    // The working tree just changed underneath the explorer.
+    await window.refreshProjectTreeInExplorer?.(currentProject, { preserveScroll: true });
     if (window.FileHistory?.active) {
       void window.FileHistory.load(currentProject, { quiet: true });
     }

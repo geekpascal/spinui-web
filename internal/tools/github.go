@@ -73,11 +73,16 @@ type GitHubUser struct {
 
 // GitHubRepo is a repository as returned by the GitHub API.
 type GitHubRepo struct {
+	Name          string `json:"name"`
 	FullName      string `json:"full_name"`
+	Description   string `json:"description"`
 	HTMLURL       string `json:"html_url"`
 	CloneURL      string `json:"clone_url"`
 	Private       bool   `json:"private"`
+	Fork          bool   `json:"fork"`
+	Language      string `json:"language"`
 	DefaultBranch string `json:"default_branch"`
+	PushedAt      string `json:"pushed_at"`
 }
 
 // RemoteState describes a project's connection to GitHub.
@@ -87,6 +92,7 @@ type RemoteState struct {
 	HTMLURL   string `json:"htmlURL,omitempty"`
 	Branch    string `json:"branch,omitempty"`
 	Ahead     int    `json:"ahead"`
+	Behind    int    `json:"behind"`
 	HasUpstre bool   `json:"hasUpstream"`
 }
 
@@ -260,19 +266,14 @@ func (g *GitService) Push(projectPath, branch string, force bool) (string, error
 		return "", fmt.Errorf("this project has no GitHub remote yet")
 	}
 
-	pushTarget := remote
-	if token := GitHubToken(); token != "" && strings.HasPrefix(remote, "https://github.com/") {
-		pushTarget = strings.Replace(remote, "https://", "https://x-access-token:"+token+"@", 1)
-	}
-
-	args := []string{"push", "--set-upstream", pushTarget, branch}
+	args := []string{"push", "--set-upstream", authenticatedURL(remote), branch}
 	if force {
 		args = append(args, "--force-with-lease")
 	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = projectPath
 	// Never let git stop on an interactive credential prompt.
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=echo")
+	cmd.Env = gitEnv()
 
 	out, err := cmd.CombinedOutput()
 	clean := redactRemote(strings.TrimSpace(string(out)))
@@ -303,8 +304,27 @@ func (g *GitService) RemoteStatus(projectPath string) RemoteState {
 		return state
 	}
 	state.HasUpstre = true
-	if count, err := gitOut(projectPath, "rev-list", "--count", upstream+"..HEAD"); err == nil {
-		fmt.Sscanf(count, "%d", &state.Ahead)
+	// One rev-list gives both sides of the comparison: "<behind>\t<ahead>".
+	if counts, err := gitOut(projectPath, "rev-list", "--left-right", "--count", upstream+"...HEAD"); err == nil {
+		fmt.Sscanf(counts, "%d %d", &state.Behind, &state.Ahead)
 	}
 	return state
+}
+
+// ListGitHubRepos returns repositories the token can reach, most recently
+// pushed first, so the clone dialog can offer them instead of asking the user
+// to go and copy a URL.
+func ListGitHubRepos(limit int) ([]GitHubRepo, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 100
+	}
+	var repos []GitHubRepo
+	path := fmt.Sprintf(
+		"/user/repos?sort=pushed&direction=desc&per_page=%d&affiliation=owner,collaborator,organization_member",
+		limit,
+	)
+	if err := githubRequest(http.MethodGet, path, nil, &repos); err != nil {
+		return nil, err
+	}
+	return repos, nil
 }

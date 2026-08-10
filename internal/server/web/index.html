@@ -105,9 +105,14 @@
             <span class="app-btn-label">Open folder</span>
           </button>
 
+          <button class="app-btn" id="cloneRepoButton" type="button" title="Clone a GitHub repository into the workspace">
+            <span class="codicon codicon-repo-clone" aria-hidden="true"></span>
+            <span class="app-btn-label">Clone repo</span>
+          </button>
+
           <button class="app-btn" id="githubButton" type="button"
                   title="Publish this project to GitHub" aria-label="Publish this project to GitHub">
-            <span class="codicon codicon-github" aria-hidden="true"></span>
+            <span class="codicon codicon-repo-push" aria-hidden="true"></span>
             <span class="app-btn-label">Publish to GitHub</span>
           </button>
 
@@ -479,7 +484,7 @@
       <div class="settings-header">
         <div class="settings-header-main">
           <span class="settings-icon" aria-hidden="true">
-            <span class="codicon codicon-github"></span>
+            <span class="codicon codicon-repo-push"></span>
           </span>
           <div>
             <h2>Publish to GitHub</h2>
@@ -495,6 +500,42 @@
       </div>
       <div class="settings-footer">
         <button class="material-button filled" id="githubPrimaryButton" type="button" hidden>Create and push</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="settings-dialog github-dialog clone-dialog" id="cloneDialog">
+    <div class="settings-card">
+      <div class="settings-header">
+        <div class="settings-header-main">
+          <span class="settings-icon" aria-hidden="true">
+            <span class="codicon codicon-repo-clone"></span>
+          </span>
+          <div>
+            <h2>Clone from GitHub</h2>
+            <p class="settings-subtitle">Bring an existing repository into your workspace</p>
+          </div>
+        </div>
+        <button class="settings-close" id="cloneCloseButton" type="button" aria-label="Close">
+          <span class="material-icon">close</span>
+        </button>
+      </div>
+      <div class="github-body">
+        <label class="github-field" for="cloneUrlInput">
+          Repository URL
+          <input type="text" id="cloneUrlInput" spellcheck="false" autocomplete="off"
+                 placeholder="https://github.com/owner/repo" />
+        </label>
+        <p class="github-note" id="cloneStatusNote"></p>
+
+        <div class="clone-picker" id="clonePicker" hidden>
+          <input type="search" id="cloneFilterInput" class="clone-filter" autocomplete="off"
+                 placeholder="Filter your repositories&hellip;" aria-label="Filter repositories" />
+          <ul class="clone-repo-list" id="cloneRepoList"></ul>
+        </div>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button filled" id="clonePrimaryButton" type="button">Clone repository</button>
       </div>
     </div>
   </dialog>
@@ -732,6 +773,13 @@
             <small>Work on a folder already on this machine</small>
           </span>
         </button>
+        <button class="start-action" id="startCloneRepo" type="button">
+          <span class="codicon codicon-repo-clone"></span>
+          <span class="start-action-copy">
+            <strong>Clone from GitHub</strong>
+            <small>Bring an existing repository into the workspace</small>
+          </span>
+        </button>
       </div>
 
       <div class="start-recent" id="startRecent" hidden>
@@ -760,6 +808,7 @@
   <script src="/js/start.js"></script>
   <script src="/js/history.js"></script>
   <script src="/js/github.js"></script>
+  <script src="/js/clone.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
