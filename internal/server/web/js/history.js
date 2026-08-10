@@ -284,11 +284,11 @@ const FileHistory = {
       main.className = "history-item-main";
 
       if (typeof commit.onRemote === "boolean") {
-        const dot = document.createElement("span");
-        dot.className = `history-remote-dot ${commit.onRemote ? "is-remote" : "is-local"}`;
-        dot.title = commit.onRemote ? "On GitHub" : "Not pushed to GitHub yet";
-        dot.setAttribute("aria-label", dot.title);
-        main.append(dot);
+        const icon = document.createElement("span");
+        icon.className = `history-remote-icon codicon ${commit.onRemote ? "codicon-github is-remote" : "codicon-arrow-up is-local"}`;
+        icon.title = commit.onRemote ? "On GitHub" : "Not pushed to GitHub yet";
+        icon.setAttribute("aria-label", icon.title);
+        main.append(icon);
       }
 
       const message = this.cleanMessage(commit.message);
@@ -305,7 +305,7 @@ const FileHistory = {
       const footer = document.createElement("div");
       footer.className = "history-item-footer";
       if (typeof commit.onRemote === "boolean") {
-        footer.classList.add("has-remote-dot");
+        footer.classList.add("has-remote-icon");
       }
 
       const meta = document.createElement("span");

@@ -605,22 +605,21 @@ body.spinui-app.project-active .shell {
   min-width: 0;
 }
 
-.history-remote-dot {
+.history-remote-icon {
   flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  margin-top: 5px;
-  border-radius: 50%;
+  font-size: 14px;
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.history-remote-dot.is-remote {
-  background: var(--green);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent);
+.history-remote-icon.is-remote {
+  color: color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
-.history-remote-dot.is-local {
-  background: var(--yellow);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yellow) 18%, transparent);
+.history-remote-icon.is-local {
+  color: var(--yellow);
 }
 
 .history-item:hover {
@@ -661,8 +660,8 @@ body.spinui-app.project-active .shell {
   min-width: 0;
 }
 
-.history-item-footer.has-remote-dot {
-  padding-left: 15px;
+.history-item-footer.has-remote-icon {
+  padding-left: 22px;
 }
 
 .history-meta {
