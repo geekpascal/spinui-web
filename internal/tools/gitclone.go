@@ -156,11 +156,15 @@ func validRepoSegment(s string) bool {
 // single git command can authenticate. The result is passed on the command line
 // and never written to .git/config, so the credential stays out of the project.
 func authenticatedURL(remote string) string {
-	token := GitHubToken()
-	if token == "" || !strings.HasPrefix(remote, "https://github.com/") {
+	httpsRemote := normalizeGitHubHTTPS(remote)
+	if httpsRemote == "" {
 		return remote
 	}
-	return strings.Replace(remote, "https://", "https://x-access-token:"+token+"@", 1)
+	token := GitHubToken()
+	if token == "" {
+		return httpsRemote
+	}
+	return strings.Replace(httpsRemote, "https://", "https://x-access-token:"+token+"@", 1)
 }
 
 // gitEnv returns an environment in which git can never block on a credential
@@ -270,6 +274,11 @@ func excludeSpinUILocally(projectPath string) {
 
 // Pull fast-forwards the checked-out branch from origin.
 //
+// It fetches first and merges the remote-tracking ref, rather than letting
+// `git pull` merge FETCH_HEAD: pulling from a URL leaves refs/remotes/origin/*
+// untouched, so the dialog would still be showing the commits it just pulled as
+// outstanding.
+//
 // --ff-only is deliberate: a merge commit or a conflicted tree produced behind
 // the user's back in an agent workspace is far worse than a refusal they can
 // read. When the branch has diverged, the error says so.
@@ -277,25 +286,33 @@ func (g *GitService) Pull(projectPath string) (string, error) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return "", fmt.Errorf("git is not installed")
 	}
-
-	remote := g.RemoteURL(projectPath)
-	if remote == "" {
-		return "", fmt.Errorf("this project has no GitHub remote yet")
-	}
 	branch := g.CurrentBranch(projectPath)
+	if err := g.Fetch(projectPath); err != nil {
+		return "", err
+	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	cmd := exec.Command("git", "pull", "--ff-only", "--", authenticatedURL(remote), branch)
+	tracking := "refs/remotes/origin/" + branch
+	if _, err := gitOut(projectPath, "rev-parse", "--verify", tracking); err != nil {
+		return "", fmt.Errorf("GitHub has no %s branch to pull from", branch)
+	}
+
+	cmd := exec.Command("git", "merge", "--ff-only", tracking)
 	cmd.Dir = projectPath
 	cmd.Env = gitEnv()
 	out, err := cmd.CombinedOutput()
 	clean := redactRemote(strings.TrimSpace(string(out)))
 	if err != nil {
-		if strings.Contains(strings.ToLower(clean), "not possible to fast-forward") ||
-			strings.Contains(strings.ToLower(clean), "diverging") {
+		lower := strings.ToLower(clean)
+		if strings.Contains(lower, "not possible to fast-forward") ||
+			strings.Contains(lower, "diverging") ||
+			strings.Contains(lower, "refusing to merge unrelated histories") {
 			return "", fmt.Errorf("%s has diverged from GitHub — resolve it in a terminal, SpinUI will not merge for you", branch)
+		}
+		if strings.Contains(lower, "local changes") || strings.Contains(lower, "would be overwritten") {
+			return "", fmt.Errorf("uncommitted changes are in the way of the pull: %s", clean)
 		}
 		return "", fmt.Errorf("pull failed: %s", clean)
 	}
@@ -323,7 +340,16 @@ func (g *GitService) Fetch(projectPath string) error {
 	cmd.Dir = projectPath
 	cmd.Env = gitEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("fetch failed: %s", redactRemote(strings.TrimSpace(string(out))))
+		clean := redactRemote(strings.TrimSpace(string(out)))
+		if ctx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("fetch timed out — check your network connection")
+		}
+		// A branch that exists only locally is not an error worth surfacing:
+		// there is simply nothing on the other side to compare against yet.
+		if strings.Contains(strings.ToLower(clean), "couldn't find remote ref") {
+			return nil
+		}
+		return fmt.Errorf("fetch failed: %s", clean)
 	}
 	return nil
 }

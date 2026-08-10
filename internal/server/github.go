@@ -2,17 +2,162 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"spinui/internal/tools"
 )
+
+// ── Streamed progress ───────────────────────────────────────────
+//
+// Publish, push and pull are multi-second, multi-stage operations. They stream
+// NDJSON — the same wire format the agent uses — so the dialog can show the
+// stage git is actually in. The alternative the UI used to rely on, advancing a
+// checklist on a timer, reports work as finished that has not started.
+
+// ghStep is one stage of a streamed operation, named up front so the client can
+// draw the whole checklist before any of it has run.
+type ghStep struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+type ghProgress struct {
+	mu       sync.Mutex
+	enc      *json.Encoder
+	flusher  http.Flusher
+	lastFine time.Time
+}
+
+// beginGHStream switches the response to NDJSON and announces the plan. It must
+// be called after every check that could still produce an HTTP error status:
+// once the 200 is written, failures can only be reported as events.
+func beginGHStream(w http.ResponseWriter, steps []ghStep) (*ghProgress, bool) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		return nil, false
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	p := &ghProgress{enc: json.NewEncoder(w), flusher: flusher}
+	p.send(map[string]any{"type": "plan", "steps": steps})
+	return p, true
+}
+
+func (p *ghProgress) send(event map[string]any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_ = p.enc.Encode(event)
+	p.flusher.Flush()
+}
+
+// begin marks a step as the one now running. label, when non-empty, replaces
+// the one announced in the plan — useful once a name is known.
+func (p *ghProgress) begin(id, label string) {
+	event := map[string]any{"type": "step", "id": id, "status": "active"}
+	if label != "" {
+		event["label"] = label
+	}
+	p.send(event)
+}
+
+func (p *ghProgress) finish(id, detail string) {
+	event := map[string]any{"type": "step", "id": id, "status": "done"}
+	if detail != "" {
+		event["detail"] = detail
+	}
+	p.send(event)
+}
+
+// detail forwards a line of git's own output. git redraws its progress meter
+// many times a second; anything faster than the eye can read is dropped rather
+// than turned into network traffic.
+func (p *ghProgress) detail(id, text string) {
+	if text == "" {
+		return
+	}
+	p.mu.Lock()
+	if time.Since(p.lastFine) < 120*time.Millisecond {
+		p.mu.Unlock()
+		return
+	}
+	p.lastFine = time.Now()
+	p.mu.Unlock()
+	p.send(map[string]any{"type": "detail", "id": id, "text": text})
+}
+
+// fail ends the stream on the step that broke.
+func (p *ghProgress) fail(id string, err error, extra map[string]any) {
+	event := map[string]any{"type": "error", "id": id, "error": err.Error()}
+	for k, v := range extra {
+		event[k] = v
+	}
+	p.send(event)
+}
+
+func (p *ghProgress) done(result map[string]any) {
+	event := map[string]any{"type": "done"}
+	for k, v := range result {
+		event[k] = v
+	}
+	p.send(event)
+}
+
+// commitOutstanding stages and commits whatever is uncommitted, describing what
+// it did for the progress stream.
+func commitOutstanding(gitSvc *tools.GitService, absPath, message string) (string, error) {
+	summary, hasChanges, err := gitSvc.PrepareCommit(absPath)
+	if err != nil {
+		return "", err
+	}
+	if !hasChanges {
+		return "Nothing new to commit", nil
+	}
+	if _, err := gitSvc.CommitStaged(absPath, message); err != nil {
+		return "", err
+	}
+	if summary = strings.TrimSpace(summary); summary != "" {
+		if line, _, _ := strings.Cut(summary, "\n"); line != "" {
+			return "Committed " + line, nil
+		}
+	}
+	return "Committed local changes", nil
+}
+
+// syncSummary describes where the branch stands once an operation has finished.
+func syncSummary(state tools.RemoteState) string {
+	switch {
+	case state.Ahead > 0 && state.Behind > 0:
+		return fmt.Sprintf("%s: %d ahead, %d behind", state.Branch, state.Ahead, state.Behind)
+	case state.Ahead > 0:
+		return fmt.Sprintf("%s: %d commit%s still to push", state.Branch, state.Ahead, plural(state.Ahead))
+	case state.Behind > 0:
+		return fmt.Sprintf("%s: %d commit%s to pull", state.Branch, state.Behind, plural(state.Behind))
+	default:
+		return state.Branch + " is in sync with GitHub"
+	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
 
 // initGitHubRoutes registers the publish-to-GitHub endpoints.
 func (s *Server) initGitHubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/github/status", s.handleGitHubStatus)
 	mux.HandleFunc("/api/github/token", s.handleGitHubToken)
+	mux.HandleFunc("/api/github/check-name", s.handleGitHubCheckName)
 	mux.HandleFunc("/api/github/publish", s.handleGitHubPublish)
 	mux.HandleFunc("/api/github/push", s.handleGitHubPush)
 	mux.HandleFunc("/api/github/pull", s.handleGitHubPull)
@@ -114,6 +259,29 @@ func (s *Server) handleGitHubStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handleGitHubCheckName reports whether a repository name is free under the
+// authenticated account. Used by the publish dialog for live availability UI.
+func (s *Server) handleGitHubCheckName(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	if !tools.GitHubConfigured() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "no GitHub token configured",
+		})
+		return
+	}
+
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	check, err := tools.CheckGitHubRepoName(name)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, check)
+}
+
 type githubPublishRequest struct {
 	SessionID   string `json:"sessionId"`
 	Project     string `json:"project"`
@@ -148,9 +316,9 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoName := tools.SanitizeProjectName(firstNonEmpty(req.Name, project))
-	if repoName == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repository name is required"})
+	repoName := strings.TrimSpace(firstNonEmpty(req.Name, project))
+	if err := tools.ValidateGitHubRepoName(repoName); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -161,60 +329,96 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := tools.GitHubWhoAmI()
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+	progress, ok := beginGHStream(w, []ghStep{
+		{ID: "account", Label: "Checking your GitHub account"},
+		{ID: "repo", Label: "Preparing the repository"},
+		{ID: "commit", Label: "Committing project files"},
+		{ID: "remote", Label: "Linking this project to origin"},
+		{ID: "push", Label: "Pushing to GitHub"},
+		{ID: "verify", Label: "Confirming remote state"},
+	})
+	if !ok {
 		return
 	}
 
+	progress.begin("account", "")
+	user, err := tools.GitHubWhoAmI()
+	if err != nil {
+		progress.fail("account", err, nil)
+		return
+	}
+	progress.finish("account", "Signed in as "+user.Login)
+
 	// Reuse a repo of the same name rather than failing on the create call, so
 	// re-publishing after a partial run works.
+	progress.begin("repo", "")
 	repo, err := tools.FindGitHubRepo(user.Login, repoName)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		progress.fail("repo", err, nil)
 		return
 	}
 	created := false
 	if repo == nil {
+		progress.begin("repo", "Creating "+user.Login+"/"+repoName)
 		repo, err = tools.CreateGitHubRepo(repoName, req.Description, req.Private)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			progress.fail("repo", err, nil)
 			return
 		}
 		created = true
+		progress.finish("repo", "Created "+repo.FullName)
+	} else {
+		progress.begin("repo", "Connecting to "+repo.FullName)
+		progress.finish("repo", repo.FullName+" already exists — reusing it")
 	}
 
+	progress.begin("commit", "")
 	if err := gitSvc.EnsureInit(absPath); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		progress.fail("commit", err, nil)
 		return
 	}
 	// Commit anything outstanding so the push is not silently empty.
-	if _, hasChanges, err := gitSvc.PrepareCommit(absPath); err == nil && hasChanges {
-		_, _ = gitSvc.CommitStaged(absPath, "#HS: chore: publish to GitHub")
-	}
-
-	if err := gitSvc.SetRemote(absPath, repo.CloneURL); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	detail, err := commitOutstanding(gitSvc, absPath, "#HS: chore: publish to GitHub")
+	if err != nil {
+		progress.fail("commit", err, nil)
 		return
 	}
+	if !gitSvc.HasHEAD(absPath) {
+		progress.fail("commit", fmt.Errorf("nothing to push — the project has no commits yet"), nil)
+		return
+	}
+	progress.finish("commit", detail)
+
+	progress.begin("remote", "")
+	if err := gitSvc.SetRemote(absPath, repo.CloneURL); err != nil {
+		progress.fail("remote", err, nil)
+		return
+	}
+	progress.finish("remote", "origin → "+repo.FullName)
 
 	branch := gitSvc.CurrentBranch(absPath)
-	if _, err := gitSvc.Push(absPath, branch, false); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   err.Error(),
-			"repoURL": repo.HTMLURL,
-			"created": created,
-		})
+	progress.begin("push", "Pushing "+branch+" to "+repo.FullName)
+	if _, err := gitSvc.Push(absPath, branch, false, func(line string) {
+		progress.detail("push", line)
+	}); err != nil {
+		progress.fail("push", err, map[string]any{"repoURL": repo.HTMLURL, "created": created})
 		return
 	}
+	progress.finish("push", "Pushed "+branch)
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	progress.begin("verify", "")
+	state := gitSvc.RemoteStatus(absPath)
+	progress.finish("verify", syncSummary(state))
+
+	slog.Info("github: published project", "repo", repo.FullName, "project", project, "created", created)
+	progress.done(map[string]any{
 		"ok":       true,
 		"created":  created,
 		"repoURL":  repo.HTMLURL,
 		"fullName": repo.FullName,
 		"branch":   branch,
 		"private":  repo.Private,
+		"remote":   state,
 	})
 }
 
@@ -241,6 +445,12 @@ func (s *Server) handleGitHubPush(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
 		return
 	}
+	if !tools.GitHubConfigured() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "no GitHub token configured — set GITHUB_TOKEN or paste one in Publish",
+		})
+		return
+	}
 
 	sessionID := firstNonEmpty(req.SessionID, "default")
 	absPath, gitSvc, err := s.projectGit(sessionID, project)
@@ -249,23 +459,60 @@ func (s *Server) handleGitHubPush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, hasChanges, err := gitSvc.PrepareCommit(absPath); err == nil && hasChanges {
-		_, _ = gitSvc.CommitStaged(absPath, "#HS: chore: save before push")
-	}
-
-	branch := gitSvc.CurrentBranch(absPath)
-	out, err := gitSvc.Push(absPath, branch, false)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+	if gitSvc.RemoteURL(absPath) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "this project is not connected to GitHub yet — publish it first",
+		})
 		return
 	}
 
+	progress, ok := beginGHStream(w, []ghStep{
+		{ID: "commit", Label: "Saving local changes"},
+		{ID: "push", Label: "Pushing commits to GitHub"},
+		{ID: "verify", Label: "Confirming remote state"},
+	})
+	if !ok {
+		return
+	}
+
+	progress.begin("commit", "")
+	detail, err := commitOutstanding(gitSvc, absPath, "#HS: chore: save before push")
+	if err != nil {
+		progress.fail("commit", err, nil)
+		return
+	}
+	if !gitSvc.HasHEAD(absPath) {
+		progress.fail("commit", fmt.Errorf("nothing to push — the project has no commits yet"), nil)
+		return
+	}
+	progress.finish("commit", detail)
+
+	branch := gitSvc.CurrentBranch(absPath)
+	before := gitSvc.RemoteStatus(absPath)
+	progress.begin("push", fmt.Sprintf("Pushing %s to GitHub", branch))
+	out, err := gitSvc.Push(absPath, branch, false, func(line string) {
+		progress.detail("push", line)
+	})
+	if err != nil {
+		progress.fail("push", err, map[string]any{"repoURL": before.HTMLURL, "behind": before.Behind})
+		return
+	}
+	pushed := "Already up to date"
+	if before.Ahead > 0 {
+		pushed = fmt.Sprintf("Pushed %d commit%s", before.Ahead, plural(before.Ahead))
+	}
+	progress.finish("push", pushed)
+
+	progress.begin("verify", "")
 	state := gitSvc.RemoteStatus(absPath)
-	writeJSON(w, http.StatusOK, map[string]any{
+	progress.finish("verify", syncSummary(state))
+
+	progress.done(map[string]any{
 		"ok":      true,
 		"branch":  branch,
 		"output":  out,
 		"repoURL": state.HTMLURL,
+		"remote":  state,
 	})
 }
 
@@ -296,20 +543,51 @@ func (s *Server) handleGitHubPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, hasChanges, err := gitSvc.PrepareCommit(absPath); err == nil && hasChanges {
-		_, _ = gitSvc.CommitStaged(absPath, "#HS: chore: save before pull")
-	}
-
-	out, err := gitSvc.Pull(absPath)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+	if gitSvc.RemoteURL(absPath) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "this project is not connected to GitHub yet",
+		})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	progress, ok := beginGHStream(w, []ghStep{
+		{ID: "commit", Label: "Saving local changes"},
+		{ID: "pull", Label: "Pulling from GitHub"},
+		{ID: "verify", Label: "Confirming remote state"},
+	})
+	if !ok {
+		return
+	}
+
+	progress.begin("commit", "")
+	detail, err := commitOutstanding(gitSvc, absPath, "#HS: chore: save before pull")
+	if err != nil {
+		progress.fail("commit", err, nil)
+		return
+	}
+	progress.finish("commit", detail)
+
+	progress.begin("pull", "")
+	before := gitSvc.RemoteStatus(absPath)
+	out, err := gitSvc.Pull(absPath)
+	if err != nil {
+		progress.fail("pull", err, nil)
+		return
+	}
+	pulled := "Already up to date"
+	if before.Behind > 0 {
+		pulled = fmt.Sprintf("Pulled %d commit%s", before.Behind, plural(before.Behind))
+	}
+	progress.finish("pull", pulled)
+
+	progress.begin("verify", "")
+	state := gitSvc.RemoteStatus(absPath)
+	progress.finish("verify", syncSummary(state))
+
+	progress.done(map[string]any{
 		"ok":     true,
 		"output": out,
-		"remote": gitSvc.RemoteStatus(absPath),
+		"remote": state,
 	})
 }
 

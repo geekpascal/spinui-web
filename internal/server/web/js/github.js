@@ -13,6 +13,10 @@ const GitHub = {
   status: null,
   _bound: false,
   _busy: false,
+  _nameCheckTimer: null,
+  _nameCheckSeq: 0,
+  _nameCheck: null,
+  _progress: null,
 
   bindUI() {
     if (this._bound) return;
@@ -20,6 +24,11 @@ const GitHub = {
     document.getElementById("githubButton")?.addEventListener("click", () => this.open());
     document.getElementById("githubCloseButton")?.addEventListener("click", () => this.close());
     document.getElementById("githubPrimaryButton")?.addEventListener("click", () => this.submit());
+    // Esc closes a <dialog> natively, which would hide a push that is still
+    // running. The operation would finish on the server, but out of sight.
+    document.getElementById("githubDialog")?.addEventListener("cancel", (event) => {
+      if (this._busy) event.preventDefault();
+    });
   },
 
   async open() {
@@ -38,6 +47,8 @@ const GitHub = {
   },
 
   close() {
+    if (this._busy) return;
+    clearTimeout(this._nameCheckTimer);
     document.getElementById("githubDialog")?.close();
   },
 
@@ -133,7 +144,15 @@ const GitHub = {
 
   renderLoading() {
     const body = this.body();
-    if (body) body.innerHTML = `<p class="github-empty">Checking GitHub…</p>`;
+    if (body) {
+      body.innerHTML = `
+        <div class="gh-progress" aria-live="polite">
+          <div class="gh-progress-head">
+            <div class="gh-progress-spinner" aria-hidden="true"></div>
+            <p class="gh-progress-title">Checking GitHub…</p>
+          </div>
+        </div>`;
+    }
     const btn = this.primary();
     if (btn) btn.hidden = true;
   },
@@ -149,6 +168,145 @@ const GitHub = {
     }
     const btn = this.primary();
     if (btn) btn.hidden = true;
+  },
+
+  // ── Progress panel ──────────────────────────────────────────
+  //
+  // The checklist is drawn entirely from what the server reports. It used to
+  // advance on a 1.2s timer, which showed steps completing before the work had
+  // started and could leave the last one spinning after the push was finished.
+
+  /** Start a run: title, plus the step plan the server announced. */
+  startProgress(title, steps) {
+    this._progress = {
+      title,
+      state: "running",
+      steps: steps.map((step) => ({ ...step, status: "pending", detail: "" })),
+    };
+    this.paintProgress();
+  },
+
+  /** Apply one step event from the server. */
+  updateProgress({ id, status, label, detail }) {
+    const run = this._progress;
+    if (!run) return;
+    const step = run.steps.find((s) => s.id === id);
+    if (!step) return;
+    if (label) step.label = label;
+    if (status) step.status = status;
+    // A step that reports itself active implies everything before it finished.
+    if (status === "active") {
+      for (const earlier of run.steps) {
+        if (earlier === step) break;
+        if (earlier.status !== "done") earlier.status = "done";
+      }
+    }
+    if (detail !== undefined) step.detail = detail;
+    this.paintProgress();
+  },
+
+  /** Attach a line of git's own output to the step it belongs to. */
+  progressDetail(id, text) {
+    const step = this._progress?.steps.find((s) => s.id === id);
+    if (!step || step.status === "done") return;
+    step.detail = text;
+    this.paintProgress();
+  },
+
+  /** Close the run out: every step done, or the failing one marked. */
+  endProgress(state, { title, failedId } = {}) {
+    const run = this._progress;
+    if (!run) return;
+    run.state = state;
+    if (title) run.title = title;
+    if (state === "done") {
+      for (const step of run.steps) step.status = "done";
+    } else {
+      for (const step of run.steps) {
+        if (step.id === failedId) step.status = "failed";
+        else if (step.status === "active") step.status = "pending";
+      }
+    }
+    this.paintProgress();
+  },
+
+  paintProgress() {
+    const body = this.body();
+    const run = this._progress;
+    if (!body || !run) return;
+    body.innerHTML = "";
+
+    const wrap = document.createElement("div");
+    wrap.className = `gh-progress is-${run.state}`;
+    wrap.setAttribute("aria-live", "polite");
+
+    const head = document.createElement("div");
+    head.className = "gh-progress-head";
+    const mark = document.createElement("div");
+    mark.className =
+      run.state === "running" ? "gh-progress-spinner" : `gh-progress-badge is-${run.state}`;
+    mark.setAttribute("aria-hidden", "true");
+    const label = document.createElement("p");
+    label.className = "gh-progress-title";
+    label.textContent = run.title;
+    head.append(mark, label);
+    wrap.append(head);
+
+    const list = document.createElement("ol");
+    list.className = "gh-progress-steps";
+    for (const step of run.steps) {
+      const li = document.createElement("li");
+      li.className = "gh-progress-step";
+      if (step.status !== "pending") li.classList.add(`is-${step.status}`);
+
+      const bullet = document.createElement("span");
+      bullet.className = "gh-progress-mark";
+      bullet.setAttribute("aria-hidden", "true");
+
+      const copy = document.createElement("span");
+      copy.className = "gh-progress-copy";
+      const text = document.createElement("span");
+      text.textContent = step.label;
+      copy.append(text);
+      if (step.detail) {
+        const detail = document.createElement("small");
+        detail.className = "gh-progress-detail";
+        detail.textContent = step.detail;
+        copy.append(detail);
+      }
+
+      li.append(bullet, copy);
+      list.append(li);
+    }
+    wrap.append(list);
+    body.append(wrap);
+  },
+
+  renderError(message, { repoURL } = {}) {
+    const body = this.body();
+    if (!body) return;
+    const banner = document.createElement("div");
+    banner.className = "gh-error";
+    banner.setAttribute("role", "alert");
+
+    const title = document.createElement("strong");
+    title.textContent = "Something went wrong";
+    const detail = document.createElement("p");
+    detail.textContent = message;
+    banner.append(title, detail);
+
+    // Only an http(s) address is worth offering as a link — a project wired to
+    // a path or an ssh remote would otherwise get a dead "open on GitHub".
+    if (/^https?:\/\//.test(repoURL || "")) {
+      const link = document.createElement("a");
+      link.href = repoURL;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Open repository on GitHub";
+      banner.append(link);
+    }
+
+    body.prepend(banner);
   },
 
   render() {
@@ -260,29 +418,43 @@ const GitHub = {
         : `${remote.branch} is up to date with GitHub.`;
       connected.append(state);
 
-      // Pushing on top of a stale branch is what produces the rejected-push
-      // dead end, so offer the pull right where the count is shown.
       if (remote.behind > 0) {
-        const pullBtn = document.createElement("button");
-        pullBtn.type = "button";
-        pullBtn.className = "material-button tonal github-pull";
-        pullBtn.textContent = `Pull ${remote.behind} commit${remote.behind === 1 ? "" : "s"}`;
-        pullBtn.addEventListener("click", async () => {
-          pullBtn.disabled = true;
-          pullBtn.textContent = "Pulling…";
-          try {
-            await this.pull();
-          } catch (err) {
-            showToast(err.message, "error", { duration: 6000 });
-            pullBtn.disabled = false;
-          }
-        });
-        connected.append(pullBtn);
+        const badge = document.createElement("div");
+        badge.className = "gh-sync-badge gh-sync-behind";
+        badge.textContent = `${remote.behind} behind`;
+        connected.append(badge);
+      } else if (remote.ahead > 0) {
+        const badge = document.createElement("div");
+        badge.className = "gh-sync-badge gh-sync-ahead";
+        badge.textContent = `${remote.ahead} unpushed`;
+        connected.append(badge);
+      } else {
+        const badge = document.createElement("div");
+        badge.className = "gh-sync-badge gh-sync-ready";
+        badge.textContent = "Synced";
+        connected.append(badge);
       }
 
       body.append(connected);
-      btn.textContent = remote.ahead > 0 ? "Push changes" : "Push anyway";
-      btn.dataset.mode = "push";
+
+      // Pushing on top of a stale branch is what GitHub rejects, so when the
+      // remote is ahead the pull becomes the action offered — not a second
+      // button next to a push that cannot succeed.
+      if (remote.behind > 0) {
+        const hint = document.createElement("p");
+        hint.className = "github-note";
+        hint.textContent =
+          "GitHub has commits this project does not. Pull them first — a push would be rejected.";
+        connected.append(hint);
+        btn.textContent = `Pull ${remote.behind} commit${remote.behind === 1 ? "" : "s"}`;
+        btn.dataset.mode = "pull";
+      } else {
+        btn.textContent =
+          remote.ahead > 0
+            ? `Push ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"}`
+            : "Push anyway";
+        btn.dataset.mode = "push";
+      }
       btn.hidden = false;
       btn.disabled = false;
       return;
@@ -295,13 +467,41 @@ const GitHub = {
     const nameLabel = document.createElement("label");
     nameLabel.className = "github-field";
     nameLabel.textContent = "Repository name";
+
+    const nameRow = document.createElement("div");
+    nameRow.className = "gh-name-row";
     const nameInput = document.createElement("input");
     nameInput.type = "text";
     nameInput.id = "githubRepoName";
     nameInput.value = currentProject;
     nameInput.spellcheck = false;
-    nameLabel.append(nameInput);
-    form.append(nameLabel);
+    nameInput.autocomplete = "off";
+    nameInput.setAttribute("aria-describedby", "githubNameStatus");
+
+    const nameMark = document.createElement("span");
+    nameMark.className = "gh-name-mark";
+    nameMark.id = "githubNameMark";
+    nameMark.setAttribute("aria-hidden", "true");
+
+    nameRow.append(nameInput, nameMark);
+    nameLabel.append(nameRow);
+
+    const nameStatus = document.createElement("p");
+    nameStatus.className = "gh-name-status";
+    nameStatus.id = "githubNameStatus";
+    nameStatus.setAttribute("aria-live", "polite");
+
+    nameInput.addEventListener("input", () => {
+      this.scheduleNameCheck(nameInput.value);
+    });
+    nameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void this.submit();
+      }
+    });
+
+    form.append(nameLabel, nameStatus);
 
     const descLabel = document.createElement("label");
     descLabel.className = "github-field";
@@ -327,7 +527,75 @@ const GitHub = {
     btn.textContent = "Create and push";
     btn.dataset.mode = "publish";
     btn.hidden = false;
-    btn.disabled = false;
+    btn.disabled = true;
+
+    this._nameCheck = null;
+    this.scheduleNameCheck(nameInput.value, { immediate: true });
+  },
+
+  // ── Name availability ───────────────────────────────────────
+
+  scheduleNameCheck(raw, { immediate = false } = {}) {
+    clearTimeout(this._nameCheckTimer);
+    const name = String(raw || "").trim();
+    this.setNameStatus({ status: name ? "checking" : "empty", message: name ? "Checking availability…" : "Enter a repository name", name });
+
+    const run = () => void this.checkName(name);
+    if (immediate) run();
+    else this._nameCheckTimer = setTimeout(run, 350);
+  },
+
+  async checkName(name) {
+    const seq = ++this._nameCheckSeq;
+    if (!name) {
+      this._nameCheck = { status: "empty", valid: false, available: false, message: "Enter a repository name" };
+      this.applyNameCheck(this._nameCheck);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/github/check-name?name=${encodeURIComponent(name)}`);
+      const data = await res.json();
+      if (seq !== this._nameCheckSeq) return;
+      if (!res.ok) throw new Error(data.error || "Could not check name");
+      this._nameCheck = data;
+      this.applyNameCheck(data);
+    } catch (err) {
+      if (seq !== this._nameCheckSeq) return;
+      this._nameCheck = { status: "error", valid: false, available: false, message: err.message, name };
+      this.applyNameCheck(this._nameCheck);
+    }
+  },
+
+  setNameStatus(check) {
+    const status = document.getElementById("githubNameStatus");
+    const mark = document.getElementById("githubNameMark");
+    const input = document.getElementById("githubRepoName");
+    const btn = this.primary();
+    if (!status || !mark) return;
+
+    status.className = `gh-name-status is-${check.status || "empty"}`;
+    status.textContent = check.message || "";
+
+    mark.className = `gh-name-mark is-${check.status || "empty"}`;
+    mark.textContent = "";
+
+    if (input) {
+      input.classList.toggle("is-available", check.status === "available");
+      input.classList.toggle("is-taken", check.status === "taken");
+      input.classList.toggle("is-invalid", check.status === "invalid" || check.status === "error");
+    }
+
+    if (btn?.dataset.mode === "publish") {
+      const ok = check.status === "available" || check.status === "taken";
+      btn.disabled = this._busy || !ok;
+      if (check.status === "taken") btn.textContent = "Connect and push";
+      else btn.textContent = "Create and push";
+    }
+  },
+
+  applyNameCheck(check) {
+    this.setNameStatus(check);
   },
 
   // ── Actions ─────────────────────────────────────────────────
@@ -338,26 +606,205 @@ const GitHub = {
     const mode = btn?.dataset.mode;
     if (!mode) return;
 
+    if (mode === "token") {
+      this._busy = true;
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Checking…";
+      try {
+        await this.saveToken();
+      } catch (err) {
+        this.render();
+        this.renderError(err.message);
+        showToast(err.message, "error", { duration: 7000 });
+        btn.disabled = false;
+        btn.textContent = label;
+      } finally {
+        this._busy = false;
+      }
+      return;
+    }
+
+    if (mode === "publish") {
+      const check = this._nameCheck;
+      if (!check || (check.status !== "available" && check.status !== "taken")) {
+        showToast(check?.message || "Choose an available repository name", "error");
+        return;
+      }
+    }
+
+    // Capture form values before the progress panel replaces the body.
+    const payload = { sessionId: currentSessionId, project: currentProject };
+    if (mode === "publish") {
+      payload.name = document.getElementById("githubRepoName")?.value.trim() || "";
+      payload.description = document.getElementById("githubRepoDescription")?.value.trim() || "";
+      payload.private = Boolean(document.getElementById("githubRepoPrivate")?.checked);
+      if (!payload.name) {
+        showToast("Repository name is required", "error");
+        return;
+      }
+    }
+
+    const taken = this._nameCheck?.status === "taken";
+    const run = {
+      publish: {
+        url: "/api/github/publish",
+        title: taken ? "Connecting to GitHub…" : "Publishing to GitHub…",
+        working: taken ? "Connecting…" : "Publishing…",
+        finished: "Published to GitHub",
+      },
+      push: {
+        url: "/api/github/push",
+        title: "Pushing to GitHub…",
+        working: "Pushing…",
+        finished: "Pushed to GitHub",
+      },
+      pull: {
+        url: "/api/github/pull",
+        title: "Pulling from GitHub…",
+        working: "Pulling…",
+        finished: "Pulled from GitHub",
+      },
+    }[mode];
+    if (!run) return;
+
     this._busy = true;
     const label = btn.textContent;
     btn.disabled = true;
-    btn.textContent = { publish: "Creating…", push: "Pushing…", token: "Checking…" }[mode] || "Working…";
+    btn.textContent = run.working;
 
     try {
-      if (mode === "publish") {
-        await this.publish();
-      } else if (mode === "token") {
-        await this.saveToken();
-      } else {
-        await this.push();
+      const result = await this.stream(run.url, payload, run.title);
+      this.endProgress("done", { title: run.finished });
+
+      const message =
+        mode === "publish"
+          ? result.created
+            ? `Created ${result.fullName}`
+            : `Pushed to ${result.fullName || "GitHub"}`
+          : run.finished;
+      showToast(message, "success");
+
+      if (mode === "pull") {
+        await window.refreshProjectTreeInExplorer?.(currentProject, { preserveScroll: true });
       }
+      if (window.FileHistory?.active) {
+        void window.FileHistory.load(currentProject, { quiet: true });
+      }
+
+      // Hold the completed checklist just long enough to be read, then show
+      // the state it produced.
+      this.status = { ...(this.status || {}), remote: result.remote || this.status?.remote };
+      this.setStateDot();
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      await this.load();
+      this.renderSuccess(message);
     } catch (err) {
-      showToast(err.message, "error", { duration: 6000 });
-    } finally {
-      this._busy = false;
+      this.endProgress("failed", { title: "Could not finish", failedId: err.stepId });
+      // Give the user the form or the connected view back, error on top.
+      this.render();
+      this.renderError(err.message, { repoURL: err.repoURL });
+      showToast(err.message, "error", { duration: 7000 });
       btn.disabled = false;
       btn.textContent = label;
+    } finally {
+      this._busy = false;
     }
+  },
+
+  /**
+   * Run a streamed GitHub operation and drive the checklist from it.
+   *
+   * The server sends NDJSON: one plan, a step event per stage, then done or
+   * error. Everything the panel shows comes from those events, so a stage only
+   * reads as finished once the server says it is.
+   */
+  async stream(url, payload, title) {
+    this.startProgress(title, [{ id: "connect", label: "Contacting SpinUI" }]);
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    // Anything rejected before the stream opens is an ordinary JSON error.
+    if (!res.ok || !res.body) {
+      let message = `Request failed (${res.status})`;
+      try {
+        const data = await res.json();
+        message = data.error || message;
+      } catch {
+        /* not JSON — keep the status message */
+      }
+      throw new Error(message);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let result = null;
+    let failure = null;
+
+    const handle = (event) => {
+      switch (event.type) {
+        case "plan":
+          this.startProgress(title, event.steps || []);
+          break;
+        case "step":
+          this.updateProgress(event);
+          break;
+        case "detail":
+          this.progressDetail(event.id, event.text);
+          break;
+        case "done":
+          result = event;
+          break;
+        case "error": {
+          failure = new Error(event.error || "Something went wrong");
+          failure.stepId = event.id;
+          failure.repoURL = event.repoURL;
+          break;
+        }
+      }
+    };
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (!line) continue;
+        try {
+          handle(JSON.parse(line));
+        } catch {
+          /* a half-written line is not worth failing the run over */
+        }
+      }
+    }
+
+    if (failure) throw failure;
+    if (!result) throw new Error("SpinUI stopped responding before the operation finished");
+    return result;
+  },
+
+  /** A short confirmation above the refreshed connected view. */
+  renderSuccess(message) {
+    const body = this.body();
+    if (!body) return;
+    const banner = document.createElement("div");
+    banner.className = "gh-success";
+    banner.setAttribute("role", "status");
+    const mark = document.createElement("span");
+    mark.className = "gh-success-mark";
+    mark.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent = message;
+    banner.append(mark, text);
+    body.prepend(banner);
   },
 
   /** Hand a pasted token to the server, which validates and holds it. */
@@ -380,67 +827,6 @@ const GitHub = {
     await this.load();
   },
 
-  async publish() {
-    const name = document.getElementById("githubRepoName")?.value.trim();
-    const description = document.getElementById("githubRepoDescription")?.value.trim() || "";
-    const isPrivate = Boolean(document.getElementById("githubRepoPrivate")?.checked);
-    if (!name) throw new Error("Repository name is required");
-
-    const res = await fetch("/api/github/publish", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sessionId: currentSessionId,
-        project: currentProject,
-        name,
-        description,
-        private: isPrivate,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Could not publish");
-
-    showToast(data.created ? `Created ${data.fullName}` : `Pushed to ${data.fullName}`, "success");
-    await this.load();
-    if (window.FileHistory?.active) {
-      void window.FileHistory.load(currentProject, { quiet: true });
-    }
-  },
-
-  async push() {
-    const res = await fetch("/api/github/push", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: currentSessionId, project: currentProject }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Push failed");
-
-    showToast("Pushed to GitHub", "success");
-    await this.load();
-    if (window.FileHistory?.active) {
-      void window.FileHistory.load(currentProject, { quiet: true });
-    }
-  },
-
-  /** Fast-forward the project from its remote and refresh what the UI shows. */
-  async pull() {
-    const res = await fetch("/api/github/pull", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: currentSessionId, project: currentProject }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Pull failed");
-
-    showToast("Pulled from GitHub", "success");
-    await this.load();
-    // The working tree just changed underneath the explorer.
-    await window.refreshProjectTreeInExplorer?.(currentProject, { preserveScroll: true });
-    if (window.FileHistory?.active) {
-      void window.FileHistory.load(currentProject, { quiet: true });
-    }
-  },
 };
 
 window.GitHub = GitHub;

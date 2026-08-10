@@ -799,6 +799,419 @@ body.spinui-app.project-active .shell {
   margin-top: 4px;
 }
 
+/* Live repository-name availability */
+.gh-name-row {
+  position: relative;
+  display: grid;
+}
+
+.gh-name-row input {
+  padding-right: 40px;
+}
+
+.gh-name-row input.is-available {
+  border-color: color-mix(in srgb, var(--green) 65%, var(--outline));
+}
+
+.gh-name-row input.is-taken {
+  border-color: color-mix(in srgb, var(--yellow) 70%, var(--outline));
+}
+
+.gh-name-row input.is-invalid {
+  border-color: color-mix(in srgb, var(--red) 70%, var(--outline));
+}
+
+.gh-name-mark {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.gh-name-mark.is-checking {
+  border: 2px solid color-mix(in srgb, var(--muted) 35%, transparent);
+  border-top-color: var(--accent);
+  animation: gh-spin 0.7s linear infinite;
+}
+
+.gh-name-mark.is-available::before,
+.gh-name-mark.is-taken::before,
+.gh-name-mark.is-invalid::before,
+.gh-name-mark.is-error::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.gh-name-mark.is-available {
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent);
+}
+
+.gh-name-mark.is-available::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid #0b0f0c;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.gh-name-mark.is-taken {
+  background: var(--yellow);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yellow) 22%, transparent);
+}
+
+.gh-name-mark.is-taken::after {
+  content: "!";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 11px/1 var(--font-display);
+  color: #1a1500;
+}
+
+.gh-name-mark.is-invalid,
+.gh-name-mark.is-error {
+  background: var(--red);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 22%, transparent);
+}
+
+.gh-name-mark.is-invalid::after,
+.gh-name-mark.is-error::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 7px;
+  height: 2px;
+  background: #1a0505;
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 0;
+}
+
+.gh-name-mark.is-invalid::before,
+.gh-name-mark.is-error::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 7px;
+  height: 2px;
+  background: #1a0505;
+  transform: rotate(-45deg);
+  border-radius: 0;
+}
+
+.gh-name-status {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  min-height: 1.4em;
+}
+
+.gh-name-status.is-available {
+  color: var(--green);
+}
+
+.gh-name-status.is-taken {
+  color: var(--yellow);
+}
+
+.gh-name-status.is-invalid,
+.gh-name-status.is-error {
+  color: var(--red);
+}
+
+.gh-name-status.is-checking {
+  color: var(--muted);
+}
+
+/* Sync badge on connected repos */
+.gh-sync-badge {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 600 11px/1.2 var(--font-display);
+  letter-spacing: 0.02em;
+}
+
+.gh-sync-badge.gh-sync-ready {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
+
+.gh-sync-badge.gh-sync-ahead {
+  color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 14%, transparent);
+}
+
+/* Progress panel during create / push / pull */
+.gh-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 0 2px;
+}
+
+.gh-progress-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.gh-progress-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--muted) 30%, transparent);
+  border-top-color: var(--accent);
+  animation: gh-spin 0.75s linear infinite;
+  flex: 0 0 auto;
+}
+
+.gh-progress-title {
+  margin: 0;
+  font: 600 14px/1.3 var(--font-display);
+  color: var(--text);
+}
+
+.gh-progress-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.gh-progress-step {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  transition: color 0.2s ease;
+}
+
+.gh-progress-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 45%, transparent);
+  box-sizing: border-box;
+  position: relative;
+}
+
+.gh-progress-step.is-active {
+  color: var(--text);
+}
+
+.gh-progress-step.is-active .gh-progress-mark {
+  border-color: transparent;
+  border-top-color: var(--accent);
+  border-right-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-left-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-width: 2px;
+  animation: gh-spin 0.75s linear infinite;
+}
+
+.gh-progress-step.is-done {
+  color: var(--text);
+}
+
+.gh-progress-step.is-done .gh-progress-mark {
+  border-color: var(--green);
+  background: var(--green);
+}
+
+.gh-progress-step.is-done .gh-progress-mark::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 4px;
+  height: 8px;
+  border: solid #0b0f0c;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.gh-error {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--red) 40%, var(--outline));
+  background: color-mix(in srgb, var(--red) 10%, var(--surface-2));
+  color: var(--text);
+  animation: gh-error-in 0.25s ease;
+}
+
+.gh-error strong {
+  font: 600 13px/1.3 var(--font-display);
+  color: var(--red);
+}
+
+.gh-error p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.gh-error a {
+  font-size: 12px;
+  color: var(--accent-text, var(--accent));
+}
+
+/* Terminal states of the header: the spinner is replaced outright, so a
+   finished run never keeps spinning at the user. */
+.gh-progress-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  position: relative;
+}
+
+.gh-progress-badge.is-done {
+  background: var(--green);
+}
+
+.gh-progress-badge.is-done::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 3px;
+  width: 4px;
+  height: 8px;
+  border: solid #0b0f0c;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.gh-progress-badge.is-failed {
+  background: var(--red);
+}
+
+.gh-progress-badge.is-failed::before,
+.gh-progress-badge.is-failed::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 2px;
+  height: 10px;
+  background: #0b0f0c;
+}
+
+.gh-progress-badge.is-failed::before { transform: rotate(45deg); }
+.gh-progress-badge.is-failed::after { transform: rotate(-45deg); }
+
+.gh-progress-step {
+  align-items: start;
+}
+
+.gh-progress-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* git's own output — long, and never worth wrapping to three lines. */
+.gh-progress-detail {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-progress-step.is-failed {
+  color: var(--text);
+}
+
+.gh-progress-step.is-failed .gh-progress-mark {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+.gh-progress-step.is-failed .gh-progress-mark::before,
+.gh-progress-step.is-failed .gh-progress-mark::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  width: 2px;
+  height: 9px;
+  background: #0b0f0c;
+}
+
+.gh-progress-step.is-failed .gh-progress-mark::before { transform: rotate(45deg); }
+.gh-progress-step.is-failed .gh-progress-mark::after { transform: rotate(-45deg); }
+
+.gh-sync-badge.gh-sync-behind {
+  color: var(--accent-text, var(--accent));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.gh-success {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--green) 35%, var(--outline));
+  background: color-mix(in srgb, var(--green) 10%, var(--surface-2));
+  color: var(--text);
+  font: 500 12.5px/1.35 var(--font-display);
+  animation: gh-error-in 0.25s ease;
+}
+
+.gh-success-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--green);
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.gh-success-mark::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 3px;
+  width: 4px;
+  height: 7px;
+  border: solid #0b0f0c;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+@keyframes gh-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes gh-error-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
 /* ── Clone from GitHub dialog ───────────────────────────────── */
 .clone-dialog {
   width: min(560px, 94vw);
