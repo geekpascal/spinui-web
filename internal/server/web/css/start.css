@@ -293,6 +293,39 @@ body.spinui-app:not(.project-active) #startScreen {
 /* Top-bar actions (New project / Open folder / Publish to GitHub)
    share the neutral .app-btn style above — no color accents. */
 
+/* GitHub connection state dot on the Publish button:
+   neutral = no remote / not configured, green = synced,
+   amber = unpushed commits, red = behind (pull needed). */
+.gh-state-dot {
+  width: 8px;
+  height: 8px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.gh-state-dot.gh-ready {
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(137, 209, 133, 0.55);
+}
+
+.gh-state-dot.gh-ahead {
+  background: var(--yellow);
+  box-shadow: 0 0 6px rgba(204, 167, 0, 0.55);
+}
+
+.gh-state-dot.gh-behind {
+  background: var(--red);
+  box-shadow: 0 0 6px rgba(241, 76, 76, 0.55);
+}
+
+.gh-state-dot.gh-unavailable {
+  background: var(--muted);
+  opacity: 0.6;
+}
+
 .app-btn-icon {
   width: 34px;
   min-width: 34px;
