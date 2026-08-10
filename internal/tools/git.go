@@ -518,6 +518,9 @@ type GitCommit struct {
 	ShortHash string `json:"shortHash"`
 	Message   string `json:"message"`
 	Date      string `json:"date"`
+	// OnRemote is set when the project has a GitHub remote: true if the commit
+	// is reachable from the upstream, false if it is still local-only.
+	OnRemote *bool `json:"onRemote,omitempty"`
 }
 
 func sanitizeGitTag(s string) string {

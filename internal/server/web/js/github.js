@@ -5,8 +5,8 @@
  * pushing on demand. The token lives in the server's environment, never in the
  * browser and never in .git/config — the UI only ever sees the account name.
  *
- * Depends on globals from app.js (currentSessionId, currentProject, showToast),
- * touched only after app.js has loaded.
+ * Depends on globals from app.js (currentSessionId, currentProject, showToast)
+ * and MORPHING_INFINITY_SVG from utils.js, touched only after those load.
  */
 
 const GitHub = {
@@ -145,13 +145,16 @@ const GitHub = {
   renderLoading() {
     const body = this.body();
     if (body) {
-      body.innerHTML = `
-        <div class="gh-progress" aria-live="polite">
-          <div class="gh-progress-head">
-            <div class="gh-progress-spinner" aria-hidden="true"></div>
-            <p class="gh-progress-title">Checking GitHub…</p>
-          </div>
-        </div>`;
+      body.replaceChildren();
+      const wrap = document.createElement("div");
+      wrap.className = "gh-checking";
+      wrap.setAttribute("aria-live", "polite");
+      wrap.innerHTML = typeof MORPHING_INFINITY_SVG === "string" ? MORPHING_INFINITY_SVG : "";
+      const text = document.createElement("p");
+      text.className = "gh-checking-text";
+      text.textContent = "Checking GitHub…";
+      wrap.append(text);
+      body.append(wrap);
     }
     const btn = this.primary();
     if (btn) btn.hidden = true;
@@ -390,11 +393,11 @@ const GitHub = {
     const account = document.createElement("p");
     account.className = "github-account";
     account.textContent = `Signed in as ${this.status.login}`;
-    body.append(account);
 
     if (remote.hasRemote) {
-      const connected = document.createElement("div");
-      connected.className = "github-connected";
+      const panel = document.createElement("div");
+      panel.className = "gh-status-panel";
+      panel.append(account);
 
       const link = document.createElement("a");
       link.href = remote.htmlURL;
@@ -402,10 +405,13 @@ const GitHub = {
       link.rel = "noopener noreferrer";
       link.className = "github-repo-link";
       link.textContent = remote.htmlURL.replace(/^https:\/\/github\.com\//, "");
-      connected.append(link);
+      panel.append(link);
+
+      const statusRow = document.createElement("div");
+      statusRow.className = "gh-status-row";
 
       const state = document.createElement("p");
-      state.className = "github-note";
+      state.className = "gh-status-copy";
       const parts = [];
       if (remote.ahead > 0) {
         parts.push(`${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} to push`);
@@ -416,51 +422,51 @@ const GitHub = {
       state.textContent = parts.length
         ? `${remote.branch}: ${parts.join(", ")}.`
         : `${remote.branch} is up to date with GitHub.`;
-      connected.append(state);
+      statusRow.append(state);
 
+      const badge = document.createElement("span");
       if (remote.behind > 0) {
-        const badge = document.createElement("div");
         badge.className = "gh-sync-badge gh-sync-behind";
         badge.textContent = `${remote.behind} behind`;
-        connected.append(badge);
       } else if (remote.ahead > 0) {
-        const badge = document.createElement("div");
         badge.className = "gh-sync-badge gh-sync-ahead";
         badge.textContent = `${remote.ahead} unpushed`;
-        connected.append(badge);
       } else {
-        const badge = document.createElement("div");
         badge.className = "gh-sync-badge gh-sync-ready";
         badge.textContent = "Synced";
-        connected.append(badge);
       }
-
-      body.append(connected);
+      statusRow.append(badge);
+      panel.append(statusRow);
 
       // Pushing on top of a stale branch is what GitHub rejects, so when the
       // remote is ahead the pull becomes the action offered — not a second
-      // button next to a push that cannot succeed.
+      // button next to a push that cannot succeed. When already synced there
+      // is nothing to push: offer Done so the footer matches the status.
       if (remote.behind > 0) {
         const hint = document.createElement("p");
-        hint.className = "github-note";
+        hint.className = "gh-status-hint";
         hint.textContent =
           "GitHub has commits this project does not. Pull them first — a push would be rejected.";
-        connected.append(hint);
+        panel.append(hint);
         btn.textContent = `Pull ${remote.behind} commit${remote.behind === 1 ? "" : "s"}`;
         btn.dataset.mode = "pull";
-      } else {
-        btn.textContent =
-          remote.ahead > 0
-            ? `Push ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"}`
-            : "Push anyway";
+      } else if (remote.ahead > 0) {
+        btn.textContent = `Push ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"}`;
         btn.dataset.mode = "push";
+      } else {
+        btn.textContent = "Done";
+        btn.dataset.mode = "done";
       }
+
+      body.append(panel);
       btn.hidden = false;
       btn.disabled = false;
       return;
     }
 
     // Not connected yet: collect a repo name and visibility.
+    body.append(account);
+
     const form = document.createElement("div");
     form.className = "github-form";
 
@@ -491,6 +497,10 @@ const GitHub = {
     nameStatus.id = "githubNameStatus";
     nameStatus.setAttribute("aria-live", "polite");
 
+    const nameGroup = document.createElement("div");
+    nameGroup.className = "gh-field-group";
+    nameGroup.append(nameLabel, nameStatus);
+
     nameInput.addEventListener("input", () => {
       this.scheduleNameCheck(nameInput.value);
     });
@@ -501,7 +511,7 @@ const GitHub = {
       }
     });
 
-    form.append(nameLabel, nameStatus);
+    form.append(nameGroup);
 
     const descLabel = document.createElement("label");
     descLabel.className = "github-field";
@@ -605,6 +615,11 @@ const GitHub = {
     const btn = this.primary();
     const mode = btn?.dataset.mode;
     if (!mode) return;
+
+    if (mode === "done") {
+      this.close();
+      return;
+    }
 
     if (mode === "token") {
       this._busy = true;

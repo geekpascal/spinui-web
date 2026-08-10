@@ -655,6 +655,42 @@ func (g *GitService) RemoteStatus(projectPath string) RemoteState {
 	return state
 }
 
+// UnpushedHashes returns the full hashes of commits on HEAD that are not yet
+// on the GitHub remote. nil means there is no remote to compare against.
+func (g *GitService) UnpushedHashes(projectPath string) map[string]bool {
+	if g.RemoteURL(projectPath) == "" {
+		return nil
+	}
+
+	branch := g.CurrentBranch(projectPath)
+	g.RepairUpstream(projectPath, branch)
+
+	base := branch + "@{upstream}"
+	if _, err := gitOut(projectPath, "rev-parse", "--verify", base); err != nil {
+		base = "refs/remotes/origin/" + branch
+		if _, err := gitOut(projectPath, "rev-parse", "--verify", base); err != nil {
+			// Never pushed: every commit on HEAD is still local-only.
+			return revListSet(projectPath, "HEAD")
+		}
+	}
+	return revListSet(projectPath, base+"..HEAD")
+}
+
+func revListSet(projectPath, revRange string) map[string]bool {
+	out, err := gitOut(projectPath, "rev-list", revRange)
+	if err != nil || out == "" {
+		return map[string]bool{}
+	}
+	set := make(map[string]bool)
+	for _, line := range strings.Split(out, "\n") {
+		hash := strings.TrimSpace(line)
+		if hash != "" {
+			set[hash] = true
+		}
+	}
+	return set
+}
+
 // ListGitHubRepos returns repositories the token can reach, most recently
 // pushed first, so the clone dialog can offer them instead of asking the user
 // to go and copy a URL.

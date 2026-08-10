@@ -280,6 +280,17 @@ const FileHistory = {
       item.className = "history-item";
       if (commit.fullHash === this.head) item.classList.add("is-head");
 
+      const main = document.createElement("div");
+      main.className = "history-item-main";
+
+      if (typeof commit.onRemote === "boolean") {
+        const dot = document.createElement("span");
+        dot.className = `history-remote-dot ${commit.onRemote ? "is-remote" : "is-local"}`;
+        dot.title = commit.onRemote ? "On GitHub" : "Not pushed to GitHub yet";
+        dot.setAttribute("aria-label", dot.title);
+        main.append(dot);
+      }
+
       const message = this.cleanMessage(commit.message);
       const msgBtn = document.createElement("button");
       msgBtn.type = "button";
@@ -289,9 +300,13 @@ const FileHistory = {
       msgBtn.addEventListener("click", () => {
         msgBtn.classList.toggle("is-expanded");
       });
+      main.append(msgBtn);
 
       const footer = document.createElement("div");
       footer.className = "history-item-footer";
+      if (typeof commit.onRemote === "boolean") {
+        footer.classList.add("has-remote-dot");
+      }
 
       const meta = document.createElement("span");
       meta.className = "history-meta";
@@ -316,7 +331,7 @@ const FileHistory = {
         footer.append(btn);
       }
 
-      item.append(msgBtn, footer);
+      item.append(main, footer);
       list.append(item);
     }
 

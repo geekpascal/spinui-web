@@ -42,6 +42,15 @@ func (s *Server) handleGitLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	remote := gitSvc.RemoteStatus(absPath)
+	if remote.HasRemote {
+		unpushed := gitSvc.UnpushedHashes(absPath)
+		for i := range commits {
+			onRemote := !unpushed[commits[i].FullHash]
+			commits[i].OnRemote = &onRemote
+		}
+	}
+
 	head := ""
 	if len(commits) > 0 {
 		head = commits[0].FullHash
@@ -57,7 +66,7 @@ func (s *Server) handleGitLog(w http.ResponseWriter, r *http.Request) {
 		"commits": commits,
 		"head":    head,
 		"dirty":   dirty,
-		"remote":  gitSvc.RemoteStatus(absPath),
+		"remote":  remote,
 	})
 }
 

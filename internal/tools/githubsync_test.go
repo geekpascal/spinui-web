@@ -121,6 +121,18 @@ func TestRemoteStatusCountsAgainstTrackingRef(t *testing.T) {
 	if !state.HasRemote {
 		t.Error("HasRemote is false for a project with an origin")
 	}
+
+	unpushed := g.UnpushedHashes(work)
+	if len(unpushed) != 1 {
+		t.Fatalf("UnpushedHashes after one local commit: got %d, want 1", len(unpushed))
+	}
+	head, err := gitOut(work, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !unpushed[head] {
+		t.Errorf("HEAD %s missing from UnpushedHashes", head)
+	}
 }
 
 // A project with no remote at all is the one case where counting the whole
