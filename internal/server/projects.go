@@ -141,6 +141,24 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 
 	projects := make([]projectInfo, 0)
 	seen := make(map[string]bool)
+	reg, regErr := s.getRegistry(sessionID)
+	git := func(name string) *tools.GitService {
+		if regErr != nil {
+			return nil
+		}
+		return reg.Git()
+	}
+	hasRemote := func(name string) bool {
+		svc := git(name)
+		if svc == nil {
+			return false
+		}
+		abs, err := reg.ProjectAbsPath(name)
+		if err != nil {
+			return false
+		}
+		return svc.RemoteURL(abs) != ""
+	}
 	for _, name := range ws.MountedProjects() {
 		mountPath, _ := ws.MountedPath(name)
 		count, _ := projectStats(mountPath)
@@ -149,6 +167,7 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 			FileCount: count,
 			External:  true,
 			LocalPath: mountPath,
+			GitRemote: hasRemote(name),
 		})
 		seen[strings.ToLower(name)] = true
 	}
@@ -164,7 +183,7 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			count, _ := projectStats(filepath.Join(ws.Root, entry.Name()))
-			projects = append(projects, projectInfo{Name: entry.Name(), FileCount: count})
+			projects = append(projects, projectInfo{Name: entry.Name(), FileCount: count, GitRemote: hasRemote(name)})
 		} else {
 			looseFiles++
 		}
