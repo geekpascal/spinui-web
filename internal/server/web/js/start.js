@@ -82,7 +82,9 @@ const Start = {
       btn.type = "button";
 
       const icon = document.createElement("span");
-      icon.className = `codicon codicon-${project.external ? "folder-opened" : "folder"}`;
+      icon.className = `codicon codicon-${
+        project.gitRemote ? "repo" : project.external ? "folder-opened" : "folder"
+      }`;
       const name = document.createElement("span");
       name.textContent = project.name;
       const meta = document.createElement("span");
@@ -277,7 +279,9 @@ const Start = {
       btn.type = "button";
       if (project.name === currentProject) btn.classList.add("active");
       const icon = document.createElement("span");
-      icon.className = `codicon codicon-${project.external ? "folder-opened" : "folder"}`;
+      icon.className = `codicon codicon-${
+        project.gitRemote ? "repo" : project.external ? "folder-opened" : "folder"
+      }`;
       const name = document.createElement("span");
       name.textContent = project.name;
       btn.append(icon, name);
