@@ -97,11 +97,13 @@ const GitHub = {
       this.render();
       const btn = document.getElementById("githubButton");
       if (btn) btn.title = this.statusHint();
+      this.setStateDot();
     } catch (err) {
       this.status = null;
       this.renderMessage(err.message);
       const btn = document.getElementById("githubButton");
       if (btn) btn.title = `GitHub unavailable: ${err.message}`;
+      this.setStateDot();
     }
   },
 
