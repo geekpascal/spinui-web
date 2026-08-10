@@ -390,9 +390,18 @@ const GitHub = {
     const remote = this.status.remote || {};
     body.innerHTML = "";
 
-    const account = document.createElement("p");
+    const account = document.createElement("div");
     account.className = "github-account";
-    account.textContent = `Signed in as ${this.status.login}`;
+    if (this.status.avatarUrl) {
+      const avatar = document.createElement("img");
+      avatar.className = "github-avatar";
+      avatar.src = this.status.avatarUrl;
+      avatar.alt = "";
+      account.append(avatar);
+    }
+    const login = document.createElement("p");
+    login.textContent = `Signed in as ${this.status.login}`;
+    account.append(login);
 
     if (remote.hasRemote) {
       const panel = document.createElement("div");

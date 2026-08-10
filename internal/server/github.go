@@ -209,6 +209,7 @@ func (s *Server) handleGitHubToken(w http.ResponseWriter, r *http.Request) {
 		"ok":         true,
 		"configured": true,
 		"login":      user.Login,
+		"avatarUrl":  user.AvatarURL,
 		"source":     "session",
 	})
 }
@@ -231,6 +232,7 @@ func (s *Server) handleGitHubStatus(w http.ResponseWriter, r *http.Request) {
 		if user, err := tools.GitHubWhoAmI(); err == nil {
 			out["login"] = user.Login
 			out["name"] = user.Name
+			out["avatarUrl"] = user.AvatarURL
 		} else {
 			out["configured"] = false
 			out["error"] = err.Error()

@@ -68,8 +68,9 @@ func GitHubConfigured() bool { return GitHubToken() != "" }
 
 // GitHubUser is the authenticated account.
 type GitHubUser struct {
-	Login string `json:"login"`
-	Name  string `json:"name"`
+	Login     string `json:"login"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
 }
 
 // GitHubRepo is a repository as returned by the GitHub API.
