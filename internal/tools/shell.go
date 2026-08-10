@@ -451,7 +451,7 @@ func stripRedundantCd(command, cwdRel string) string {
 // Only the interactive terminal asks for this. Agent tool calls stay plain:
 // escape sequences in a tool result are noise the model has to pay for.
 func colorEnv() []string {
-	return append(os.Environ(),
+	return append(shellBaseEnv(),
 		"TERM=xterm-256color",
 		"CLICOLOR=1",
 		"CLICOLOR_FORCE=1", // BSD/macOS conventions (ls, grep, …)
@@ -462,6 +462,20 @@ func colorEnv() []string {
 		// separated list of single-quoted key=value pairs.
 		"GIT_CONFIG_PARAMETERS='color.ui=always'",
 	)
+}
+
+// shellBaseEnv is the environment for every sandboxed shell command.
+// On Windows it forces UTF-8 Python I/O so emoji/print banners do not crash
+// with UnicodeEncodeError under the legacy cp1252 console codec.
+func shellBaseEnv() []string {
+	env := os.Environ()
+	if runtime.GOOS == "windows" {
+		env = append(env,
+			"PYTHONUTF8=1",
+			"PYTHONIOENCODING=utf-8",
+		)
+	}
+	return env
 }
 
 func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, color bool) Result {
@@ -488,6 +502,8 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, colo
 	cmd.Dir = cwdAbs
 	if color {
 		cmd.Env = colorEnv()
+	} else {
+		cmd.Env = shellBaseEnv()
 	}
 
 	out, runErr := cmd.CombinedOutput()

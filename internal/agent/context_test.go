@@ -73,3 +73,14 @@ func TestSmartContextDisabledUsesFullPrompt(t *testing.T) {
 		t.Fatalf("expected full system prompt when disabled")
 	}
 }
+
+func TestBuildSystemPromptDiscouragesConsoleEmoji(t *testing.T) {
+	t.Setenv("SMART_CONTEXT", "0")
+	prompt := BuildSystemPrompt("build a python http server")
+	if !strings.Contains(prompt, "emoji") && !strings.Contains(strings.ToLower(prompt), "non-ascii") {
+		t.Fatalf("expected console emoji/non-ASCII guidance in prompt")
+	}
+	if !strings.Contains(prompt, "print") && !strings.Contains(prompt, "stdout") {
+		t.Fatalf("expected console/print guidance in prompt, got len=%d", len(prompt))
+	}
+}

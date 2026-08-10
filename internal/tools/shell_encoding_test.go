@@ -52,6 +52,36 @@ func TestEnsurePowerShellUTF8IsIdempotent(t *testing.T) {
 	}
 }
 
+func TestShellBaseEnvForcesPythonUTF8OnWindows(t *testing.T) {
+	t.Parallel()
+
+	env := shellBaseEnv()
+	hasUTF8, hasIO := false, false
+	for _, e := range env {
+		if e == "PYTHONUTF8=1" {
+			hasUTF8 = true
+		}
+		if e == "PYTHONIOENCODING=utf-8" {
+			hasIO = true
+		}
+	}
+	if runtime.GOOS == "windows" {
+		if !hasUTF8 || !hasIO {
+			t.Fatalf("Windows shell env missing Python UTF-8 vars: utf8=%v io=%v", hasUTF8, hasIO)
+		}
+	} else if hasUTF8 || hasIO {
+		t.Fatalf("non-Windows shell env unexpectedly set Python UTF-8 vars")
+	}
+
+	color := colorEnv()
+	if runtime.GOOS == "windows" {
+		joined := strings.Join(color, "\n")
+		if !strings.Contains(joined, "PYTHONUTF8=1") {
+			t.Fatal("colorEnv should include Windows Python UTF-8 vars")
+		}
+	}
+}
+
 // The real regression: a UTF-8 source file read back through PowerShell has to
 // survive intact rather than arriving as mojibake.
 func TestRunShellCommandReadsUTF8FileThroughPowerShell(t *testing.T) {

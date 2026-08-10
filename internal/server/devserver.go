@@ -415,6 +415,9 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 		"BROWSER=none",
 		"CI=1",
 	)
+	if runtime.GOOS == "windows" {
+		cmd.Env = append(cmd.Env, "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
+	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

@@ -117,6 +117,7 @@ Rules:
   - pnpm install or bun install are allowed faster alternatives to npm when the user prefers them.
 - Write one file per tool call when possible.
 - Be concise in chat; put code in files, not only in the reply.
+- Console / terminal output (CRITICAL on Windows): do NOT put emoji or other non-ASCII symbols in print(), console.log, logging, or CLI banners. Prefer plain ASCII (e.g. "[ok]", "Server running at ..."). Emoji in HTML/CSS/UI copy is fine; stdout/stderr must stay ASCII-safe so Windows consoles (cp1252) do not crash with UnicodeEncodeError.
 - Prefer read_file/grep_files for reading source; use run_command for builds, tests, and installs.
 - Before code that depends on external libraries or APIs, use web_search or fetch_url for up-to-date docs.
 - After generating key files, use lint_code to catch syntax errors early.

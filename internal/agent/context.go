@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"spinui/internal/llm"
@@ -99,6 +100,11 @@ var complexSignals = []string{
 // is available on-demand via the design_tool — keeping the prompt lean.
 func BuildSystemPrompt(task string) string {
 	_, basePrompt := systemPromptForTask(task)
+	if runtime.GOOS == "windows" {
+		return basePrompt + "\n\nHost platform: Windows. Console encoding may be legacy (cp1252). " +
+			"Never put emoji or non-ASCII characters in print()/logging/CLI banners — use ASCII only for stdout/stderr. " +
+			"HTML/UI text may still use emoji if appropriate."
+	}
 	return basePrompt
 }
 
@@ -113,6 +119,7 @@ Rules:
 - rename_project for renames; delete_file/delete_dir only when asked.
 - Keep write_file/append_file under 6000 characters per call.
 - Be concise in chat; put code in files.
+- Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.
 - You have access to git_history and undo tools for safety.
 - After writing files, lint_code will automatically check them — review the results.
 - DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → web_search or fetch_url that product's UI, then replicate its colors, typography, and layout as closely as possible. User-specified design always overrides autonomous choices.
@@ -148,6 +155,7 @@ Planning complex tasks:
 Tools: ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, git_history, undo.
 
 File size: prefer under 6000 characters per write_file/append_file call.
+Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.
 
 React/Vite: skip npm install if node_modules exists; npm run build; UI previews dist/index.html.
 Next.js: use output: 'export' only when there are no API routes (pages/api, app/api); otherwise use standard SSR and npm run dev for in-app preview. Skip npm install if node_modules exists. npx cannot replace npm install.
