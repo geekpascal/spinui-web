@@ -57,6 +57,7 @@ func (s *Server) handleGitLog(w http.ResponseWriter, r *http.Request) {
 		"commits": commits,
 		"head":    head,
 		"dirty":   dirty,
+		"remote":  gitSvc.RemoteStatus(absPath),
 	})
 }
 

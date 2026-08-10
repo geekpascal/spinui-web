@@ -81,6 +81,10 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if reg, err := s.getRegistry(sessionID); err == nil {
+		_ = reg.Git().EnsureInit(target)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"name":    name,

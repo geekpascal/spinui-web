@@ -693,13 +693,13 @@
 }
 
 .preview-loading .morphing-infinity {
-  width: 80px;
-  height: 80px;
+  width: 112px;
+  height: 112px;
 }
 
 .global-loading-content .morphing-infinity {
-  width: 64px;
-  height: 64px;
+  width: 96px;
+  height: 96px;
 }
 
 /* Transparent CSS ring spinner — no background, works in all themes */
@@ -841,6 +841,12 @@
   height: 36px;
   padding: 0 14px;
   font-size: 13px;
+}
+
+/* Author display rules beat the UA [hidden] stylesheet — keep hide working. */
+.material-button[hidden],
+.material-button.hidden {
+  display: none !important;
 }
 
 .material-button.tonal {

@@ -346,6 +346,9 @@ const GitHub = {
 
     showToast(data.created ? `Created ${data.fullName}` : `Pushed to ${data.fullName}`, "success");
     await this.load();
+    if (window.FileHistory?.active) {
+      void window.FileHistory.load(currentProject, { quiet: true });
+    }
   },
 
   async push() {
@@ -359,6 +362,9 @@ const GitHub = {
 
     showToast("Pushed to GitHub", "success");
     await this.load();
+    if (window.FileHistory?.active) {
+      void window.FileHistory.load(currentProject, { quiet: true });
+    }
   },
 };
 

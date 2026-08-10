@@ -14,8 +14,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 35px;
-  padding: 0 8px 0 16px;
+  gap: 8px;
+  min-height: 35px;
+  padding: 6px 8px 6px 16px;
   color: var(--text);
   font: 600 11px/1 var(--font-body);
   letter-spacing: 0.04em;

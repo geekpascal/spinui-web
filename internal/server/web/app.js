@@ -208,7 +208,7 @@ const HLJS_THEMES = {
 };
 const HLJS_LANG_CDN = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages";
 
-/** Extension → highlight.js language id (CDN filename matches these ids). */
+/** Extension ? highlight.js language id (CDN filename matches these ids). */
 const HLJS_EXT_LANG = {
   // Web
   html: "xml",
@@ -372,7 +372,7 @@ const HLJS_EXT_LANG = {
   rest: "http",
 };
 
-/** Basename (no path) → language for extensionless / special names. */
+/** Basename (no path) ? language for extensionless / special names. */
 const HLJS_FILENAME_LANG = {
   dockerfile: "dockerfile",
   containerfile: "dockerfile",
@@ -1907,6 +1907,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   }
 
   void refreshActivePlan();
+  window.FileHistory?.onProjectChange?.(name);
 }
 
 async function refreshActivePlan() {
@@ -3389,14 +3390,13 @@ function showPromptDialog({
       field.classList.remove("is-invalid");
     }
 
-    // Optional host-filesystem folder browser (Open folder dialog).
-    if (browser) {
-      if (els.promptToggleBrowserButton) els.promptToggleBrowserButton.hidden = false;
-      hidePromptBrowser();
-    } else {
-      if (els.promptToggleBrowserButton) els.promptToggleBrowserButton.hidden = true;
-      hidePromptBrowser();
+    // Optional host-filesystem folder browser (Open folder dialog only).
+    // Use the .hidden class ... .material-button sets display and overrides [hidden].
+    if (els.promptToggleBrowserButton) {
+      els.promptToggleBrowserButton.hidden = !browser;
+      els.promptToggleBrowserButton.classList.toggle("hidden", !browser);
     }
+    hidePromptBrowser();
 
     els.promptDialog.showModal();
     requestAnimationFrame(() => {
@@ -3408,7 +3408,7 @@ function showPromptDialog({
   });
 }
 
-// ── Prompt dialog: host filesystem browser ────────────────────
+// ?? Prompt dialog: host filesystem browser ????????????????????
 // Lets the user navigate the machine's folders and select a directory to
 // open. The chosen folder path is written into the prompt input; the dialog
 // submit flow (validation + /api/project/open) is untouched.
@@ -5157,7 +5157,7 @@ function mountPlanTodosEditor(container, items, opts = {}) {
       return;
     }
     if (target.closest(".plan-todo-handle")) {
-      // mousedown → blur → focusout happens before dragstart; don't remount mid-drag.
+      // mousedown ? blur ? focusout happens before dragstart; don't remount mid-drag.
       suppressFocusout = true;
     }
   });
@@ -6286,7 +6286,7 @@ function addAskUserOutputSummary(output, questions) {
       qi += 1;
       continue;
     }
-    const aMatch = line.match(/^→\s+(.+)$/) || line.match(/^->\s+(.+)$/);
+    const aMatch = line.match(/^\u2192\s+(.+)$/) || line.match(/^->\s+(.+)$/);
     if (aMatch && qi >= 0 && answers[qi]) {
       const text = aMatch[1];
       if (text === "(skipped)") {
@@ -8055,6 +8055,8 @@ handleEvent = function(event, assistantBody, appendToken) {
         `;
         feed.appendChild(item);
       }
+      window.FileHistory?.onCommit?.(event.name || currentProject);
+      void refreshGitFileStatus();
       break;
     }
     case "lint": {
@@ -8783,9 +8785,9 @@ async function executePaste(project, targetPath) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// ?????????????????????????????????????????????????????????????????????????????
 // TERMINAL
-// ─────────────────────────────────────────────────────────────────────────────
+// ?????????????????????????????????????????????????????????????????????????????
 
 const terminals = {};
 
@@ -8807,7 +8809,7 @@ function createTerminalObject(project, index) {
   return {
     project,
     cwd: "",
-    log: [{ type: "welcome", text: `Terminal ${index + 1} — ${project}` }],
+    log: [{ type: "welcome", text: `Terminal ${index + 1} - ${project}` }],
     history: [],
     historyIndex: -1,
     busy: false,
@@ -8942,6 +8944,9 @@ function createTerminalLineElement(item) {
     } else if (item.type === "error") {
       line.className = "terminal-line error-output";
       setTerminalOutputText(line, item.text);
+    } else if (item.type === "stderr") {
+      line.className = "terminal-line stderr-output";
+      setTerminalOutputText(line, item.text);
     } else {
       line.className = "terminal-line output";
       setTerminalOutputText(line, item.text);
@@ -9015,6 +9020,24 @@ function renderTerminalRunningLine(inputEl, label) {
 }
 
 /**
+ * Classify a chunk of process output for display.
+ *
+ * Python's http.server (and many CLIs) write normal logs to stderr. That is not
+ * an error - only real failures and HTTP 4xx/5xx should read as red.
+ */
+function classifyTerminalChunk(text, stream) {
+  const line = String(text || "");
+  const http = /"[A-Z]+\s+\S+\s+HTTP\/[\d.]+"\s+(\d{3})\b/.exec(line);
+  if (http) {
+    const code = Number(http[1]);
+    if (code >= 400) return "error";
+    return "output";
+  }
+  if (stream === "stderr") return "stderr";
+  return "output";
+}
+
+/**
  * Build a sink that paints output into the live terminal as it arrives.
  *
  * A progress redraw reuses the element it replaces, so a download bar animates
@@ -9023,10 +9046,12 @@ function renderTerminalRunningLine(inputEl, label) {
 function makeTerminalLiveAppender(stream) {
   let lastLine = null;
   return (item) => {
-    // Switching terminals or panel tabs rebuilds the pane, detaching this
-    // stream. The item is already in term.log, so a repaint has it covered.
+    // Switching panels/views rebuilds the pane and detaches this stream.
+    // Remount when the terminal is visible again; term.log already has the item.
     if (!stream.isConnected) {
-      if (activePanelTab === "terminal") renderActiveTerminal();
+      if (activePanelTab === "terminal" && editorView === "terminal") {
+        renderActiveTerminal();
+      }
       return;
     }
 
@@ -9035,8 +9060,14 @@ function makeTerminalLiveAppender(stream) {
     const pinned =
       !instance || instance.scrollHeight - instance.scrollTop - instance.clientHeight < 40;
 
+    const isError = item.type === "error";
+    const isStderr = item.type === "stderr";
     if (item.replace && lastLine?.isConnected) {
-      lastLine.className = item.type === "error" ? "terminal-line error-output" : "terminal-line output";
+      lastLine.className = isError
+        ? "terminal-line error-output"
+        : isStderr
+          ? "terminal-line stderr-output"
+          : "terminal-line output";
       setTerminalOutputText(lastLine, item.text);
     } else {
       lastLine = createTerminalLineElement(item);
@@ -9063,13 +9094,13 @@ function appendTerminalLogItems(stream, items) {
 }
 
 async function onTerminalInputKeydown(event, term, inputEl) {
-      // Ctrl+C interrupts the running command, exactly as in a real shell —
+      // Ctrl+C interrupts the running command, exactly as in a real shell ...
       // unless there is a selection, where it still has to mean "copy".
       if (event.key === "c" && event.ctrlKey && window.getSelection().toString() === "") {
         if (term.busy) {
           event.preventDefault();
           emitTerminalItem(term, { type: "system", text: "^C" }, term.live);
-          renderTerminalRunningLine(inputEl, "Stopping…");
+          renderTerminalRunningLine(inputEl, "Stopping...");
           void stopTerminalRun(term);
         }
         return;
@@ -9103,7 +9134,7 @@ async function onTerminalInputKeydown(event, term, inputEl) {
 
     // The prompt stays on screen while the command runs so Ctrl+C has
     // somewhere to land, and so output has an anchor to appear above.
-    renderTerminalRunningLine(inputEl, "Running… Ctrl+C to stop");
+    renderTerminalRunningLine(inputEl, "Running... Ctrl+C to stop");
 
     term.busy = true;
     // Held on the terminal so Ctrl+C can paint into the same live stream.
@@ -9162,7 +9193,7 @@ function getActiveTerminal() {
  * layout): one row per terminal.
  *
  * The rail only earns its space once there is something to switch between, so
- * a lone terminal gets the full panel width — same as VS Code. Its actions
+ * a lone terminal gets the full panel width ... same as VS Code. Its actions
  * live in the panel tab bar, so the rail carries no buttons of its own.
  */
 function renderTerminalTabs() {
@@ -9189,7 +9220,7 @@ function renderTerminalTabs() {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "terminal-rail-item" + (index === col.activeIndex ? " active" : "");
-    item.title = `${term.title} — ${term.cwd || term.project}`;
+    item.title = `${term.title} · ${term.cwd || term.project}`;
     item.setAttribute("role", "tab");
     item.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
 
@@ -9206,7 +9237,7 @@ function renderTerminalTabs() {
     if (term.busy) {
       const busy = document.createElement("span");
       busy.className = "terminal-tab-busy";
-      busy.title = "Running…";
+      busy.title = "Running...";
       busy.innerHTML = `<span class="codicon codicon-loading" aria-hidden="true"></span>`;
       item.appendChild(busy);
     }
@@ -9291,13 +9322,17 @@ function renderActiveTerminal() {
   mountTerminalInput(stream, term, container);
 
   // A terminal reopened mid-command keeps its running prompt, so Ctrl+C still
-  // has somewhere to land.
+  // has somewhere to land - and rebinds the live sink to this fresh stream.
   if (term.busy) {
-    renderTerminalRunningLine(stream.querySelector(".terminal-input"), "Running… Ctrl+C to stop");
+    renderTerminalRunningLine(
+      stream.querySelector(".terminal-input"),
+      "Running... Ctrl+C to stop"
+    );
+    term.live = makeTerminalLiveAppender(stream);
   }
 }
 
-/** Commands that only inspect state — skip explorer refresh. */
+/** Commands that only inspect state ... skip explorer refresh. */
 const TERMINAL_READONLY_COMMANDS = new Set([
   "ls", "dir", "cat", "type", "more", "head", "tail", "pwd", "echo", "help", "clear", "cls",
   "which", "where", "grep", "rg", "findstr", "tree", "stat", "file", "wc", "sort", "uniq",
@@ -9363,17 +9398,22 @@ const TERMINAL_POLL_MS = 150;
  * Record one line of terminal output and, when the terminal is on screen,
  * paint it immediately.
  *
- * `replace` marks a progress redraw — pip's download bar, npm's spinner —
+ * `replace` marks a progress redraw ... pip's download bar, npm's spinner ...
  * which overwrites the previous line the way a carriage return does in a real
  * terminal, instead of leaving hundreds of stale frames behind.
  */
 function emitTerminalItem(term, item, onLive) {
-  if (item.replace && term.log.length > 0) {
+  const last = term.log[term.log.length - 1];
+  const replaceable =
+    last && (last.type === "output" || last.type === "error" || last.type === "stderr");
+  if (item.replace && replaceable) {
     term.log[term.log.length - 1] = item;
   } else {
     term.log.push(item);
   }
-  onLive?.(item);
+  // Prefer term.live so a remount mid-command paints into the new DOM.
+  // The poll loop may still hold a stale onLive closure from start time.
+  (term.live || onLive)?.(item);
 }
 
 async function executeTerminalCommand(term, commandStr, onLive) {
@@ -9487,10 +9527,12 @@ async function streamTerminalRun(term, commandStr, onLive) {
     const data = await res.json().catch(() => ({}));
 
     for (const chunk of data.chunks || []) {
-      const type = chunk.stream === "stderr" ? "error" : "output";
+      const type = classifyTerminalChunk(chunk.text, chunk.stream);
       emitTerminalItem(term, { type, text: chunk.text, replace: chunk.replace }, onLive);
-      appendOutputChannelLines("terminal", chunk.text, chunk.stream === "stderr" ? "stderr" : "stdout");
-      if (chunk.stream === "stderr") failureText = chunk.text;
+      const outStream = type === "error" ? "error" : type === "stderr" ? "stderr" : "stdout";
+      appendOutputChannelLines("terminal", chunk.text, outStream);
+      // Keep the latest stderr/error text for Problems if the process exits non-zero.
+      if (type === "error" || chunk.stream === "stderr") failureText = chunk.text;
     }
     if (typeof data.nextSeq === "number") since = data.nextSeq;
 
@@ -9498,7 +9540,7 @@ async function streamTerminalRun(term, commandStr, onLive) {
       exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
       if (data.error) {
         emitTerminalItem(term, { type: "error", text: data.error }, onLive);
-        appendOutputChannelLines("terminal", data.error, "stderr");
+        appendOutputChannelLines("terminal", data.error, "error");
         failureText = data.error;
       }
       break;
@@ -9508,7 +9550,7 @@ async function streamTerminalRun(term, commandStr, onLive) {
 
   if (exitCode !== 0 && !term.stopRequested) {
     // A non-zero exit with no separate error text means the diagnostic is in
-    // the output itself — that is what belongs in Problems.
+    // the output itself ... that is what belongs in Problems.
     reportTerminalProblem(term, commandStr, failureText || `exited with code ${exitCode}`, exitCode);
   }
   term.stopRequested = false;
@@ -9525,13 +9567,13 @@ async function stopTerminalRun(term) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// PANEL — Problems / Output / Debug Console / Terminal / Ports
+// ?????????????????????????????????????????????????????????????????????????????
+// PANEL ... Problems / Output / Debug Console / Terminal / Ports
 //
 // The bottom panel is a single view (#terminalContainerView) with a tab bar and
 // one pane per tab. Terminal keeps its own vertical rail of terminals on the
 // right, the way VS Code and Cursor lay it out.
-// ─────────────────────────────────────────────────────────────────────────────
+// ?????????????????????????????????????????????????????????????????????????????
 
 const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports"];
 let activePanelTab = "terminal";
@@ -9540,7 +9582,7 @@ let panelPollTimer = null;
 /**
  * Per-tab action buttons rendered at the right edge of the panel tab bar.
  *
- * This bar is the only place panel actions live — panes carry their own
+ * This bar is the only place panel actions live ... panes carry their own
  * filter/channel controls but never a second copy of these buttons.
  */
 const PANEL_ACTIONS = {
@@ -9641,7 +9683,7 @@ function renderPanelBarActions() {
   }
 }
 
-// ── Problems ────────────────────────────────────────────────────────────────
+// ?? Problems ????????????????????????????????????????????????????????????????
 // Diagnostics collected from what the IDE actually observes: failed terminal
 // commands, dev-server failures and preview runtime errors.
 
@@ -9662,7 +9704,7 @@ const problemsFilters = {
  * Compile one filter term into a matcher.
  *
  * Terms containing glob syntax or a path separator are matched against the
- * problem's file path (so `**​/*.js` and `!**​/node_modules/**` behave as the
+ * problem's file path (so `**?/*.js` and `!**?/node_modules/**` behave as the
  * placeholder promises); anything else is a plain substring match over the
  * message, source and file.
  */
@@ -9975,7 +10017,7 @@ async function openProblemLocation(problem) {
       const offset = lines.slice(0, problem.line - 1).join("\n").length + (problem.line > 1 ? 1 : 0);
       els.codeEditor.focus();
       els.codeEditor.setSelectionRange(offset, offset);
-      // Approximate scroll: line height × line index, centred in the viewport.
+      // Approximate scroll: line height ... line index, centred in the viewport.
       const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 20;
       els.codeEditor.scrollTop = Math.max(
         0,
@@ -9987,7 +10029,7 @@ async function openProblemLocation(problem) {
   }
 }
 
-// ── Output ──────────────────────────────────────────────────────────────────
+// ?? Output ??????????????????????????????????????????????????????????????????
 // Channels: "Dev Server" (streamed from the Go backend's log buffer) and
 // "Terminal" (everything the panel's terminals produced this session).
 
@@ -10081,7 +10123,7 @@ async function refreshOutputChannels() {
       const res = await fetch(`/api/project/dev/logs?${params}`);
       if (res.ok) {
         const data = await res.json();
-        // A restarted server resets the sequence — drop the stale tail.
+        // A restarted server resets the sequence ... drop the stale tail.
         if (typeof data.nextSeq === "number" && data.nextSeq < channel.nextSeq) {
           channel.lines = [];
           channel.nextSeq = 0;
@@ -10109,7 +10151,7 @@ async function refreshOutputChannels() {
   if (activePanelTab === "output") renderOutputLog();
 }
 
-// ── Debug Console ───────────────────────────────────────────────────────────
+// ?? Debug Console ???????????????????????????????????????????????????????????
 // Evaluates expressions inside the running preview iframe (same-origin) and
 // mirrors its console output.
 
@@ -10122,14 +10164,14 @@ let debugConsoleHookedFrame = null;
  * The preview window, when the browser lets us reach into it.
  *
  * Static previews are served from this origin, so they can be inspected. A dev
- * server runs on its own port, which makes the iframe cross-origin — the
+ * server runs on its own port, which makes the iframe cross-origin ... the
  * browser blocks both console mirroring and eval there, and no amount of
  * client-side code can work around that.
  */
 function debugPreviewWindow() {
   const frame = els.previewFrame;
   // The frame keeps its loaded page while the panel is on screen, so being
-  // hidden doesn't detach it — only a blank/unloaded frame does.
+  // hidden doesn't detach it ... only a blank/unloaded frame does.
   if (!frame || !frame.src || frame.src === "about:blank") return null;
   try {
     return frame.contentWindow?.document ? frame.contentWindow : null;
@@ -10149,13 +10191,13 @@ function updateDebugTargetLabel() {
   if (!label) return;
   switch (debugAttachState()) {
     case "attached":
-      label.textContent = `Attached to preview — ${devPreviewUrl || "loaded page"}`;
+      label.textContent = `Attached to preview · ${devPreviewUrl || "loaded page"}`;
       break;
     case "cross-origin":
-      label.textContent = `Dev server preview (${devPreviewUrl || "another origin"}) runs on its own origin — the browser blocks console access`;
+      label.textContent = `Dev server preview (${devPreviewUrl || "another origin"}) runs on its own origin ... the browser blocks console access`;
       break;
     default:
-      label.textContent = "Preview not running — open the Preview tab to attach";
+      label.textContent = "Preview not running ... open the Preview tab to attach";
   }
   hookDebugConsole();
 }
@@ -10270,7 +10312,7 @@ function evaluateDebugExpression(expression) {
   }
 }
 
-// ── Ports ───────────────────────────────────────────────────────────────────
+// ?? Ports ???????????????????????????????????????????????????????????????????
 
 let knownPorts = [];
 
@@ -10320,12 +10362,12 @@ function renderPorts() {
   for (const port of knownPorts) {
     const url = port.url || (port.port ? `http://127.0.0.1:${port.port}/` : "");
     // Detected ports have no dev-server entry behind them, so they are stopped
-    // by pid rather than by project — the row names the process instead.
+    // by pid rather than by project ... the row names the process instead.
     const isDetected = port.source === "detected";
-    const owner = port.project || (port.process ? `${port.process}${port.pid ? ` (${port.pid})` : ""}` : "—");
+    const owner = port.project || (port.process ? `${port.process}${port.pid ? ` (${port.pid})` : ""}` : "...");
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td>${escapeHTML(String(port.port || "—"))}</td>
+      <td>${escapeHTML(String(port.port || "..."))}</td>
       <td>${escapeHTML(owner)}</td>
       <td>
         <span class="port-state ${escapeHTML(port.state || "")}">
@@ -10335,7 +10377,7 @@ function renderPorts() {
       <td>${
         url
           ? `<a class="port-address" href="${escapeHTML(url)}" target="_blank" rel="noopener">${escapeHTML(url)}</a>`
-          : "—"
+          : "..."
       }</td>
       <td>
         <div class="port-actions">
@@ -10391,7 +10433,7 @@ function renderPorts() {
   host.appendChild(table);
 }
 
-// ── Panel wiring ────────────────────────────────────────────────────────────
+// ?? Panel wiring ????????????????????????????????????????????????????????????
 
 /** Poll the sources that change on their own: dev-server logs and ports. */
 async function refreshPanelData({ force = false } = {}) {
@@ -10497,5 +10539,5 @@ function initPanel() {
 }
 
 // The panel module is declared at the bottom of this file, so it is initialised
-// here rather than from init() — init() runs before these bindings exist.
+// here rather than from init() ... init() runs before these bindings exist.
 initPanel();

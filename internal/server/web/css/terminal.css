@@ -423,7 +423,8 @@
   word-break: break-word;
 }
 
-.panel-log-line.stream-stderr { color: var(--red, #f87171); }
+.panel-log-line.stream-stderr { color: var(--text-secondary, #c5c5c5); }
+.panel-log-line.stream-error { color: var(--red, #f87171); }
 .panel-log-line.stream-system { color: var(--accent-text, #a8b8d4); }
 .panel-log-line.level-error { color: var(--red, #f87171); }
 .panel-log-line.level-warn { color: var(--yellow, #cca700); }
@@ -759,6 +760,10 @@
   color: var(--text, #e8eaed);
 }
 
+.terminal-line.stderr-output {
+  color: var(--text-secondary, #c5c5c5);
+}
+
 .terminal-line.error-output {
   color: var(--red, #f87171);
 }
@@ -901,11 +906,17 @@
 .terminal-input-line.running .terminal-prompt-prefix,
 .terminal-input-line.running .terminal-prompt-cwd,
 .terminal-input-line.running .terminal-prompt-char {
-  opacity: 0.5;
+  opacity: 0.35;
 }
 
 .terminal-input-line.running .terminal-input {
   caret-color: transparent;
+}
+
+.terminal-input-line.running .terminal-input::placeholder {
+  color: var(--muted, #9aa0a6) !important;
+  opacity: 1;
+  font-style: italic;
 }
 
 .terminal-input::placeholder {

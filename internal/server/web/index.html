@@ -165,6 +165,28 @@
           </div>
         </div>
 
+        <div class="sidebar-view hidden" id="historyView">
+          <div class="sidebar-header">
+            <div class="sidebar-header-copy">
+              <span class="sidebar-title">Git History</span>
+              <span class="history-project-label" id="historyProjectLabel"></span>
+            </div>
+            <div class="sidebar-actions">
+              <button class="sidebar-action" id="historyRefreshButton" type="button" title="Refresh history">
+                <span class="codicon codicon-refresh"></span>
+              </button>
+              <button class="sidebar-action" id="historyBackButton" type="button" title="Back to explorer">
+                <span class="codicon codicon-files"></span>
+              </button>
+            </div>
+          </div>
+          <div class="history-status" id="historyStatus" aria-live="polite" hidden></div>
+          <div class="history-body" id="historyBody">
+            <p class="history-empty">Open a project to see its history.</p>
+          </div>
+          <p class="history-hint">Restoring changes files only — your chat stays as it is.</p>
+        </div>
+
       </aside>
 
       <main class="editor-panel">
@@ -355,7 +377,7 @@
             </div>
           <iframe class="preview-frame hidden" id="previewFrame" title="App preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
           <div class="preview-loading hidden" id="previewLoading">
-            <svg class="morphing-infinity" viewBox="0 0 24 24" width="80" height="80" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="status" aria-label="Loading">
+            <svg class="morphing-infinity" viewBox="0 0 24 24" width="112" height="112" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="status" aria-label="Loading">
               <path d="M 12 8 C 14.21 8 16 9.79 16 12 C 16 14.21 14.21 16 12 16 C 9.79 16 8 14.21 8 12 C 8 9.79 9.79 8 12 8 Z">
                 <animate attributeName="d" dur="5s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.25;0.5;0.75;1" keySplines="0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1" values="M 12 8 C 14.21 8 16 9.79 16 12 C 16 14.21 14.21 16 12 16 C 9.79 16 8 14.21 8 12 C 8 9.79 9.79 8 12 8 Z;M 12 12 C 14 8.5 19 8.5 19 12 C 19 15.5 14 15.5 12 12 C 10 8.5 5 8.5 5 12 C 5 15.5 10 15.5 12 12 Z;M 12 16 C 14.21 16 16 14.21 16 12 C 16 9.79 14.21 8 12 8 C 9.79 8 8 9.79 8 12 C 8 14.21 9.79 16 12 16 Z;M 12 12 C 14 8.5 19 8.5 19 12 C 19 15.5 14 15.5 12 12 C 10 8.5 5 8.5 5 12 C 5 15.5 10 15.5 12 12 Z;M 12 8 C 14.21 8 16 9.79 16 12 C 16 14.21 14.21 16 12 16 C 9.79 16 8 14.21 8 12 C 8 9.79 9.79 8 12 8 Z" />
               </path>
@@ -451,31 +473,6 @@
       </aside>
     </div>
   </div>
-
-  <dialog class="settings-dialog history-dialog" id="historyDialog">
-    <div class="settings-card">
-      <div class="settings-header">
-        <div class="settings-header-main">
-          <span class="settings-icon" aria-hidden="true">
-            <span class="codicon codicon-history"></span>
-          </span>
-          <div>
-            <h2>File history</h2>
-            <p class="settings-subtitle" id="historySubtitle">Every change the agent made, newest first</p>
-          </div>
-        </div>
-        <button class="settings-close" id="historyCloseButton" type="button" aria-label="Close">
-          <span class="material-icon">close</span>
-        </button>
-      </div>
-      <div class="history-body" id="historyBody">
-        <p class="history-empty">Loading…</p>
-      </div>
-      <div class="settings-footer">
-        <p class="history-hint">Restoring changes files only — your chat stays as it is.</p>
-      </div>
-    </div>
-  </dialog>
 
   <dialog class="settings-dialog github-dialog" id="githubDialog">
     <div class="settings-card">
@@ -656,7 +653,7 @@
                 <label class="prompt-field">
                   <div style="display: flex; justify-content: space-between; align-items: baseline;">
                     <span class="settings-label" id="promptLabel">Path</span>
-                    <button class="material-button text" id="promptToggleBrowserButton" type="button" style="padding: 2px 8px; font-size: 11px; height: 24px; min-width: 0;" hidden>Browse...</button>
+                    <button class="material-button text hidden" id="promptToggleBrowserButton" type="button" style="padding: 2px 8px; font-size: 11px; height: 24px; min-width: 0;" hidden>Browse...</button>
                   </div>
                   <input class="prompt-input" id="promptInput" type="text" autocomplete="off" spellcheck="false" />
                   <textarea class="prompt-textarea hidden" id="promptTextarea" rows="3" autocomplete="off" spellcheck="false"></textarea>
@@ -699,7 +696,7 @@
 
   <div class="global-loading hidden" id="globalLoading">
     <div class="global-loading-content">
-      <svg class="morphing-infinity" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="status" aria-label="Loading">
+      <svg class="morphing-infinity" viewBox="0 0 24 24" width="96" height="96" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="status" aria-label="Loading">
         <path d="M 12 8 C 14.21 8 16 9.79 16 12 C 16 14.21 14.21 16 12 16 C 9.79 16 8 14.21 8 12 C 8 9.79 9.79 8 12 8 Z">
           <animate attributeName="d" dur="5s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.25;0.5;0.75;1" keySplines="0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1" values="M 12 8 C 14.21 8 16 9.79 16 12 C 16 14.21 14.21 16 12 16 C 9.79 16 8 14.21 8 12 C 8 9.79 9.79 8 12 8 Z;M 12 12 C 14 8.5 19 8.5 19 12 C 19 15.5 14 15.5 12 12 C 10 8.5 5 8.5 5 12 C 5 15.5 10 15.5 12 12 Z;M 12 16 C 14.21 16 16 14.21 16 12 C 16 9.79 14.21 8 12 8 C 9.79 8 8 9.79 8 12 C 8 14.21 9.79 16 12 16 Z;M 12 12 C 14 8.5 19 8.5 19 12 C 19 15.5 14 15.5 12 12 C 10 8.5 5 8.5 5 12 C 5 15.5 10 15.5 12 12 Z;M 12 8 C 14.21 8 16 9.79 16 12 C 16 14.21 14.21 16 12 16 C 9.79 16 8 14.21 8 12 C 8 9.79 9.79 8 12 8 Z" />
         </path>

@@ -107,6 +107,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	anyMutations := false
 	guard := &loopGuard{}
 	scriptCleanup := newScriptCleanupTracker()
+	var trunc truncRecovery
 
 	for step := 1; step <= a.max; step++ {
 		clearToolCache()
@@ -159,13 +160,24 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 		if len(reply.ToolCalls) == 0 {
 			if reply.FinishReason == "length" {
-				// The model was cut off while streaming regular text (no tool calls yet).
-				// We inject a continuation prompt and proceed to the next step.
-				continueMsg := "Your output was truncated because it reached the length limit. Please continue exactly where you left off."
+				// Hit max_tokens with no tool calls — keep the loop alive and
+				// steer toward tools instead of more prose (see truncate_continue.go).
+				trunc.noteLength()
 				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
-					Content: continueMsg,
+					Content: lengthContinuePrompt(trunc.consecutiveLength),
+				})
+				continue
+			}
+
+			// Model stopped without tools right after a truncation episode —
+			// soft-resume a few times so the user does not have to type "continue".
+			if resumeMsg, ok := trunc.trySoftResume(); ok {
+				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: resuming after truncation]*\n\n"})
+				messages = append(messages, llm.Message{
+					Role:    "user",
+					Content: resumeMsg,
 				})
 				continue
 			}
@@ -186,6 +198,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 
 		mutatedProjects := make(map[string]bool)
+		sawIncompleteToolArgs := false
 
 		// Fast path: when the model batches multiple read-only calls (e.g. read
 		// several files, grep + list_dir), run them concurrently and feed the
@@ -196,6 +209,16 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			messages, pErr = a.runParallelTools(ctx, step, reply.ToolCalls, guard, emit, messages)
 			if pErr != nil {
 				return "", pErr
+			}
+			if reply.FinishReason == "length" {
+				trunc.noteLength()
+				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+				messages = append(messages, llm.Message{
+					Role:    "user",
+					Content: toolLengthContinuePrompt(),
+				})
+			} else {
+				trunc.noteToolProgress()
 			}
 			continue
 		}
@@ -210,6 +233,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 			if args != "" && !json.Valid([]byte(args)) {
 				if handled, result, fileChange, execArgs := a.trySalvageFileWrite(toolName, args); handled {
+					sawIncompleteToolArgs = true
+					trunc.noteSalvageOrIncompleteTool()
 					if fileChange.Path != "" {
 						a.healer.Tracker().RecordMutation(fileChange.Path)
 						trackProject(mutatedProjects, fileChange.Path)
@@ -229,6 +254,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					continue
 				}
 
+				sawIncompleteToolArgs = true
+				trunc.noteSalvageOrIncompleteTool()
 				pathHint := extractPathFromArgs(args)
 				msg := "tool arguments were incomplete (model output was truncated)."
 				if pathHint != "" {
@@ -409,6 +436,18 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		if len(mutatedProjects) > 0 {
 			anyMutations = true
 			a.commitMutatedProjects(ctx, gitService, mutatedProjects, emit, taskMsg)
+		}
+
+		// Cut off mid-tool-call: nudge the next step instead of waiting for the user.
+		if reply.FinishReason == "length" {
+			trunc.noteLength()
+			emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+			messages = append(messages, llm.Message{
+				Role:    "user",
+				Content: toolLengthContinuePrompt(),
+			})
+		} else if !sawIncompleteToolArgs {
+			trunc.noteToolProgress()
 		}
 	}
 

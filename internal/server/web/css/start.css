@@ -24,6 +24,11 @@ body.spinui-app:not(.project-active) .shell {
   display: none !important;
 }
 
+/* Visible by default until JS marks a project open (avoids blank page on slow load). */
+body.spinui-app:not(.project-active) #startScreen {
+  display: flex !important;
+}
+
 .start-card {
   width: 100%;
   max-width: 34rem;
@@ -372,36 +377,172 @@ body.spinui-app.project-active .shell {
   background: var(--outline);
 }
 
-/* ── File history dialog ────────────────────────────────────── */
-/* Size the dialog, not the card — the card inherits its width, and overriding
-   only the card makes it overflow the dialog's own max-width. */
-.history-dialog {
-  width: min(560px, 92vw);
-  max-width: min(560px, 92vw);
+/* ── File history sidebar pane ──────────────────────────────── */
+
+.sidebar-action.is-active {
+  color: var(--accent-text);
+  background: var(--hover-overlay);
 }
 
-.history-dialog .settings-card {
-  width: 100%;
-  box-sizing: border-box;
+.sidebar-header-copy {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+#historyView .sidebar-header {
+  min-height: 40px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.history-project-label {
+  flex: 0 1 auto;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: var(--hover-overlay);
+  font: 500 10px/1.3 var(--font-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.history-project-label[hidden] {
+  display: none;
+}
+
+#historyView {
+  overflow: hidden;
+}
+
+.history-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--outline);
+  overflow: hidden;
+}
+
+.history-status[hidden] {
+  display: none;
+}
+
+.history-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.history-status-row .codicon {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--accent-text);
+}
+
+.history-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.history-remote-connect {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent-text);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-remote-connect:hover {
+  text-decoration: underline;
+}
+
+.history-remote-connect:focus-visible {
+  outline: 1px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.history-status-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 122, 204, 0.18);
+  color: var(--accent-text);
+  font: 600 9px/1.4 var(--font-display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.history-status-badge.is-muted {
+  background: var(--surface-3);
+  color: var(--muted);
 }
 
 .history-body {
-  max-height: min(52vh, 460px);
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 8px 20px 4px;
+  padding: 6px 8px 8px;
+}
+
+.history-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 140px;
+  padding: 24px 12px;
+  color: var(--accent-text);
+}
+
+.history-loading .morphing-infinity {
+  width: 48px;
+  height: 48px;
+}
+
+.history-loading-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .history-empty,
 .history-dirty {
-  margin: 12px 0;
-  font-size: 13px;
+  margin: 10px 4px;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .history-dirty {
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--outline);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--surface-2);
 }
 
@@ -409,16 +550,19 @@ body.spinui-app.project-active .shell {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
 }
 
 .history-item {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 8px 7px;
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .history-item:hover {
@@ -429,46 +573,66 @@ body.spinui-app.project-active .shell {
   background: var(--surface-2);
 }
 
-.history-item-main {
-  flex: 1;
-  min-width: 0;
-}
-
 .history-message {
+  display: block;
+  width: 100%;
   margin: 0;
-  font: 500 13px/1.35 var(--font-display);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: 500 12px/1.4 var(--font-display);
   color: var(--text);
+  cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.history-message.is-expanded {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: unset;
+}
+
+.history-item-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .history-meta {
-  margin: 2px 0 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   color: var(--muted);
 }
 
 .history-current {
   flex-shrink: 0;
-  padding: 3px 9px;
+  margin-left: auto;
+  padding: 2px 7px;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-foreground);
-  font: 600 10px/1.4 var(--font-display);
+  font: 600 9px/1.4 var(--font-display);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .history-restore {
   flex-shrink: 0;
-  padding: 6px 14px;
+  margin-left: auto;
+  padding: 3px 9px;
   border: 1px solid var(--outline);
   border-radius: 999px;
   background: transparent;
   color: var(--text);
-  font: 600 12px/1 var(--font-display);
+  font: 600 10px/1 var(--font-display);
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -480,8 +644,12 @@ body.spinui-app.project-active .shell {
 
 .history-hint {
   margin: 0;
-  font-size: 12px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--outline);
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* ── Publish to GitHub dialog ───────────────────────────────── */
