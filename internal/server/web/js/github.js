@@ -41,11 +41,32 @@ const GitHub = {
     document.getElementById("githubDialog")?.close();
   },
 
+  /** Reflect the remote state on the Publish button's status dot. */
+  setStateDot(state) {
+    const dot = document.getElementById("githubStateDot");
+    if (!dot) return;
+    dot.classList.remove("gh-ready", "gh-ahead", "gh-behind", "gh-unavailable");
+    if (!this.status?.configured) {
+      dot.classList.add("gh-unavailable");
+      return;
+    }
+    const remote = this.status.remote || {};
+    if (!remote.hasRemote) {
+      dot.classList.add("gh-unavailable");
+      return;
+    }
+    if (remote.behind > 0) dot.classList.add("gh-behind");
+    else if (remote.ahead > 0) dot.classList.add("gh-ahead");
+    else dot.classList.add("gh-ready");
+  },
+
   /** Refresh status in the background without opening the dialog. */
   async refresh() {
     const btn = document.getElementById("githubButton");
     if (!currentProject) {
       if (btn) btn.title = "Publish this project to GitHub";
+      this.status = null;
+      this.setStateDot();
       return;
     }
     try {
@@ -56,9 +77,11 @@ const GitHub = {
       if (!res.ok) throw new Error(data.error || "Could not reach GitHub");
       this.status = data;
       if (btn) btn.title = this.statusHint();
+      this.setStateDot();
     } catch (err) {
       this.status = null;
       if (btn) btn.title = `GitHub unavailable: ${err.message}`;
+      this.setStateDot();
     }
   },
 
