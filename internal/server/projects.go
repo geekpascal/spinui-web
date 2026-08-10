@@ -104,6 +104,7 @@ type projectInfo struct {
 	FileCount int    `json:"fileCount"`
 	External  bool   `json:"external,omitempty"`
 	LocalPath string `json:"localPath,omitempty"`
+	GitRemote bool   `json:"gitRemote,omitempty"`
 }
 
 type treeNode struct {
