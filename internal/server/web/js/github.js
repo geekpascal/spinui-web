@@ -20,6 +20,7 @@ const GitHub = {
   _nameCheckSeq: 0,
   _nameCheck: null,
   _progress: null,
+  _typedName: null,
 
   bindUI() {
     if (this._bound) return;
@@ -44,6 +45,8 @@ const GitHub = {
     if (!dialog) return;
 
     dialog.showModal();
+    // A fresh open starts from the project's own name again.
+    this._typedName = null;
     this.renderLoading();
     // Opening the dialog is the moment to spend a network round trip finding
     // out whether the remote has moved ahead of us.
@@ -320,7 +323,7 @@ const GitHub = {
     body.append(wrap);
   },
 
-  renderError(message, { repoURL } = {}) {
+  renderError(message, { repoURL, hint, title: heading } = {}) {
     const body = this.body();
     if (!body) return;
     const banner = document.createElement("div");
@@ -328,10 +331,19 @@ const GitHub = {
     banner.setAttribute("role", "alert");
 
     const title = document.createElement("strong");
-    title.textContent = "Something went wrong";
+    title.textContent = heading || "Something went wrong";
     const detail = document.createElement("p");
     detail.textContent = message;
     banner.append(title, detail);
+
+    // What to do about it, when the server knows. A refusal the user cannot act
+    // on is the state this dialog kept leaving people in.
+    if (hint) {
+      const next = document.createElement("p");
+      next.className = "gh-error-hint";
+      next.textContent = hint;
+      banner.append(next);
+    }
 
     // Only an http(s) address is worth offering as a link — a project wired to
     // a path or an ssh remote would otherwise get a dead "open on GitHub".
@@ -523,7 +535,10 @@ const GitHub = {
     const nameInput = document.createElement("input");
     nameInput.type = "text";
     nameInput.id = "githubRepoName";
-    nameInput.value = currentProject;
+    // Whatever the user last typed survives a re-render. Resetting to the
+    // project name after a refused connect threw away the name they had chosen
+    // and put a different one in front of them.
+    nameInput.value = this._typedName ?? currentProject;
     nameInput.spellcheck = false;
     nameInput.autocomplete = "off";
     nameInput.setAttribute("aria-describedby", "githubNameStatus");
@@ -546,6 +561,7 @@ const GitHub = {
     nameGroup.append(nameLabel, nameStatus);
 
     nameInput.addEventListener("input", () => {
+      this._typedName = nameInput.value;
       this.scheduleNameCheck(nameInput.value);
     });
     nameInput.addEventListener("keydown", (event) => {
@@ -629,7 +645,18 @@ const GitHub = {
     if (!status || !mark) return;
 
     status.className = `gh-name-status is-${check.status || "empty"}`;
-    status.textContent = check.message || "";
+    status.replaceChildren(document.createTextNode(check.message || ""));
+
+    // A name already in use on this account is not an error — GitHub scopes
+    // repository names per owner, so the only thing it can collide with is
+    // something the same user already made. The second line says what
+    // connecting to it will do, which is the part that was missing.
+    if (check.detail) {
+      const detail = document.createElement("small");
+      detail.className = "gh-name-detail";
+      detail.textContent = check.detail;
+      status.append(detail);
+    }
 
     mark.className = `gh-name-mark is-${check.status || "empty"}`;
     mark.textContent = "";
@@ -728,7 +755,6 @@ const GitHub = {
     if (!run) return;
 
     this._busy = true;
-    const label = btn.textContent;
     btn.disabled = true;
     btn.textContent = run.working;
 
@@ -736,15 +762,11 @@ const GitHub = {
       const result = await this.stream(run.url, payload, run.title);
       this.endProgress("done", { title: run.finished });
 
-      const message =
-        mode === "publish"
-          ? result.created
-            ? `Created ${result.fullName}`
-            : `Pushed to ${result.fullName || "GitHub"}`
-          : run.finished;
+      const message = this.outcomeMessage(mode, run, result);
       showToast(message, "success");
 
-      if (mode === "pull") {
+      // A pull, or a connect that resolved to one, changes what is on disk.
+      if (mode === "pull" || result.verdict === "adopt" || result.verdict === "fast-forward") {
         await window.refreshProjectTreeInExplorer?.(currentProject, { preserveScroll: true });
       }
       if (window.FileHistory?.active) {
@@ -759,15 +781,46 @@ const GitHub = {
       await this.load();
       this.renderSuccess(message);
     } catch (err) {
+      // Cleared before the re-read: render() decides whether the primary button
+      // is usable, and it refuses to enable anything while a run is in flight.
+      this._busy = false;
       this.endProgress("failed", { title: "Could not finish", failedId: err.stepId });
-      // Give the user the form or the connected view back, error on top.
-      this.render();
-      this.renderError(err.message, { repoURL: err.repoURL });
+      // Re-read the server's state rather than redrawing from the status this
+      // dialog opened with. A failed connect usually still leaves the project
+      // wired to origin, and rendering the stale state put the "create a
+      // repository" form back on screen under a rejection banner — no mention
+      // that the project was now connected, and no pull offered for the commits
+      // that had caused the rejection.
+      await this.load({ refresh: true });
+      this.renderError(err.message, { repoURL: err.repoURL, hint: err.hint });
       showToast(err.message, "error", { duration: 7000 });
-      btn.disabled = false;
-      btn.textContent = label;
+      const current = this.primary();
+      if (current) current.disabled = false;
     } finally {
       this._busy = false;
+    }
+  },
+
+  /**
+   * What actually happened, in the words of the thing that happened.
+   *
+   * "Published" is wrong for three of the six outcomes a connect can reach:
+   * connecting to an empty repository, pulling a repository into an empty
+   * project, and fast-forwarding onto commits that were already there.
+   */
+  outcomeMessage(mode, run, result) {
+    if (mode !== "publish") return run.finished;
+    const repo = result.fullName || "GitHub";
+    if (result.created) return `Created ${repo}`;
+    switch (result.verdict) {
+      case "adopt":
+        return `Brought ${repo} into this project`;
+      case "fast-forward":
+        return `Pulled ${repo} into this project`;
+      case "up-to-date":
+        return `Connected to ${repo} — already in sync`;
+      default:
+        return `Pushed to ${repo}`;
     }
   },
 
@@ -823,6 +876,8 @@ const GitHub = {
           failure = new Error(event.error || "Something went wrong");
           failure.stepId = event.id;
           failure.repoURL = event.repoURL;
+          failure.hint = event.hint;
+          failure.verdict = event.verdict;
           break;
         }
       }

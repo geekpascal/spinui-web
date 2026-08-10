@@ -201,8 +201,15 @@ func FindGitHubRepo(owner, name string) (*GitHubRepo, error) {
 }
 
 // RepoNameCheck is the result of checking whether a repository name can be used.
+//
+// "Taken" here means taken *on this account*, which is the only scope that can
+// block the name. GitHub scopes repository names per owner: geekpascal/uio and
+// someone-else/uio are two different repositories and always could be. There is
+// no global namespace to check against, so the status a user sees is about
+// their own account and the message says whose account it is.
 type RepoNameCheck struct {
 	Name      string `json:"name"`
+	Owner     string `json:"owner,omitempty"`
 	Valid     bool   `json:"valid"`
 	Available bool   `json:"available"`
 	Exists    bool   `json:"exists"`
@@ -210,6 +217,15 @@ type RepoNameCheck struct {
 	Message   string `json:"message"`
 	HTMLURL   string `json:"htmlURL,omitempty"`
 	FullName  string `json:"fullName,omitempty"`
+
+	// The rest describe an existing repository, so the dialog can say what
+	// connecting to it would do before the user commits to it.
+	Private       bool   `json:"private,omitempty"`
+	RepoEmpty     bool   `json:"repoEmpty,omitempty"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	// Detail is the consequence of connecting, in a sentence. Empty for a name
+	// that is free — there is nothing to warn about.
+	Detail string `json:"detail,omitempty"`
 }
 
 var githubRepoNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -263,24 +279,59 @@ func CheckGitHubRepoName(name string) (*RepoNameCheck, error) {
 		return nil, err
 	}
 	if repo != nil {
+		// GitHub resolves repository lookups case-insensitively, so the name
+		// that came back is the one that exists — report that, not what was
+		// typed, or "UIO already exists" reads as a repository the user cannot
+		// find on their own account.
+		empty, err := GitHubRepoIsEmpty(user.Login, repo.Name)
+		if err != nil {
+			return nil, err
+		}
+		detail := "It already has commits. SpinUI will compare the two histories before pushing anything."
+		if empty {
+			detail = "It is empty, so this project will become its first commit."
+		}
 		return &RepoNameCheck{
-			Name:     name,
-			Valid:    true,
-			Exists:   true,
-			Status:   "taken",
-			Message:  fmt.Sprintf("%s/%s already exists — push will reconnect to it", user.Login, name),
-			HTMLURL:  repo.HTMLURL,
-			FullName: repo.FullName,
+			Name:          repo.Name,
+			Owner:         user.Login,
+			Valid:         true,
+			Exists:        true,
+			Status:        "taken",
+			Message:       fmt.Sprintf("You already own %s — connecting will push to it", repo.FullName),
+			Detail:        detail,
+			HTMLURL:       repo.HTMLURL,
+			FullName:      repo.FullName,
+			Private:       repo.Private,
+			RepoEmpty:     empty,
+			DefaultBranch: repo.DefaultBranch,
 		}, nil
 	}
 	return &RepoNameCheck{
 		Name:      name,
+		Owner:     user.Login,
 		Valid:     true,
 		Available: true,
 		Status:    "available",
 		Message:   fmt.Sprintf("%s/%s is available", user.Login, name),
 		FullName:  user.Login + "/" + name,
 	}, nil
+}
+
+// GitHubRepoIsEmpty reports whether a repository has no commits at all.
+//
+// The repository object is no help here: GitHub reports a default_branch on an
+// empty repository too — the name a first push would land on, not a branch that
+// exists. The branch list is the definitive answer, and asking for one entry
+// makes it cheap.
+func GitHubRepoIsEmpty(owner, name string) (bool, error) {
+	var branches []struct {
+		Name string `json:"name"`
+	}
+	err := githubRequest(http.MethodGet, "/repos/"+owner+"/"+name+"/branches?per_page=1", nil, &branches)
+	if err != nil {
+		return false, err
+	}
+	return len(branches) == 0, nil
 }
 
 // HasHEAD reports whether the project has at least one commit.

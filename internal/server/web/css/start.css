@@ -1119,6 +1119,20 @@ body.spinui-app.project-active .shell {
   color: var(--muted);
 }
 
+/* The consequence line under a name that is already in use: the status itself
+   is a colour, this is the sentence explaining it. */
+.gh-name-detail {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.gh-error-hint {
+  color: var(--muted) !important;
+}
+
 /* Sync badge on connected repos */
 .gh-sync-badge {
   flex: 0 0 auto;

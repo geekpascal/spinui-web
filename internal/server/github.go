@@ -331,10 +331,16 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Measured before anything is initialized: EnsureInit leaves a commit and a
+	// .gitignore behind, and after that no test can tell an empty folder from a
+	// project whose only file SpinUI wrote itself.
+	hadFiles := tools.ProjectHasFiles(absPath)
+
 	progress, ok := beginGHStream(w, []ghStep{
 		{ID: "account", Label: "Checking your GitHub account"},
 		{ID: "repo", Label: "Preparing the repository"},
 		{ID: "commit", Label: "Committing project files"},
+		{ID: "inspect", Label: "Checking what is already on GitHub"},
 		{ID: "remote", Label: "Linking this project to origin"},
 		{ID: "push", Label: "Pushing to GitHub"},
 		{ID: "verify", Label: "Confirming remote state"},
@@ -371,7 +377,7 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 		progress.finish("repo", "Created "+repo.FullName)
 	} else {
 		progress.begin("repo", "Connecting to "+repo.FullName)
-		progress.finish("repo", repo.FullName+" already exists — reusing it")
+		progress.finish("repo", "Connecting to the existing "+repo.FullName)
 	}
 
 	progress.begin("commit", "")
@@ -385,11 +391,58 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 		progress.fail("commit", err, nil)
 		return
 	}
-	if !gitSvc.HasHEAD(absPath) {
+	if hadFiles && !gitSvc.HasHEAD(absPath) {
 		progress.fail("commit", fmt.Errorf("nothing to push — the project has no commits yet"), nil)
 		return
 	}
+	if !hadFiles {
+		detail = "This project has no files of its own yet"
+	}
 	progress.finish("commit", detail)
+
+	branch := gitSvc.CurrentBranch(absPath)
+
+	// The preflight. A repository SpinUI just created is known to be empty and
+	// needs none; anything the user already owned gets read before this project
+	// is wired to it, because the answer decides whether wiring it up is even
+	// the right thing to do.
+	plan := tools.ConnectPlan{
+		Verdict:     tools.ConnectPush,
+		Branch:      branch,
+		RemoteEmpty: true,
+		Message:     "Brand new repository — nothing on GitHub to check against.",
+	}
+	if !created {
+		progress.begin("inspect", "Reading "+repo.FullName)
+		plan, err = gitSvc.PlanConnect(tools.ConnectRequest{
+			ProjectPath:   absPath,
+			RemoteURL:     repo.CloneURL,
+			Branch:        branch,
+			DefaultBranch: repo.DefaultBranch,
+			LocalEmpty:    !hadFiles,
+		})
+		if err != nil {
+			progress.fail("inspect", err, map[string]any{"repoURL": repo.HTMLURL})
+			return
+		}
+	}
+
+	// Unrelated histories are the one verdict where connecting is itself the
+	// mistake, so origin is never set: leaving it behind would point the project
+	// at a repository it has just been told it must not push to, and every
+	// later push would fail the same way with no explanation left on screen.
+	if plan.Verdict == tools.ConnectUnrelated {
+		progress.fail("inspect", fmt.Errorf("%s", plan.Message), map[string]any{
+			"repoURL":  repo.HTMLURL,
+			"fullName": repo.FullName,
+			"verdict":  string(plan.Verdict),
+			"hint":     "Clone " + repo.FullName + " as its own project if you meant to work on it.",
+		})
+		slog.Info("github: refused to connect unrelated histories",
+			"repo", repo.FullName, "project", project, "branch", branch)
+		return
+	}
+	progress.finish("inspect", plan.Message)
 
 	progress.begin("remote", "")
 	if err := gitSvc.SetRemote(absPath, repo.CloneURL); err != nil {
@@ -398,24 +451,65 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 	}
 	progress.finish("remote", "origin → "+repo.FullName)
 
-	branch := gitSvc.CurrentBranch(absPath)
-	progress.begin("push", "Pushing "+branch+" to "+repo.FullName)
-	if _, err := gitSvc.Push(absPath, branch, false, func(line string) {
-		progress.detail("push", line)
-	}); err != nil {
-		progress.fail("push", err, map[string]any{"repoURL": repo.HTMLURL, "created": created})
+	// A split history is a merge, and SpinUI does not merge. Origin stays: the
+	// project really does belong to this repository, and being connected is what
+	// lets the dialog show the split and offer the pull that resolves it.
+	if plan.Verdict == tools.ConnectDiverged {
+		state := gitSvc.RemoteStatus(absPath)
+		progress.fail("push", fmt.Errorf("%s", plan.Message), map[string]any{
+			"repoURL":  repo.HTMLURL,
+			"fullName": repo.FullName,
+			"verdict":  string(plan.Verdict),
+			"remote":   state,
+		})
 		return
 	}
-	progress.finish("push", "Pushed "+branch)
+
+	switch plan.Verdict {
+	case tools.ConnectAdopt:
+		// An empty folder pointed at a repository with history: take the
+		// repository. Pushing an empty tree over it is the one outcome nobody
+		// asks for.
+		progress.begin("push", "Bringing "+plan.RemoteBranch+" down from "+repo.FullName)
+		if err := gitSvc.AdoptRemoteBranch(absPath, plan.RemoteBranch); err != nil {
+			progress.fail("push", err, map[string]any{"repoURL": repo.HTMLURL})
+			return
+		}
+		branch = plan.RemoteBranch
+		progress.finish("push", "Checked out "+branch+" from GitHub")
+
+	case tools.ConnectFastForward:
+		progress.begin("push", "Pulling "+branch+" from "+repo.FullName)
+		if _, err := gitSvc.Pull(absPath); err != nil {
+			progress.fail("push", err, map[string]any{"repoURL": repo.HTMLURL})
+			return
+		}
+		progress.finish("push", fmt.Sprintf("Pulled %d commit%s", plan.Behind, plural(plan.Behind)))
+
+	default:
+		progress.begin("push", "Pushing "+branch+" to "+repo.FullName)
+		if _, err := gitSvc.Push(absPath, branch, false, func(line string) {
+			progress.detail("push", line)
+		}); err != nil {
+			state := gitSvc.RemoteStatus(absPath)
+			progress.fail("push", err, map[string]any{
+				"repoURL": repo.HTMLURL, "created": created, "remote": state,
+			})
+			return
+		}
+		progress.finish("push", "Pushed "+branch)
+	}
 
 	progress.begin("verify", "")
 	state := gitSvc.RemoteStatus(absPath)
 	progress.finish("verify", syncSummary(state))
 
-	slog.Info("github: published project", "repo", repo.FullName, "project", project, "created", created)
+	slog.Info("github: published project",
+		"repo", repo.FullName, "project", project, "created", created, "verdict", plan.Verdict)
 	progress.done(map[string]any{
 		"ok":       true,
 		"created":  created,
+		"verdict":  string(plan.Verdict),
 		"repoURL":  repo.HTMLURL,
 		"fullName": repo.FullName,
 		"branch":   branch,
