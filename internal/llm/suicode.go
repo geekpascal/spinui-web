@@ -99,7 +99,9 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 		add("openai", "gpt-5.6-luna")
 		add("anthropic", "claude-haiku-4-5")
 		add("groq", "llama-3.3-70b-versatile")
+		add("groq", "qwen/qwen3-32b")
 		add("openrouter", "deepseek/deepseek-chat")
+		add("openrouter", "qwen/qwen3-32b")
 		add("openrouter", "google/gemini-3.1-flash-lite")
 	}
 	return out
