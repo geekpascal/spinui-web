@@ -170,11 +170,18 @@ func Providers() []Provider {
 			ID:           "gemini",
 			Name:         "Google Gemini",
 			BaseURL:      "https://generativelanguage.googleapis.com/v1beta/openai",
-			DefaultModel: "gemini-2.5-flash",
-			Models:       []string{"gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"},
-			EnvKey:       "GEMINI_API_KEY",
-			NeedsKey:     true,
-			Description:  "Google Gemini via OpenAI-compatible API. Set GEMINI_API_KEY.",
+			// Prefer Flash-Lite as default: higher free-tier RPM than 3.5 Flash.
+			// Skip Gemma here — Gemini API Gemma builds lack reliable native tool calling.
+			DefaultModel: "gemini-3.1-flash-lite",
+			Models: []string{
+				"gemini-3.1-flash-lite",
+				"gemini-3-flash-preview",
+				"gemini-3.5-flash",
+				"gemini-3.1-pro-preview",
+			},
+			EnvKey:      "GEMINI_API_KEY",
+			NeedsKey:    true,
+			Description: "Google Gemini via OpenAI-compatible API. Set GEMINI_API_KEY.",
 		},
 		{
 			ID:           "openai",
@@ -227,7 +234,8 @@ func Providers() []Provider {
 				"deepseek/deepseek-chat",
 				"moonshotai/kimi-k3",
 				"anthropic/claude-sonnet-4",
-				"google/gemini-2.5-flash",
+				"google/gemini-3.1-flash-lite",
+				"google/gemini-3.5-flash",
 				"openai/gpt-4o-mini",
 			},
 			EnvKey:      "OPENROUTER_API_KEY",
@@ -266,6 +274,9 @@ func ResolveConfig(in Config) (Config, error) {
 		ReasoningEffort: normalizeReasoningEffort(in.ReasoningEffort),
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Provider == "gemini" {
+		cfg.Model = migrateGeminiModel(cfg.Model)
+	}
 
 	if cfg.APIKey == "" && p.EnvKey != "" {
 		cfg.APIKey = os.Getenv(p.EnvKey)
@@ -863,6 +874,20 @@ func normalizeModel(model string) string {
 		}
 	}
 	return model
+}
+
+// migrateGeminiModel remaps Gemini 1.x/2.x IDs that Google blocks for new API keys.
+func migrateGeminiModel(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case m == "", strings.HasPrefix(m, "gemini-3."):
+		return model
+	case strings.Contains(m, "pro"):
+		return "gemini-3.1-pro-preview"
+	default:
+		// Prefer Flash-Lite for free-tier RPM headroom.
+		return "gemini-3.1-flash-lite"
+	}
 }
 
 // BuildVisionMessage creates a user message with optional images for vision models.

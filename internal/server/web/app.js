@@ -581,9 +581,9 @@ function loadConfig() {
     if (config.model) {
       config.model = normalizeModelName(config.model);
     }
-    // Auto-migrate shut down Gemini models (pre-3.5 Flash)
-    if (config.provider === "gemini" && config.model && !config.model.startsWith("gemini-3.5")) {
-      config.model = "gemini-3.5-flash";
+    // Auto-migrate Gemini 2.x (blocked for new API keys) onto current models.
+    if (config.provider === "gemini" && config.model && /^(gemini-1\.|gemini-2\.|gemini-pro|gemini-flash)/.test(config.model)) {
+      config.model = config.model.includes("pro") ? "gemini-3.1-pro-preview" : "gemini-3.1-flash-lite";
     }
     if (config.autoApprove === undefined) {
       config.autoApprove = true;
@@ -8298,17 +8298,37 @@ function renderComposerModelMenu() {
   }).join("");
 }
 
+function openSettingsForProviderSetup(provider, model) {
+  const nextModel = normalizeModelName(model) || provider.defaultModel;
+  syncingSettings = true;
+  try {
+    if (els.providerSelect) els.providerSelect.value = provider.id;
+    populateModelOptions(provider, nextModel);
+    updateSettingsBaseUrlHint(provider);
+    updateReasoningEffortVisibility(provider, nextModel);
+    if (els.apiKeyField) els.apiKeyField.hidden = !provider.needsKey;
+    if (els.apiKeyInput) els.apiKeyInput.value = "";
+    if (els.reasoningEffortSelect) {
+      els.reasoningEffortSelect.value = normalizeReasoningEffort(currentConfig.reasoningEffort);
+    }
+    if (els.autoApproveInput) els.autoApproveInput.checked = !!currentConfig.autoApprove;
+  } finally {
+    syncingSettings = false;
+  }
+  els.settingsDialog?.showModal();
+  if (provider.needsKey) {
+    // Next frame so the dialog is painted before focus.
+    requestAnimationFrame(() => els.apiKeyInput?.focus());
+  }
+}
+
 function selectComposerModel(providerId, model) {
   const provider = providerByID(providerId);
   if (!provider) return;
   const ready = provider.configured || !provider.needsKey;
   if (!ready && !(currentConfig.provider === provider.id && currentConfig.apiKey)) {
     closeComposerModelMenu();
-    syncSettingsForm();
-    els.providerSelect.value = provider.id;
-    populateModelOptions(provider, normalizeModelName(model) || provider.defaultModel);
-    updateSettingsBaseUrlHint(provider);
-    els.settingsDialog?.showModal();
+    openSettingsForProviderSetup(provider, model);
     showToast?.(`Add a ${provider.name} API key in Model settings to use this model.`, "warning");
     return;
   }

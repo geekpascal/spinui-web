@@ -97,7 +97,7 @@ Opened folders are the exception to isolation: they live wherever you pointed Sp
 | **DeepSeek** | `deepseek-chat` | `DEEPSEEK_API_KEY` |
 | **OpenAI** | `gpt-5.6-terra` / `gpt-5.6-sol` | `OPENAI_API_KEY` |
 | **Anthropic Claude** | `claude-sonnet-5` / `claude-opus-5` | `ANTHROPIC_API_KEY` |
-| **Gemini** | `gemini-2.5-flash` | `GEMINI_API_KEY` |
+| **Gemini** | `gemini-3.1-flash-lite` | `GEMINI_API_KEY` |
 | **Groq** | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |
 | **OpenRouter** | `deepseek/deepseek-chat` | `OPENROUTER_API_KEY` |
 

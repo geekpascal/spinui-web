@@ -13,28 +13,26 @@
 const GITHUB_BTN_MARK_SVG = `<svg class="gh-btn-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" xml:space="preserve" aria-hidden="true"><path fill="#d1d1d1" d="M221.047 95.011c1.538-5.942 2.315-12.509 2.315-19.597 0-9.743-2.458-19.489-7.307-28.968A10 10 0 0 0 207.152 41c-9.515 0-18.192 1.783-25.791 5.299-6.086 2.816-12.911 7.086-20.771 13.003-9.899-2.316-20.155-3.489-30.561-3.489l-1.143.005c-10.935.088-22.374 1.322-34.064 3.671-8.208-5.838-15.185-10.105-21.239-12.997C65.954 42.848 57.145 41 47.4 41a10 10 0 0 0-8.858 5.36c-4.841 9.242-7.408 18.894-7.631 28.687l-.002.227c0 7.143.773 13.793 2.301 19.844-10.141 13.55-15.184 29.558-15.002 47.665.005 19.661 2.866 34.722 8.742 46.04 6.3 12.152 16.206 21.36 29.442 27.367 12.107 5.493 24.382 8.955 36.483 10.287 11.387 1.256 24.219 1.94 38.142 2.036q.79.005 1.578.005c13.685 0 27.064-1.25 39.68-3.699 27.655-5.104 46.408-17.49 55.736-36.814l.073-.157c5.179-11.218 7.695-26.021 7.695-45.258.001-17.946-4.951-33.924-14.732-47.579"/><path fill="#464646" d="M199.813 163.052q0-12.701-8.326-22.58t-22.438-9.878q-5.08 0-18.77 2.116-13.69 2.118-23.285 2.117-9.597 0-23.003-2.117t-18.487-2.116q-13.83 0-22.298 9.878-8.467 9.88-8.467 22.298 0 22.015 13.83 33.306 14.112 11.29 44.877 11.29h23.708q33.87 0 48.265-11.008 14.395-11.009 14.394-33.306m10.162-66.046q15.806 19.192 15.806 45.583t-6.774 41.067q-11.854 24.555-48.546 31.328-18.91 3.67-39.374 3.528-20.463-.14-37.115-1.976-16.653-1.834-33.446-9.454-16.794-7.62-24.697-22.863-7.62-14.676-7.62-41.489-.282-26.532 16.088-45.442-3.387-9.596-3.387-22.015Q41.191 62.855 47.4 51q12.419 0 21.874 4.516 9.456 4.515 23.285 14.677 18.911-4.234 36.409-4.375 17.5-.141 33.87 4.375 13.266-10.443 22.722-14.818Q195.014 51 207.152 51q6.21 12.136 6.21 24.414c0 12.278-1.13 15.383-3.387 21.592m-111.77 49.393q6.774 6.774 6.492 18.629-.282 11.853-6.492 19.191-3.668 3.952-8.75 3.952c-5.082 0-6.304-1.317-8.75-3.952q-6.21-6.21-7.056-18.909-.282-11.573 6.492-18.629 3.67-3.951 9.032-3.951 5.363 0 9.032 3.669m75.924 0q6.491 6.774 6.21 18.629 0 11.853-5.927 19.191-3.67 3.952-8.75 3.952c-5.08 0-6.398-1.317-9.031-3.952q-6.211-6.21-6.775-18.909-.281-11.573 6.492-18.629 3.668-3.95 8.749-4.093 5.08-.14 9.032 3.811"/></svg>`;
 
 /**
- * Swirling arc spinner as an SVG element: the stroke dash stretches and
- * contracts while the ring rotates — an easing a CSS border-spinner cannot
- * do, so it has to be drawn as a stroked circle. Used anywhere this dialog
- * shows indeterminate work. Colour comes from the parent's `color`.
+ * Classic 12-blade fade spinner (matches the loading-ui Classic component).
+ * Used anywhere this dialog shows indeterminate git work before the green
+ * checkmark. Colour comes from `currentColor` / `.gh-classic-spinner`.
  */
-function swirlingSpinner() {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("class", "gh-swirl");
-  svg.setAttribute("viewBox", "0 0 800 800");
-  svg.setAttribute("aria-hidden", "true");
-  const circle = document.createElementNS(NS, "circle");
-  circle.setAttribute("class", "gh-swirl-circle");
-  circle.setAttribute("cx", "400");
-  circle.setAttribute("cy", "400");
-  circle.setAttribute("r", "200");
-  circle.setAttribute("fill", "none");
-  circle.setAttribute("stroke", "currentColor");
-  circle.setAttribute("stroke-linecap", "round");
-  circle.setAttribute("stroke-width", "50");
-  svg.append(circle);
-  return svg;
+function classicSpinner() {
+  const root = document.createElement("span");
+  root.className = "gh-classic-spinner";
+  root.setAttribute("role", "status");
+  root.setAttribute("aria-label", "Loading");
+  const inner = document.createElement("span");
+  inner.className = "gh-classic-spinner-inner";
+  inner.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 12; i++) {
+    const blade = document.createElement("span");
+    blade.className = "gh-classic-spinner-blade";
+    blade.style.setProperty("--i", String(i));
+    inner.append(blade);
+  }
+  root.append(inner);
+  return root;
 }
 
 const GitHub = {
@@ -315,7 +313,7 @@ const GitHub = {
     head.className = "gh-progress-head";
     // Terminal states swap the spinner for a solid badge outright, so a
     // finished run never keeps spinning at the user.
-    const mark = run.state === "running" ? swirlingSpinner() : document.createElement("div");
+    const mark = run.state === "running" ? classicSpinner() : document.createElement("div");
     if (run.state !== "running") mark.className = `gh-progress-badge is-${run.state}`;
     mark.setAttribute("aria-hidden", "true");
     const label = document.createElement("p");
@@ -334,8 +332,8 @@ const GitHub = {
       const bullet = document.createElement("span");
       bullet.className = "gh-progress-mark";
       bullet.setAttribute("aria-hidden", "true");
-      // The active step swaps its pending ring for the swirling arc.
-      if (step.status === "active") bullet.append(swirlingSpinner());
+      // Active step: Classic spinner in checkmark green until the step finishes.
+      if (step.status === "active") bullet.append(classicSpinner());
 
       const copy = document.createElement("span");
       copy.className = "gh-progress-copy";
@@ -721,7 +719,7 @@ const GitHub = {
 
     mark.className = `gh-name-mark is-${check.status || "empty"}`;
     mark.textContent = "";
-    if (check.status === "checking") mark.append(swirlingSpinner());
+    if (check.status === "checking") mark.append(classicSpinner());
 
     if (input) {
       input.classList.toggle("is-available", check.status === "available");

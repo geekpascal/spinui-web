@@ -1023,11 +1023,11 @@ body.spinui-app.project-active .shell {
 
 .gh-name-mark.is-checking {
   border: none;
-  color: var(--accent);
+  color: var(--green);
 }
 
 /* The name mark is 16px, a touch smaller than the progress spinners. */
-.gh-name-mark .gh-swirl {
+.gh-name-mark .gh-classic-spinner {
   width: 16px;
   height: 16px;
 }
@@ -1178,23 +1178,46 @@ body.spinui-app.project-active .shell {
   gap: 12px;
 }
 
-/* Swirling arc spinner: an SVG circle whose stroke dash stretches and
-   contracts while the whole ring rotates. A CSS border-spinner cannot ease a
-   stroke like this, which is why the element is an <svg> from github.js.
-   Colour comes from `color`, so each context sets that. */
-.gh-swirl {
-  display: block;
+/* Classic 12-blade fade spinner for git progress (before the green check). */
+.gh-classic-spinner {
+  box-sizing: border-box;
+  display: inline-block;
   width: 18px;
   height: 18px;
   flex: 0 0 auto;
-  color: var(--accent);
+  color: var(--green);
 }
 
-.gh-swirl-circle {
-  transform-origin: center;
-  animation:
-    gh-swirl-dash 1.5s ease-in-out infinite alternate,
-    gh-swirl-spin 2s linear infinite;
+.gh-classic-spinner-inner {
+  position: relative;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gh-classic-spinner-blade {
+  position: absolute;
+  top: -3.9%;
+  left: -10%;
+  display: block;
+  width: 24%;
+  height: 8%;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(calc(var(--i) * 30deg)) translate(146%);
+  animation: gh-classic-fade var(--gh-spinner-duration, 1.2s) linear infinite;
+  animation-delay: calc(var(--gh-spinner-duration, 1.2s) / 12 * (var(--i) - 12));
+}
+
+@keyframes gh-classic-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.15;
+  }
 }
 
 .gh-progress-title {
@@ -1235,9 +1258,9 @@ body.spinui-app.project-active .shell {
 }
 
 .gh-progress-step.is-active .gh-progress-mark {
-  /* The swirling arc inside replaces the pending ring outright. */
+  /* Classic spinner replaces the pending ring; green matches the done check. */
   border: none;
-  color: var(--accent);
+  color: var(--green);
 }
 
 .gh-progress-step.is-done {
@@ -1442,25 +1465,6 @@ body.spinui-app.project-active .shell {
   border: solid #0b0f0c;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
-}
-
-@keyframes gh-swirl-spin {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes gh-swirl-dash {
-  0% {
-    stroke-dasharray: 1, 800;
-    stroke-dashoffset: 0;
-  }
-  50% {
-    stroke-dasharray: 400, 400;
-    stroke-dashoffset: -200px;
-  }
-  100% {
-    stroke-dasharray: 800, 1;
-    stroke-dashoffset: -800px;
-  }
 }
 
 @keyframes gh-error-in {

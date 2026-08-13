@@ -52,16 +52,18 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 	switch role {
 	case "vision":
 		add("moonshot", "kimi-k3")
-		add("gemini", "gemini-2.5-flash")
+		add("gemini", "gemini-3.5-flash")
+		add("gemini", "gemini-3.1-flash-lite")
 		add("openai", "gpt-5.6-terra")
 		add("anthropic", "claude-sonnet-5")
 		add("openrouter", "moonshotai/kimi-k3")
-		add("openrouter", "google/gemini-2.5-flash")
+		add("openrouter", "google/gemini-3.5-flash")
 	case "strong":
 		add("deepseek", "deepseek-v4-pro")
 		add("deepseek", "deepseek-reasoner")
 		add("moonshot", "kimi-k3")
-		add("gemini", "gemini-2.5-pro")
+		add("gemini", "gemini-3.1-pro-preview")
+		add("gemini", "gemini-3.5-flash")
 		add("openai", "gpt-5.6-sol")
 		add("anthropic", "claude-sonnet-5")
 		add("openrouter", "moonshotai/kimi-k3")
@@ -70,11 +72,14 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 		add("deepseek", "deepseek-v4-flash")
 		add("deepseek", "deepseek-chat")
 		add("moonshot", "kimi-k2.7-code-highspeed")
-		add("gemini", "gemini-2.5-flash")
+		add("gemini", "gemini-3.1-flash-lite")
+		add("gemini", "gemini-3-flash-preview")
+		add("gemini", "gemini-3.5-flash")
 		add("openai", "gpt-5.6-luna")
 		add("anthropic", "claude-haiku-4-5")
 		add("groq", "llama-3.3-70b-versatile")
 		add("openrouter", "deepseek/deepseek-chat")
+		add("openrouter", "google/gemini-3.1-flash-lite")
 	}
 	return out
 }

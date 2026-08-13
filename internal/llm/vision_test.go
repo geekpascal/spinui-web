@@ -14,13 +14,14 @@ func TestSupportsVision(t *testing.T) {
 	}{
 		{Config{Provider: "deepseek", Model: "deepseek-chat"}, false},
 		{Config{Provider: "openai", Model: "gpt-4o-mini"}, true},
-		{Config{Provider: "gemini", Model: "gemini-2.0-flash"}, true},
+		{Config{Provider: "gemini", Model: "gemini-3.1-flash-lite"}, true},
+		{Config{Provider: "gemini", Model: "gemini-3.5-flash"}, true},
 		{Config{Provider: "moonshot", Model: "kimi-k3"}, true},
 		{Config{Provider: "moonshot", Model: "kimi-k2.6"}, false},
 		{Config{Provider: "openrouter", Model: "moonshotai/kimi-k3"}, true},
 		{Config{Provider: "groq", Model: "llama-3.3-70b-versatile"}, false},
 		{Config{Provider: "openrouter", Model: "deepseek/deepseek-chat"}, false},
-		{Config{Provider: "openrouter", Model: "google/gemini-2.0-flash"}, true},
+		{Config{Provider: "openrouter", Model: "google/gemini-3.5-flash"}, true},
 	}
 	for _, tc := range cases {
 		if got := SupportsVision(tc.cfg); got != tc.want {
