@@ -113,6 +113,8 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.lintCodeTool())
 	r.register(r.diffFilesTool())
 	r.register(r.managePlanTool())
+	r.register(r.rememberTool())
+	r.register(r.recallTool())
 	r.register(r.askUserTool())
 	r.register(r.git.GitTool(ws))
 	r.register(r.undo.UndoTool(ws))
@@ -678,7 +680,17 @@ func (r *Registry) runCommandTool() Tool {
 		Execute: func(args map[string]any) Result {
 			command, _ := args["command"].(string)
 			cwd, _ := args["cwd"].(string)
-			return runShellCommand(r.workspace, command, cwd, r.ActiveProjectName(), false)
+			res := runShellCommand(r.workspace, command, cwd, r.ActiveProjectName(), false)
+			if res.Error == "" && res.ExitCode == 0 && isBuildLikeCommand(command) {
+				where := strings.TrimSpace(cwd)
+				if where == "" {
+					where = r.ActiveProjectName()
+				}
+				r.captureLesson("build-command",
+					fmt.Sprintf("command %q (cwd: %s) succeeded", strings.TrimSpace(command), where),
+					[]string{"build", "command"})
+			}
+			return res
 		},
 	}
 }
