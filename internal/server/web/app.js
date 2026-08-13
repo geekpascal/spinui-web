@@ -5052,6 +5052,25 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     }
+    case "failover": {
+      const fromProvider = String(event.name || "").trim();
+      const fromModel = String(event.content || "").trim();
+      const toProvider = String(event.output || "").trim();
+      const toModel = String(event.args || "").trim();
+      const feed = getActivityFeed();
+      if (feed && (fromProvider || toProvider)) {
+        const item = document.createElement("div");
+        item.className = "activity-item sui-failover-item";
+        const from = fromModel ? `${fromProvider} (${fromModel})` : fromProvider;
+        const to = toModel ? `${toProvider} (${toModel})` : toProvider;
+        item.innerHTML = `
+          <span class="codicon codicon-arrow-swap"></span>
+          <span class="activity-label">SuiCode failover: ${escapeHTML(from || "model")} &rarr; ${escapeHTML(to || "model")}</span>
+        `;
+        feed.appendChild(item);
+      }
+      break;
+    }
     case "tool_call":
       showWorkingPlaceholderIfNeeded(assistantBody, event.name, event.args);
       if (isFileTool(event.name)) {

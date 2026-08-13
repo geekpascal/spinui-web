@@ -10,6 +10,7 @@ package agent
 //   - "skills"           — skills loaded for this run (Content: comma-separated skill names)
 //   - "config"           — provider/model info (Name: model, Output: baseURL)
 //   - "route"            — SuiCode orchestrator routing decision (Name: role, Content: provider, Output: model, Args: reason)
+//   - "failover"         — SuiCode orchestrator hopped to a fallback model (Name: from provider, Content: from model, Output: to provider, Args: to model)
 //   - "tool_call"        — model requested a tool (Name: tool name, Args: JSON args)
 //   - "tool_result"      — tool returned (Name, Output, Error, Path, Change, etc.)
 //   - "command_approval" — run_command needs approval (ApprovalID, Command, Name: cwd)
