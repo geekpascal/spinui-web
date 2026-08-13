@@ -316,14 +316,18 @@ func NewClientFromConfig(cfg Config) *Client {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: responseHeaderTimeout(),
 	}
-	return &Client{
-		cfg: cfg,
-		http: &http.Client{
-			Timeout:   clientTimeout(),
-			Transport: transport,
-		},
+		c := &Client{
+			cfg: cfg,
+			http: &http.Client{
+				Timeout:   clientTimeout(),
+				Transport: transport,
+			},
+		}
+		if cfg.Provider == "suicode" {
+			c.router = newSuiCodeRouter()
+		}
+		return c
 	}
-}
 
 // Config returns the resolved client configuration without exposing the API key.
 func (c *Client) Config() Config {
