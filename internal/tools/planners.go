@@ -121,6 +121,7 @@ func (r *Registry) managePlanTool() Tool {
 				if err := os.WriteFile(planFile, []byte(content), 0o644); err != nil {
 					return Result{Error: err.Error()}
 				}
+				writePlanCheckpoint(projectAbs, content)
 				return Result{Output: content}
 
 			case "append":
@@ -137,12 +138,14 @@ func (r *Registry) managePlanTool() Tool {
 				}
 				f.Close()
 				data, _ := os.ReadFile(planFile)
+				writePlanCheckpoint(projectAbs, string(data))
 				return Result{Output: string(data)}
 
 			case "clear":
 				if err := os.Remove(planFile); err != nil && !os.IsNotExist(err) {
 					return Result{Error: err.Error()}
 				}
+				clearPlanCheckpoint(projectAbs)
 				return Result{Output: "Plan cleared successfully."}
 
 			default:
