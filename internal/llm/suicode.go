@@ -18,6 +18,27 @@ type suiCodeRouter struct {
 	fast   []*Client
 }
 
+// RouteDecision describes the sub-model SuiCode chose for a turn and why.
+type RouteDecision struct {
+	Role     string `json:"role"`     // "vision" | "strong" | "fix" | "deep" | "hint" | "fast"
+	Provider string `json:"provider"` // e.g. "moonshot"
+	Model    string `json:"model"`    // e.g. "kimi-k3"
+	Reason   string `json:"reason"`   // human-readable routing explanation
+}
+
+// decision builds a RouteDecision for a chosen sub-client.
+func decision(role string, c *Client, reason string) RouteDecision {
+	if c == nil {
+		return RouteDecision{}
+	}
+	return RouteDecision{
+		Role:     role,
+		Provider: c.cfg.Provider,
+		Model:    c.cfg.Model,
+		Reason:   reason,
+	}
+}
+
 // newSuiCodeRouter builds the available model pool from the provider API keys
 // present in the environment (.env). Providers without a key are skipped, and
 // the fallback chains below pick the first model that is actually configured.
