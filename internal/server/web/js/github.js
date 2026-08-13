@@ -334,6 +334,8 @@ const GitHub = {
       const bullet = document.createElement("span");
       bullet.className = "gh-progress-mark";
       bullet.setAttribute("aria-hidden", "true");
+      // The active step swaps its pending ring for the swirling arc.
+      if (step.status === "active") bullet.append(swirlingSpinner());
 
       const copy = document.createElement("span");
       copy.className = "gh-progress-copy";
