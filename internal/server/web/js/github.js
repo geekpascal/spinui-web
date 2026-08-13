@@ -721,6 +721,7 @@ const GitHub = {
 
     mark.className = `gh-name-mark is-${check.status || "empty"}`;
     mark.textContent = "";
+    if (check.status === "checking") mark.append(swirlingSpinner());
 
     if (input) {
       input.classList.toggle("is-available", check.status === "available");
