@@ -143,6 +143,7 @@ func runCLI(task string) {
 		printSetupError(err)
 		os.Exit(1)
 	}
+	registry.SetLLMClient(client)
 	ag := agent.New(client, registry)
 
 	fmt.Println("SpinUI starting...")

@@ -365,6 +365,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	// a previous agent's run.
 	registry.SetActiveProject(strings.TrimSpace(req.ActiveProject))
 	registry.SetActiveAgent(agentID)
+	registry.SetLLMClient(client)
 	active := strings.TrimSpace(req.ActiveProject)
 	// Fresh chat turn: require plan approval again if the agent proposes a new plan.
 	// Within this turn, approval is granted once and subsequent manage_plan updates
