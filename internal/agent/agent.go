@@ -74,6 +74,11 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	// Build enriched prompt with trimmed design system, plus any reinforcement
 	// the selected model needs to actually follow it.
 	enrichedPrompt := BuildSystemPromptForModel(task, a.llm.Model())
+	if a.tools != nil {
+		if digest := a.tools.MemoryDigest(task, 8); digest != "" {
+			enrichedPrompt += "\n\n" + digest
+		}
+	}
 
 	messages = append(messages, llm.Message{Role: "system", Content: enrichedPrompt})
 	messages = append(messages, history...)
