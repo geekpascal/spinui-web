@@ -7852,6 +7852,7 @@ function renderModelLabel(_fallback) {
 function shortModelLabel(model) {
   const raw = String(model || "").trim();
   if (!raw) return "Select model";
+  if (raw.toLowerCase() === "auto") return "Auto";
   const parts = raw.split("/");
   return parts[parts.length - 1];
 }
