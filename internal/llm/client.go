@@ -339,11 +339,12 @@ func NewClientFromConfig(cfg Config) *Client {
 				Transport: transport,
 			},
 		}
-		if cfg.Provider == "suicode" {
-			c.router = newSuiCodeRouter()
+			c.health = globalHealth
+			if cfg.Provider == "suicode" {
+				c.router = newSuiCodeRouter()
+			}
+			return c
 		}
-		return c
-	}
 
 // Config returns the resolved client configuration without exposing the API key.
 func (c *Client) Config() Config {
