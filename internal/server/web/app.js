@@ -119,6 +119,7 @@ const els = {
   providerSelect: document.getElementById("providerSelect"),
   modelSelect: document.getElementById("modelSelect"),
   settingsBaseUrlHint: document.getElementById("settingsBaseUrlHint"),
+  apiKeyField: document.getElementById("apiKeyField"),
   apiKeyInput: document.getElementById("apiKeyInput"),
   saveSettingsButton: document.getElementById("saveSettingsButton"),
   sessionNavScroll: document.getElementById("sessionNavScroll"),
