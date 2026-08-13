@@ -21,6 +21,7 @@ package agent
 	//   - "agent_title"      — session tab title from truncated first user message
 	//   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
 //   - "retry_ok"         — reconnection succeeded; run continues
+//   - "prefetch"         — background cache warm-up started (Name: detected project type, Content: status)
 //   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens)
 //   - "done"             — final answer (Answer, Partial: true if step limit reached)
 //   - "error"            — unrecoverable error (Error)
