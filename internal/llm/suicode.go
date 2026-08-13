@@ -306,3 +306,63 @@ func suiComplexityScore(text string) int {
 	}
 	return score
 }
+
+// suiDebugIntent reports whether the request is about debugging or repairing.
+func suiDebugIntent(text string) bool {
+	return matchesAny(text, []string{
+		"bug", "debug", "crash", "broken", "failing", "stack trace",
+		"fix", "repair", "resolve", "why is", "not working", "doesn't work",
+		"trace", "null pointer", "panic",
+	})
+}
+
+// suiDeepIntent reports whether the request asks for deep reasoning/planning.
+func suiDeepIntent(text string) bool {
+	return matchesAny(text, []string{
+		"think", "reason", "plan", "architecture", "analyze", "evaluate",
+		"explain", "compare", "tradeoff", "trade-off", "research", "strategy",
+		"design system", "audit",
+	})
+}
+
+var providerHintNames = map[string]string{
+	"claude":     "anthropic",
+	"anthropic":  "anthropic",
+	"kimi":       "moonshot",
+	"moonshot":   "moonshot",
+	"gpt":        "openai",
+	"openai":     "openai",
+	"chatgpt":    "openai",
+	"gemini":     "gemini",
+	"google":     "gemini",
+	"deepseek":   "deepseek",
+	"groq":       "groq",
+	"openrouter": "openrouter",
+}
+
+// providerHint extracts an explicit provider request ("use claude", "via kimi",
+// "@gpt", "switch to gemini") from the message, or "".
+func providerHint(text string) string {
+	lower := strings.ToLower(text)
+	for name, id := range providerHintNames {
+		for _, prefix := range []string{"use ", "using ", "via ", "@", "switch to "} {
+			if strings.Contains(lower, prefix+name) {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func matchesAny(text string, terms []string) bool {
+	if text == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	for _, term := range terms {
+		if strings.Contains(lower, term) {
+			return true
+		}
+	}
+	return false
+}
