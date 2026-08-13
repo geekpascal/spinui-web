@@ -1235,13 +1235,9 @@ body.spinui-app.project-active .shell {
 }
 
 .gh-progress-step.is-active .gh-progress-mark {
-  border-color: transparent;
-  border-top-color: var(--accent);
-  border-right-color: color-mix(in srgb, var(--accent) 25%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--accent) 25%, transparent);
-  border-left-color: color-mix(in srgb, var(--accent) 25%, transparent);
-  border-width: 2px;
-  animation: gh-spin 0.75s linear infinite;
+  /* The swirling arc inside replaces the pending ring outright. */
+  border: none;
+  color: var(--accent);
 }
 
 .gh-progress-step.is-done {
