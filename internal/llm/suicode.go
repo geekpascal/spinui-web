@@ -311,8 +311,8 @@ func suiComplexityScore(text string) int {
 func suiDebugIntent(text string) bool {
 	return matchesAny(text, []string{
 		"bug", "debug", "crash", "broken", "failing", "stack trace",
-		"fix", "repair", "resolve", "why is", "not working", "doesn't work",
-		"trace", "null pointer", "panic",
+		"error", "fix", "repair", "resolve", "why is", "not working",
+		"doesn't work", "trace", "null pointer", "panic",
 	})
 }
 
