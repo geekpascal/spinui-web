@@ -162,6 +162,16 @@ func (r *suiCodeRouter) route(messages []Message) (*Client, RouteDecision) {
 	if c := firstClient(r.vision); c != nil {
 		return c, decision("vision", c, "no fast/strong model configured — fell back to a vision model")
 	}
+
+	// Last resort: every configured model is cooling down — pick the first one
+	// anyway and let the failover loop skip it if it is still unavailable.
+	for _, pool := range [][]*Client{r.fast, r.strong, r.vision} {
+		for _, c := range pool {
+			if c != nil {
+				return c, decision("fast", c, "all models cooling down — attempting first configured model")
+			}
+		}
+	}
 	return nil, RouteDecision{}
 }
 
