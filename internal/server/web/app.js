@@ -7258,6 +7258,7 @@ function formatErrorDetail(detail) {
 function providerSupportsVision(config = currentConfig) {
   const provider = String(config?.provider || "").toLowerCase();
   const model = String(config?.model || "").toLowerCase();
+  if (provider === "suicode") return true;
   const visionHints = [
     "gpt-4o",
     "gpt-4-turbo",
