@@ -140,6 +140,8 @@ func compressMessage(m Message) Message {
 			out.Content = "[called: " + callSummary + "]"
 		}
 		out.ToolCalls = nil // remove raw tool_calls; summary is in Content
+		// Keep ReasoningContent when present — Kimi K3 needs preserved thinking
+		// on later turns even if tool_calls were collapsed for context budget.
 	}
 	return out
 }
@@ -235,6 +237,7 @@ func estimateMessageChars(messages []Message) int {
 		for _, tc := range m.ToolCalls {
 			total += len(tc.Function.Arguments) + len(tc.Function.Name) + 64
 		}
+		total += len(m.ReasoningContent)
 		total += 32 // per-message role/framing overhead
 	}
 	return total

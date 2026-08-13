@@ -354,6 +354,13 @@ body.spinui-app:not(.project-active) #startScreen {
   box-shadow: 0 0 6px rgba(241, 76, 76, 0.55);
 }
 
+/* Split down the middle, in both other states' colours at once: the branch is
+   ahead and behind, and the dot should not have to pick one. */
+.gh-state-dot.gh-diverged {
+  background: linear-gradient(90deg, var(--yellow) 0 50%, var(--red) 50% 100%);
+  box-shadow: 0 0 6px rgba(241, 76, 76, 0.5);
+}
+
 .gh-state-dot.gh-unavailable {
   background: var(--muted);
   opacity: 0.6;
@@ -1364,9 +1371,27 @@ body.spinui-app.project-active .shell {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+/* Diverged is not "behind, only worse": nothing routine resolves it, so it
+   reads in the warning colour rather than the accent the sync states share. */
+.gh-sync-badge.gh-sync-diverged {
+  color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 16%, transparent);
+}
+
+/* The consequence of a rebase, kept quieter than the hint above it — it is
+   reassurance for the user who stops to read, not the headline. */
+.gh-status-note {
+  margin: 2px 0 0;
+  padding: 0 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .gh-success {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
@@ -1375,6 +1400,17 @@ body.spinui-app.project-active .shell {
   color: var(--text);
   font: 500 12.5px/1.35 var(--font-display);
   animation: gh-error-in 0.25s ease;
+}
+
+/* The undo command drops onto its own line under the confirmation, and is
+   selectable as a whole so it can be copied straight into a terminal. */
+.gh-success-undo {
+  flex: 0 0 100%;
+  margin: 2px 0 0;
+  font: 400 11.5px/1.5 var(--font-mono, monospace);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .gh-success-mark {

@@ -108,6 +108,49 @@ func BuildSystemPrompt(task string) string {
 	return basePrompt
 }
 
+// BuildSystemPromptForModel is BuildSystemPrompt plus any reinforcement the
+// selected model needs. Model-specific text goes last so it lands closest to
+// the conversation, where instruction-following is strongest.
+func BuildSystemPromptForModel(task, model string) string {
+	return BuildSystemPrompt(task) + modelGuidance(model)
+}
+
+// modelGuidance restates the house rules as an executable checklist for models
+// that read a long prompt as background reading rather than as instructions.
+//
+// Kimi reliably skips the research and design tool calls described above and
+// jumps to code, so it ships UI with invented or missing assets. Naming the
+// tool calls as ordered, mandatory steps — near the end of the prompt — is what
+// gets them made.
+func modelGuidance(model string) string {
+	if !llm.IsKimiModel(model) {
+		return ""
+	}
+	return "\n\n" + kimiOperatingChecklist
+}
+
+const kimiOperatingChecklist = `## ── OPERATING CHECKLIST (mandatory — these are TOOL CALLS, not things to acknowledge) ──
+
+Before you write the first file of any UI build, complete this sequence in order:
+
+1. Did the user name a real app or brand? → web_search("<app> UI layout screens") and web_search("<app> brand colors hex"). Pull exact hex values, real screen names, and real layout proportions before writing any CSS. Do not reconstruct a well-known product from memory.
+2. design_tool(aspect="profile", app="<name — one-line description>") → the palette for this domain.
+3. design_tool(aspect="assets") → paste the image, avatar, and texture URLs it returns. EVERY avatar, photo, and patterned background you emit must be a real URL from that list. Do NOT hand-draw avatars, wallpapers, or logos in CSS/SVG as a substitute — that is the single most common way your builds come out looking unfinished.
+4. design_tool(aspect="icons") → use only real icon names from the set you loaded.
+5. Only now start writing files.
+
+Every screen you emit must clear this bar:
+- Real content and real assets: CDN avatars and photos, a real tiling texture for patterned backgrounds. No bare grey boxes, no "image here" text, no letter-in-a-circle stand-in when a CDN avatar exists.
+- Responsive: mobile-first CSS, at least one breakpoint at 768px, no fixed pixel widths on layout containers, no horizontal scroll at 360px wide.
+- Both themes via [data-theme="dark"], plus hover / focus-visible / active / disabled states on every interactive element and real empty + loading states.
+- Layout proportions taken from your research (sidebar width, header height, bubble shape and max-width), not approximated.
+
+Tool discipline:
+- Batch independent reads (read_file / grep_files / list_dir) into ONE step — the runtime runs them in parallel.
+- Never repeat a call that just failed without changing it. Read the error, switch approach.
+- edit_file with an exact old_str for changes; write_file only for new files; keep each write under 6000 characters.
+- After a plan is approved, implement every step in this run. Do not stop to ask whether to continue.`
+
 var minimalProfile = contextProfile{
 	name: "minimal",
 	systemPrompt: `You are SpinUI, a precise AI agent. Make the smallest change that satisfies the request.
@@ -122,7 +165,8 @@ Rules:
 - Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.
 - You have access to git_history and undo tools for safety.
 - After writing files, lint_code will automatically check them — review the results.
-- DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → web_search or fetch_url that product's UI, then replicate its colors, typography, and layout as closely as possible. User-specified design always overrides autonomous choices.
+- DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → web_search or fetch_url that product's UI/features first, then replicate its colors, typography, layout, and real feature names. Do not invent product facts or fake image/icon URLs.
+- RESEARCH: Prefer web_search/fetch_url over guessing APIs, icon names, stock images, or clone features. For any image, avatar, logo, or textured background call design_tool(aspect="assets") and paste the verified URLs (picsum.photos, api.dicebear.com, transparenttextures.com, placehold.co) — never a hallucinated asset link, and never a CSS-drawn stand-in for an asset a CDN serves. source.unsplash.com is discontinued.
 - If NO visual reference is given: create unique, domain-appropriate designs. Use design_tool(aspect="profile", app="<name>") for domain palette, then design_tool(aspect="full", style="<personality>") for component kit. Write .spinui/design.md with the chosen palette.
 - ALWAYS use native CSS with CSS custom properties. Do NOT use Tailwind unless the user asks.
 - Load Google Fonts + icon CDN matching the design. Define :root HSL tokens + BOTH light and dark modes via [data-theme="dark"].
@@ -150,7 +194,8 @@ Planning complex tasks:
 - The Plan tab presents it for review. The user clicks Build to approve — that is the only confirmation you need.
 - After Build, implement immediately. Never ask "does this look good?" or wait for a typed yes.
 - Use manage_plan action="view" to check progress, and action="set" to check off completed items.
-- When all tasks are completed, leave them checked off (do not clear the plan) so the user can see the progress. Overwrite it when starting a new task.
+- Mid-build, resend the SAME step texts with only checkboxes changed. Rewording or replacing approved steps reads as a new plan and forces the user to approve everything again.
+- When every step is done, tick the final boxes once, then stop calling manage_plan and summarize in chat. Never re-present a finished plan for confirmation. Overwrite the plan only when starting a genuinely new task.
 
 Tools: ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, git_history, undo.
 
@@ -164,6 +209,8 @@ Safety: Use undo to revert the last file change if you make a mistake. Use git_h
 Files are auto-linted after writing — fix any reported issues.
 
 Use Markdown in replies.
+
+Research before inventing (CRITICAL): Before coding clones/UI, use web_search (and fetch_url on best hits) for real product features, UI patterns, brand colors, icon sets, and image sources. Do not invent fake features, icon names, or broken image URLs. For photos, avatars, logos, and textured backgrounds call design_tool(aspect="assets") and paste the verified CDN URLs it returns — do not hand-draw an asset in CSS when a CDN serves it. Prefer 2–4 focused searches early over guessing.
 
 When building UI, create unique, stunning, domain-appropriate designs — no two projects should share the same primary color.
 ALWAYS use native CSS with CSS custom properties (HSL tokens). Do NOT use Tailwind unless the user asks.

@@ -22,14 +22,18 @@ import (
 // assistant/tool messages that omit the content field.
 // For user messages, Content can be a string OR a JSON array of content parts
 // (text + images) to support vision models.
+//
+// ReasoningContent holds Kimi / Moonshot (and similar) "preserved thinking".
+// It must be round-tripped unchanged on later turns and tool loops for Kimi K3.
 type Message struct {
-	Role         string     `json:"role"`
-	Content      any        `json:"content"` // string or []ContentPart for vision
-	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID   string     `json:"tool_call_id,omitempty"`
-	Name         string     `json:"name,omitempty"`
-	FinishReason string     `json:"-"` // Not serialized to API, used internally
-	Usage        *Usage     `json:"-"` // Token usage for the request that produced this message
+	Role             string     `json:"role"`
+	Content          any        `json:"content"` // string or []ContentPart for vision
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	Name             string     `json:"name,omitempty"`
+	FinishReason     string     `json:"-"` // Not serialized to API, used internally
+	Usage            *Usage     `json:"-"` // Token usage for the request that produced this message
 }
 
 // Usage is the token accounting reported by OpenAI-compatible APIs.
@@ -45,12 +49,12 @@ type Usage struct {
 func EstimateUsage(messages []Message, reply Message) *Usage {
 	promptChars := 0
 	for _, m := range messages {
-		promptChars += len(MessageString(m))
+		promptChars += len(MessageString(m)) + len(m.ReasoningContent)
 		for _, tc := range m.ToolCalls {
 			promptChars += len(tc.Function.Name) + len(tc.Function.Arguments)
 		}
 	}
-	completionChars := len(MessageString(reply))
+	completionChars := len(MessageString(reply)) + len(reply.ReasoningContent)
 	for _, tc := range reply.ToolCalls {
 		completionChars += len(tc.Function.Name) + len(tc.Function.Arguments)
 	}
@@ -129,11 +133,14 @@ type Provider struct {
 
 // Config holds runtime LLM connection settings.
 type Config struct {
-	Provider    string `json:"provider"`
-	APIKey      string `json:"apiKey,omitempty"`
-	BaseURL     string `json:"baseUrl"`
-	Model       string `json:"model"`
-	AutoApprove bool   `json:"autoApprove,omitempty"`
+	Provider        string `json:"provider"`
+	APIKey          string `json:"apiKey,omitempty"`
+	BaseURL         string `json:"baseUrl"`
+	Model           string `json:"model"`
+	AutoApprove     bool   `json:"autoApprove,omitempty"`
+	// ReasoningEffort controls Kimi K3 thinking depth: low | high | max.
+	// Omitted for other providers. Prefer low for fast agent tool loops.
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 }
 
 // Providers returns the providers available in Studio.
@@ -189,7 +196,7 @@ func Providers() []Provider {
 			Models:      []string{"kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"},
 			EnvKey:      "MOONSHOT_API_KEY",
 			NeedsKey:    true,
-			Description: "Kimi K3 and K2.7 Code via Moonshot's OpenAI-compatible API. Set MOONSHOT_API_KEY.",
+			Description: "Kimi K3 (preserved thinking, vision, 1M context) and K2.7 Code via Moonshot. Set MOONSHOT_API_KEY.",
 		},
 		{
 			ID:           "groq",
@@ -241,11 +248,12 @@ func ResolveConfig(in Config) (Config, error) {
 	}
 
 	cfg := Config{
-		Provider:    p.ID,
-		APIKey:      strings.TrimSpace(in.APIKey),
-		BaseURL:     util.FirstNonEmpty(in.BaseURL, p.BaseURL),
-		Model:       normalizeModel(util.FirstNonEmpty(in.Model, p.DefaultModel)),
-		AutoApprove: in.AutoApprove,
+		Provider:        p.ID,
+		APIKey:          strings.TrimSpace(in.APIKey),
+		BaseURL:         util.FirstNonEmpty(in.BaseURL, p.BaseURL),
+		Model:           normalizeModel(util.FirstNonEmpty(in.Model, p.DefaultModel)),
+		AutoApprove:     in.AutoApprove,
+		ReasoningEffort: normalizeReasoningEffort(in.ReasoningEffort),
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 
@@ -325,6 +333,14 @@ type chatRequest struct {
 	MaxTokens           int              `json:"max_tokens,omitempty"`
 	MaxCompletionTokens int              `json:"max_completion_tokens,omitempty"`
 	ReasoningEffort     string           `json:"reasoning_effort,omitempty"`
+	// Thinking enables Preserved Thinking for Kimi K2.7 Code (not used by K3).
+	Thinking *thinkingConfig `json:"thinking,omitempty"`
+}
+
+// thinkingConfig is Moonshot's K2.x thinking block (type + keep).
+type thinkingConfig struct {
+	Type string `json:"type,omitempty"`
+	Keep string `json:"keep,omitempty"`
 }
 
 type chatResponse struct {
@@ -340,6 +356,21 @@ type chatResponse struct {
 }
 
 func (c *Client) maxOutputTokens() int {
+	if c.usesKimiCompletions() {
+		if v := os.Getenv("KIMI_MAX_OUTPUT_TOKENS"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				return n
+			}
+		}
+		// Honor MAX_OUTPUT_TOKENS only when it is large enough for thinking + tools.
+		// A generic 8K default would truncate Kimi K3 mid-reasoning.
+		if v := os.Getenv("MAX_OUTPUT_TOKENS"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n >= 32768 {
+				return n
+			}
+		}
+		return 131072
+	}
 	if v := os.Getenv("MAX_OUTPUT_TOKENS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n
@@ -364,6 +395,8 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 		// GPT-5.6 Chat Completions function tools require effective reasoning none.
 		// This also preserves the non-reasoning behavior of Studio's previous GPT-4.1 default.
 		req.ReasoningEffort = "none"
+	} else if c.usesKimiCompletions() {
+		c.applyKimiRequestOptions(&req, maxTokens)
 	} else {
 		req.MaxTokens = maxTokens
 	}
@@ -649,6 +682,9 @@ func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools [
 		}
 
 		delta := choice.Delta
+		if delta.ReasoningContent != "" {
+			fullMsg.ReasoningContent += delta.ReasoningContent
+		}
 		if delta.Content != nil {
 			// Content can be string or []ContentPart for vision responses
 			if s, ok := delta.Content.(string); ok {
@@ -659,7 +695,9 @@ func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools [
 			mergeToolCalls(&fullMsg, delta.ToolCalls)
 		}
 		if onChunk != nil {
-			// Normalize delta content to string for the callback
+			// Normalize delta content to string for the callback.
+			// Reasoning deltas are forwarded so the UI can show thinking
+			// without mixing them into the final answer stream.
 			normalized := delta
 			if s, ok := delta.Content.(string); ok {
 				normalized.Content = s

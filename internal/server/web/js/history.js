@@ -362,10 +362,16 @@ const FileHistory = {
     }
 
     const label = this.cleanMessage(commit.message);
-    const ok = window.confirm(
-      `Restore "${project}" to "${label}" (${commit.shortHash})?\n\n` +
-        `Files will be reset to that point. Anything uncommitted is saved as a new entry first, so you can come back.`
-    );
+    const ok = await showConfirmDialog({
+      title: "Restore this version",
+      subtitle: `${project} · ${commit.shortHash}`,
+      lines: [
+        `Restore "${label}"?`,
+        "Files will be reset to that point. Anything uncommitted is saved as a new entry first, so you can come back.",
+      ],
+      confirmLabel: "Restore files",
+      tone: "warning",
+    });
     if (!ok) return;
 
     this.renderLoading(project);

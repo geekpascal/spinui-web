@@ -15,6 +15,9 @@ func TestSupportsVision(t *testing.T) {
 		{Config{Provider: "deepseek", Model: "deepseek-chat"}, false},
 		{Config{Provider: "openai", Model: "gpt-4o-mini"}, true},
 		{Config{Provider: "gemini", Model: "gemini-2.0-flash"}, true},
+		{Config{Provider: "moonshot", Model: "kimi-k3"}, true},
+		{Config{Provider: "moonshot", Model: "kimi-k2.6"}, false},
+		{Config{Provider: "openrouter", Model: "moonshotai/kimi-k3"}, true},
 		{Config{Provider: "groq", Model: "llama-3.3-70b-versatile"}, false},
 		{Config{Provider: "openrouter", Model: "deepseek/deepseek-chat"}, false},
 		{Config{Provider: "openrouter", Model: "google/gemini-2.0-flash"}, true},
@@ -33,7 +36,7 @@ func TestFlattenVisionContent(t *testing.T) {
 		{Type: "text", Text: "fix this page"},
 		{Type: "image_url", ImageURL: &ImageURL{URL: "data:image/png;base64,abc"}},
 	})
-	want := "fix this page\n\n[Note: 1 image(s) were attached but cannot be analyzed by the current model. Use Gemini, OpenAI, or Anthropic Claude for vision support.]"
+	want := "fix this page\n\n[Note: 1 image(s) were attached but cannot be analyzed by the current model. Use Kimi K3, Gemini, OpenAI, or Anthropic Claude for vision support.]"
 	if got != want {
 		t.Fatalf("flattenVisionContent() = %q, want %q", got, want)
 	}

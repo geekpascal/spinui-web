@@ -1125,13 +1125,20 @@ body.plan-review-pending #composer {
 .plan-ready-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .plan-ready-copy strong { color: var(--text); font-size: 11px; }
 .plan-ready-copy span { color: var(--muted); font-size: 10px; }
+/* Flex, not grid: this card lives in the agent panel, whose width is set by the
+   panel splitter rather than the viewport — so the buttons have to wrap on
+   their own content width, which a viewport media query cannot see. */
 .plan-ready-actions {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .plan-ready-open,
+.plan-ready-revise { flex: 1 1 118px; }
+.plan-ready-approve { flex: 1.15 1 132px; }
+.plan-ready-open,
+.plan-ready-revise,
 .plan-ready-approve {
   display: inline-flex;
   align-items: center;
@@ -1147,11 +1154,15 @@ body.plan-review-pending #composer {
   white-space: nowrap;
   cursor: pointer;
 }
-.plan-ready-open {
+.plan-ready-open,
+.plan-ready-revise {
   background: var(--surface);
   color: var(--text);
 }
-.plan-ready-open:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--outline)); }
+.plan-ready-revise { color: var(--muted); }
+.plan-ready-open:hover,
+.plan-ready-revise:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--outline)); }
+.plan-ready-revise:hover { color: var(--text); }
 .plan-ready-approve {
   border-color: var(--text);
   background: var(--text);

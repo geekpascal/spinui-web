@@ -71,8 +71,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		return "", ctx.Err()
 	}
 
-	// Build enriched prompt with trimmed design system
-	enrichedPrompt := BuildSystemPrompt(task)
+	// Build enriched prompt with trimmed design system, plus any reinforcement
+	// the selected model needs to actually follow it.
+	enrichedPrompt := BuildSystemPromptForModel(task, a.llm.Model())
 
 	messages = append(messages, llm.Message{Role: "system", Content: enrichedPrompt})
 	messages = append(messages, history...)
@@ -124,6 +125,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 		recoveredFromRetry := false
 		reply, err := a.llm.StreamChat(ctx, messages, toolDefs, func(delta llm.Message) {
+			if delta.ReasoningContent != "" {
+				emit(Event{Type: "reasoning", Step: step, Content: delta.ReasoningContent})
+			}
 			if s := llm.MessageString(delta); s != "" {
 				emit(Event{Type: "token", Step: step, Content: s})
 			}
@@ -486,6 +490,9 @@ func (a *Agent) finishWithWrapUp(ctx context.Context, messages []llm.Message, em
 	})
 
 	reply, err := a.llm.StreamChat(ctx, wrapMessages, nil, func(delta llm.Message) {
+		if delta.ReasoningContent != "" {
+			emit(Event{Type: "reasoning", Step: wrapStep, Content: delta.ReasoningContent})
+		}
 		if s := llm.MessageString(delta); s != "" {
 			emit(Event{Type: "token", Step: wrapStep, Content: s})
 		}

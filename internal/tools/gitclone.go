@@ -309,7 +309,7 @@ func (g *GitService) Pull(projectPath string) (string, error) {
 		if strings.Contains(lower, "not possible to fast-forward") ||
 			strings.Contains(lower, "diverging") ||
 			strings.Contains(lower, "refusing to merge unrelated histories") {
-			return "", fmt.Errorf("%s has diverged from GitHub — resolve it in a terminal, SpinUI will not merge for you", branch)
+			return "", fmt.Errorf("%s has diverged from GitHub — a pull cannot fast-forward past your own commits, rebase them on top instead", branch)
 		}
 		if strings.Contains(lower, "local changes") || strings.Contains(lower, "would be overwritten") {
 			return "", fmt.Errorf("uncommitted changes are in the way of the pull: %s", clean)
@@ -317,6 +317,199 @@ func (g *GitService) Pull(projectPath string) (string, error) {
 		return "", fmt.Errorf("pull failed: %s", clean)
 	}
 	return clean, nil
+}
+
+// ── Rebase ──────────────────────────────────────────────────────
+//
+// A diverged branch used to be the end of the road: Pull refuses to merge, and
+// the dialog had no other move to offer, so the only way out of the Publish
+// screen was a terminal. That is a fair thing to ask of someone who reaches for
+// git on purpose, and the wrong thing to ask of someone whose project happened
+// to grow a commit on both sides.
+//
+// Rebase replays the local commits on top of GitHub's. It is the one resolution
+// that produces no merge commit and no invented content — every commit is still
+// the user's own work, just landing after the commits it did not know about.
+//
+// The safety is in the exits, not in the rebase: the starting commit is written
+// to a backup ref before anything moves, and any failure aborts back to it. The
+// workspace is either fully rebased or exactly as it was, never mid-rebase.
+
+// RebaseResult reports what a rebase did, in terms the dialog can show.
+type RebaseResult struct {
+	Branch string `json:"branch"`
+	// Replayed is how many local commits were moved on top of the remote.
+	Replayed int `json:"replayed"`
+	// Onto is how many remote commits the branch caught up with.
+	Onto int `json:"onto"`
+	// BackupRef names the ref holding the pre-rebase commit, so the change is
+	// undoable even after the dialog is gone.
+	BackupRef string `json:"backupRef,omitempty"`
+	// Conflicts lists the paths git could not replay cleanly. Non-empty only
+	// alongside an error, and only after the workspace has been restored.
+	Conflicts []string `json:"conflicts,omitempty"`
+}
+
+// rebaseBackupNS holds pre-rebase tips. They live outside refs/heads so they
+// never show up as branches, and outside refs/remotes so a fetch never prunes
+// them.
+const rebaseBackupNS = "refs/spinui/backup/"
+
+// Rebase replays the branch's local commits on top of its remote counterpart.
+//
+// On any failure — a conflict, a missing tool, an interrupted replay — the
+// branch is put back on the commit it started from and the error names what
+// went wrong. The backup ref is left behind either way; it costs nothing and it
+// is the difference between "undo this" and "restore from memory".
+func (g *GitService) Rebase(projectPath string) (RebaseResult, error) {
+	res := RebaseResult{}
+	if _, err := exec.LookPath("git"); err != nil {
+		return res, fmt.Errorf("git is not installed")
+	}
+
+	branch := g.CurrentBranch(projectPath)
+	res.Branch = branch
+	if err := g.Fetch(projectPath); err != nil {
+		return res, err
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	// A rebase already in progress means someone is resolving this by hand in a
+	// terminal. Starting a second one would destroy their work in progress.
+	if rebaseInProgress(projectPath) {
+		return res, fmt.Errorf("a rebase is already in progress in this project — finish it in a terminal first")
+	}
+
+	tracking := "refs/remotes/origin/" + branch
+	if _, err := gitOut(projectPath, "rev-parse", "--verify", tracking); err != nil {
+		return res, fmt.Errorf("GitHub has no %s branch to rebase onto", branch)
+	}
+	head, err := gitOut(projectPath, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return res, fmt.Errorf("this project has no commits to rebase")
+	}
+
+	// Unrelated histories cannot be rebased into one another, and trying would
+	// replay every commit in the branch onto a stranger's tree.
+	if !hasMergeBase(projectPath, "HEAD", tracking) {
+		return res, fmt.Errorf("%s and GitHub have unrelated histories — SpinUI cannot join them", branch)
+	}
+
+	res.Replayed = countRevs(projectPath, tracking+"..HEAD")
+	res.Onto = countRevs(projectPath, "HEAD.."+tracking)
+	if res.Replayed == 0 {
+		return res, fmt.Errorf("%s has nothing of its own to replay — pull instead", branch)
+	}
+
+	backup := rebaseBackupNS + branch + "/" + time.Now().UTC().Format("20060102-150405")
+	if _, err := gitOut(projectPath, "update-ref", backup, head); err != nil {
+		return res, fmt.Errorf("could not save a restore point before rebasing — nothing was changed")
+	}
+	res.BackupRef = backup
+
+	// --autostash covers anything still uncommitted. The callers commit first,
+	// so this is for the files git itself keeps out of a commit.
+	cmd := exec.Command("git", "rebase", "--autostash", tracking)
+	cmd.Dir = projectPath
+	cmd.Env = gitEnv()
+	out, rebaseErr := cmd.CombinedOutput()
+	if rebaseErr == nil {
+		return res, nil
+	}
+
+	// Read the damage before undoing it — after the abort there is nothing left
+	// to point at, and the conflicted paths are the only actionable part of a
+	// failed rebase.
+	res.Conflicts = conflictedPaths(projectPath)
+	restoreErr := abortRebase(projectPath, head)
+
+	clean := redactRemote(strings.TrimSpace(string(out)))
+	if restoreErr != nil {
+		return res, fmt.Errorf(
+			"the rebase failed and could not be undone automatically — your work is safe at %s, restore it in a terminal with: git rebase --abort && git reset --hard %s",
+			backup, backup)
+	}
+	if len(res.Conflicts) > 0 {
+		return res, fmt.Errorf(
+			"%s and GitHub changed the same lines, so SpinUI put everything back as it was. Resolve it in a terminal with: git pull --rebase",
+			conflictSummary(res.Conflicts))
+	}
+	if clean == "" {
+		clean = "rebase failed"
+	}
+	return res, fmt.Errorf("the rebase did not finish, so nothing was changed: %s", clean)
+}
+
+// rebaseInProgress reports whether git has a rebase parked in this repository.
+func rebaseInProgress(projectPath string) bool {
+	gitDir := filepath.Join(projectPath, ".git")
+	if resolved, err := gitOut(projectPath, "rev-parse", "--git-dir"); err == nil && resolved != "" {
+		if filepath.IsAbs(resolved) {
+			gitDir = resolved
+		} else {
+			gitDir = filepath.Join(projectPath, resolved)
+		}
+	}
+	for _, name := range []string{"rebase-merge", "rebase-apply"} {
+		if _, err := os.Stat(filepath.Join(gitDir, name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// conflictedPaths lists the files git stopped on.
+func conflictedPaths(projectPath string) []string {
+	out, err := gitOut(projectPath, "diff", "--name-only", "--diff-filter=U")
+	if err != nil || out == "" {
+		return nil
+	}
+	var paths []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			paths = append(paths, line)
+		}
+	}
+	return paths
+}
+
+// conflictSummary names the conflicted files without turning the error into a
+// wall of paths.
+func conflictSummary(paths []string) string {
+	switch len(paths) {
+	case 0:
+		return "This branch"
+	case 1:
+		return paths[0]
+	case 2:
+		return paths[0] + " and " + paths[1]
+	default:
+		return fmt.Sprintf("%s and %d other file%s", paths[0], len(paths)-1, plural(len(paths)-1))
+	}
+}
+
+// abortRebase returns the branch to where it started. `git rebase --abort` is
+// the correct move and restores the autostash with it; the hard reset is the
+// fallback for the case where git never got far enough to consider itself
+// rebasing, so --abort refuses and HEAD may still have moved.
+func abortRebase(projectPath, head string) error {
+	if rebaseInProgress(projectPath) {
+		cmd := exec.Command("git", "rebase", "--abort")
+		cmd.Dir = projectPath
+		cmd.Env = gitEnv()
+		if err := cmd.Run(); err != nil {
+			return err
+		}
+	}
+	if now, err := gitOut(projectPath, "rev-parse", "--verify", "HEAD"); err == nil && now == head {
+		return nil
+	}
+	cmd := exec.Command("git", "reset", "--hard", head)
+	cmd.Dir = projectPath
+	cmd.Env = gitEnv()
+	return cmd.Run()
 }
 
 // Fetch updates the remote-tracking refs so ahead/behind counts are accurate.

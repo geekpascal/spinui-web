@@ -40,14 +40,14 @@ type tavilyResponse struct {
 func (r *Registry) webSearchTool() Tool {
 	return Tool{
 		Name: "web_search",
-		Description: "Search the web with Tavily for current docs, APIs, examples, or error fixes. " +
-			"Returns titles, URLs, snippets, and an AI summary. Use before code that depends on external libraries.",
+		Description: "Search the web with Tavily. Use this BEFORE inventing facts — for current docs/APIs, product features & UI references, brand colors, icon libraries, stock image sources, examples, and error fixes. " +
+			"Returns titles, URLs, snippets, and an AI summary. Prefer research over guessing image URLs, icon names, features, or API shapes.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query": map[string]any{
 					"type":        "string",
-					"description": "Specific search query with relevant keywords",
+					"description": "Specific search query with relevant keywords (e.g. 'WhatsApp web UI layout 2024', 'Phosphor icons chat bubble', 'Unsplash nature photo CDN URL')",
 				},
 				"max_results": map[string]any{
 					"type":        "integer",

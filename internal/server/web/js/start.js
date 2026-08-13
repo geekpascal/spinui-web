@@ -133,7 +133,7 @@ const Start = {
       this.activateWorkspace(name);
     } catch (err) {
       console.error("Start: could not open project", err);
-      alert(`Could not open ${name}: ${err.message}`);
+      showToast(`Could not open ${name}: ${err.message}`, "error");
     }
   },
 
@@ -163,7 +163,7 @@ const Start = {
       await this.refreshProjects();
       await this.openProject(data.name);
     } catch (err) {
-      alert(err.message);
+      showToast(err.message, "error");
     }
   },
 
@@ -201,7 +201,7 @@ const Start = {
       await this.refreshProjects();
       await this.openProject(data.name);
     } catch (err) {
-      alert(err.message);
+      showToast(err.message, "error");
     } finally {
       hideGlobalLoading();
     }
@@ -248,7 +248,7 @@ const Start = {
       if (input) input.value = "";
       await runTask(task);
     } catch (err) {
-      alert(err.message);
+      showToast(err.message, "error");
     } finally {
       this._promptBusy = false;
       if (input) input.disabled = false;

@@ -4,6 +4,7 @@ package agent
 // Supported event types:
 //
 //   - "token"            — streaming LLM output (Content is the delta)
+//   - "reasoning"        — streaming model thinking / reasoning_content (Content is the delta)
 //   - "step"             — agent step counter (Step field)
 //   - "context"          — context profile selected (Name: minimal/moderate/full)
 //   - "skills"           — skills loaded for this run (Content: comma-separated skill names)

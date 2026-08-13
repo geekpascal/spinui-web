@@ -245,8 +245,7 @@ func (g *GitService) PlanConnect(req ConnectRequest) (ConnectPlan, error) {
 		plan.Behind, plan.Ahead = countBothWays(req.ProjectPath, scratch, "HEAD")
 		plan.Message = fmt.Sprintf(
 			"%s has split from GitHub: %d commit%s here that GitHub does not have, and %d there that this "+
-				"project does not. Merging the two is a decision SpinUI will not make for you — resolve it "+
-				"in a terminal.",
+				"project does not. A plain push would be rejected, so the split has to be resolved first.",
 			branch, plan.Ahead, plural(plan.Ahead), plan.Behind)
 
 	default:

@@ -96,6 +96,11 @@ type RemoteState struct {
 	Ahead     int    `json:"ahead"`
 	Behind    int    `json:"behind"`
 	HasUpstre bool   `json:"hasUpstream"`
+	// Diverged means both sides have commits the other does not. It is derived
+	// from Ahead and Behind, but it is carried explicitly because it is a
+	// different situation from either of them and the UI kept reading it as
+	// "behind" — offering a fast-forward pull that could only ever fail.
+	Diverged bool `json:"diverged"`
 }
 
 const githubAPI = "https://api.github.com"
@@ -704,6 +709,7 @@ func (g *GitService) RemoteStatus(projectPath string) RemoteState {
 	if counts, err := gitOut(projectPath, "rev-list", "--left-right", "--count", base+"...HEAD"); err == nil {
 		fmt.Sscanf(counts, "%d %d", &state.Behind, &state.Ahead)
 	}
+	state.Diverged = state.Ahead > 0 && state.Behind > 0
 	return state
 }
 

@@ -10,7 +10,7 @@
  */
 
 /** Default Octocat mark used when no GitHub account is connected. */
-const GITHUB_BTN_MARK_SVG = `<svg class="gh-btn-mark" viewBox="-143 145 512 512" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true"><path d="M113 145c-141.4 0-256 114.6-256 256s114.6 256 256 256 256-114.6 256-256S254.4 145 113 145zm159.8 415.7c-20.8 20.8-44.9 37.1-71.8 48.4-27.8 11.8-57.4 17.7-88 17.7s-60.1-6-88-17.7c-26.9-11.4-51.1-27.7-71.8-48.4-20.8-20.8-37.1-44.9-48.4-71.8C-107 461.1-113 431.5-113 401s6-60.1 17.7-88c11.4-26.9 27.7-51.1 48.4-71.8 20.9-20.8 45-37.1 71.9-48.5C52.9 181 82.5 175 113 175s60.1 6 88 17.7c26.9 11.4 51.1 27.7 71.8 48.4 20.8 20.8 37.1 44.9 48.4 71.8 11.8 27.8 17.7 57.4 17.7 88 0 30.5-6 60.1-17.7 88-11.4 26.9-27.7 51.1-48.4 71.8z"/><path d="M224.5 351.2c.9-20.1-1.8-39.6-8.6-58.6-.9-2.4-2-3.3-4.5-2.6-5.6 1.7-11.4 3-16.9 5-15.2 5.5-29.1 13.5-42.6 22.2-1.4.9-3.5 1.5-5.2 1.2-22.1-3.9-44.3-3.7-66.5-.3-2.2.3-5-.2-6.8-1.3-15.7-10.2-31.7-20.2-50-25-15.1-4-12-4.8-16.3 8.9-5.1 16.4-7.1 33.4-6 50.6.1 1.2-.8 2.7-1.6 3.8-6.6 7.9-11.7 16.6-14.8 26.4-6 19-4.8 38.2-1 57.3 7.5 37.5 32.8 63.8 70.2 70.3 19.3 3.4 39.2 3.7 57.3 5.2 20.2-1.5 38.9-1.6 57.1-4.5 31.8-5.1 55.8-22 67.8-52.7 4.2-10.7 6.5-22.4 7.9-33.8 3.1-25.2-1.2-48.8-18.4-68.7-.1-1.2-.6-2.6-.6-3.8zm-16.4 107.9c-3.3 15.6-12.4 26.3-27.6 31.8-14.7 5.4-29.9 7.6-45.4 8.6-7.5.5-15 .1-22.5.1-20.2.4-40.4-.4-59.9-6.2-24.5-7.3-35.5-21.9-36.2-47.5-.3-9.1.7-17.9 5-26.1 8.5-16.5 23.2-22.3 40.6-22.6 9.5-.1 19.1.7 28.7 1.6 20.1 1.8 40-.1 60-1.2 8.8-.5 17.8-.7 26.4.8 18.5 3.2 32.5 21.6 32.8 42.3.1 6.1-.6 12.4-1.8 18.4z"/><path d="M56.1 424.8c-5.5 5.7-7.4 12.9-7.7 19.3 0 9.6 2.8 17.3 7.7 22.3 6.8 6.9 16.1 6.7 22.6-.3 9.8-10.6 9.7-30.5 0-41-6.5-6.8-16-6.9-22.6-.3z"/><path d="M148.2 424c-11.2 10.3-11.2 33 0 43.2 6.5 5.9 15.3 5.6 21.4-.7 5.6-5.8 7.6-13.1 7.8-21-.2-7.9-2.2-15.1-7.9-20.9-6.1-5.3-14.9-5.5-21.3.4z"/></svg>`;
+const GITHUB_BTN_MARK_SVG = `<svg class="gh-btn-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" xml:space="preserve" aria-hidden="true"><path fill="#d1d1d1" d="M221.047 95.011c1.538-5.942 2.315-12.509 2.315-19.597 0-9.743-2.458-19.489-7.307-28.968A10 10 0 0 0 207.152 41c-9.515 0-18.192 1.783-25.791 5.299-6.086 2.816-12.911 7.086-20.771 13.003-9.899-2.316-20.155-3.489-30.561-3.489l-1.143.005c-10.935.088-22.374 1.322-34.064 3.671-8.208-5.838-15.185-10.105-21.239-12.997C65.954 42.848 57.145 41 47.4 41a10 10 0 0 0-8.858 5.36c-4.841 9.242-7.408 18.894-7.631 28.687l-.002.227c0 7.143.773 13.793 2.301 19.844-10.141 13.55-15.184 29.558-15.002 47.665.005 19.661 2.866 34.722 8.742 46.04 6.3 12.152 16.206 21.36 29.442 27.367 12.107 5.493 24.382 8.955 36.483 10.287 11.387 1.256 24.219 1.94 38.142 2.036q.79.005 1.578.005c13.685 0 27.064-1.25 39.68-3.699 27.655-5.104 46.408-17.49 55.736-36.814l.073-.157c5.179-11.218 7.695-26.021 7.695-45.258.001-17.946-4.951-33.924-14.732-47.579"/><path fill="#464646" d="M199.813 163.052q0-12.701-8.326-22.58t-22.438-9.878q-5.08 0-18.77 2.116-13.69 2.118-23.285 2.117-9.597 0-23.003-2.117t-18.487-2.116q-13.83 0-22.298 9.878-8.467 9.88-8.467 22.298 0 22.015 13.83 33.306 14.112 11.29 44.877 11.29h23.708q33.87 0 48.265-11.008 14.395-11.009 14.394-33.306m10.162-66.046q15.806 19.192 15.806 45.583t-6.774 41.067q-11.854 24.555-48.546 31.328-18.91 3.67-39.374 3.528-20.463-.14-37.115-1.976-16.653-1.834-33.446-9.454-16.794-7.62-24.697-22.863-7.62-14.676-7.62-41.489-.282-26.532 16.088-45.442-3.387-9.596-3.387-22.015Q41.191 62.855 47.4 51q12.419 0 21.874 4.516 9.456 4.515 23.285 14.677 18.911-4.234 36.409-4.375 17.5-.141 33.87 4.375 13.266-10.443 22.722-14.818Q195.014 51 207.152 51q6.21 12.136 6.21 24.414c0 12.278-1.13 15.383-3.387 21.592m-111.77 49.393q6.774 6.774 6.492 18.629-.282 11.853-6.492 19.191-3.668 3.952-8.75 3.952c-5.082 0-6.304-1.317-8.75-3.952q-6.21-6.21-7.056-18.909-.282-11.573 6.492-18.629 3.67-3.951 9.032-3.951 5.363 0 9.032 3.669m75.924 0q6.491 6.774 6.21 18.629 0 11.853-5.927 19.191-3.67 3.952-8.75 3.952c-5.08 0-6.398-1.317-9.031-3.952q-6.211-6.21-6.775-18.909-.281-11.573 6.492-18.629 3.668-3.95 8.749-4.093 5.08-.14 9.032 3.811"/></svg>`;
 
 const GitHub = {
   status: null,
@@ -63,13 +63,15 @@ const GitHub = {
   setStateDot(state) {
     const dot = document.getElementById("githubStateDot");
     if (dot) {
-      dot.classList.remove("gh-ready", "gh-ahead", "gh-behind", "gh-unavailable");
+      dot.classList.remove("gh-ready", "gh-ahead", "gh-behind", "gh-diverged", "gh-unavailable");
       if (!this.status?.configured) {
         dot.classList.add("gh-unavailable");
       } else {
         const remote = this.status.remote || {};
         if (!remote.hasRemote) {
           dot.classList.add("gh-unavailable");
+        } else if (remote.diverged) {
+          dot.classList.add("gh-diverged");
         } else if (remote.behind > 0) {
           dot.classList.add("gh-behind");
         } else if (remote.ahead > 0) {
@@ -160,6 +162,9 @@ const GitHub = {
     if (!this.status) return "Publish this project to GitHub";
     if (!this.status.configured) return "GitHub not configured — click to add a token";
     const remote = this.status.remote || {};
+    if (remote.hasRemote && remote.diverged) {
+      return `GitHub — ${remote.branch} has split from GitHub, click to resolve`;
+    }
     if (remote.hasRemote && remote.ahead > 0) {
       return `GitHub — ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} not pushed yet`;
     }
@@ -475,13 +480,18 @@ const GitHub = {
       if (remote.behind > 0) {
         parts.push(`${remote.behind} commit${remote.behind === 1 ? "" : "s"} to pull`);
       }
-      state.textContent = parts.length
-        ? `${remote.branch}: ${parts.join(", ")}.`
-        : `${remote.branch} is up to date with GitHub.`;
+      state.textContent = remote.diverged
+        ? `${remote.branch} has split from GitHub: ${parts.join(", ")}.`
+        : parts.length
+          ? `${remote.branch}: ${parts.join(", ")}.`
+          : `${remote.branch} is up to date with GitHub.`;
       statusRow.append(state);
 
       const badge = document.createElement("span");
-      if (remote.behind > 0) {
+      if (remote.diverged) {
+        badge.className = "gh-sync-badge gh-sync-diverged";
+        badge.textContent = "Diverged";
+      } else if (remote.behind > 0) {
         badge.className = "gh-sync-badge gh-sync-behind";
         badge.textContent = `${remote.behind} behind`;
       } else if (remote.ahead > 0) {
@@ -498,7 +508,30 @@ const GitHub = {
       // remote is ahead the pull becomes the action offered — not a second
       // button next to a push that cannot succeed. When already synced there
       // is nothing to push: offer Done so the footer matches the status.
-      if (remote.behind > 0) {
+      //
+      // Diverged is checked first and separately. It used to fall into the
+      // `behind` branch, which offered a pull that is a fast-forward and so
+      // could not possibly succeed — the dialog handed the user the one button
+      // guaranteed to reproduce the error it was already showing.
+      if (remote.diverged) {
+        const hint = document.createElement("p");
+        hint.className = "gh-status-hint";
+        hint.textContent =
+          `Both sides have moved on: ${remote.ahead} commit${remote.ahead === 1 ? "" : "s"} here that GitHub ` +
+          `does not have, and ${remote.behind} there that this project does not. SpinUI can replay yours on ` +
+          `top of GitHub's, then push.`;
+        panel.append(hint);
+
+        const note = document.createElement("p");
+        note.className = "gh-status-note";
+        note.textContent =
+          "Your commits keep their contents but get new IDs. A restore point is saved first, and if the same " +
+          "lines changed on both sides nothing is altered at all.";
+        panel.append(note);
+
+        btn.textContent = "Rebase onto GitHub";
+        btn.dataset.mode = "rebase";
+      } else if (remote.behind > 0) {
         const hint = document.createElement("p");
         hint.className = "gh-status-hint";
         hint.textContent =
@@ -751,6 +784,12 @@ const GitHub = {
         working: "Pulling…",
         finished: "Pulled from GitHub",
       },
+      rebase: {
+        url: "/api/github/rebase",
+        title: "Rebasing onto GitHub…",
+        working: "Rebasing…",
+        finished: "Rebased onto GitHub and pushed",
+      },
     }[mode];
     if (!run) return;
 
@@ -765,8 +804,14 @@ const GitHub = {
       const message = this.outcomeMessage(mode, run, result);
       showToast(message, "success");
 
-      // A pull, or a connect that resolved to one, changes what is on disk.
-      if (mode === "pull" || result.verdict === "adopt" || result.verdict === "fast-forward") {
+      // A pull or rebase, or a connect that resolved to one, changes what is on
+      // disk.
+      if (
+        mode === "pull" ||
+        mode === "rebase" ||
+        result.verdict === "adopt" ||
+        result.verdict === "fast-forward"
+      ) {
         await window.refreshProjectTreeInExplorer?.(currentProject, { preserveScroll: true });
       }
       if (window.FileHistory?.active) {
@@ -779,7 +824,9 @@ const GitHub = {
       this.setStateDot();
       await new Promise((resolve) => setTimeout(resolve, 750));
       await this.load();
-      this.renderSuccess(message);
+      // A rebase is the one operation here that rewrites commits, so it is the
+      // one whose undo is worth putting on screen rather than in a log line.
+      this.renderSuccess(message, result.backupRef);
     } catch (err) {
       // Cleared before the re-read: render() decides whether the primary button
       // is usable, and it refuses to enable anything while a run is in flight.
@@ -809,6 +856,10 @@ const GitHub = {
    * project, and fast-forwarding onto commits that were already there.
    */
   outcomeMessage(mode, run, result) {
+    if (mode === "rebase" && result.replayed) {
+      const n = result.replayed;
+      return `Replayed ${n} commit${n === 1 ? "" : "s"} on top of GitHub and pushed`;
+    }
     if (mode !== "publish") return run.finished;
     const repo = result.fullName || "GitHub";
     if (result.created) return `Created ${repo}`;
@@ -905,8 +956,14 @@ const GitHub = {
     return result;
   },
 
-  /** A short confirmation above the refreshed connected view. */
-  renderSuccess(message) {
+  /**
+   * A short confirmation above the refreshed connected view.
+   *
+   * backupRef, when given, names the commit the operation started from. It is
+   * shown as a command rather than a button: undoing a rebase that has already
+   * been pushed is a force-push, and that is a decision to make deliberately.
+   */
+  renderSuccess(message, backupRef) {
     const body = this.body();
     if (!body) return;
     const banner = document.createElement("div");
@@ -918,6 +975,14 @@ const GitHub = {
     const text = document.createElement("span");
     text.textContent = message;
     banner.append(mark, text);
+
+    if (backupRef) {
+      const undo = document.createElement("p");
+      undo.className = "gh-success-undo";
+      undo.textContent = "To go back to how it was: git reset --hard " + backupRef;
+      banner.append(undo);
+    }
+
     body.prepend(banner);
   },
 

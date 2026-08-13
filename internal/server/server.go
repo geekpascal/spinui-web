@@ -417,16 +417,22 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			content := strings.TrimSpace(planArgs.Content)
 
 			// Two ways past the gate: this agent already got approval in
-			// memory, or the update only ticks checkboxes on the plan the user
-			// approved earlier — which, unlike the in-memory flag, survives a
-			// server restart or an agent switch.
+			// memory, or the update is still the plan the user approved earlier
+			// — which, unlike the in-memory flag, survives a server restart, a
+			// new chat turn, or an agent switch.
 			approvedThisRun := s.isPlanExecutionApproved(sessionID, active, agentID)
-			progressUpdate := !approvedThisRun && active != "" &&
+			stillApprovedPlan := content != "" && active != "" &&
 				!planUpdateNeedsReview(readApprovedPlanMarkdown(sessionID, active, agentID), content)
 
-			if content != "" && (approvedThisRun || progressUpdate) {
+			if content != "" && (approvedThisRun || stillApprovedPlan) {
 				if active != "" {
 					_ = writePlanMarkdown(sessionID, active, agentID, content)
+					if stillApprovedPlan {
+						// Move the approved baseline forward with the plan the
+						// user is watching get built, so the next turn compares
+						// against current reality instead of the original draft.
+						_ = writeApprovedPlanMarkdown(sessionID, active, agentID, content)
+					}
 				}
 				// Reinstate the flag so the rest of the build phase skips the
 				// disk read on every checkbox update.

@@ -56,6 +56,49 @@ Status: two of three done.
 			want: false,
 		},
 		{
+			// The reported bug in its worst form: the agent finishes, ticks
+			// every box and tidies the wording, and the finished plan is
+			// pushed back through review.
+			name:     "cosmetic rewording of a finished plan is not a new plan",
+			approved: approvedPlan,
+			proposed: `# Implementation plan
+
+- [x] Add **browser panel** markup to the prompt dialog
+- [x] Wire ` + "`showPromptDialog`" + ` browser state
+- [x] Verify — node --check on app.js
+`,
+			want: false,
+		},
+		{
+			// Reordering during the build is presentation, not scope.
+			name:     "reordered steps are the same plan",
+			approved: approvedPlan,
+			proposed: `# Implementation plan
+
+- [x] Verify: node --check on app.js
+- [x] Wire showPromptDialog browser state
+- [ ] Add browser panel markup to the prompt dialog
+`,
+			want: false,
+		},
+		{
+			// Work already done needs no approval — asking for it is the bug.
+			name:     "an appended step that is already done passes",
+			approved: approvedPlan,
+			proposed: approvedPlan + "- [x] Reload the preview and confirm\n",
+			want:     false,
+		},
+		{
+			name:     "dropping an approved step is a new plan",
+			approved: approvedPlan,
+			proposed: `# Implementation plan
+
+- [x] Add browser panel markup to the prompt dialog
+- [x] Wire showPromptDialog browser state
+`,
+			want: true,
+		},
+		{
 			name:     "a reworded step is a new plan",
 			approved: approvedPlan,
 			proposed: `# Implementation plan

@@ -393,50 +393,128 @@ func (s *Server) markPlanExecutionApproved(sessionID, project, agentID string, a
 	}
 }
 
-func planTodoTexts(content string) []string {
+// planTodo is one checklist row of a plan document.
+type planTodo struct {
+	text string // normalized for comparison
+	done bool
+}
+
+var (
+	planStepMarkupRE = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`) // [label](url) -> label
+	planStepNoiseRE  = regexp.MustCompile("[`*_~#]+")
+	planStepPunctRE  = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+)
+
+// normalizePlanStep reduces a todo line to comparable words. Markdown emphasis,
+// link targets, and punctuation are dropped so that re-formatting a step during
+// the build does not read as a different step.
+func normalizePlanStep(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = planStepMarkupRE.ReplaceAllString(s, "$1")
+	s = planStepNoiseRE.ReplaceAllString(s, " ")
+	s = planStepPunctRE.ReplaceAllString(s, " ")
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func planTodos(content string) []planTodo {
 	matches := planTodoLineRE.FindAllStringSubmatch(content, -1)
-	out := make([]string, 0, len(matches))
+	out := make([]planTodo, 0, len(matches))
 	for _, m := range matches {
-		text := strings.Join(strings.Fields(strings.TrimSpace(m[2])), " ")
-		if text != "" {
-			out = append(out, strings.ToLower(text))
+		text := normalizePlanStep(m[2])
+		if text == "" {
+			continue
 		}
+		out = append(out, planTodo{text: text, done: m[1] != " "})
 	}
 	return out
 }
 
-// isPlanProgressOnlyUpdate is true when proposed content keeps the same todo
-// texts as the existing plan and only checkbox / non-todo prose may differ.
-func isPlanProgressOnlyUpdate(existing, proposed string) bool {
-	a := planTodoTexts(existing)
-	b := planTodoTexts(proposed)
-	if len(a) == 0 || len(a) != len(b) {
-		return false
+// planStepSimilarity is the Jaccard overlap of two normalized step texts.
+func planStepSimilarity(a, b string) float64 {
+	if a == b {
+		return 1
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
+	if a == "" || b == "" {
+		return 0
+	}
+	left := make(map[string]bool)
+	for _, w := range strings.Fields(a) {
+		left[w] = true
+	}
+	shared, right := 0, make(map[string]bool)
+	for _, w := range strings.Fields(b) {
+		if right[w] {
+			continue
+		}
+		right[w] = true
+		if left[w] {
+			shared++
 		}
 	}
-	return true
+	union := len(left) + len(right) - shared
+	if union == 0 {
+		return 0
+	}
+	return float64(shared) / float64(union)
+}
+
+// planStepMatchThreshold is how much wording may drift before a step counts as
+// a different step. Tuned so "verify with node --check" still matches
+// "verify: node --check on app.js", but a step swapped for unrelated work does not.
+const planStepMatchThreshold = 0.6
+
+// matchPlanStep returns the index of the best unclaimed match for want, or -1.
+func matchPlanStep(want string, in []planTodo, claimed []bool) int {
+	best, bestScore := -1, planStepMatchThreshold
+	for i, cand := range in {
+		if claimed[i] {
+			continue
+		}
+		if score := planStepSimilarity(want, cand.text); score >= bestScore {
+			best, bestScore = i, score
+		}
+	}
+	return best
 }
 
 // planUpdateNeedsReview reports whether a manage_plan "set" has to pause for
 // user review.
 //
-// Ticking checkboxes on a plan the user already approved is progress
-// reporting, not a new plan, so it applies straight through — otherwise the
-// agent is sent back to the approval gate every time it marks a step done, and
-// the user is asked to approve work that is already finished.
+// Once the user has approved a plan, the agent keeps rewriting the same
+// document as it works — ticking checkboxes, tidying wording, appending steps
+// it has already finished. None of that is a new plan, so it applies straight
+// through; otherwise the user is sent back to the approval gate to re-approve
+// work that is already done, which is exactly what the gate exists to avoid.
+//
+// Review is required only when the plan stops being the approved plan:
+//   - an approved step disappears or is reworded past recognition (scope changed)
+//   - a step that is NOT yet done appears (new, unstarted work the user has
+//     not agreed to)
 //
 // The comparison is against the *approved* plan, never the draft on disk: a
 // draft is written before review, so comparing to it would let a rejected plan
 // back in by resubmitting the same todos.
 func planUpdateNeedsReview(approved, proposed string) bool {
-	if strings.TrimSpace(proposed) == "" || strings.TrimSpace(approved) == "" {
+	want := planTodos(approved)
+	got := planTodos(proposed)
+	if len(want) == 0 || len(got) == 0 {
 		return true
 	}
-	return !isPlanProgressOnlyUpdate(approved, proposed)
+
+	claimed := make([]bool, len(got))
+	for _, step := range want {
+		idx := matchPlanStep(step.text, got, claimed)
+		if idx < 0 {
+			return true
+		}
+		claimed[idx] = true
+	}
+	for i, step := range got {
+		if !claimed[i] && !step.done {
+			return true
+		}
+	}
+	return false
 }
 
 func readPlanMarkdown(sessionID, project, agentID string) string {

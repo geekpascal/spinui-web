@@ -161,6 +161,7 @@ func (s *Server) initGitHubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/github/publish", s.handleGitHubPublish)
 	mux.HandleFunc("/api/github/push", s.handleGitHubPush)
 	mux.HandleFunc("/api/github/pull", s.handleGitHubPull)
+	mux.HandleFunc("/api/github/rebase", s.handleGitHubRebase)
 	mux.HandleFunc("/api/github/repos", s.handleGitHubRepos)
 	mux.HandleFunc("/api/github/clone", s.handleGitHubClone)
 }
@@ -451,9 +452,9 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 	}
 	progress.finish("remote", "origin → "+repo.FullName)
 
-	// A split history is a merge, and SpinUI does not merge. Origin stays: the
-	// project really does belong to this repository, and being connected is what
-	// lets the dialog show the split and offer the pull that resolves it.
+	// A split history is not something to push through. Origin stays: the project
+	// really does belong to this repository, and being connected is what lets the
+	// dialog show the split and offer the rebase that resolves it.
 	if plan.Verdict == tools.ConnectDiverged {
 		state := gitSvc.RemoteStatus(absPath)
 		progress.fail("push", fmt.Errorf("%s", plan.Message), map[string]any{
@@ -461,6 +462,7 @@ func (s *Server) handleGitHubPublish(w http.ResponseWriter, r *http.Request) {
 			"fullName": repo.FullName,
 			"verdict":  string(plan.Verdict),
 			"remote":   state,
+			"hint":     "Connected anyway. Reopen Publish to replay your commits on top of GitHub's.",
 		})
 		return
 	}
@@ -665,6 +667,18 @@ func (s *Server) handleGitHubPull(w http.ResponseWriter, r *http.Request) {
 
 	progress.begin("pull", "")
 	before := gitSvc.RemoteStatus(absPath)
+	// A diverged branch cannot fast-forward, and letting it reach Pull produces a
+	// refusal that reads like a bug. Name the situation and the way out instead.
+	if before.Diverged {
+		progress.fail("pull", fmt.Errorf(
+			"%s has commits GitHub does not, and GitHub has commits this project does not — a pull cannot combine them",
+			before.Branch), map[string]any{
+			"remote":   before,
+			"diverged": true,
+			"hint":     "Rebase instead: SpinUI will replay your commits on top of GitHub's.",
+		})
+		return
+	}
 	out, err := gitSvc.Pull(absPath)
 	if err != nil {
 		progress.fail("pull", err, nil)
@@ -684,6 +698,117 @@ func (s *Server) handleGitHubPull(w http.ResponseWriter, r *http.Request) {
 		"ok":     true,
 		"output": out,
 		"remote": state,
+	})
+}
+
+// handleGitHubRebase resolves a diverged branch by replaying the project's own
+// commits on top of GitHub's.
+//
+// This is the only operation SpinUI performs that rewrites existing commits, so
+// it is deliberately the narrowest one: it refuses anything that is not a plain
+// divergence, it commits outstanding work first so nothing unsaved rides along,
+// and the git layer restores the branch on any failure. The response carries the
+// backup ref so the dialog can tell the user how to undo it.
+func (s *Server) handleGitHubRebase(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+
+	var req githubPushRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	project := strings.TrimSpace(req.Project)
+	if project == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
+		return
+	}
+
+	sessionID := firstNonEmpty(req.SessionID, "default")
+	absPath, gitSvc, err := s.projectGit(sessionID, project)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if gitSvc.RemoteURL(absPath) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "this project is not connected to GitHub yet",
+		})
+		return
+	}
+
+	progress, ok := beginGHStream(w, []ghStep{
+		{ID: "commit", Label: "Saving local changes"},
+		{ID: "rebase", Label: "Replaying your commits on top of GitHub"},
+		{ID: "push", Label: "Pushing the result"},
+		{ID: "verify", Label: "Confirming remote state"},
+	})
+	if !ok {
+		return
+	}
+
+	progress.begin("commit", "")
+	detail, err := commitOutstanding(gitSvc, absPath, "#HS: chore: save before rebase")
+	if err != nil {
+		progress.fail("commit", err, nil)
+		return
+	}
+	progress.finish("commit", detail)
+
+	progress.begin("rebase", "")
+	result, err := gitSvc.Rebase(absPath)
+	if err != nil {
+		progress.fail("rebase", err, map[string]any{
+			"remote": gitSvc.RemoteStatus(absPath),
+			"hint":   "Nothing was changed — the project is exactly as it was before.",
+		})
+		slog.Info("github: rebase refused or reverted", "project", project, "error", err)
+		return
+	}
+	progress.finish("rebase", fmt.Sprintf("Replayed %d commit%s on top of %d from GitHub",
+		result.Replayed, plural(result.Replayed), result.Onto))
+
+	// The rebase rewrote local commits, so the branch is now ahead of a remote
+	// it no longer shares a tip with. Pushing is what makes the resolution real;
+	// stopping here would leave the dialog reporting an unpushed branch that a
+	// plain push can still handle, which is true but is not what was asked for.
+	branch := gitSvc.CurrentBranch(absPath)
+	progress.begin("push", fmt.Sprintf("Pushing %s to GitHub", branch))
+	out, err := gitSvc.Push(absPath, branch, false, func(line string) {
+		progress.detail("push", line)
+	})
+	if err != nil {
+		state := gitSvc.RemoteStatus(absPath)
+		progress.fail("push", err, map[string]any{
+			"remote":    state,
+			"backupRef": result.BackupRef,
+			"hint":      "The rebase itself worked — your commits are on top of GitHub's. Only the push failed, so it is safe to try again.",
+		})
+		return
+	}
+	progress.finish("push", fmt.Sprintf("Pushed %d commit%s", result.Replayed, plural(result.Replayed)))
+
+	progress.begin("verify", "")
+	state := gitSvc.RemoteStatus(absPath)
+	progress.finish("verify", syncSummary(state))
+
+	slog.Info("github: rebased diverged branch",
+		"project", project, "branch", result.Branch,
+		"replayed", result.Replayed, "onto", result.Onto, "backup", result.BackupRef)
+
+	progress.done(map[string]any{
+		"ok":        true,
+		"branch":    result.Branch,
+		"replayed":  result.Replayed,
+		"onto":      result.Onto,
+		"backupRef": result.BackupRef,
+		"output":    out,
+		"repoURL":   state.HTMLURL,
+		"remote":    state,
 	})
 }
 

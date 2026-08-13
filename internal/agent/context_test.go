@@ -74,6 +74,41 @@ func TestSmartContextDisabledUsesFullPrompt(t *testing.T) {
 	}
 }
 
+func TestModelGuidanceOnlyReinforcesKimi(t *testing.T) {
+	t.Setenv("SMART_CONTEXT", "0")
+
+	kimi := BuildSystemPromptForModel("build a whatsapp clone", "kimi-k3")
+	if !strings.Contains(kimi, "OPERATING CHECKLIST") {
+		t.Fatal("expected Kimi to get the operating checklist")
+	}
+	if !strings.Contains(kimi, `design_tool(aspect="assets")`) {
+		t.Fatal("expected the checklist to name the assets tool call")
+	}
+	if !strings.HasPrefix(kimi, BuildSystemPrompt("build a whatsapp clone")) {
+		t.Fatal("model guidance must be appended, not replace the base prompt")
+	}
+
+	for _, model := range []string{"claude-sonnet-5", "deepseek-chat", ""} {
+		if got := BuildSystemPromptForModel("build a whatsapp clone", model); strings.Contains(got, "OPERATING CHECKLIST") {
+			t.Fatalf("model %q should not get Kimi reinforcement", model)
+		}
+	}
+}
+
+func TestPromptsPointAtLiveAssetHosts(t *testing.T) {
+	t.Setenv("SMART_CONTEXT", "0")
+	// source.unsplash.com was retired and now answers 503; emitting it puts
+	// broken images in every generated build.
+	for _, prompt := range []string{systemPrompt, minimalProfile.systemPrompt, moderateProfile.systemPrompt, kimiOperatingChecklist} {
+		if strings.Contains(prompt, "source.unsplash.com") && !strings.Contains(prompt, "DISCONTINUED") && !strings.Contains(prompt, "discontinued") {
+			t.Fatal("prompt offers source.unsplash.com without marking it dead")
+		}
+		if !strings.Contains(prompt, `design_tool(aspect="assets")`) {
+			t.Fatal("every profile must route asset URLs through design_tool(aspect=\"assets\")")
+		}
+	}
+}
+
 func TestBuildSystemPromptDiscouragesConsoleEmoji(t *testing.T) {
 	t.Setenv("SMART_CONTEXT", "0")
 	prompt := BuildSystemPrompt("build a python http server")

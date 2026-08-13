@@ -22,6 +22,10 @@ func SupportsVision(cfg Config) bool {
 	switch provider {
 	case "gemini", "openai", "anthropic":
 		return true
+	case "moonshot":
+		// Kimi K3 has native vision. Older K2 IDs are text-first; allow
+		// explicitly when the model name indicates K3 / vision.
+		return isKimiK3(model) || strings.Contains(model, "vision") || strings.Contains(model, "vl")
 	case "deepseek":
 		return strings.Contains(model, "vl") || strings.Contains(model, "vision")
 	default:
@@ -40,7 +44,7 @@ func VisionUnsupportedMessage(cfg Config) string {
 		name = fmt.Sprintf("%s (%s)", name, model)
 	}
 	return fmt.Sprintf(
-		"%s does not support image attachments. Switch to Gemini, OpenAI, or Anthropic Claude in Settings, or remove the attached image(s).",
+		"%s does not support image attachments. Switch to Kimi K3, Gemini, OpenAI, or Anthropic Claude in Settings, or remove the attached image(s).",
 		name,
 	)
 }
@@ -59,6 +63,7 @@ func hasVisionModelHint(model string) bool {
 		"claude-sonnet-5",
 		"claude-opus-5",
 		"claude-haiku-4-5",
+		"kimi-k3",
 		"vision",
 		"llava",
 		"bakllava",
@@ -120,7 +125,7 @@ func flattenVisionContent(content any) any {
 	msg := strings.Join(texts, "\n")
 	if imageCount > 0 {
 		note := fmt.Sprintf(
-			"[Note: %d image(s) were attached but cannot be analyzed by the current model. Use Gemini, OpenAI, or Anthropic Claude for vision support.]",
+			"[Note: %d image(s) were attached but cannot be analyzed by the current model. Use Kimi K3, Gemini, OpenAI, or Anthropic Claude for vision support.]",
 			imageCount,
 		)
 		if msg != "" {

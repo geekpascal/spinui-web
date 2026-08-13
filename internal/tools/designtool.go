@@ -8,13 +8,13 @@ import "strings"
 func (r *Registry) DesignTool() Tool {
 	return Tool{
 		Name:        "design_tool",
-		Description: "Get expert UI/UX design guidance for building professional, beautiful web apps. Call with aspect='full' for the complete design skill set, or pick a specific aspect. For any new project call aspect='tokens' first to get the three-tier token architecture (Primitive→Semantic→Component) with motion, elevation, and OKLCH color guidance. Optionally pass a style personality for a curated palette — choose from: 'saas', 'editorial', 'playful', 'devtool', 'organic', 'creative', 'minimal', 'bold', 'glassmorphism', 'brutalist'. The goal is production-quality, breathtaking UI — never basic or homework-grade output.",
+		Description: "Get expert UI/UX design guidance for building professional, beautiful web apps. Call with aspect='full' for the complete design skill set, or pick a specific aspect. For any new project call aspect='tokens' first to get the three-tier token architecture (Primitive→Semantic→Component) with motion, elevation, and OKLCH color guidance. Call aspect='assets' BEFORE writing any UI that shows photos, avatars, logos, or a textured/wallpaper background — it returns verified, ready-to-paste CDN URLs so you never invent a broken image link or hand-draw an asset a CDN already serves. Optionally pass a style personality for a curated palette — choose from: 'saas', 'editorial', 'playful', 'devtool', 'organic', 'creative', 'minimal', 'bold', 'glassmorphism', 'brutalist'. The goal is production-quality, breathtaking UI — never basic or homework-grade output.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"aspect": map[string]any{
 					"type":        "string",
-					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates). Use 'tailwind' only if explicitly requested.",
+					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers — use instead of guessing image links), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates). Use 'tailwind' only if explicitly requested.",
 				},
 				"stack": map[string]any{
 					"type":        "string",
@@ -67,6 +67,8 @@ func designGuidance(aspect, stack, style, app string) string {
 		return designDarkMode()
 	case "icons":
 		return designIcons()
+	case "assets", "images", "media":
+		return designAssets()
 	case "responsive":
 		return designResponsive()
 	case "bestpractices":
@@ -1296,6 +1298,74 @@ function toggleTheme() {
   localStorage.setItem('theme', next);
 }
 ` + "```" + `
+`
+}
+
+// designAssets returns copy-pasteable URLs for placeholder imagery. Every
+// pattern here is verified to serve a real file — the point is that no model
+// ever has to guess (or invent) an image host. Hand-rolling a chat wallpaper or
+// an avatar in CSS when a real asset exists is a downgrade, not a shortcut.
+func designAssets() string {
+	return `## Images, Avatars & Textures (verified CDN patterns — copy these exactly)
+
+NEVER invent an image URL. NEVER leave <img> pointing at a file you did not create.
+NEVER hand-draw an avatar or a wallpaper in CSS when one of these serves the real thing.
+Use these hosts directly — they need no API key and no search.
+
+### Photos / thumbnails / hero images
+` + "```html" + `
+<!-- Deterministic per-seed photo: same seed always returns the same image -->
+<img src="https://picsum.photos/seed/coffee-hero/1200/600" alt="…" loading="lazy">
+<!-- Square thumbs, e.g. product/grid cards -->
+<img src="https://picsum.photos/seed/product-3/400/400" alt="…" loading="lazy">
+<!-- Subject-specific photos when the topic matters -->
+<img src="https://loremflickr.com/640/480/mountain,sunset" alt="…" loading="lazy">
+<!-- Real Unsplash photo: ONLY with a photo id you actually saw in search results -->
+<img src="https://images.unsplash.com/photo-1503023345310-bd7c1de61c7d?w=1200&q=80" alt="…">
+` + "```" + `
+⚠️ source.unsplash.com is DISCONTINUED and returns 503 — never emit it.
+Always seed picsum (` + "`/seed/<name>/`" + `) so images stay stable between reloads.
+
+### Avatars (chat, comments, team, contact lists)
+` + "```html" + `
+<!-- Illustrated avatars — swap the style: avataaars, bottts, notionists, lorelei, personas -->
+<img src="https://api.dicebear.com/9.x/avataaars/svg?seed=Maria" alt="Maria" width="40" height="40">
+<!-- Initials chips (WhatsApp / Gmail style) -->
+<img src="https://api.dicebear.com/9.x/initials/svg?seed=Maria%20Silva&backgroundColor=25D366" alt="">
+<!-- Alternative initials service with explicit colors -->
+<img src="https://ui-avatars.com/api/?name=Maria+Silva&background=25D366&color=fff&size=128" alt="">
+` + "```" + `
+Use ONE avatar style per app and vary only the seed, so the cast looks like one product.
+
+### Repeating backgrounds / wallpapers (chat backdrops, hero texture, empty states)
+` + "```css" + `
+/* Tileable texture over a brand-tinted base — the WhatsApp chat-wallpaper recipe */
+.chat-scroll {
+  background-color: hsl(var(--chat-bg));
+  background-image: url("https://www.transparenttextures.com/patterns/cubes.png");
+  background-repeat: repeat;
+}
+[data-theme="dark"] .chat-scroll { background-blend-mode: overlay; opacity: .96; }
+` + "```" + `
+transparenttextures.com/patterns/<name>.png tiles seamlessly — try: cubes, az-subtle,
+brushed-alum, climpek, gplay, low-contrast-linen, notebook-dark, subtle-white-feathers.
+For a pure-CSS fallback use a repeating inline SVG data URI — but prefer a real tile first.
+
+### Flat colour / sizing placeholders (wireframes, fixed-ratio slots)
+` + "```html" + `
+<img src="https://placehold.co/600x400/png" alt="">
+<img src="https://placehold.co/800x450/1f2c34/25D366/png?text=Preview" alt="">
+` + "```" + `
+
+### Logos & brand marks
+Favicon of any real site: https://www.google.com/s2/favicons?domain=<site>&sz=128
+For an original product, draw an inline SVG mark — do not link a logo you did not verify.
+
+### Rules
+- Every <img> needs alt, explicit width/height (or aspect-ratio) to stop layout shift, and loading="lazy" below the fold.
+- Add an onerror fallback on user-supplied images: onerror="this.src='https://placehold.co/80x80/png'".
+- Pick sizes that match the render box — do not download 1200px for a 40px avatar.
+- If the user named a real product, still use these hosts for the *content* photos; only the layout, palette, and copy get cloned.
 `
 }
 

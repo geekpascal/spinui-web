@@ -21,19 +21,19 @@ func TestPlanApprovalBrokerPreservesFeedback(t *testing.T) {
 	}
 }
 
-func TestIsPlanProgressOnlyUpdate(t *testing.T) {
-	existing := "# Board\n\n## Todos\n- [ ] Create columns\n- [ ] Add cards\n- [x] Done setup\n"
+func TestPlanUpdateGateOnProgress(t *testing.T) {
+	approved := "# Board\n\n## Todos\n- [ ] Create columns\n- [ ] Add cards\n- [x] Done setup\n"
 	progress := "# Board\n\n## Todos\n- [x] Create columns\n- [x] Add cards\n- [x] Done setup\n"
 	rewrite := "# Board\n\n## Todos\n- [ ] Create columns\n- [ ] Wire drag and drop\n"
 
-	if !isPlanProgressOnlyUpdate(existing, progress) {
+	if planUpdateNeedsReview(approved, progress) {
 		t.Fatal("checkbox-only updates should skip re-review")
 	}
-	if isPlanProgressOnlyUpdate(existing, rewrite) {
+	if !planUpdateNeedsReview(approved, rewrite) {
 		t.Fatal("step-list changes must require review")
 	}
-	if isPlanProgressOnlyUpdate("", progress) {
-		t.Fatal("first plan with no existing content must require review")
+	if !planUpdateNeedsReview("", progress) {
+		t.Fatal("first plan with no approved content must require review")
 	}
 }
 

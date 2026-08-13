@@ -87,6 +87,13 @@ const els = {
   settingsDialog: document.getElementById("settingsDialog"),
   deleteDialog: document.getElementById("deleteDialog"),
   deleteAppName: document.getElementById("deleteAppName"),
+  confirmDialog: document.getElementById("confirmDialog"),
+  confirmDialogIcon: document.getElementById("confirmDialogIcon"),
+  confirmDialogTitle: document.getElementById("confirmDialogTitle"),
+  confirmDialogSubtitle: document.getElementById("confirmDialogSubtitle"),
+  confirmDialogBody: document.getElementById("confirmDialogBody"),
+  confirmDialogCancel: document.getElementById("confirmDialogCancel"),
+  confirmDialogAccept: document.getElementById("confirmDialogAccept"),
   revertDialog: document.getElementById("revertDialog"),
   unsavedDialog: document.getElementById("unsavedDialog"),
   unsavedFileName: document.getElementById("unsavedFileName"),
@@ -143,6 +150,8 @@ const els = {
   filePreviewDownloadLink: document.getElementById("filePreviewDownloadLink"),
   toastStack: document.getElementById("toastStack"),
   autoApproveInput: document.getElementById("autoApproveInput"),
+  reasoningEffortField: document.getElementById("reasoningEffortField"),
+  reasoningEffortSelect: document.getElementById("reasoningEffortSelect"),
   imageUploadButton: document.getElementById("imageUploadButton"),
   composerModelPicker: document.getElementById("composerModelPicker"),
   composerModelButton: document.getElementById("composerModelButton"),
@@ -528,6 +537,9 @@ let drainingMessageQueue = false;
 /** When set, the next composer submit updates this queued item instead of appending. */
 let editingQueueId = null;
 let dragQueueId = null;
+// Past this much streamed text, repaint on a timer instead of every frame.
+const LARGE_REPLY_CHARS = 20000;
+const LARGE_REPLY_RENDER_MS = 250;
 const COMPOSER_PLACEHOLDER_IDLE = "Describe your app or ask for changes...";
 const COMPOSER_PLACEHOLDER_RUNNING = "Send follow-up...";
 const COMPOSER_PLACEHOLDER_EDITING = "Edit queued message…";
@@ -566,9 +578,12 @@ function loadConfig() {
     if (config.autoApprove === undefined) {
       config.autoApprove = true;
     }
+    if (!config.reasoningEffort) {
+      config.reasoningEffort = "low";
+    }
     return config;
   } catch {
-    return { autoApprove: true };
+    return { autoApprove: true, reasoningEffort: "low" };
   }
 }
 
@@ -617,6 +632,7 @@ async function init() {
   initSessionNav();
   initDeleteDialog();
   initRevertDialog();
+  initConfirmDialog();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -914,6 +930,7 @@ function confirmUnsavedChanges(filePath) {
       els.unsavedFileName.textContent = fileNameFromPath(filePath || "this file");
     }
     unsavedConfirmResolver = resolve;
+    els.unsavedDialog.returnValue = "";
     els.unsavedDialog.showModal();
   });
 }
@@ -926,6 +943,71 @@ function initUnsavedDialog() {
   });
 }
 
+let genericConfirmResolver = null;
+
+/**
+ * In-app replacement for window.confirm(). A native confirm renders as browser
+ * chrome rather than as part of the app, and it blocks the tab's event loop —
+ * which is how a confirm raised during a long agent run turns into Chrome's
+ * "Page Unresponsive" prompt.
+ *
+ * Resolves true when the user accepts, false on cancel / Esc / backdrop close.
+ * `lines` are rendered as separate paragraphs and are escaped, never parsed.
+ */
+function showConfirmDialog({
+  title = "Are you sure?",
+  subtitle = "",
+  lines = [],
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
+  tone = "warning",
+} = {}) {
+  const dialog = els.confirmDialog;
+  if (!dialog || typeof dialog.showModal !== "function") {
+    // No dialog in the DOM (or an ancient browser): fall back rather than
+    // silently swallow a destructive action the user asked for.
+    return Promise.resolve(window.confirm([title, ...lines].filter(Boolean).join("\n\n")));
+  }
+  // A second request while one is open would strand the first promise forever.
+  if (genericConfirmResolver) {
+    genericConfirmResolver(false);
+    genericConfirmResolver = null;
+    dialog.close("cancel");
+  }
+
+  els.confirmDialogTitle.textContent = title;
+  els.confirmDialogSubtitle.textContent = subtitle;
+  els.confirmDialogSubtitle.classList.toggle("hidden", !subtitle);
+  els.confirmDialogBody.innerHTML = "";
+  for (const line of lines) {
+    const p = document.createElement("p");
+    p.textContent = line;
+    els.confirmDialogBody.appendChild(p);
+  }
+  els.confirmDialogCancel.textContent = cancelLabel;
+  els.confirmDialogAccept.textContent = confirmLabel;
+  els.confirmDialogAccept.className = `material-button filled ${tone === "danger" ? "danger" : "warning"}`;
+  els.confirmDialogIcon.className = `confirm-icon confirm-icon-${tone === "danger" ? "danger" : "warning"}`;
+
+  return new Promise((resolve) => {
+    genericConfirmResolver = resolve;
+    // returnValue survives the previous close, so a dialog dismissed with Esc
+    // (which sets no value) would otherwise inherit the last "confirm" and run
+    // a destructive action the user just backed out of.
+    dialog.returnValue = "";
+    dialog.showModal();
+  });
+}
+
+function initConfirmDialog() {
+  els.confirmDialog?.addEventListener("close", () => {
+    if (!genericConfirmResolver) return;
+    const resolve = genericConfirmResolver;
+    genericConfirmResolver = null;
+    resolve(els.confirmDialog.returnValue === "confirm");
+  });
+}
+
 function confirmRevertMessage() {
   return new Promise((resolve) => {
     if (!els.revertDialog) {
@@ -933,6 +1015,7 @@ function confirmRevertMessage() {
       return;
     }
     revertConfirmResolver = resolve;
+    els.revertDialog.returnValue = "";
     els.revertDialog.showModal();
   });
 }
@@ -3935,17 +4018,30 @@ function bindEvents() {
     if (!provider) return;
     populateModelOptions(provider, provider.defaultModel);
     updateSettingsBaseUrlHint(provider);
+    updateReasoningEffortVisibility(provider, provider.defaultModel);
     els.apiKeyInput.value = "";
+  });
+
+  els.modelSelect?.addEventListener("change", () => {
+    if (syncingSettings) return;
+    const provider = providerByID(els.providerSelect.value);
+    updateReasoningEffortVisibility(provider, els.modelSelect.value);
   });
 
   els.saveSettingsButton.addEventListener("click", () => {
     const provider = providerByID(els.providerSelect.value);
+    const model = normalizeModelName(els.modelSelect?.value) || provider?.defaultModel || "";
     saveConfig({
       provider: els.providerSelect.value,
-      model: normalizeModelName(els.modelSelect?.value) || provider?.defaultModel || "",
+      model,
       baseUrl: provider?.baseUrl || "",
       apiKey: els.apiKeyInput.value.trim(),
       autoApprove: els.autoApproveInput.checked,
+      reasoningEffort: normalizeReasoningEffort(
+        providerSupportsReasoningEffort(provider, model)
+          ? els.reasoningEffortSelect?.value
+          : currentConfig.reasoningEffort
+      ),
     });
     els.settingsDialog.close();
   });
@@ -3966,6 +4062,16 @@ function initComposerModelPicker() {
     const option = event.target.closest(".composer-model-option");
     if (!option) return;
     event.preventDefault();
+    const effort = option.getAttribute("data-effort");
+    if (effort) {
+      saveConfig({
+        ...currentConfig,
+        reasoningEffort: normalizeReasoningEffort(effort),
+      });
+      renderComposerModelMenu();
+      showToast?.(`Thinking effort: ${reasoningEffortLabel(effort)}`, "success");
+      return;
+    }
     const providerId = option.getAttribute("data-provider");
     const model = option.getAttribute("data-model");
     if (!providerId || !model) return;
@@ -4539,18 +4645,31 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     // token is O(n^2) and freezes the page on long responses ("Page
     // Unresponsive"). rAF batching keeps the UI responsive.
     let renderScheduled = false;
-    const flushRender = () => {
+    const flushRender = (final = false) => {
       renderScheduled = false;
       if (currentAssistantBody) {
         currentAssistantBody.innerHTML = renderMarkdown(currentContentBlock);
-        enhanceMessageCode(currentAssistantBody);
+        // Syntax highlighting re-walks and re-tokenizes every code block in the
+        // message. Doing that on each frame costs more than the markdown parse
+        // itself and is pure waste while the code is still being written — the
+        // final flush (and the finally block) highlight the finished message.
+        if (final) enhanceMessageCode(currentAssistantBody);
       }
       scrollChat();
     };
     const scheduleRender = () => {
       if (renderScheduled) return;
       renderScheduled = true;
-      requestAnimationFrame(flushRender);
+      // Each flush re-parses the whole block, so per-frame repaints are O(n)
+      // per frame — fine for a normal reply, quadratic for the 100k-token
+      // answers Kimi can produce with a large completion budget. Past a few
+      // screenfuls, step down to a fixed interval so the main thread stays free
+      // for input and scrolling.
+      if (currentContentBlock.length > LARGE_REPLY_CHARS) {
+        setTimeout(() => flushRender(false), LARGE_REPLY_RENDER_MS);
+      } else {
+        requestAnimationFrame(() => flushRender(false));
+      }
     };
     const appendToken = (content) => {
       if (content.trim()) {
@@ -4594,7 +4713,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       handleEvent(JSON.parse(buffer), currentAssistantBody, appendToken);
     }
 
-    flushRender();
+    flushRender(true);
   } catch (error) {
     if (error.name === "AbortError") {
       if (currentAssistantBody && !assistantHasContent) {
@@ -4673,6 +4792,9 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     case "token":
       appendToken(event.content || "");
+      break;
+    case "reasoning":
+      if (event.content) appendReasoningDelta(assistantBody, event.content);
       break;
     case "tool_call":
       showWorkingPlaceholderIfNeeded(assistantBody, event.name, event.args);
@@ -4854,6 +4976,106 @@ async function openPlanForReview(planPath, projectName = currentProject) {
 
 function getPlanReviewContent() {
   return pendingPlanApproval?.content || activePlanContent || "";
+}
+
+/** Stream Kimi / thinking-model reasoning into a collapsible block (not the answer). */
+// A reasoning stream is the single highest-volume thing the UI receives: Kimi
+// K3 on high/max thinks for tens of thousands of characters, delivered as
+// thousands of few-character deltas. Writing each one straight to the DOM meant
+// a full read-modify-write of the accumulated transcript plus a layout
+// invalidation per delta — quadratic work that pinned the main thread and
+// produced Chrome's "Page Unresponsive". Deltas are buffered and appended once
+// per frame instead, and the retained transcript is capped.
+const REASONING_MAX_CHARS = 200000;
+const pendingReasoning = { body: null, assistantBody: null, text: "", scheduled: false };
+
+function flushReasoning() {
+  pendingReasoning.scheduled = false;
+  const { body, assistantBody, text } = pendingReasoning;
+  pendingReasoning.text = "";
+  if (!body || !text) return;
+  // The turn can be torn down mid-stream (session switch, chat cleared); don't
+  // pour deltas into a detached node and don't keep it alive via the fast path.
+  if (!body.isConnected) {
+    pendingReasoning.body = null;
+    pendingReasoning.assistantBody = null;
+    return;
+  }
+
+  // appendChild of a new text node is O(delta); `textContent +=` is O(total).
+  body.appendChild(document.createTextNode(text));
+  let len = Number(body.dataset.reasoningLen || "0") + text.length;
+  // Drop the oldest chunks rather than let a long run grow the node without
+  // bound — the tail is what tells the user what the agent is doing now.
+  while (len > REASONING_MAX_CHARS && body.childNodes.length > 1) {
+    const first = body.firstChild;
+    len -= first.length || 0;
+    body.removeChild(first);
+    body.dataset.trimmed = "true";
+  }
+  // A single burst can exceed the cap on its own, leaving one oversized node
+  // that the loop above cannot shrink. Cut from the front of it.
+  const only = body.firstChild;
+  if (len > REASONING_MAX_CHARS && only && typeof only.deleteData === "function") {
+    only.deleteData(0, len - REASONING_MAX_CHARS);
+    len = REASONING_MAX_CHARS;
+    body.dataset.trimmed = "true";
+  }
+  body.dataset.reasoningLen = String(len);
+
+  if (assistantBody) showWorkingPlaceholderIfNeeded(assistantBody, "thinking", "");
+}
+
+function appendReasoningDelta(assistantBody, delta) {
+  if (!assistantBody || !delta) return;
+  // Fast path for the overwhelming majority of deltas: same turn as the last
+  // one, so skip the DOM walk and just extend the buffer.
+  if (pendingReasoning.body && pendingReasoning.assistantBody === assistantBody) {
+    pendingReasoning.text += delta;
+    if (!pendingReasoning.scheduled) {
+      pendingReasoning.scheduled = true;
+      requestAnimationFrame(flushReasoning);
+    }
+    return;
+  }
+  const turn = assistantBody.closest(".chat-turn") || assistantBody.closest(".turn-content")?.parentElement;
+  const host = turn?.querySelector(".turn-content") || assistantBody.parentElement;
+  if (!host) {
+    showWorkingPlaceholderIfNeeded(assistantBody, "thinking", "");
+    return;
+  }
+
+  let details = host.querySelector(".agent-reasoning");
+  if (!details) {
+    details = document.createElement("details");
+    details.className = "agent-reasoning";
+    details.open = false;
+    const summary = document.createElement("summary");
+    summary.className = "agent-reasoning-summary";
+    const label = document.createElement("span");
+    label.className = "text-shimmer";
+    label.style.setProperty("--spread", `${"Thinking".length * 2}px`);
+    label.textContent = "Thinking";
+    summary.append(label);
+    const body = document.createElement("pre");
+    body.className = "agent-reasoning-body";
+    details.append(summary, body);
+    // Place before the current assistant body / first response block.
+    const anchor = host.querySelector(".turn-body.agent-response") || assistantBody;
+    host.insertBefore(details, anchor);
+  }
+
+  const body = details.querySelector(".agent-reasoning-body");
+  if (!body) return;
+  // A new turn owns a new <pre>; land whatever is buffered on the old one first.
+  if (pendingReasoning.body && pendingReasoning.body !== body) flushReasoning();
+  pendingReasoning.body = body;
+  pendingReasoning.assistantBody = assistantBody;
+  pendingReasoning.text += delta;
+  if (!pendingReasoning.scheduled) {
+    pendingReasoning.scheduled = true;
+    requestAnimationFrame(flushReasoning);
+  }
 }
 
 function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
@@ -5457,20 +5679,28 @@ function renderActivePlan(content, opts = {}) {
 
   // Gate card: pause after plan is written — Build starts implementation.
   if (isReview) {
+    // The agent revising an approved plan keeps its ticked steps, so say how
+    // much is already done instead of presenting finished work as new.
+    const stepLabel = `${total} step${total === 1 ? "" : "s"}`;
+    const meta = completed > 0
+      ? `${stepLabel} · ${completed} already done · review the rest`
+      : `${stepLabel} · review, then build`;
     const card = document.createElement("div");
     card.className = "plan-ready-notice";
     card.innerHTML = `
       <span class="plan-ready-icon"><span class="codicon codicon-checklist" aria-hidden="true"></span></span>
       <span class="plan-ready-copy">
         <strong>Plan ready</strong>
-        <span>${total} step${total === 1 ? "" : "s"} · review, then build</span>
+        <span>${meta}</span>
       </span>
       <span class="plan-ready-actions">
         <button type="button" class="plan-ready-open">View plan</button>
+        <button type="button" class="plan-ready-revise">Request changes</button>
         <button type="button" class="plan-ready-approve">Approve plan <span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
       </span>
     `;
     card.querySelector(".plan-ready-open")?.addEventListener("click", () => setEditorView("plan"));
+    card.querySelector(".plan-ready-revise")?.addEventListener("click", () => beginPlanRevision());
     card.querySelector(".plan-ready-approve")?.addEventListener("click", () => void resolvePlanApproval(true));
     els.activePlanContainer.appendChild(card);
     return;
@@ -7041,6 +7271,7 @@ function providerSupportsVision(config = currentConfig) {
     "claude-sonnet-5",
     "claude-opus-5",
     "claude-haiku-4-5",
+    "kimi-k3",
     "vision",
     "llava",
     "bakllava",
@@ -7066,6 +7297,7 @@ function providerSupportsVision(config = currentConfig) {
   if (visionHints.some((hint) => model.includes(hint))) return true;
   if (provider === "deepseek") return model.includes("vl") || model.includes("vision");
   if (provider === "gemini" || provider === "openai" || provider === "anthropic") return true;
+  if (provider === "moonshot") return model.includes("kimi-k3") || model.includes("vision") || model.includes("vl");
   if (nonVisionHints.some((hint) => model.includes(hint)) && !model.includes("gemini")) return false;
   return false;
 }
@@ -7074,7 +7306,7 @@ function visionUnsupportedHint(config = currentConfig) {
   const provider = providerByID(config?.provider);
   const label = provider?.name || config?.provider || "This provider";
   const model = config?.model ? ` (${config.model})` : "";
-  return `${label}${model} does not support image attachments. Switch to Gemini, OpenAI, or Anthropic Claude in Settings, or remove the attached image(s).`;
+  return `${label}${model} does not support image attachments. Switch to Kimi K3, Gemini, OpenAI, or Anthropic Claude in Settings, or remove the attached image(s).`;
 }
 
 function friendlyError(text) {
@@ -7282,9 +7514,19 @@ function addActivityItem(text, status = "done", pathKey = null, detail = null, e
   scrollChat();
 }
 
+// highlight.js is superlinear on very large inputs, so a single giant file
+// dumped into a fence can block the main thread for seconds. Leave those as
+// plain text and skip blocks that are already highlighted.
+const MAX_HIGHLIGHT_CHARS = 100000;
+
 function enhanceMessageCode(container) {
   if (!container || !window.hljs) return;
   container.querySelectorAll("pre code").forEach((block) => {
+    if (block.dataset.highlighted === "yes") return;
+    if (block.textContent.length > MAX_HIGHLIGHT_CHARS) {
+      block.dataset.highlighted = "yes";
+      return;
+    }
     hljs.highlightElement(block);
   });
 }
@@ -7512,12 +7754,46 @@ function syncSettingsForm() {
   syncingSettings = true;
   try {
     els.providerSelect.value = currentConfig.provider || provider.id;
-    populateModelOptions(provider, resolveModelForSettings(provider));
+    const model = resolveModelForSettings(provider);
+    populateModelOptions(provider, model);
     updateSettingsBaseUrlHint(provider);
+    updateReasoningEffortVisibility(provider, model);
+    if (els.reasoningEffortSelect) {
+      els.reasoningEffortSelect.value = normalizeReasoningEffort(currentConfig.reasoningEffort);
+    }
     els.apiKeyInput.value = currentConfig.apiKey || "";
     els.autoApproveInput.checked = !!currentConfig.autoApprove;
   } finally {
     syncingSettings = false;
+  }
+}
+
+function normalizeReasoningEffort(value) {
+  const v = String(value || "").toLowerCase().trim();
+  return v === "high" || v === "max" || v === "low" ? v : "low";
+}
+
+function providerSupportsReasoningEffort(provider, model) {
+  const id = String(provider?.id || provider || "").toLowerCase();
+  const m = String(model || "").toLowerCase();
+  if (m.includes("kimi-k3") || m.includes("moonshotai/kimi-k3")) return true;
+  if (id === "moonshot" && !m.includes("kimi-k2")) return true;
+  return false;
+}
+
+function updateReasoningEffortVisibility(provider, model) {
+  const show = providerSupportsReasoningEffort(provider, model);
+  if (els.reasoningEffortField) els.reasoningEffortField.hidden = !show;
+}
+
+function reasoningEffortLabel(effort) {
+  switch (normalizeReasoningEffort(effort)) {
+    case "high":
+      return "Balanced";
+    case "max":
+      return "Max";
+    default:
+      return "Fast";
   }
 }
 
@@ -7583,10 +7859,18 @@ function updateComposerModelLabel() {
   if (!els.composerModelLabel) return;
   const provider = providerByID(currentConfig.provider);
   const model = normalizeModelName(currentConfig.model) || provider?.defaultModel || "Model";
-  els.composerModelLabel.textContent = shortModelLabel(model);
+  const short = shortModelLabel(model);
+  if (providerSupportsReasoningEffort(provider, model)) {
+    els.composerModelLabel.textContent = `${short} · ${reasoningEffortLabel(currentConfig.reasoningEffort)}`;
+  } else {
+    els.composerModelLabel.textContent = short;
+  }
   if (els.composerModelButton) {
     const providerName = provider?.name || currentConfig.provider || "Provider";
-    els.composerModelButton.title = `${providerName} · ${model}`;
+    const effort = providerSupportsReasoningEffort(provider, model)
+      ? ` · thinking ${normalizeReasoningEffort(currentConfig.reasoningEffort)}`
+      : "";
+    els.composerModelButton.title = `${providerName} · ${model}${effort}`;
   }
 }
 
@@ -7669,7 +7953,30 @@ function renderComposerModelMenu() {
     return;
   }
 
-  els.composerModelMenu.innerHTML = list.map((provider) => {
+  const effortSection = providerSupportsReasoningEffort(activeProvider, activeModel)
+    ? `
+      <div class="composer-model-group">
+        <div class="composer-model-group-label">Thinking effort</div>
+        ${["low", "high", "max"].map((effort) => {
+          const isActive = normalizeReasoningEffort(currentConfig.reasoningEffort) === effort;
+          const label = effort === "low" ? "Fast" : effort === "high" ? "Balanced" : "Max";
+          const hint = effort === "low" ? "Quicker tools" : effort === "high" ? "More reasoning" : "Slowest / deepest";
+          return `
+            <button type="button" class="composer-model-option composer-effort-option${isActive ? " is-active" : ""}"
+              data-effort="${effort}"
+              role="option"
+              aria-selected="${isActive ? "true" : "false"}"
+              title="${hint}">
+              <span>${label}</span>
+              ${isActive ? `<span class="codicon codicon-check" aria-hidden="true"></span>` : ""}
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `
+    : "";
+
+  els.composerModelMenu.innerHTML = effortSection + list.map((provider) => {
     const models = modelsForProvider(provider);
     const ready = provider.configured || !provider.needsKey;
     const status = ready
@@ -7724,6 +8031,9 @@ function selectComposerModel(providerId, model) {
       ? (currentConfig.baseUrl || provider.baseUrl)
       : provider.baseUrl,
     apiKey: currentConfig.provider === provider.id ? (currentConfig.apiKey || "") : "",
+    reasoningEffort: providerSupportsReasoningEffort(provider, nextModel)
+      ? normalizeReasoningEffort(currentConfig.reasoningEffort)
+      : currentConfig.reasoningEffort,
   });
   syncSettingsForm();
   closeComposerModelMenu();
@@ -8713,6 +9023,7 @@ function confirmDeleteFile(filePath) {
     }
     if (confirmBtn) confirmBtn.textContent = "Delete file";
     deleteConfirmResolver = resolve;
+    els.deleteDialog.returnValue = "";
     els.deleteDialog.showModal();
   });
 }
@@ -8880,14 +9191,24 @@ function scrollActiveTerminalTabIntoView() {
   active.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
 }
 
-function closeTerminal(index) {
+async function closeTerminal(index) {
   const col = getTerminalCollection();
   if (!col || col.list.length === 0) return;
 
   const closing = col.list[index];
   if (closing && closing.busy) {
-    const ok = window.confirm(`Terminal "${closing.title}" is still running a command. Close it anyway?`);
+    const ok = await showConfirmDialog({
+      title: "Close running terminal",
+      subtitle: closing.title,
+      lines: [`"${closing.title}" is still running a command.`, "Closing it stops the command."],
+      confirmLabel: "Close anyway",
+      tone: "danger",
+    });
     if (!ok) return;
+    // The list can shift while the dialog is open (a new terminal, another
+    // close); re-find the terminal we actually asked about.
+    index = col.list.indexOf(closing);
+    if (index < 0) return;
   }
 
   if (col.list.length === 1) {
@@ -9249,7 +9570,7 @@ function renderTerminalTabs() {
     close.innerHTML = `<span class="codicon codicon-close" aria-hidden="true"></span>`;
     close.addEventListener("click", (e) => {
       e.stopPropagation();
-      closeTerminal(index);
+      void closeTerminal(index);
     });
     item.appendChild(close);
 
@@ -10457,7 +10778,7 @@ function clearActiveTerminal() {
 function killActiveTerminal() {
   const col = getTerminalCollection();
   if (!col || col.activeIndex < 0) return;
-  closeTerminal(col.activeIndex);
+  void closeTerminal(col.activeIndex);
 }
 
 function initPanel() {

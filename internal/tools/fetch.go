@@ -13,13 +13,13 @@ import (
 func (r *Registry) fetchURLTool() Tool {
 	return Tool{
 		Name:        "fetch_url",
-		Description: "Fetch text from a public http(s) URL — docs, API references, or examples. Max 500KB. Cannot access localhost or private networks.",
+		Description: "Fetch text from a public http(s) URL — docs, product/marketing pages, design references, CDN/icon docs, or examples. Use after web_search when you need the full page. Max 500KB. Cannot access localhost or private networks.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"url": map[string]any{
 					"type":        "string",
-					"description": "URL to fetch (http or https only)",
+					"description": "URL to fetch (http or https only) — prefer a concrete result URL from web_search",
 				},
 			},
 			"required": []string{"url"},
