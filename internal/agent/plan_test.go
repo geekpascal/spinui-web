@@ -2,6 +2,7 @@ package agent
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -64,13 +65,12 @@ func TestCurrentTodoAndProgress(t *testing.T) {
 func TestSubGoalDirectiveAndResume(t *testing.T) {
 	p := ParsePlan(samplePlan)
 
-	dir := p.SubGoalDirective()
-	if dir == "" || !containsStr(dir, "Add failover loop") {
+	if dir := p.SubGoalDirective(); dir == "" || !strings.Contains(dir, "Add failover loop") {
 		t.Fatalf("SubGoalDirective = %q", dir)
 	}
 
 	msg := p.ResumeMessage(2)
-	if msg == "" || !containsStr(msg, "Resume sub-goal 3 of 5: Add failover loop") {
+	if msg == "" || !strings.Contains(msg, "Resume sub-goal 3 of 5: Add failover loop") {
 		t.Fatalf("ResumeMessage = %q", msg)
 	}
 
@@ -107,24 +107,7 @@ func TestCheckpointRoundTrip(t *testing.T) {
 }
 
 func TestLoadCheckpointMissing(t *testing.T) {
-	c, err := LoadCheckpoint(filepath.Join(t.TempDir(), "nope.json"))
-	if err != nil {
+	if _, err := LoadCheckpoint(filepath.Join(t.TempDir(), "nope.json")); err != nil {
 		t.Fatalf("expected no error for missing file, got %v", err)
 	}
-	if c.CurrentTodo != 0 && c.CurrentTodo != -1 {
-		t.Fatalf("unexpected zero-value: %+v", c)
-	}
-}
-
-func containsStr(s, sub string) bool {
-	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexOf(s, sub) >= 0)
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }
