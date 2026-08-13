@@ -1444,8 +1444,23 @@ body.spinui-app.project-active .shell {
   transform: rotate(45deg);
 }
 
-@keyframes gh-spin {
+@keyframes gh-swirl-spin {
   to { transform: rotate(360deg); }
+}
+
+@keyframes gh-swirl-dash {
+  0% {
+    stroke-dasharray: 1, 800;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 400, 400;
+    stroke-dashoffset: -200px;
+  }
+  100% {
+    stroke-dasharray: 800, 1;
+    stroke-dashoffset: -800px;
+  }
 }
 
 @keyframes gh-error-in {
