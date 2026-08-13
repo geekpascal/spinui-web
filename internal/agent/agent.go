@@ -80,8 +80,25 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 	}
 
+	// Focus the run on the first open sub-goal of the approved plan, and add a
+	// deterministic resume message when the user is continuing an interrupted
+	// run. This layers on top of (does not replace) the truncation recovery in
+	// truncate_continue.go.
+	var resumeMsg string
+	if plan, cp, ok := a.loadPlanState(); ok {
+		if directive := plan.SubGoalDirective(); directive != "" {
+			enrichedPrompt += "\n\n" + directive
+		}
+		if userAskedToContinue(task) {
+			resumeMsg = a.resumeDirective(plan, cp)
+		}
+	}
+
 	messages = append(messages, llm.Message{Role: "system", Content: enrichedPrompt})
 	messages = append(messages, history...)
+	if resumeMsg != "" {
+		messages = append(messages, llm.Message{Role: "user", Content: resumeMsg})
+	}
 
 	// Surface the SuiCode routing decision up front so the UI can badge the
 	// chosen sub-model before the first token streams.
