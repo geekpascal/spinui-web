@@ -5032,6 +5032,26 @@ function handleEvent(event, assistantBody, appendToken) {
     case "reasoning":
       if (event.content) appendReasoningDelta(assistantBody, event.content);
       break;
+    case "route": {
+      const provider = String(event.content || "").trim();
+      const model = String(event.output || "").trim();
+      const role = String(event.name || "").trim();
+      if (provider || model) {
+        const feed = getActivityFeed();
+        if (feed) {
+          const item = document.createElement("div");
+          item.className = "activity-item sui-route-item";
+          const modelPart = model ? ` (${escapeHTML(model)})` : "";
+          const rolePart = role ? ` — ${escapeHTML(role)}` : "";
+          item.innerHTML = `
+            <span class="codicon codicon-pulse"></span>
+            <span class="activity-label">SuiCode routed to ${escapeHTML(provider || "model")}${modelPart}${rolePart}</span>
+          `;
+          feed.appendChild(item);
+        }
+      }
+      break;
+    }
     case "tool_call":
       showWorkingPlaceholderIfNeeded(assistantBody, event.name, event.args);
       if (isFileTool(event.name)) {
