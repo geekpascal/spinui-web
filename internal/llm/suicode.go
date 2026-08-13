@@ -50,59 +50,25 @@ func newSuiCodeRouter() *suiCodeRouter {
 	return r
 }
 
-// buildPool returns configured sub-clients for one routing role.
+// buildPool returns configured sub-clients for one routing role, sourced from
+// the structured model catalog (catalog.go) rather than hardcoded strings.
 func (r *suiCodeRouter) buildPool(role string) []*Client {
-	var out []*Client
-	add := func(providerID, model string) {
-		p := providerByID(providerID)
-		if p.ID != providerID {
-			return
+	out := make([]*Client, 0)
+	for _, spec := range catalogForRole(role) {
+		p := providerByID(spec.Provider)
+		if p.ID != spec.Provider {
+			continue
 		}
 		key := strings.TrimSpace(os.Getenv(p.EnvKey))
 		if key == "" {
-			return
+			continue
 		}
 		out = append(out, NewClientFromConfig(Config{
-			Provider: providerID,
+			Provider: spec.Provider,
 			APIKey:   key,
 			BaseURL:  p.BaseURL,
-			Model:    model,
+			Model:    spec.Model,
 		}))
-	}
-
-	switch role {
-	case "vision":
-		add("moonshot", "kimi-k3")
-		add("gemini", "gemini-3.5-flash")
-		add("gemini", "gemini-3.1-flash-lite")
-		add("openai", "gpt-5.6-terra")
-		add("anthropic", "claude-sonnet-5")
-		add("openrouter", "moonshotai/kimi-k3")
-		add("openrouter", "google/gemini-3.5-flash")
-	case "strong":
-		add("deepseek", "deepseek-v4-pro")
-		add("deepseek", "deepseek-reasoner")
-		add("moonshot", "kimi-k3")
-		add("gemini", "gemini-3.1-pro-preview")
-		add("gemini", "gemini-3.5-flash")
-		add("openai", "gpt-5.6-sol")
-		add("anthropic", "claude-sonnet-5")
-		add("openrouter", "moonshotai/kimi-k3")
-		add("openrouter", "anthropic/claude-sonnet-4")
-	case "fast":
-		add("deepseek", "deepseek-v4-flash")
-		add("deepseek", "deepseek-chat")
-		add("moonshot", "kimi-k2.7-code-highspeed")
-		add("gemini", "gemini-3.1-flash-lite")
-		add("gemini", "gemini-3-flash-preview")
-		add("gemini", "gemini-3.5-flash")
-		add("openai", "gpt-5.6-luna")
-		add("anthropic", "claude-haiku-4-5")
-		add("groq", "llama-3.3-70b-versatile")
-		add("groq", "qwen/qwen3-32b")
-		add("openrouter", "deepseek/deepseek-chat")
-		add("openrouter", "qwen/qwen3-32b")
-		add("openrouter", "google/gemini-3.1-flash-lite")
 	}
 	return out
 }
