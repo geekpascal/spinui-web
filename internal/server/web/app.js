@@ -6475,6 +6475,11 @@ function renderAskUserCard() {
     `
     : "";
 
+  const previousOtherInput = els.askUserHost.querySelector(".ask-user-other-input");
+  const previousCaret = previousOtherInput && document.activeElement === previousOtherInput
+    ? { start: previousOtherInput.selectionStart, end: previousOtherInput.selectionEnd }
+    : null;
+
   els.askUserHost.classList.remove("hidden");
   els.askUserHost.innerHTML = `
     <div class="ask-user-card${collapsed ? " is-collapsed" : ""}" role="dialog" aria-label="Follow-up questions">
@@ -6564,6 +6569,16 @@ function renderAskUserCard() {
 
   if (otherSelected && otherInput && !historical && !resolved) {
     requestAnimationFrame(() => {
+      // Preserve the caret across re-renders so typing never jumps to the start.
+      if (previousCaret) {
+        otherInput.focus();
+        try {
+          otherInput.setSelectionRange(previousCaret.start, previousCaret.end);
+        } catch {
+          // Selection range is not supported for this input type; focus alone is enough.
+        }
+        return;
+      }
       if (document.activeElement === otherInput) return;
       otherInput.focus();
       const len = otherInput.value.length;
