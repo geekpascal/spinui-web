@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"spinui/internal/tools"
 )
 
 // Todo is a single checkbox item in a plan.
@@ -209,6 +207,3 @@ func (a *Agent) resumeDirective(plan Plan, cp Checkpoint) string {
 	}
 	return plan.ResumeMessage(idx)
 }
-
-// ensure tools import is referenced even if planPaths is inlined in future edits.
-var _ = tools.Registry{}
