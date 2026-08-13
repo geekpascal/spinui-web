@@ -110,8 +110,7 @@
             <span class="app-btn-label">Clone repo</span>
           </button>
 
-          <button class="app-btn" id="githubButton" type="button"
-                  title="Publish this project to GitHub" aria-label="Publish this project to GitHub">
+          <button class="app-btn" id="githubButton" type="button" title="Publish this project to GitHub" aria-label="Publish this project to GitHub">
             <span class="gh-btn-icon" id="githubButtonIcon" aria-hidden="true">
               <svg class="gh-btn-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" xml:space="preserve">
                 <path fill="#d1d1d1" d="M221.047 95.011c1.538-5.942 2.315-12.509 2.315-19.597 0-9.743-2.458-19.489-7.307-28.968A10 10 0 0 0 207.152 41c-9.515 0-18.192 1.783-25.791 5.299-6.086 2.816-12.911 7.086-20.771 13.003-9.899-2.316-20.155-3.489-30.561-3.489l-1.143.005c-10.935.088-22.374 1.322-34.064 3.671-8.208-5.838-15.185-10.105-21.239-12.997C65.954 42.848 57.145 41 47.4 41a10 10 0 0 0-8.858 5.36c-4.841 9.242-7.408 18.894-7.631 28.687l-.002.227c0 7.143.773 13.793 2.301 19.844-10.141 13.55-15.184 29.558-15.002 47.665.005 19.661 2.866 34.722 8.742 46.04 6.3 12.152 16.206 21.36 29.442 27.367 12.107 5.493 24.382 8.955 36.483 10.287 11.387 1.256 24.219 1.94 38.142 2.036q.79.005 1.578.005c13.685 0 27.064-1.25 39.68-3.699 27.655-5.104 46.408-17.49 55.736-36.814l.073-.157c5.179-11.218 7.695-26.021 7.695-45.258.001-17.946-4.951-33.924-14.732-47.579"/>
@@ -532,14 +531,12 @@
       <div class="github-body">
         <label class="github-field" for="cloneUrlInput">
           Repository URL
-          <input type="text" id="cloneUrlInput" spellcheck="false" autocomplete="off"
-                 placeholder="https://github.com/owner/repo" />
+          <input type="text" id="cloneUrlInput" spellcheck="false" autocomplete="off" placeholder="https://github.com/owner/repo" />
         </label>
         <p class="github-note" id="cloneStatusNote"></p>
 
         <div class="clone-picker" id="clonePicker" hidden>
-          <input type="search" id="cloneFilterInput" class="clone-filter" autocomplete="off"
-                 placeholder="Filter your repositories&hellip;" aria-label="Filter repositories" />
+          <input type="search" id="cloneFilterInput" class="clone-filter" autocomplete="off" placeholder="Filter your repositories&hellip;" aria-label="Filter repositories" />
           <ul class="clone-repo-list" id="cloneRepoList"></ul>
         </div>
       </div>
@@ -839,8 +836,7 @@
         Or just describe what you want to build &mdash; the agent will create the project for you.
       </p>
       <form class="start-prompt" id="startPromptForm">
-        <input id="startPromptInput" type="text" autocomplete="off" spellcheck="false"
-               placeholder="Build a kanban board with drag and drop&hellip;" />
+        <input id="startPromptInput" type="text" autocomplete="off" spellcheck="false" placeholder="Build a kanban board with drag and drop&hellip;" />
         <button class="material-button filled" id="startPromptSubmit" type="submit">Start building</button>
       </form>
     </div>
