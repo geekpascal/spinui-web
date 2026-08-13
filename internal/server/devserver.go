@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spinui/internal/tools"
 )
 
 const (
@@ -100,15 +102,23 @@ func (e *devServerEntry) shutdown() {
 	e.mu.Lock()
 	cancel := e.cancel
 	cmd := e.cmd
+	port := e.port
 	e.state = devServerStopped
 	e.mu.Unlock()
 
+	// Kill the whole tree first. cmd.exe / sh is only a wrapper — Process.Kill
+	// or cancelling CommandContext would stop that wrapper and leave node/python
+	// holding the port, while the Ports panel already dropped the row.
+	if cmd != nil && cmd.Process != nil {
+		_ = tools.KillProcessTreeByPID(cmd.Process.Pid)
+	}
 	if cancel != nil {
 		cancel()
 	}
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	if pid := pidHoldingPort(port); pid > 0 && pid != os.Getpid() {
+		_ = tools.KillProcessTreeByPID(pid)
 	}
+	invalidateDetectedPorts()
 }
 
 func (e *devServerEntry) snapshot() map[string]any {

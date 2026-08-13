@@ -200,9 +200,13 @@ func lintHTML(content, path string) Result {
 				break
 			}
 			tagContent := remaining[1:end]
-			// Extract tag name
-			tagName := strings.Fields(tagContent)[0]
-			tagName = strings.ToLower(strings.TrimSuffix(tagName, "/"))
+			fields := strings.Fields(tagContent)
+			if len(fields) == 0 {
+				issues = append(issues, fmt.Sprintf("line %d: empty or invalid tag", i+1))
+				remaining = remaining[end+1:]
+				continue
+			}
+			tagName := strings.ToLower(strings.TrimSuffix(fields[0], "/"))
 
 			// Self-closing
 			if strings.HasSuffix(strings.TrimSpace(tagContent), "/") {

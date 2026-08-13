@@ -67,11 +67,16 @@ const els = {
   editorSelectionToolbar: document.getElementById("editorSelectionToolbar"),
   editorAddToChatBtn: document.getElementById("editorAddToChatBtn"),
   editorQuickEditBtn: document.getElementById("editorQuickEditBtn"),
+  planSelectionToolbar: document.getElementById("planSelectionToolbar"),
+  planAddToChatBtn: document.getElementById("planAddToChatBtn"),
+  terminalSelectionToolbar: document.getElementById("terminalSelectionToolbar"),
+  terminalAddToChatBtn: document.getElementById("terminalAddToChatBtn"),
   editorQuickEdit: document.getElementById("editorQuickEdit"),
   editorQuickEditInput: document.getElementById("editorQuickEditInput"),
   editorQuickEditClose: document.getElementById("editorQuickEditClose"),
   editorQuickEditSend: document.getElementById("editorQuickEditSend"),
   openFileLabel: document.getElementById("openFileLabel"),
+  openFileIcon: document.getElementById("openFileIcon"),
   saveStatus: document.getElementById("saveStatus"),
   saveFileButton: document.getElementById("saveFileButton"),
   viewTabs: document.getElementById("viewTabs"),
@@ -167,7 +172,11 @@ const els = {
   imagePreviewDialog: document.getElementById("imagePreviewDialog"),
   imagePreviewImg: document.getElementById("imagePreviewImg"),
   imagePreviewCaption: document.getElementById("imagePreviewCaption"),
-    imagePreviewClose: document.getElementById("imagePreviewClose"),
+  imagePreviewCounter: document.getElementById("imagePreviewCounter"),
+  imagePreviewThumbs: document.getElementById("imagePreviewThumbs"),
+  imagePreviewPrev: document.getElementById("imagePreviewPrev"),
+  imagePreviewNext: document.getElementById("imagePreviewNext"),
+  imagePreviewClose: document.getElementById("imagePreviewClose"),
     explorerContextMenu: document.getElementById("explorerContextMenu"),
   };
 
@@ -637,6 +646,7 @@ async function init() {
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
+  initPlanAndTerminalSelectionActions();
   window.FileHistory?.bindUI?.();
   window.GitHub?.bindUI?.();
   window.CloneRepo?.bindUI?.();
@@ -2009,8 +2019,10 @@ async function refreshActivePlan() {
     const res = await fetch(`/api/project/raw?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}&path=.spinui/plan.md&agent=${encodeURIComponent(currentAgentId)}`);
     if (res.ok) {
       const content = await res.text();
-      // Restored / idle sessions never get a live Build CTA — label stopped/stale.
-      renderActivePlan(content, { mode: isRunning ? "progress" : "stale" });
+      const items = parsePlanChecklist(content);
+      const complete = items.length > 0 && items.every((item) => item.done);
+      const mode = isRunning ? "progress" : complete ? "progress" : "paused";
+      renderActivePlan(content, { mode });
     } else {
       els.activePlanContainer?.classList.add("hidden");
       els.activePlanContainer.innerHTML = "";
@@ -2067,11 +2079,30 @@ function setOpenFileLabel(relativePath) {
   if (!relativePath) {
     els.openFileLabel.textContent = "Select a file";
     els.openFileLabel.title = "Select a file";
+    syncOpenFileIcon();
     return;
   }
   const full = currentProject ? `${currentProject} / ${relativePath}` : relativePath;
   els.openFileLabel.textContent = relativePath;
   els.openFileLabel.title = full;
+  syncOpenFileIcon();
+}
+
+function syncOpenFileIcon() {
+  const icon = els.openFileIcon;
+  if (!icon) return;
+  const panelIcons = {
+    problems: "codicon-warning",
+    output: "codicon-output",
+    debug: "codicon-debug-console",
+    terminal: "codicon-terminal",
+    ports: "codicon-plug",
+  };
+  let kind = "codicon-file";
+  if (editorView === "plan") kind = "codicon-checklist";
+  else if (editorView === "preview") kind = "codicon-open-preview";
+  else if (editorView === "terminal") kind = panelIcons[activePanelTab] || "codicon-terminal";
+  icon.className = `codicon ${kind}`;
 }
 
 function displayFileInEditor(relativePath, content) {
@@ -2883,23 +2914,16 @@ function scheduleEditorSelectionUi() {
   });
 }
 
-function addEditorSelectionToChat() {
-  const sel = editorSelectionState || getEditorSelection();
-  if (!sel?.text?.trim()) return;
-  const path = currentFilePath || "selection";
-  const startMeta = lineColFromOffset(els.codeEditor.value, sel.start);
-  const endMeta = lineColFromOffset(els.codeEditor.value, Math.max(sel.start, sel.end - 1));
-  const startLine = startMeta.line + 1;
-  const endLine = endMeta.line + 1;
-  const text = sel.text.replace(/\n$/, "");
-
+function attachSelectionToChat({ path, text, startLine, endLine, language, source }) {
+  const clipped = String(text || "").replace(/\n$/, "");
+  if (!clipped.trim()) return false;
   const existing = attachedContext.findIndex(
     (item) =>
       item.type === "selection" &&
       item.path === path &&
       item.startLine === startLine &&
       item.endLine === endLine &&
-      item.text === text
+      item.text === clipped
   );
   if (existing >= 0) {
     attachedContext.splice(existing, 1);
@@ -2910,15 +2934,33 @@ function addEditorSelectionToChat() {
     path,
     startLine,
     endLine,
-    text,
-    language: languageForPath(path),
+    text: clipped,
+    language: language || "",
+    source: source || "file",
   });
   renderImageChips();
   updateComposerSendState();
   setAgentPanelOpen(true);
   els.taskInput?.focus();
-  hideEditorSelectionToolbar();
   showToast("Added selection to chat", "success", { duration: 1800 });
+  return true;
+}
+
+function addEditorSelectionToChat() {
+  const sel = editorSelectionState || getEditorSelection();
+  if (!sel?.text?.trim()) return;
+  const path = currentFilePath || "selection";
+  const startMeta = lineColFromOffset(els.codeEditor.value, sel.start);
+  const endMeta = lineColFromOffset(els.codeEditor.value, Math.max(sel.start, sel.end - 1));
+  attachSelectionToChat({
+    path,
+    startLine: startMeta.line + 1,
+    endLine: endMeta.line + 1,
+    text: sel.text,
+    language: languageForPath(path),
+    source: "file",
+  });
+  hideEditorSelectionToolbar();
 }
 
 async function submitEditorQuickEdit() {
@@ -3020,20 +3062,177 @@ function initEditorSelectionActions() {
   document.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
+    if (key === "l") {
+      const editorSel = getEditorSelection() || editorSelectionState;
+      const inEditor = document.activeElement === ta || editorSelectionState;
+      if (inEditor && editorSel?.text?.trim()) {
+        event.preventDefault();
+        editorSelectionState = editorSel;
+        addEditorSelectionToChat();
+        return;
+      }
+      if (addPlanSelectionToChat() || addTerminalSelectionToChat()) {
+        event.preventDefault();
+      }
+      return;
+    }
     const inEditor = document.activeElement === ta || editorSelectionState;
     if (!inEditor) return;
-    if (key === "l") {
-      const sel = getEditorSelection() || editorSelectionState;
-      if (!sel?.text?.trim()) return;
-      event.preventDefault();
-      editorSelectionState = sel;
-      addEditorSelectionToChat();
-    } else if (key === "k") {
+    if (key === "k") {
       const sel = getEditorSelection() || editorSelectionState;
       if (!sel?.text?.trim()) return;
       event.preventDefault();
       editorSelectionState = sel;
       showEditorQuickEdit();
+    }
+  });
+}
+
+function getDomTextSelection(container) {
+  if (!container || container.classList.contains("hidden") || container.offsetParent === null) {
+    return null;
+  }
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  const node = range.commonAncestorContainer;
+  const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+  if (!el || !container.contains(el)) return null;
+  const text = String(sel.toString() || "").replace(/\u00a0/g, " ");
+  if (!text.trim()) return null;
+  return { text, range };
+}
+
+function hideSelectionToolbar(toolbar) {
+  toolbar?.classList.add("hidden");
+}
+
+function positionSelectionToolbar(toolbar, host, range) {
+  if (!toolbar || !host || !range) return false;
+  const hostRect = host.getBoundingClientRect();
+  const r = range.getBoundingClientRect();
+  if (!r.width && !r.height) return false;
+  toolbar.classList.remove("hidden");
+  const tbw = toolbar.offsetWidth || 168;
+  const tbh = toolbar.offsetHeight || 36;
+  let top = r.bottom - hostRect.top + 8;
+  let left = r.left - hostRect.left;
+  top = Math.max(8, Math.min(top, Math.max(8, hostRect.height - tbh - 8)));
+  left = Math.max(8, Math.min(left, Math.max(8, hostRect.width - tbw - 8)));
+  toolbar.style.top = `${top}px`;
+  toolbar.style.left = `${left}px`;
+  return true;
+}
+
+function refreshPlanSelectionUi() {
+  const host = els.planWorkspaceView;
+  const toolbar = els.planSelectionToolbar;
+  const sel = getDomTextSelection(host);
+  if (!sel) {
+    hideSelectionToolbar(toolbar);
+    return;
+  }
+  if (!positionSelectionToolbar(toolbar, host, sel.range)) {
+    hideSelectionToolbar(toolbar);
+  }
+}
+
+function refreshTerminalSelectionUi() {
+  const host = els.panelTerminal;
+  const toolbar = els.terminalSelectionToolbar;
+  if (!host?.classList.contains("active")) {
+    hideSelectionToolbar(toolbar);
+    return;
+  }
+  const sel = getDomTextSelection(els.terminalMain || host);
+  if (!sel) {
+    hideSelectionToolbar(toolbar);
+    return;
+  }
+  if (!positionSelectionToolbar(toolbar, host, sel.range)) {
+    hideSelectionToolbar(toolbar);
+  }
+}
+
+function addPlanSelectionToChat() {
+  const sel = getDomTextSelection(els.planWorkspaceView);
+  if (!sel) return false;
+  const path = agentPlanRelativePath();
+  const lines = sel.text.replace(/\n$/, "").split("\n");
+  const added = attachSelectionToChat({
+    path,
+    text: sel.text,
+    startLine: 1,
+    endLine: Math.max(1, lines.length),
+    language: "markdown",
+    source: "plan",
+  });
+  hideSelectionToolbar(els.planSelectionToolbar);
+  return added;
+}
+
+function addTerminalSelectionToChat() {
+  const host = els.terminalMain || els.panelTerminal;
+  const sel = getDomTextSelection(host);
+  if (!sel) return false;
+  const term = typeof getActiveTerminal === "function" ? getActiveTerminal() : null;
+  const path = term?.title || "Terminal";
+  const lines = sel.text.replace(/\n$/, "").split("\n");
+  const added = attachSelectionToChat({
+    path,
+    text: sel.text,
+    startLine: 1,
+    endLine: Math.max(1, lines.length),
+    language: "shell",
+    source: "terminal",
+  });
+  hideSelectionToolbar(els.terminalSelectionToolbar);
+  return added;
+}
+
+function initPlanAndTerminalSelectionActions() {
+  let raf = 0;
+  const schedule = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      refreshPlanSelectionUi();
+      refreshTerminalSelectionUi();
+    });
+  };
+
+  document.addEventListener("selectionchange", schedule);
+  els.planWorkspaceView?.addEventListener("mouseup", schedule);
+  els.planWorkspaceScroll = els.planWorkspaceView?.querySelector(".plan-workspace-scroll");
+  els.planWorkspaceScroll?.addEventListener("scroll", () => {
+    if (!els.planSelectionToolbar?.classList.contains("hidden")) schedule();
+  });
+  els.terminalMain?.addEventListener("mouseup", schedule);
+  els.terminalMain?.addEventListener("scroll", () => {
+    if (!els.terminalSelectionToolbar?.classList.contains("hidden")) schedule();
+  }, true);
+
+  els.planAddToChatBtn?.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    addPlanSelectionToChat();
+  });
+  els.terminalAddToChatBtn?.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    addTerminalSelectionToChat();
+  });
+  els.planSelectionToolbar?.addEventListener("mousedown", (event) => event.preventDefault());
+  els.terminalSelectionToolbar?.addEventListener("mousedown", (event) => event.preventDefault());
+
+  document.addEventListener("mousedown", (event) => {
+    const t = event.target;
+    if (!(t instanceof Element)) return;
+    if (!t.closest("#planSelectionToolbar") && !t.closest("#planWorkspaceView")) {
+      hideSelectionToolbar(els.planSelectionToolbar);
+    }
+    if (!t.closest("#terminalSelectionToolbar") && !t.closest("#panelTerminal")) {
+      hideSelectionToolbar(els.terminalSelectionToolbar);
     }
   });
 }
@@ -3107,6 +3306,7 @@ function setEditorView(view, { previewSource = "candidate" } = {}) {
   } else if (showTerminal) {
     openTerminalView({ focusOnly: true });
   }
+  syncOpenFileIcon();
 }
 
 function setEditorViewFromCandidate(view) {
@@ -4176,6 +4376,8 @@ function updateComposerChrome() {
 }
 
 function selectionChipLabel(item) {
+  if (item.source === "plan") return "Plan";
+  if (item.source === "terminal") return item.path || "Terminal";
   const name = item.path ? item.path.split("/").pop() : "selection";
   if (item.startLine && item.endLine) {
     return item.startLine === item.endLine
@@ -4190,13 +4392,31 @@ function buildSelectionContextPrefix(selections) {
   return (
     selections
       .map((sel) => {
+        const text = String(sel.text || "").replace(/\n$/, "");
+        if (sel.source === "plan") {
+          return (
+            "The user highlighted this excerpt from the implementation plan — treat it as the part they want changed or discussed:\n\n" +
+            "```markdown\n" +
+            text +
+            "\n```"
+          );
+        }
+        if (sel.source === "terminal") {
+          const title = sel.path && sel.path !== "terminal" ? sel.path : "Terminal";
+          return (
+            `The user highlighted this output from ${title} — use it as context for the change they want:\n\n` +
+            "```\n" +
+            text +
+            "\n```"
+          );
+        }
         const path = sel.path || "selection";
         const lang = sel.language && sel.language !== "plaintext" ? sel.language : "";
         const range =
           sel.startLine === sel.endLine
             ? `line ${sel.startLine}`
             : `lines ${sel.startLine}-${sel.endLine}`;
-        return `Regarding this selection in \`${path}\` (${range}):\n\n\`\`\`${lang}\n${String(sel.text || "").replace(/\n$/, "")}\n\`\`\``;
+        return `Regarding this selection in \`${path}\` (${range}):\n\n\`\`\`${lang}\n${text}\n\`\`\``;
       })
       .join("\n\n") + "\n\n"
   );
@@ -4463,7 +4683,11 @@ function setRunning(running) {
   }
   // Refresh Created Plan status (Building… / Build / Complete) when run state flips.
   if (activePlanContent && !pendingPlanApproval) {
-    renderActivePlan(activePlanContent, { mode: "progress" });
+    const items = parsePlanChecklist(activePlanContent);
+    const complete = items.length > 0 && items.every((item) => item.done);
+    renderActivePlan(activePlanContent, {
+      mode: running ? "progress" : complete ? "progress" : "paused",
+    });
   }
 }
 
@@ -4598,17 +4822,26 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     planWorkspaceState = "building";
     planRevisionMode = false;
   } else {
-    // Clear the active plan widget at the start of each new run.
-    // Todos from a previous turn must not bleed into a new request  -  they'll
-    // reappear only if this run emits its own manage_plan / plan.md event.
-    activePlanAgentId = null;
-    activePlanContent = "";
-    planWorkspaceState = "idle";
-    planRevisionMode = false;
-    syncViewTabs();
-    if (els.activePlanContainer) {
-      els.activePlanContainer.classList.add("hidden");
-      els.activePlanContainer.innerHTML = "";
+    const checklist = parsePlanChecklist(activePlanContent || "");
+    const planStillOpen =
+      activePlanAgentId === currentAgentId &&
+      checklist.some((item) => !item.done);
+    if (planStillOpen && activePlanContent) {
+      planWorkspaceState = "building";
+      planRevisionMode = false;
+    } else {
+      // Clear the active plan widget at the start of each new run.
+      // Todos from a previous turn must not bleed into a new request  -  they'll
+      // reappear only if this run emits its own manage_plan / plan.md event.
+      activePlanAgentId = null;
+      activePlanContent = "";
+      planWorkspaceState = "idle";
+      planRevisionMode = false;
+      syncViewTabs();
+      if (els.activePlanContainer) {
+        els.activePlanContainer.classList.add("hidden");
+        els.activePlanContainer.innerHTML = "";
+      }
     }
   }
 
@@ -5525,6 +5758,7 @@ function mountPlanTodosEditor(container, items, opts = {}) {
 
 function renderPlanWorkspace(content = activePlanContent, opts = {}) {
   if (!els.planWorkspaceView || !content) return;
+  hideSelectionToolbar(els.planSelectionToolbar);
   activePlanContent = content;
   const items = parsePlanChecklist(content);
   // Keep a trailing blank draft row visible when keepEmpty serialized " " style empties.
@@ -5667,6 +5901,7 @@ function renderActivePlan(content, opts = {}) {
   const total = items.length;
   const completed = items.filter((i) => i.done).length;
   const isReview = mode === "review";
+  const isPaused = mode === "paused";
   const isStale = mode === "stale" || mode === "stopped";
   const isExpanded = activePlanExpanded;
   const planPath = opts.planPath || pendingPlanReviewPath || agentPlanRelativePath();
@@ -5722,7 +5957,9 @@ function renderActivePlan(content, opts = {}) {
       ? "Complete"
       : isRunning
         ? "Building…"
-        : "Build";
+        : isPaused
+          ? "Continue"
+          : "Build";
   const card = document.createElement("div");
   card.className = `todo-card active-plan-card is-progress${isComplete ? " is-complete" : ""}${canBuild ? " can-build" : ""}${isStale ? " is-stale" : ""}`;
 
@@ -5730,9 +5967,9 @@ function renderActivePlan(content, opts = {}) {
   created.className = "created-plan-banner";
   created.innerHTML = `
     <div class="created-plan-copy">
-      <span class="created-plan-kicker">${isStale ? "Stopped plan" : "Created Plan"}</span>
+      <span class="created-plan-kicker">${isStale ? "Stopped plan" : isPaused ? "Plan in progress" : "Created Plan"}</span>
       <strong class="created-plan-title">${escapeHTML(planTitle)}</strong>
-      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps · from a previous session` : `${completed}/${total} steps`}</span>
+      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps · from a previous session` : `${completed}/${total} steps${isPaused && !isComplete ? " · not finished" : ""}`}</span>
     </div>
     <div class="created-plan-actions">
       <button type="button" class="created-plan-view">View Plan</button>
@@ -5758,7 +5995,9 @@ function renderActivePlan(content, opts = {}) {
       ? "Built"
       : isRunning
         ? "Building"
-        : "Build";
+        : isPaused
+          ? "Paused"
+          : "Build";
   header.innerHTML = `
     <span class="active-plan-title">${headerLabel}</span>
     <span class="active-plan-progress-label">${completed} of ${total}</span>
@@ -8666,21 +8905,132 @@ function renderImageChips() {
   });
 }
 
+const imagePreviewState = {
+  items: [],
+  index: 0,
+};
+
+function imagePreviewCaptionFromTrigger(trigger) {
+  return (
+    trigger.getAttribute("aria-label")?.replace(/^Preview\s+/i, "") ||
+    trigger.title?.replace(/^Preview\s+/i, "") ||
+    ""
+  );
+}
+
+function collectImagePreviewItems(trigger) {
+  const group = trigger.closest(".composer-image-chips, .user-brief-images");
+  const triggers = group
+    ? [...group.querySelectorAll(".image-preview-trigger")]
+    : [trigger];
+  return triggers
+    .map((el) => ({
+      src: el.dataset.imageSrc || "",
+      caption: imagePreviewCaptionFromTrigger(el),
+    }))
+    .filter((item) => item.src);
+}
+
+function renderImagePreviewThumbs() {
+  const thumbs = els.imagePreviewThumbs;
+  if (!thumbs) return;
+  const items = imagePreviewState.items;
+  const showThumbs = items.length > 1;
+  thumbs.classList.toggle("hidden", !showThumbs);
+  thumbs.replaceChildren();
+  if (!showThumbs) return;
+
+  items.forEach((item, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `image-preview-thumb${i === imagePreviewState.index ? " is-active" : ""}`;
+    btn.dataset.index = String(i);
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", i === imagePreviewState.index ? "true" : "false");
+    btn.setAttribute("aria-label", `View ${item.caption || `image ${i + 1}`}`);
+    const thumbImg = document.createElement("img");
+    thumbImg.src = item.src;
+    thumbImg.alt = "";
+    btn.appendChild(thumbImg);
+    thumbs.appendChild(btn);
+  });
+}
+
+function showImagePreviewAt(index) {
+  const dialog = els.imagePreviewDialog;
+  const img = els.imagePreviewImg;
+  const items = imagePreviewState.items;
+  if (!dialog || !img || !items.length) return;
+
+  const next = ((index % items.length) + items.length) % items.length;
+  imagePreviewState.index = next;
+  const item = items[next];
+  const caption = item.caption || "";
+  const hasGallery = items.length > 1;
+
+  img.src = item.src;
+  img.alt = caption || "Attached image";
+  if (els.imagePreviewCaption) {
+    els.imagePreviewCaption.textContent = caption;
+    els.imagePreviewCaption.classList.toggle("hidden", !caption);
+  }
+  if (els.imagePreviewCounter) {
+    els.imagePreviewCounter.textContent = `${next + 1} of ${items.length}`;
+    els.imagePreviewCounter.classList.toggle("hidden", !hasGallery);
+  }
+  dialog.classList.toggle("has-gallery", hasGallery);
+  els.imagePreviewThumbs?.querySelectorAll(".image-preview-thumb").forEach((thumb) => {
+    const active = Number(thumb.dataset.index) === next;
+    thumb.classList.toggle("is-active", active);
+    thumb.setAttribute("aria-selected", active ? "true" : "false");
+  });
+}
+
+function stepImagePreview(delta) {
+  if (imagePreviewState.items.length < 2) return;
+  showImagePreviewAt(imagePreviewState.index + delta);
+}
+
 function initImagePreview() {
   const dialog = els.imagePreviewDialog;
   if (!dialog) return;
 
   const closePreview = () => {
     dialog.close();
+    dialog.classList.remove("has-gallery");
+    imagePreviewState.items = [];
+    imagePreviewState.index = 0;
     if (els.imagePreviewImg) {
       els.imagePreviewImg.removeAttribute("src");
     }
     if (els.imagePreviewCaption) {
       els.imagePreviewCaption.textContent = "";
     }
+    if (els.imagePreviewCounter) {
+      els.imagePreviewCounter.textContent = "";
+      els.imagePreviewCounter.classList.add("hidden");
+    }
+    if (els.imagePreviewThumbs) {
+      els.imagePreviewThumbs.replaceChildren();
+      els.imagePreviewThumbs.classList.add("hidden");
+    }
   };
 
   els.imagePreviewClose?.addEventListener("click", closePreview);
+  els.imagePreviewPrev?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    stepImagePreview(-1);
+  });
+  els.imagePreviewNext?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    stepImagePreview(1);
+  });
+  els.imagePreviewThumbs?.addEventListener("click", (event) => {
+    const thumb = event.target.closest(".image-preview-thumb");
+    if (!thumb) return;
+    event.stopPropagation();
+    showImagePreviewAt(Number(thumb.dataset.index));
+  });
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) closePreview();
   });
@@ -8688,38 +9038,34 @@ function initImagePreview() {
     event.preventDefault();
     closePreview();
   });
+  dialog.addEventListener("keydown", (event) => {
+    if (!dialog.open || imagePreviewState.items.length < 2) return;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      stepImagePreview(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      stepImagePreview(1);
+    }
+  });
 
   const handlePreviewClick = (event) => {
     const trigger = event.target.closest(".image-preview-trigger");
     if (!trigger) return;
     event.preventDefault();
-    const src = trigger.dataset.imageSrc;
-    if (!src) return;
-    const caption =
-      trigger.getAttribute("aria-label")?.replace(/^Preview\s+/i, "") ||
-      trigger.title?.replace(/^Preview\s+/i, "") ||
-      "";
-    openImagePreview(src, caption);
+    const items = collectImagePreviewItems(trigger);
+    if (!items.length) return;
+    const startIndex = Math.max(0, items.findIndex((item) => item.src === trigger.dataset.imageSrc));
+    imagePreviewState.items = items;
+    renderImagePreviewThumbs();
+    showImagePreviewAt(startIndex);
+    if (typeof dialog.showModal === "function" && !dialog.open) {
+      dialog.showModal();
+    }
   };
 
   els.messages?.addEventListener("click", handlePreviewClick);
   els.composerImageChips?.addEventListener("click", handlePreviewClick);
-}
-
-function openImagePreview(src, caption = "") {
-  const dialog = els.imagePreviewDialog;
-  const img = els.imagePreviewImg;
-  if (!dialog || !img || !src) return;
-
-  img.src = src;
-  img.alt = caption || "Attached image";
-  if (els.imagePreviewCaption) {
-    els.imagePreviewCaption.textContent = caption;
-    els.imagePreviewCaption.classList.toggle("hidden", !caption);
-  }
-  if (typeof dialog.showModal === "function") {
-    dialog.showModal();
-  }
 }
 
 /* -- TRACE RESTORE EXTENSION -- */
@@ -8796,7 +9142,9 @@ function renderPastEvents(feed, events) {
             const norm = (path || "").replace(/\\/g, "/");
             if ((norm.endsWith(".spinui/plan.md") || /\/\.spinui\/plan-[^/]+\.md$/.test(norm)) && event.newContent) {
               activePlanAgentId = currentAgentId;
-              renderActivePlan(event.newContent, { mode: "stale" });
+              const items = parsePlanChecklist(event.newContent);
+              const complete = items.length > 0 && items.every((item) => item.done);
+              renderActivePlan(event.newContent, { mode: complete ? "progress" : "paused" });
             }
             break;
           }
@@ -8838,7 +9186,9 @@ function renderPastEvents(feed, events) {
         } else if (event.name === "manage_plan") {
           if (!event.error && event.output) {
             activePlanAgentId = currentAgentId;
-            renderActivePlan(event.output, { mode: "stale" });
+            const items = parsePlanChecklist(event.output);
+            const complete = items.length > 0 && items.every((item) => item.done);
+            renderActivePlan(event.output, { mode: complete ? "progress" : "paused" });
           }
         }
         break;
@@ -9677,6 +10027,7 @@ function renderActiveTerminal() {
   }
 
   container.innerHTML = "";
+  hideSelectionToolbar(els.terminalSelectionToolbar);
 
   const instance = document.createElement("div");
   instance.className = "terminal-instance";
@@ -9691,6 +10042,11 @@ function renderActiveTerminal() {
   instance.appendChild(stream);
   container.appendChild(instance);
   instance.scrollTop = instance.scrollHeight;
+  instance.addEventListener("scroll", () => {
+    if (!els.terminalSelectionToolbar?.classList.contains("hidden")) {
+      refreshTerminalSelectionUi();
+    }
+  });
 
   mountTerminalInput(stream, term, container);
 

@@ -277,5 +277,6 @@ func (s *Server) handleTerminalStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run.stream.Kill()
+	invalidateDetectedPorts()
 	writeJSON(w, http.StatusOK, map[string]any{"state": "stopping"})
 }

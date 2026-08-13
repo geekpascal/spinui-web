@@ -198,8 +198,9 @@ func TestPortFromAddress(t *testing.T) {
 		{"127.0.0.1:", 0, false},      // trailing colon
 		{"127.0.0.1:abc", 0, false},   // non-numeric
 		{"127.0.0.1:99999", 0, false}, // out of range
-		{"0.0.0.0:49664", 0, false},   // OS dynamic range (RPC endpoints)
+		{"0.0.0.0:49664", 49664, true}, // ephemeral listen (preview uses these)
 		{"127.0.0.1:49151", 49151, true},
+		{"127.0.0.1:55870", 55870, true},
 	}
 
 	for _, tc := range cases {

@@ -811,6 +811,7 @@ body.plan-review-pending #composer {
   color: var(--text);
   font-size: clamp(13px, 1.75cqi, 15px);
   line-height: 1.7;
+  user-select: text;
 }
 
 .plan-workspace-document > :first-child { margin-top: 0; }

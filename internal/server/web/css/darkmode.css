@@ -687,13 +687,29 @@
   border-color: var(--outline);
 }
 
-[data-theme="dark"] .image-preview-close:hover {
+[data-theme="dark"] .image-preview-close:hover,
+[data-theme="dark"] .image-preview-nav:hover {
   color: #ffffff;
   background: var(--sidebar-active-bg);
 }
 
-[data-theme="dark"] .image-preview-caption {
+[data-theme="dark"] .image-preview-nav {
+  color: rgba(255, 255, 255, 0.88);
+  background: var(--surface-3);
+  border-color: var(--outline);
+}
+
+[data-theme="dark"] .image-preview-caption,
+[data-theme="dark"] .image-preview-counter {
   color: rgba(255, 255, 255, 0.55);
+}
+
+[data-theme="dark"] .image-preview-thumb {
+  background: var(--surface-3);
+}
+
+[data-theme="dark"] .image-preview-thumb.is-active {
+  border-color: var(--accent-text, #4fc1ff);
 }
 
 [data-theme="dark"] .settings-header,

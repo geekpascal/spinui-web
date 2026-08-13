@@ -37,20 +37,27 @@ func getLearner() *errorLearner {
 
 // runToolCached executes a tool call with intra-turn caching for read-only tools.
 // Returns the result and whether it was served from cache.
-func runToolCached(reg *tools.Registry, toolName, args string) (tools.Result, bool) {
+func runToolCached(reg *tools.Registry, toolName, args string) (res tools.Result, cached bool) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			res = tools.Result{Error: fmt.Sprintf("internal error in %s: %v", toolName, rec)}
+			cached = false
+		}
+	}()
+
 	cache := getCache()
 
 	// Only cache read-only tools
 	if isReadOnlyTool(toolName) {
-		if cached, ok := cache.get(toolName, args); ok {
-			if res, ok := cached.(tools.Result); ok {
-				res.Output = fmt.Sprintf("[cached] %s", res.Output)
-				return res, true
+		if hit, ok := cache.get(toolName, args); ok {
+			if cachedRes, ok := hit.(tools.Result); ok {
+				cachedRes.Output = fmt.Sprintf("[cached] %s", cachedRes.Output)
+				return cachedRes, true
 			}
 		}
 	}
 
-	res := reg.Run(toolName, args)
+	res = reg.Run(toolName, args)
 
 	// Cache successful read-only results
 	if isReadOnlyTool(toolName) && res.Error == "" {

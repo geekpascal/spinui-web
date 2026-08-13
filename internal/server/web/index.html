@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SpinUI</title>
-  <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/images/favicon/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/images/favicon/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon/favicon-16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/favicon/apple-touch-icon.png" />
   <link rel="manifest" href="/images/favicon/site.webmanifest" />
   <link rel="shortcut icon" href="/images/favicon/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -194,7 +194,7 @@
           <div class="history-body" id="historyBody">
             <p class="history-empty">Open a project to see its history.</p>
           </div>
-          <p class="history-hint">Restoring changes files only — your chat stays as it is.</p>
+          <p class="history-hint">Files only — chat is unchanged.</p>
         </div>
 
       </aside>
@@ -203,7 +203,7 @@
         <div class="tab-bar hidden" id="tabBar" role="tablist" aria-label="Open files"></div>
         <div class="editor-toolbar">
           <div class="editor-meta">
-            <span class="codicon codicon-file" aria-hidden="true"></span>
+            <span class="codicon codicon-file" id="openFileIcon" aria-hidden="true"></span>
             <span class="breadcrumb" id="openFileLabel" title="Select a file">Select a file</span>
           </div>
           <div class="editor-actions">
@@ -266,6 +266,11 @@
                 </header>
                 <div class="plan-workspace-document markdown-body" id="planWorkspaceDocument"></div>
               </article>
+            </div>
+            <div class="editor-selection-toolbar hidden" id="planSelectionToolbar" role="toolbar" aria-label="Plan selection actions">
+              <button type="button" class="editor-sel-btn" id="planAddToChatBtn" title="Add to Chat (Ctrl+L)">
+                Add to Chat <kbd>Ctrl+L</kbd>
+              </button>
             </div>
           </section>
           <div class="editor-area hidden" id="editorArea">
@@ -375,6 +380,11 @@
 
                 <!-- Terminal (tab rail on the right, VS Code / Cursor style) -->
                 <section class="panel-pane panel-pane-terminal active" id="panelTerminal" role="tabpanel" aria-label="Terminal">
+                  <div class="editor-selection-toolbar hidden" id="terminalSelectionToolbar" role="toolbar" aria-label="Terminal selection actions">
+                    <button type="button" class="editor-sel-btn" id="terminalAddToChatBtn" title="Add to Chat (Ctrl+L)">
+                      Add to Chat <kbd>Ctrl+L</kbd>
+                    </button>
+                  </div>
                   <div class="terminal-main" id="terminalMain"></div>
                   <aside class="terminal-rail" id="terminalRail" aria-label="Terminals"></aside>
                 </section>
@@ -771,8 +781,18 @@
       <button class="image-preview-close" id="imagePreviewClose" type="button" aria-label="Close preview">
         <span class="codicon codicon-close" aria-hidden="true"></span>
       </button>
-      <img class="image-preview-media" id="imagePreviewImg" alt="" />
+      <div class="image-preview-stage">
+        <button class="image-preview-nav image-preview-prev" id="imagePreviewPrev" type="button" aria-label="Previous image">
+          <span class="codicon codicon-chevron-left" aria-hidden="true"></span>
+        </button>
+        <img class="image-preview-media" id="imagePreviewImg" alt="" />
+        <button class="image-preview-nav image-preview-next" id="imagePreviewNext" type="button" aria-label="Next image">
+          <span class="codicon codicon-chevron-right" aria-hidden="true"></span>
+        </button>
+      </div>
       <p class="image-preview-caption" id="imagePreviewCaption"></p>
+      <p class="image-preview-counter hidden" id="imagePreviewCounter"></p>
+      <div class="image-preview-thumbs hidden" id="imagePreviewThumbs" role="tablist" aria-label="Attached images"></div>
     </div>
   </dialog>
 

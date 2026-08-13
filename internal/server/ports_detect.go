@@ -31,12 +31,12 @@ type procInfo struct {
 // ancestor once pids are reused mid-scan).
 const ancestryDepthLimit = 64
 
-// Ports below minDetectedPort are system services. Ports at or above
-// maxDetectedPort are the OS dynamic range — handed out to RPC endpoints and
-// outbound sockets, never something a person types into a browser.
+// Ports below minDetectedPort are system services. User-space listeners go all
+// the way to 65535 — including the ephemeral ports SpinUI assigns with
+// Listen(":0") for live preview.
 const (
 	minDetectedPort = 1024
-	maxDetectedPort = 49151
+	maxDetectedPort = 65535
 )
 
 var (
@@ -157,6 +157,26 @@ func invalidateDetectedPorts() {
 	defer detectedPortsMu.Unlock()
 	detectedPortsAt = time.Time{}
 	detectedPortsLast = nil
+}
+
+// pidHoldingPort returns the pid listening on port, or 0 if none. Used after
+// a stop so we can kill a child that outlived its shell wrapper.
+func pidHoldingPort(port int) int {
+	if port <= 0 {
+		return 0
+	}
+	var ports []listeningPort
+	if runtime.GOOS == "windows" {
+		ports = detectWindowsListeningPorts()
+	} else {
+		ports = detectUnixListeningPorts()
+	}
+	for _, found := range ports {
+		if found.Port == port {
+			return found.PID
+		}
+	}
+	return 0
 }
 
 func detectWindowsListeningPorts() []listeningPort {

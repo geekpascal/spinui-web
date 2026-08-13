@@ -1,17 +1,28 @@
 package agent
 
+import (
+	"regexp"
+	"strings"
+
+	"spinui/internal/tools"
+)
+
 // Truncation recovery: when the model hits max output tokens it often either
 // (a) keeps emitting prose until length again, or (b) stops with a short
 // "I'll continue…" and no tools — which used to end the run. These helpers
 // steer the model back to tool calls and allow a capped soft-resume.
 
 const maxSoftResumesPerRun = 2
+const maxIncompleteResumesPerRun = 8
+
+var openPlanTodoRe = regexp.MustCompile(`(?m)^\s*[-*]\s+\[\s\]`)
 
 // truncRecovery tracks length-limit stalls within a single agent run.
 type truncRecovery struct {
 	consecutiveLength int
 	softResumes       int
 	awaitingResume    bool
+	incompleteResumes int
 }
 
 func (t *truncRecovery) noteLength() {
@@ -69,4 +80,97 @@ func (t *truncRecovery) trySoftResume() (prompt string, ok bool) {
 	t.awaitingResume = false
 	t.consecutiveLength = 0
 	return softResumePrompt(), true
+}
+
+func incompleteResumePrompt(openPlan bool) string {
+	msg := "You stopped without finishing. Do not only announce the next action. " +
+		"Resume NOW with a tool call (edit_file, write_file, append_file, manage_plan, lint_code, or run_command)."
+	if openPlan {
+		msg += " The approved plan still has unchecked todos — implement the next one immediately and tick it when done."
+	}
+	return msg
+}
+
+func looksLikePrematureStop(text string) bool {
+	s := strings.ToLower(strings.TrimSpace(text))
+	if s == "" {
+		return true
+	}
+	markers := []string{
+		"let me ", "let's ",
+		"i'll ", "i will ", "i am going to ", "i'm going to ",
+		"next i'll ", "now i'll ", "now let ",
+		"one more", "one bug", "except one",
+		"re-lint", "relint",
+		"hang on", "give me a moment",
+		"i'm about to", "i am about to",
+	}
+	for _, m := range markers {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return strings.HasSuffix(s, "...") || strings.HasSuffix(s, "…")
+}
+
+func userAskedToContinue(task string) bool {
+	s := strings.ToLower(strings.TrimSpace(task))
+	if s == "" {
+		return false
+	}
+	if strings.HasPrefix(s, "[workspace context:") {
+		if idx := strings.Index(s, "]\n\n"); idx >= 0 {
+			s = strings.TrimSpace(s[idx+3:])
+		}
+	}
+	if s == "?" || s == "??" || s == "and?" {
+		return true
+	}
+	needles := []string{
+		"continue", "keep going", "keep working", "finish it", "finish the",
+		"resume", "are you done", "you done", "not done", "why did you stop",
+		"don't stop", "do not stop", "still incomplete", "not finished",
+	}
+	for _, n := range needles {
+		if strings.Contains(s, n) {
+			return true
+		}
+	}
+	return false
+}
+
+func planHasOpenTodos(reg *tools.Registry) bool {
+	if reg == nil {
+		return false
+	}
+	active := strings.TrimSpace(reg.ActiveProjectName())
+	if active == "" {
+		return false
+	}
+	candidates := []string{active + "/.spinui/plan.md"}
+	if id := strings.TrimSpace(reg.ActiveAgent()); id != "" {
+		candidates = append(candidates, active+"/.spinui/plan-"+id+".md")
+	}
+	for _, path := range candidates {
+		data, ok := reg.ReadFile(path)
+		if !ok || data == "" {
+			continue
+		}
+		if openPlanTodoRe.MatchString(data) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *truncRecovery) tryIncompleteResume(text string, openPlan, sawTools, userContinue bool) (prompt string, ok bool) {
+	if t == nil || t.incompleteResumes >= maxIncompleteResumesPerRun {
+		return "", false
+	}
+	premature := looksLikePrematureStop(text)
+	if !premature && !(openPlan && (sawTools || userContinue)) {
+		return "", false
+	}
+	t.incompleteResumes++
+	return incompleteResumePrompt(openPlan), true
 }

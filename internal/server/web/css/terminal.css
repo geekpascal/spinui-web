@@ -155,6 +155,7 @@
 
 .panel-pane-terminal {
   flex-direction: row;
+  position: relative;
 }
 
 .panel-toolbar {
@@ -723,6 +724,7 @@
   justify-content: flex-start;
   align-items: stretch;
   gap: 2px;
+  user-select: text;
 }
 
 .terminal-welcome {

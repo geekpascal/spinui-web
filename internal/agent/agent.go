@@ -106,6 +106,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	}
 
 	anyMutations := false
+	sawToolsThisRun := false
 	guard := &loopGuard{}
 	scriptCleanup := newScriptCleanupTracker()
 	var trunc truncRecovery
@@ -186,13 +187,27 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				continue
 			}
 
+			replyText := llm.MessageString(reply)
+			openPlan := planHasOpenTodos(a.tools)
+			if resumeMsg, ok := trunc.tryIncompleteResume(replyText, openPlan, sawToolsThisRun, userAskedToContinue(taskMsg)); ok {
+				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: work still incomplete]*\n\n"})
+				messages = append(messages, llm.Message{
+					Role:    "user",
+					Content: resumeMsg,
+				})
+				continue
+			}
+
 			if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 				emit(Event{Type: "token", Content: note})
 			}
 			if anyMutations {
 				a.autoCommitStep(ctx, gitService, emit, taskMsg)
 			}
-			answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "")
+			answer := replyText
+			if !openPlan && !looksLikePrematureStop(replyText) {
+				answer = formatFinalAnswer(replyText, taskMsg, "")
+			}
 			emit(Event{Type: "done", Answer: answer})
 			return answer, nil
 		}
@@ -201,6 +216,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			break
 		}
 
+		sawToolsThisRun = true
 		mutatedProjects := make(map[string]bool)
 		sawIncompleteToolArgs := false
 

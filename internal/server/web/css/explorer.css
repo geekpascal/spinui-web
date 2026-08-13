@@ -133,8 +133,25 @@
 }
 
 .tree-item.project-root {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   height: 26px;
-  margin-top: 2px;
+  margin-top: 0;
+  border-radius: 0;
+  background: var(--sidebar-bg);
+}
+
+.tree-item.project-root::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: 0;
+  bottom: 0;
+  background: var(--sidebar-bg);
+  z-index: -1;
+  pointer-events: none;
 }
 
 .tree-item.project-root .tree-name {

@@ -590,7 +590,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		var memParts []string
 		if agentContinuing {
 			if data, err := readAgentMemoryFile(sessionID, active, agentPlanRelPath(agentID)); err == nil && len(data) > 0 {
-				memParts = append(memParts, "Approved / current task plan (.spinui/plan.md) — follow this checklist; update checkboxes as you complete steps:\n"+string(data))
+				memParts = append(memParts, "Approved / current task plan (.spinui/plan.md) — this is the live checklist for THIS chat. Keep working until every `- [ ]` is `- [x]`. Do not stop after announcing the next step — call tools. Update checkboxes as you complete steps:\n"+string(data))
 			}
 		} else if data, err := readAgentMemoryFile(sessionID, active, agentPlanRelPath(agentID)); err == nil && len(data) > 0 {
 			memParts = append(memParts, "Stopped plan exists in .spinui/plan.md from a previous session — STALE. Do NOT read or continue it unless the user explicitly asks to resume. Start fresh with manage_plan for new work.")
