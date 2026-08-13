@@ -20,6 +20,9 @@ func SupportsVision(cfg Config) bool {
 	}
 
 	switch provider {
+	case "suicode":
+		// SuiCode routes vision tasks to a vision-capable sub-model.
+		return true
 	case "gemini", "openai", "anthropic":
 		return true
 	case "moonshot":
