@@ -106,11 +106,16 @@
   align-items: center;
   gap: 4px;
   height: 22px;
+  margin: 0 6px;
   padding-right: 8px;
-  padding-left: calc(8px + var(--depth, 0) * var(--tree-indent));
+  /* Base padding shrinks from 8px to 2px to offset the 6px left margin,
+   * so tree content keeps its original horizontal position. */
+  padding-left: calc(2px + var(--depth, 0) * var(--tree-indent));
   cursor: pointer;
   position: relative;
   user-select: none;
+  /* Inset, rounded selection/hover pill instead of a full-bleed bar */
+  border-radius: 6px;
 }
 
 .tree-item:hover {
