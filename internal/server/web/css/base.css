@@ -137,6 +137,17 @@ body.has-offline-banner .shell {
   gap: 10px;
   min-width: 0;
   flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.brand:focus-visible {
+  outline: 1px solid var(--accent, #007acc);
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
 .top-app-bar-spacer {

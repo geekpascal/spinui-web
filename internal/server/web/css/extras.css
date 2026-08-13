@@ -274,7 +274,8 @@ img[alt="orchestrator"] {
     gap: 6px;
   }
 
-  .brand h1 {
+  .brand h1,
+  .brand-name {
     font-size: 15px;
   }
 

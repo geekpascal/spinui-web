@@ -138,7 +138,8 @@
     gap: 4px;
   }
 
-  .brand h1 {
+  .brand h1,
+  .brand-name {
     font-size: 14px;
   }
 
@@ -1264,6 +1265,17 @@ body.plan-review-pending #composer {
   border-color: color-mix(in srgb, #3d9a6a 45%, var(--outline));
   background: color-mix(in srgb, #3d9a6a 16%, var(--surface));
   color: #7dcea0;
+}
+
+.active-plan-card.is-stale .created-plan-kicker {
+  color: var(--muted);
+}
+
+.active-plan-card.is-stale .created-plan-status.is-stopped {
+  border-color: color-mix(in srgb, #b8892d 40%, var(--outline));
+  background: color-mix(in srgb, #b8892d 12%, var(--surface));
+  color: color-mix(in srgb, #b8892d 70%, var(--text));
+  cursor: default;
 }
 
 .active-plan-progress-label {

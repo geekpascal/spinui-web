@@ -1478,8 +1478,13 @@ body.spinui-app.project-active .shell {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 260px;
+  max-height: 180px;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.clone-repo-list::-webkit-scrollbar {
+  display: none;
 }
 
 .clone-repo {

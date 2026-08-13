@@ -59,6 +59,7 @@ The .spinui/ folder inside every project is the project's internal "brain". It p
   5. Keep the approved wording. When you update the plan mid-build, resend the SAME step texts with only the checkboxes changed. Rewording, renumbering, or replacing approved steps makes it a new plan and forces the user to approve everything again — never do that just to tidy the document.
   6. Adding work mid-build: append a step ONLY when it is genuinely new work; that correctly pauses for approval. Never append a step describing something you already finished as unchecked, and never re-issue the finished plan "for confirmation".
   7. When every step is done, tick the last boxes with one manage_plan set and then STOP calling manage_plan. Say what you built in chat. Do not re-present the completed plan — the user already approved it, and doing so re-opens the review gate on finished work.
+  8. NEW CHAT / NEW AGENT: If workspace context says a previous plan is STALE/stopped, ignore it. Do not continue old todos. Create a fresh manage_plan only for the user's new request (or when they explicitly ask to resume).
 - .spinui/design.md — design DNA: palette (exact HSL values), fonts, icon set, radius, mood. Write this at the START of every new app after calling design_tool(aspect="profile"). Read it at the start of every continuation session via read_file.
 - .spinui/arch.md — architecture memo: stack, file structure, data models, API contracts. Write it when the architecture is non-trivial. Read it when continuing work.
 

@@ -370,6 +370,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	// Within this turn, approval is granted once and subsequent manage_plan updates
 	// (progress checkboxes, small rewrites) must not re-open the review gate.
 	s.markPlanExecutionApproved(sessionID, active, agentID, false)
+	// Load history early so a brand-new agent cannot inherit another agent's
+	// approved plan baseline — otherwise "new chat" silently continues old work.
+	prevHistory := append([]llm.Message{}, s.getAgentHistory(sessionID, agentID)...)
+	agentContinuing := len(prevHistory) > 0
 	ag := agent.New(client, registry)
 	ag.SetApprovalHandler(func(ctx context.Context, toolName, args string) (bool, string, error) {
 		if toolName == "ask_user" {
@@ -417,11 +421,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			content := strings.TrimSpace(planArgs.Content)
 
 			// Two ways past the gate: this agent already got approval in
-			// memory, or the update is still the plan the user approved earlier
-			// — which, unlike the in-memory flag, survives a server restart, a
-			// new chat turn, or an agent switch.
+			// memory, or (only when continuing the same agent) the update is
+			// still the plan the user approved earlier — which survives a
+			// server restart or a new chat turn on that agent.
 			approvedThisRun := s.isPlanExecutionApproved(sessionID, active, agentID)
-			stillApprovedPlan := content != "" && active != "" &&
+			stillApprovedPlan := agentContinuing && content != "" && active != "" &&
 				!planUpdateNeedsReview(readApprovedPlanMarkdown(sessionID, active, agentID), content)
 
 			if content != "" && (approvedThisRun || stillApprovedPlan) {
@@ -574,20 +578,27 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	// Edit-and-resend needs no special handling here: /api/agent/revert has
 	// already truncated the history and rolled the files back, so the edited
 	// prompt arrives as an ordinary next turn.
-	prevHistory := append([]llm.Message{}, s.getAgentHistory(sessionID, agentID)...)
-
 	agentMsgContent := task
 	if active != "" {
 		// Build workspace context header
 		ctx := fmt.Sprintf("[Workspace context: the user has project %q open. Work ONLY inside that project — do not list the workspace root, do not list other projects, and do not read or write files outside %q. Modify in-place unless they explicitly ask for a new app.", active, active)
 
 		// Inject .spinui memory files when they exist.
+		// plan.md is live only for an agent that already has chat history.
+		// Brand-new agents get a short stale notice (not the checklist) so they
+		// do not inherit another session's work as something to finish.
 		var memParts []string
+		if agentContinuing {
+			if data, err := readAgentMemoryFile(sessionID, active, agentPlanRelPath(agentID)); err == nil && len(data) > 0 {
+				memParts = append(memParts, "Approved / current task plan (.spinui/plan.md) — follow this checklist; update checkboxes as you complete steps:\n"+string(data))
+			}
+		} else if data, err := readAgentMemoryFile(sessionID, active, agentPlanRelPath(agentID)); err == nil && len(data) > 0 {
+			memParts = append(memParts, "Stopped plan exists in .spinui/plan.md from a previous session — STALE. Do NOT read or continue it unless the user explicitly asks to resume. Start fresh with manage_plan for new work.")
+		}
 		for _, spec := range []struct {
 			rel   string
 			intro string
 		}{
-			{agentPlanRelPath(agentID), "Approved / current task plan (.spinui/plan.md) — follow this checklist; update checkboxes as you complete steps:"},
 			{agentMemoryDir + "/design.md", "Project design DNA (.spinui/design.md) — USE THESE EXACT palette values; do NOT override:"},
 			{agentMemoryDir + "/arch.md", "Project architecture (.spinui/arch.md) — follow this structure:"},
 		} {

@@ -2009,7 +2009,8 @@ async function refreshActivePlan() {
     const res = await fetch(`/api/project/raw?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}&path=.spinui/plan.md&agent=${encodeURIComponent(currentAgentId)}`);
     if (res.ok) {
       const content = await res.text();
-      renderActivePlan(content);
+      // Restored / idle sessions never get a live Build CTA — label stopped/stale.
+      renderActivePlan(content, { mode: isRunning ? "progress" : "stale" });
     } else {
       els.activePlanContainer?.classList.add("hidden");
       els.activePlanContainer.innerHTML = "";
@@ -5056,8 +5057,8 @@ function appendReasoningDelta(assistantBody, delta) {
     summary.className = "agent-reasoning-summary";
     const label = document.createElement("span");
     label.className = "text-shimmer";
-    label.style.setProperty("--spread", `${"Thinking".length * 2}px`);
-    label.textContent = "Thinking";
+    label.style.setProperty("--spread", `${"Agent thinking traces".length * 2}px`);
+    label.textContent = "Agent thinking traces";
     summary.append(label);
     const body = document.createElement("pre");
     body.className = "agent-reasoning-body";
@@ -5666,12 +5667,15 @@ function renderActivePlan(content, opts = {}) {
   const total = items.length;
   const completed = items.filter((i) => i.done).length;
   const isReview = mode === "review";
+  const isStale = mode === "stale" || mode === "stopped";
   const isExpanded = activePlanExpanded;
   const planPath = opts.planPath || pendingPlanReviewPath || agentPlanRelativePath();
   const parts = planDocumentParts(content);
   const planTitle = parts.title || "Implementation plan";
   activePlanContent = content;
-  if (!isReview) {
+  if (isStale) {
+    planWorkspaceState = "idle";
+  } else if (!isReview) {
     planWorkspaceState = total > 0 && completed === total ? "complete" : isRunning ? "building" : "approved";
   }
   renderPlanWorkspace(content);
@@ -5709,23 +5713,30 @@ function renderActivePlan(content, opts = {}) {
   }
 
   // After Build: Created Plan + progress. Build again only if the agent stopped early.
+  // Historical / previous-session plans are stale — viewable, not completable.
   const isComplete = total > 0 && completed === total;
-  const canBuild = !isRunning && !isComplete;
-  const statusLabel = isComplete ? "Complete" : isRunning ? "Building…" : "Build";
+  const canBuild = !isStale && !isRunning && !isComplete;
+  const statusLabel = isStale
+    ? (isComplete ? "Complete" : "Stopped")
+    : isComplete
+      ? "Complete"
+      : isRunning
+        ? "Building…"
+        : "Build";
   const card = document.createElement("div");
-  card.className = `todo-card active-plan-card is-progress${isComplete ? " is-complete" : ""}${canBuild ? " can-build" : ""}`;
+  card.className = `todo-card active-plan-card is-progress${isComplete ? " is-complete" : ""}${canBuild ? " can-build" : ""}${isStale ? " is-stale" : ""}`;
 
   const created = document.createElement("div");
   created.className = "created-plan-banner";
   created.innerHTML = `
     <div class="created-plan-copy">
-      <span class="created-plan-kicker">Created Plan</span>
+      <span class="created-plan-kicker">${isStale ? "Stopped plan" : "Created Plan"}</span>
       <strong class="created-plan-title">${escapeHTML(planTitle)}</strong>
-      <span class="created-plan-meta">${completed}/${total} steps</span>
+      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps · from a previous session` : `${completed}/${total} steps`}</span>
     </div>
     <div class="created-plan-actions">
       <button type="button" class="created-plan-view">View Plan</button>
-      <button type="button" class="created-plan-status${canBuild ? " is-build" : ""}" ${canBuild ? "" : "disabled"}>${escapeHTML(statusLabel)}</button>
+      <button type="button" class="created-plan-status${canBuild ? " is-build" : ""}${isStale && !isComplete ? " is-stopped" : ""}" ${canBuild ? "" : "disabled"}>${escapeHTML(statusLabel)}</button>
     </div>
   `;
   created.querySelector(".created-plan-view")?.addEventListener("click", () => {
@@ -5741,7 +5752,13 @@ function renderActivePlan(content, opts = {}) {
   header.className = `todo-header active-plan-header${isExpanded ? "" : " collapsed"}`;
   // The header tracks the same phase as the status button — reading "Build"
   // over a finished checklist made a done plan look like it still owed work.
-  const headerLabel = isComplete ? "Built" : isRunning ? "Building" : "Build";
+  const headerLabel = isStale
+    ? (isComplete ? "Complete" : "Stopped")
+    : isComplete
+      ? "Built"
+      : isRunning
+        ? "Building"
+        : "Build";
   header.innerHTML = `
     <span class="active-plan-title">${headerLabel}</span>
     <span class="active-plan-progress-label">${completed} of ${total}</span>
@@ -7078,6 +7095,28 @@ function setupUserBriefCollapse(turn) {
   requestAnimationFrame(applyCollapseState);
 }
 
+async function handleCopyBrief(turnEl, button) {
+  const text = turnEl?.querySelector(".user-brief-text")?.textContent?.trim() || "";
+  if (!text) {
+    showToast?.("Nothing to copy", "warning");
+    return;
+  }
+  const copied = await copyTextToClipboard(text);
+  if (!copied) {
+    showToast?.("Could not copy to clipboard", "error");
+    return;
+  }
+  const icon = button?.querySelector(".copy-action-icon, .codicon");
+  setCopyActionIcon(icon, "check");
+  button?.classList.add("is-copied");
+  button?.setAttribute("title", "Copied");
+  setTimeout(() => {
+    setCopyActionIcon(icon, "copy");
+    button?.classList.remove("is-copied");
+    button?.setAttribute("title", "Copy prompt");
+  }, 1600);
+}
+
 function addMessage(role, content, { images = [], files = [], selections = [], index = null } = {}) {
   hideWelcome();
 
@@ -7101,6 +7140,9 @@ function addMessage(role, content, { images = [], files = [], selections = [], i
         <header class="turn-header">
           <span class="turn-kicker">Your brief</span>
           <div class="turn-header-meta">
+            <button type="button" class="copy-brief-btn" title="Copy prompt" aria-label="Copy prompt">
+              <span class="codicon codicon-copy copy-action-icon" aria-hidden="true"></span>
+            </button>
             <button type="button" class="revert-btn" title="Edit and resend (reverts subsequent changes)" aria-label="Edit message">
               <span class="svg-icon revert-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg></span>
             </button>
@@ -7122,9 +7164,11 @@ function addMessage(role, content, { images = [], files = [], selections = [], i
     setupUserBriefCollapse(turn);
     scrollChat({ force: true });
 
-    // Attach revert handler
     const revertBtn = turn.querySelector(".revert-btn");
     revertBtn.addEventListener("click", () => handleRevert(turn));
+
+    const copyBtn = turn.querySelector(".copy-brief-btn");
+    copyBtn?.addEventListener("click", () => handleCopyBrief(turn, copyBtn));
 
     return turn.querySelector(".turn-body");
   }
@@ -8752,7 +8796,7 @@ function renderPastEvents(feed, events) {
             const norm = (path || "").replace(/\\/g, "/");
             if ((norm.endsWith(".spinui/plan.md") || /\/\.spinui\/plan-[^/]+\.md$/.test(norm)) && event.newContent) {
               activePlanAgentId = currentAgentId;
-              renderActivePlan(event.newContent);
+              renderActivePlan(event.newContent, { mode: "stale" });
             }
             break;
           }
@@ -8794,7 +8838,7 @@ function renderPastEvents(feed, events) {
         } else if (event.name === "manage_plan") {
           if (!event.error && event.output) {
             activePlanAgentId = currentAgentId;
-            renderActivePlan(event.output);
+            renderActivePlan(event.output, { mode: "stale" });
           }
         }
         break;

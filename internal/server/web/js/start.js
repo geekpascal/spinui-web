@@ -40,6 +40,7 @@ const Start = {
       event.stopPropagation();
       this.toggleProjectMenu();
     });
+    document.getElementById("brandHomeButton")?.addEventListener("click", () => this.show());
 
     document.getElementById("startPromptForm")?.addEventListener("submit", (event) => {
       event.preventDefault();

@@ -28,6 +28,7 @@
 }
 
 .brand h1,
+.brand-name,
 .panel-card h2,
 .settings-card h2,
 .editor-empty h2,
@@ -36,7 +37,8 @@
   font-family: var(--font-display);
 }
 
-.brand h1 {
+.brand h1,
+.brand-name {
   font-size: 18px;
   font-weight: 600;
   line-height: 1.15;

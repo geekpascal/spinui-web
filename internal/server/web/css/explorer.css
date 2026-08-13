@@ -114,8 +114,8 @@
   cursor: pointer;
   position: relative;
   user-select: none;
-  /* Inset, rounded selection/hover pill instead of a full-bleed bar */
-  border-radius: 6px;
+  /* Match the filter field radius so hover/active rows stay slightly rounded, not pill-shaped */
+  border-radius: 4px;
 }
 
 .tree-item:hover {
