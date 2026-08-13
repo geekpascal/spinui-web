@@ -1,9 +1,52 @@
 package tools
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 )
+
+// planCheckRe matches a markdown checkbox todo: "- [ ] text" or "- [x] text".
+// Kept in sync with the agent package's Plan parser; the JSON contract is the
+// same shape so both sides can read/write progress.json without a shared import
+// (tools cannot import agent — that would be a cycle).
+var planCheckRe = regexp.MustCompile(`(?m)^\s*[-*]\s+\[([ xX])\]\s*(.*)$`)
+
+// writePlanCheckpoint derives a progress.json checkpoint from plan markdown and
+// persists it next to plan.md. currentTodo is the index of the first unchecked
+// todo (or -1), completed holds finished todo texts, stepCount their count.
+func writePlanCheckpoint(projectAbs, planContent string) {
+	completed := []string{}
+	currentTodo := -1
+	idx := 0
+	for _, m := range planCheckRe.FindAllStringSubmatch(planContent, -1) {
+		done := strings.TrimSpace(m[1]) == "x" || strings.TrimSpace(m[1]) == "X"
+		if done {
+			completed = append(completed, strings.TrimSpace(m[2]))
+		} else if currentTodo < 0 {
+			currentTodo = idx
+		}
+		idx++
+	}
+
+	checkpoint := map[string]any{
+		"currentTodo": currentTodo,
+		"completed":   completed,
+		"stepCount":   len(completed),
+	}
+	data, err := json.MarshalIndent(checkpoint, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(projectAbs, ".spinui", "progress.json"), data, 0o644)
+}
+
+// clearPlanCheckpoint removes progress.json when a plan is cleared.
+func clearPlanCheckpoint(projectAbs string) {
+	_ = os.Remove(filepath.Join(projectAbs, ".spinui", "progress.json"))
+}
 
 // managePlanTool returns a tool for maintaining a markdown-based action plan.
 func (r *Registry) managePlanTool() Tool {
