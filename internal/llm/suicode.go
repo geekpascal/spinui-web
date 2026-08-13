@@ -209,6 +209,29 @@ func (c *Client) IsOrchestrator() bool {
 	return c.router != nil
 }
 
+// ResolveRoute pre-computes the SuiCode routing decision for a turn without
+// sending a request. The decision is sticky, so the next StreamChat /
+// ChatWithRetry / QuickComplete reuses the same sub-client.
+func (c *Client) ResolveRoute(messages []Message) (RouteDecision, bool) {
+	if c == nil || c.router == nil {
+		return RouteDecision{}, false
+	}
+	if c.routed == nil {
+		if _, err := c.orchestratorTarget(messages); err != nil {
+			return RouteDecision{}, false
+		}
+	}
+	return c.routeInfo, c.routed != nil
+}
+
+// LastRoute reports the sub-model SuiCode chose for this turn, if any.
+func (c *Client) LastRoute() (RouteDecision, bool) {
+	if c == nil || c.routed == nil {
+		return RouteDecision{}, false
+	}
+	return c.routeInfo, true
+}
+
 func firstClient(clients []*Client) *Client {
 	for _, c := range clients {
 		if c != nil {
