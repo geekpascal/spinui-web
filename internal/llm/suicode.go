@@ -63,12 +63,14 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 		if key == "" {
 			continue
 		}
-		out = append(out, NewClientFromConfig(Config{
+		sub := NewClientFromConfig(Config{
 			Provider: spec.Provider,
 			APIKey:   key,
 			BaseURL:  p.BaseURL,
 			Model:    spec.Model,
-		}))
+		})
+		sub.failFast = true
+		out = append(out, sub)
 	}
 	return out
 }
