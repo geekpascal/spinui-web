@@ -236,11 +236,34 @@ func (c *Client) LastRoute() (RouteDecision, bool) {
 
 func firstClient(clients []*Client) *Client {
 	for _, c := range clients {
-		if c != nil {
+		if c != nil && c.healthAvailable() {
 			return c
 		}
 	}
 	return nil
+}
+
+// failoverChain returns the ordered fallback candidates for a primary choice:
+// primary first, then every other configured model deduplicated in
+// strong → fast → vision preference order. Health filtering happens at
+// failover time (not here) so the chain stays stable for the whole turn.
+func (r *suiCodeRouter) failoverChain(primary *Client) []*Client {
+	seen := map[string]bool{}
+	chain := []*Client{}
+	if primary != nil {
+		seen[primary.healthKey()] = true
+		chain = append(chain, primary)
+	}
+	for _, pool := range [][]*Client{r.strong, r.fast, r.vision} {
+		for _, c := range pool {
+			if c == nil || seen[c.healthKey()] {
+				continue
+			}
+			seen[c.healthKey()] = true
+			chain = append(chain, c)
+		}
+	}
+	return chain
 }
 
 // hasImageParts reports whether any message carries vision image content.
