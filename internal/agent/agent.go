@@ -78,6 +78,20 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	messages = append(messages, llm.Message{Role: "system", Content: enrichedPrompt})
 	messages = append(messages, history...)
 
+	// Surface the SuiCode routing decision up front so the UI can badge the
+	// chosen sub-model before the first token streams.
+	if a.llm.IsOrchestrator() {
+		if dec, ok := a.llm.ResolveRoute(messages); ok {
+			emit(Event{
+				Type:    "route",
+				Name:    dec.Role,
+				Content: dec.Provider,
+				Output:  dec.Model,
+				Args:    dec.Reason,
+			})
+		}
+	}
+
 	toolDefs := toLLMTools(a.tools.Definitions())
 	gitService := a.tools.Git()
 
