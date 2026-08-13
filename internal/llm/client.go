@@ -663,11 +663,12 @@ func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, max
 // StreamChat sends messages and calls onChunk for each incoming token or tool call.
 func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message), onRetry RetryCallback) (Message, error) {
 	if c.router != nil {
-		sub, err := c.orchestratorTarget(messages)
-		if err != nil {
+		if _, err := c.orchestratorTarget(messages); err != nil {
 			return Message{}, err
 		}
-		return sub.StreamChat(ctx, messages, tools, onChunk, onRetry)
+		return failover(c, func(sub *Client) (Message, error) {
+			return sub.StreamChat(ctx, messages, tools, onChunk, onRetry)
+		})
 	}
 	maxAttempts := maxRetryAttempts()
 	var lastErr error
