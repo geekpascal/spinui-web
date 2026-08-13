@@ -1,0 +1,208 @@
+package llm
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+// suiCodeRouter selects a concrete sub-model for a SuiCode-orchestrated turn.
+//
+// The server creates one *Client per chat turn, so the router is naturally
+// sticky for the lifetime of a turn: the whole agent loop runs on the chosen
+// provider/model and provider-specific message formats (Kimi preserved
+// thinking, Anthropic native Messages, Gemini thought signatures) stay intact.
+type suiCodeRouter struct {
+	vision []*Client
+	strong []*Client
+	fast   []*Client
+}
+
+// newSuiCodeRouter builds the available model pool from the provider API keys
+// present in the environment (.env). Providers without a key are skipped, and
+// the fallback chains below pick the first model that is actually configured.
+func newSuiCodeRouter() *suiCodeRouter {
+	r := &suiCodeRouter{}
+	r.vision = r.buildPool("vision")
+	r.strong = r.buildPool("strong")
+	r.fast = r.buildPool("fast")
+	return r
+}
+
+// buildPool returns configured sub-clients for one routing role.
+func (r *suiCodeRouter) buildPool(role string) []*Client {
+	var out []*Client
+	add := func(providerID, model string) {
+		p := providerByID(providerID)
+		if p.ID != providerID {
+			return
+		}
+		key := strings.TrimSpace(os.Getenv(p.EnvKey))
+		if key == "" {
+			return
+		}
+		out = append(out, NewClientFromConfig(Config{
+			Provider: providerID,
+			APIKey:   key,
+			BaseURL:  p.BaseURL,
+			Model:    model,
+		}))
+	}
+
+	switch role {
+	case "vision":
+		add("moonshot", "kimi-k3")
+		add("gemini", "gemini-2.5-flash")
+		add("openai", "gpt-5.6-terra")
+		add("anthropic", "claude-sonnet-5")
+		add("openrouter", "moonshotai/kimi-k3")
+		add("openrouter", "google/gemini-2.5-flash")
+	case "strong":
+		add("deepseek", "deepseek-v4-pro")
+		add("deepseek", "deepseek-reasoner")
+		add("moonshot", "kimi-k3")
+		add("gemini", "gemini-2.5-pro")
+		add("openai", "gpt-5.6-sol")
+		add("anthropic", "claude-sonnet-5")
+		add("openrouter", "moonshotai/kimi-k3")
+		add("openrouter", "anthropic/claude-sonnet-4")
+	case "fast":
+		add("deepseek", "deepseek-v4-flash")
+		add("deepseek", "deepseek-chat")
+		add("moonshot", "kimi-k2.7-code-highspeed")
+		add("gemini", "gemini-2.5-flash")
+		add("openai", "gpt-5.6-luna")
+		add("anthropic", "claude-haiku-4-5")
+		add("groq", "llama-3.3-70b-versatile")
+		add("openrouter", "deepseek/deepseek-chat")
+	}
+	return out
+}
+
+// route chooses the best available client for the current conversation.
+func (r *suiCodeRouter) route(messages []Message) *Client {
+	if r == nil {
+		return nil
+	}
+
+	// Images always go to a vision-capable model first.
+	if hasImageParts(messages) {
+		if c := firstClient(r.vision); c != nil {
+			return c
+		}
+	}
+
+	// Complex builds go to a strong reasoning/coding model.
+	if suiComplexityScore(latestUserText(messages)) >= 3 {
+		if c := firstClient(r.strong); c != nil {
+			return c
+		}
+	}
+
+	// Default: fastest, cheapest available model.
+	if c := firstClient(r.fast); c != nil {
+		return c
+	}
+	if c := firstClient(r.strong); c != nil {
+		return c
+	}
+	if c := firstClient(r.vision); c != nil {
+		return c
+	}
+	return nil
+}
+
+// orchestratorTarget resolves the sub-client to delegate to, or returns the
+// client itself when this is a normal (non-orchestrator) client.
+func (c *Client) orchestratorTarget(messages []Message) (*Client, error) {
+	if c.router == nil {
+		return c, nil
+	}
+	if c.routed == nil {
+		c.routed = c.router.route(messages)
+	}
+	if c.routed == nil {
+		return nil, fmt.Errorf(
+			"SuiCode orchestrator has no configured models: add at least one provider API key to .env (e.g. DEEPSEEK_API_KEY, MOONSHOT_API_KEY, GEMINI_API_KEY)",
+		)
+	}
+	return c.routed, nil
+}
+
+// IsOrchestrator reports whether this client routes to a sub-model pool.
+func (c *Client) IsOrchestrator() bool {
+	return c.router != nil
+}
+
+func firstClient(clients []*Client) *Client {
+	for _, c := range clients {
+		if c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+// hasImageParts reports whether any message carries vision image content.
+func hasImageParts(messages []Message) bool {
+	for _, m := range messages {
+		parts, ok := m.Content.([]ContentPart)
+		if !ok {
+			continue
+		}
+		for _, p := range parts {
+			if p.Type == "image_url" && p.ImageURL != nil && p.ImageURL.URL != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// latestUserText returns the most recent non-empty user message text.
+func latestUserText(messages []Message) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
+		}
+		if s := strings.TrimSpace(MessageString(messages[i])); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// suiComplexityScore estimates task difficulty from the latest user message.
+// A higher score means "route to a stronger model".
+func suiComplexityScore(text string) int {
+	if text == "" {
+		return 0
+	}
+	score := 0
+	lower := strings.ToLower(text)
+
+	if len(text) > 400 {
+		score += 2
+	} else if len(text) > 160 {
+		score++
+	}
+
+	complexTerms := []string{
+		"build", "create", "design", "clone", "rebuild", "refactor", "rewrite",
+		"full", "complete", "responsive", "multi", "real-time", "realtime",
+		"backend", "frontend", "full-stack", "database", "auth", "authentication",
+		"api", "integration", "migration", "deploy", "architecture", "agent",
+		"orchestrat", "websocket", "docker", "kubernetes", "landing", "dashboard",
+	}
+	for _, term := range complexTerms {
+		if strings.Contains(lower, term) {
+			score++
+		}
+	}
+
+	// Many requirements (commas / newlines / numbered lists) raise complexity.
+	if strings.Count(text, ",") >= 3 || strings.Count(text, "\n") >= 3 {
+		score++
+	}
+	return score
+}
