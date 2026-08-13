@@ -34,10 +34,11 @@ type Registry struct {
 	runProjectNames map[string]string
 	activeProject   string
 	activeAgent     string
-	git             *GitService
-	undo            *UndoService
-	mu              sync.Mutex
-}
+		git             *GitService
+		undo            *UndoService
+		llm             LLMSynthesizer // optional, for the explore tool's synthesis
+		mu              sync.Mutex
+	}
 
 // SetActiveProject records the project the user has open in the UI.
 func (r *Registry) SetActiveProject(name string) {
@@ -116,6 +117,8 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.rememberTool())
 	r.register(r.recallTool())
 	r.register(r.askUserTool())
+	r.register(r.fanOutTool())
+	r.register(r.exploreTool())
 	r.register(r.git.GitTool(ws))
 	r.register(r.undo.UndoTool(ws))
 	r.register(r.DesignTool())
