@@ -684,17 +684,24 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 			}
 		}
 
-		msg, err := c.streamChatOnce(ctx, messages, tools, onChunk)
-		if err == nil {
-			return msg, nil
+				msg, err := c.streamChatOnce(ctx, messages, tools, onChunk)
+				if err == nil {
+					c.recordHealthSuccess()
+					return msg, nil
+				}
+				lastErr = err
+				if failoverEligible(err) {
+					c.recordHealthFailure(err)
+				}
+				if c.failFast && providerDownError(err) {
+					return msg, c.wrapError(err)
+				}
+				if !isRetryableError(err) {
+					return msg, c.wrapError(err)
+				}
+			}
+			return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
 		}
-		lastErr = err
-		if !isRetryableError(err) {
-			return msg, c.wrapError(err)
-		}
-	}
-	return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
-}
 
 func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
 	if c.cfg.Provider == "anthropic" {
