@@ -307,6 +307,10 @@ type Client struct {
 	router    *suiCodeRouter // non-nil when Provider == "suicode"
 	routed    *Client        // sticky sub-client chosen for this turn
 	routeInfo RouteDecision  // sticky routing decision for this turn
+	failover  []*Client      // ordered fallback candidates (orchestrator only)
+	health    *healthScoreboard
+	// OnFailover is invoked before hopping from one sub-model to another.
+	OnFailover func(RouteDecision, RouteDecision)
 }
 
 // NewClient reads provider config from environment variables.
