@@ -9,7 +9,7 @@ import "fmt"
 //
 // It assumes c.orchestratorTarget has already been called for the current
 // turn so c.routed and c.failover are populated.
-func (c *Client) failover[T any](fn func(sub *Client) (T, error)) (T, error) {
+func failover[T any](c *Client, fn func(sub *Client) (T, error)) (T, error) {
 	var zero T
 	if len(c.failover) == 0 && c.routed != nil {
 		c.failover = []*Client{c.routed}
