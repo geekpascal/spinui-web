@@ -504,17 +504,24 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 			}
 		}
 
-		msg, err := c.chatOnce(ctx, messages, tools)
-		if err == nil {
-			return msg, nil
+				msg, err := c.chatOnce(ctx, messages, tools)
+				if err == nil {
+					c.recordHealthSuccess()
+					return msg, nil
+				}
+				lastErr = err
+				if failoverEligible(err) {
+					c.recordHealthFailure(err)
+				}
+				if c.failFast && providerDownError(err) {
+					return msg, c.wrapError(err)
+				}
+				if !isRetryableError(err) {
+					return msg, c.wrapError(err)
+				}
+			}
+			return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
 		}
-		lastErr = err
-		if !isRetryableError(err) {
-			return msg, c.wrapError(err)
-		}
-	}
-	return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
-}
 
 func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolDefinition) (Message, error) {
 	if c.cfg.Provider == "anthropic" {
