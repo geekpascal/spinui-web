@@ -182,7 +182,7 @@ func (r *suiCodeRouter) firstForHint(providerID string) (*Client, string) {
 
 func firstByProvider(clients []*Client, providerID string) *Client {
 	for _, c := range clients {
-		if c != nil && c.cfg.Provider == providerID {
+		if c != nil && c.cfg.Provider == providerID && c.healthAvailable() {
 			return c
 		}
 	}
