@@ -1178,14 +1178,23 @@ body.spinui-app.project-active .shell {
   gap: 12px;
 }
 
-.gh-progress-spinner {
+/* Swirling arc spinner: an SVG circle whose stroke dash stretches and
+   contracts while the whole ring rotates. A CSS border-spinner cannot ease a
+   stroke like this, which is why the element is an <svg> from github.js.
+   Colour comes from `color`, so each context sets that. */
+.gh-swirl {
+  display: block;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--muted) 30%, transparent);
-  border-top-color: var(--accent);
-  animation: gh-spin 0.75s linear infinite;
   flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.gh-swirl-circle {
+  transform-origin: center;
+  animation:
+    gh-swirl-dash 1.5s ease-in-out infinite alternate,
+    gh-swirl-spin 2s linear infinite;
 }
 
 .gh-progress-title {
