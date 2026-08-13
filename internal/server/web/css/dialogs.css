@@ -825,6 +825,52 @@
   height: 52px;
 }
 
+/* Swirling arc spinner: an SVG circle whose dash stretches and contracts
+   while the ring rotates. Replaces the morphing-infinity for the full-screen
+   loading overlays. Colour comes from `color` (falls back to the accent). */
+.loading-swirl {
+  display: block;
+  flex-shrink: 0;
+  color: var(--accent-text, var(--accent));
+}
+
+.loading-swirl-circle {
+  transform-origin: center;
+  animation:
+    swirl-dash 1.5s ease-in-out infinite alternate,
+    swirl-spin 2s linear infinite;
+}
+
+/* Size overrides per context */
+.preview-loading .loading-swirl {
+  width: 112px;
+  height: 112px;
+}
+
+.global-loading-content .loading-swirl {
+  width: 96px;
+  height: 96px;
+}
+
+@keyframes swirl-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes swirl-dash {
+  0% {
+    stroke-dasharray: 1, 800;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 400, 400;
+    stroke-dashoffset: -200px;
+  }
+  100% {
+    stroke-dasharray: 800, 1;
+    stroke-dashoffset: -800px;
+  }
+}
+
 .preview-error {
   position: absolute;
   inset: 0;
