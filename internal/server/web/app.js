@@ -4017,11 +4017,12 @@ function bindEvents() {
     if (syncingSettings) return;
     const provider = providerByID(els.providerSelect.value);
     if (!provider) return;
-    populateModelOptions(provider, provider.defaultModel);
-    updateSettingsBaseUrlHint(provider);
-    updateReasoningEffortVisibility(provider, provider.defaultModel);
-    els.apiKeyInput.value = "";
-  });
+      populateModelOptions(provider, provider.defaultModel);
+      updateSettingsBaseUrlHint(provider);
+      updateReasoningEffortVisibility(provider, provider.defaultModel);
+      if (els.apiKeyField) els.apiKeyField.hidden = !provider.needsKey;
+      els.apiKeyInput.value = "";
+    });
 
   els.modelSelect?.addEventListener("change", () => {
     if (syncingSettings) return;
@@ -7760,6 +7761,7 @@ function syncSettingsForm() {
     populateModelOptions(provider, model);
     updateSettingsBaseUrlHint(provider);
     updateReasoningEffortVisibility(provider, model);
+    if (els.apiKeyField) els.apiKeyField.hidden = !provider.needsKey;
     if (els.reasoningEffortSelect) {
       els.reasoningEffortSelect.value = normalizeReasoningEffort(currentConfig.reasoningEffort);
     }
