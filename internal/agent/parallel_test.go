@@ -54,10 +54,10 @@ func TestCanParallelize(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "mixed with mutation blocks parallel",
+			name: "mixed read + write same path blocks parallel",
 			calls: []llm.ToolCall{
 				tc("read_file", `{"path":"a/x"}`),
-				tc("write_file", `{"path":"a/y","content":"z"}`),
+				tc("write_file", `{"path":"a/x","content":"z"}`),
 			},
 			want: false,
 		},
