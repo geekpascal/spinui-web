@@ -87,7 +87,7 @@ func TestFanOutRunsReadsConcurrentlyAndMergesInOrder(t *testing.T) {
 	// Deterministic order: the merged output must present results in input order.
 	idxA := strings.Index(res.Output, "AAA")
 	idxB := strings.Index(res.Output, "BBB")
-	idxList := strings.Index(res.Output, "[dir] a.txt")
+	idxList := strings.Index(res.Output, "[file] a.txt")
 	if idxA == -1 || idxB == -1 || idxList == -1 {
 		t.Fatalf("missing merged content:\n%s", res.Output)
 	}
