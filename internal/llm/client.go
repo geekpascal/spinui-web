@@ -309,6 +309,7 @@ type Client struct {
 	routeInfo RouteDecision  // sticky routing decision for this turn
 	failover  []*Client      // ordered fallback candidates (orchestrator only)
 	health    *healthScoreboard
+	failFast  bool           // pool member: give up fast on provider-down so the router can hop
 	// OnFailover is invoked before hopping from one sub-model to another.
 	OnFailover func(RouteDecision, RouteDecision)
 }
