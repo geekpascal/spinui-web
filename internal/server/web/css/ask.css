@@ -158,7 +158,29 @@
 }
 
 .ask-user-option.is-other {
-  grid-template-columns: 1fr auto;
+  display: grid;
+}
+
+.ask-user-other-toggle {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ask-user-other-toggle:focus-visible {
+  outline: 2px solid var(--accent, #007acc);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 .ask-user-option-main {
