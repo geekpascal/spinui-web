@@ -194,7 +194,7 @@ func (c *Client) orchestratorTarget(messages []Message) (*Client, error) {
 		return c, nil
 	}
 	if c.routed == nil {
-		c.routed = c.router.route(messages)
+		c.routed, c.routeInfo = c.router.route(messages)
 	}
 	if c.routed == nil {
 		return nil, fmt.Errorf(
