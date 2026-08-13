@@ -7862,7 +7862,9 @@ function updateComposerModelLabel() {
   const provider = providerByID(currentConfig.provider);
   const model = normalizeModelName(currentConfig.model) || provider?.defaultModel || "Model";
   const short = shortModelLabel(model);
-  if (providerSupportsReasoningEffort(provider, model)) {
+  if (provider?.id === "suicode") {
+    els.composerModelLabel.textContent = "SuiCode · Auto";
+  } else if (providerSupportsReasoningEffort(provider, model)) {
     els.composerModelLabel.textContent = `${short} · ${reasoningEffortLabel(currentConfig.reasoningEffort)}`;
   } else {
     els.composerModelLabel.textContent = short;
