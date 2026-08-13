@@ -313,9 +313,10 @@ const GitHub = {
 
     const head = document.createElement("div");
     head.className = "gh-progress-head";
-    const mark = document.createElement("div");
-    mark.className =
-      run.state === "running" ? "gh-progress-spinner" : `gh-progress-badge is-${run.state}`;
+    // Terminal states swap the spinner for a solid badge outright, so a
+    // finished run never keeps spinning at the user.
+    const mark = run.state === "running" ? swirlingSpinner() : document.createElement("div");
+    if (run.state !== "running") mark.className = `gh-progress-badge is-${run.state}`;
     mark.setAttribute("aria-hidden", "true");
     const label = document.createElement("p");
     label.className = "gh-progress-title";
