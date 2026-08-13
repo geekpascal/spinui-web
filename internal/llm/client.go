@@ -147,6 +147,16 @@ type Config struct {
 func Providers() []Provider {
 	return []Provider{
 		{
+			ID:           "suicode",
+			Name:         "SuiCode",
+			BaseURL:      "",
+			DefaultModel: "auto",
+			Models:       []string{"auto"},
+			EnvKey:       "",
+			NeedsKey:     false,
+			Description:  "Agentic orchestrator — picks the best configured model per task (Kimi for vision, DeepSeek Pro for complex, Flash for quick).",
+		},
+		{
 			ID:           "deepseek",
 			Name:         "DeepSeek",
 			BaseURL:      "https://api.deepseek.com",
