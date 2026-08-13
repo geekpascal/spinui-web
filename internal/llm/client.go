@@ -548,7 +548,11 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolD
 // QuickComplete sends a short system+user prompt and returns plain text (no tools).
 func (c *Client) QuickComplete(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if c.router != nil {
-		return c.routedClient([]Message{{Role: "user", Content: user}}).QuickComplete(ctx, system, user, maxTokens)
+		sub, err := c.orchestratorTarget([]Message{{Role: "user", Content: user}})
+		if err != nil {
+			return "", err
+		}
+		return sub.QuickComplete(ctx, system, user, maxTokens)
 	}
 	if maxTokens <= 0 {
 		maxTokens = 64
