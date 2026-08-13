@@ -157,11 +157,23 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	guard := &loopGuard{}
 	scriptCleanup := newScriptCleanupTracker()
 	var trunc truncRecovery
+	prefetch := NewPrefetcher()
 
 	for step := 1; step <= a.max; step++ {
 		clearToolCache()
 		if !emit(Event{Type: "step", Step: step}) {
 			return "", ctx.Err()
+		}
+
+		// Warm the read-only tool cache in the background while the model streams.
+		// Project-type detection is cheap and emitted synchronously; the warm list
+		// itself runs fire-and-forget so it can never block the loop or the UI.
+		if a.tools != nil {
+			pt := detectProjectType(a.tools, a.tools.ActiveProjectName())
+			if !emit(Event{Type: "prefetch", Name: string(pt), Content: "Warming read-only tool cache"}) {
+				return "", ctx.Err()
+			}
+			go prefetch.Warm(a.tools)
 		}
 
 		if remaining := a.max - step + 1; remaining == 3 {
