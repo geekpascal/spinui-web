@@ -273,7 +273,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// behavior, since none of these tools mutate state or need approval.
 		if canParallelize(reply.ToolCalls) {
 			var pErr error
-			messages, pErr = a.runParallelTools(ctx, step, reply.ToolCalls, guard, emit, messages)
+			messages, pErr = a.runParallelTools(ctx, step, reply.ToolCalls, guard, emit, messages, mutatedProjects, scriptCleanup)
 			if pErr != nil {
 				return "", pErr
 			}
