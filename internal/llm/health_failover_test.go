@@ -2,7 +2,6 @@ package llm
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 )
@@ -165,6 +164,3 @@ func TestErrorClassifiersNilSafe(t *testing.T) {
 		t.Fatal("nil error should not be provider-down or failover-eligible")
 	}
 }
-
-// keep strings import used even if future refactors trim classification checks.
-var _ = strings.ToLower
