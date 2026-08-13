@@ -123,6 +123,9 @@ func BuildSystemPromptForModel(task, model string) string {
 // tool calls as ordered, mandatory steps — near the end of the prompt — is what
 // gets them made.
 func modelGuidance(model string) string {
+	if strings.EqualFold(strings.TrimSpace(model), "auto") {
+		return "\n\n" + suicodeOperatingChecklist
+	}
 	if !llm.IsKimiModel(model) {
 		return ""
 	}
