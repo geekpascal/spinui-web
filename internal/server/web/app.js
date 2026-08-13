@@ -6563,7 +6563,16 @@ function renderAskUserCard() {
   otherInput?.addEventListener("keydown", (event) => event.stopPropagation());
 
   if (otherSelected && otherInput && !historical && !resolved) {
-    requestAnimationFrame(() => otherInput.focus());
+    requestAnimationFrame(() => {
+      if (document.activeElement === otherInput) return;
+      otherInput.focus();
+      const len = otherInput.value.length;
+      try {
+        otherInput.setSelectionRange(len, len);
+      } catch {
+        // Selection range is not supported for this input type; focus alone is enough.
+      }
+    });
   }
 }
 
