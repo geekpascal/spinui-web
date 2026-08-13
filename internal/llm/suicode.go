@@ -105,35 +105,84 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 	return out
 }
 
-// route chooses the best available client for the current conversation.
-func (r *suiCodeRouter) route(messages []Message) *Client {
+// route chooses the best available client for the current conversation and
+// records the reasoning behind the decision for the UI.
+func (r *suiCodeRouter) route(messages []Message) (*Client, RouteDecision) {
 	if r == nil {
-		return nil
+		return nil, RouteDecision{}
 	}
 
-	// Images always go to a vision-capable model first.
+	text := latestUserText(messages)
+
+	// 1. Explicit "use <provider>" / "@provider" hints win, before images so a
+	//    user can override the default vision choice for an image task.
+	if hint := providerHint(text); hint != "" {
+		if c, sub := r.firstForHint(hint); c != nil {
+			return c, decision("hint", c, fmt.Sprintf("user requested %s (%s pool)", hint, sub))
+		}
+	}
+
+	// 2. Images always go to a vision-capable model first.
 	if hasImageParts(messages) {
 		if c := firstClient(r.vision); c != nil {
-			return c
+			return c, decision("vision", c, "image attached — routed to a vision model")
 		}
 	}
 
-	// Complex builds go to a strong reasoning/coding model.
-	if suiComplexityScore(latestUserText(messages)) >= 3 {
+	// 3. Debug / repair tasks go to a strong code model.
+	if suiDebugIntent(text) {
 		if c := firstClient(r.strong); c != nil {
-			return c
+			return c, decision("fix", c, "debug/fix task — routed to a strong code model")
 		}
 	}
 
-	// Default: fastest, cheapest available model.
+	// 4. Deep reasoning / planning tasks go to a strong model.
+	if suiDeepIntent(text) {
+		if c := firstClient(r.strong); c != nil {
+			return c, decision("deep", c, "deep reasoning/planning task — routed to a strong model")
+		}
+	}
+
+	// 5. Complex builds go to a strong reasoning/coding model.
+	if suiComplexityScore(text) >= 3 {
+		if c := firstClient(r.strong); c != nil {
+			return c, decision("strong", c, "complex build — routed to a strong model")
+		}
+	}
+
+	// 6. Default: fastest, cheapest available model.
 	if c := firstClient(r.fast); c != nil {
-		return c
+		return c, decision("fast", c, "quick task — routed to a fast model")
 	}
 	if c := firstClient(r.strong); c != nil {
-		return c
+		return c, decision("strong", c, "no fast model configured — fell back to a strong model")
 	}
 	if c := firstClient(r.vision); c != nil {
-		return c
+		return c, decision("vision", c, "no fast/strong model configured — fell back to a vision model")
+	}
+	return nil, RouteDecision{}
+}
+
+// firstForHint prefers the strong pool for a requested provider, then falls
+// back to fast and vision pools so a hint still resolves when possible.
+func (r *suiCodeRouter) firstForHint(providerID string) (*Client, string) {
+	if c := firstByProvider(r.strong, providerID); c != nil {
+		return c, "strong"
+	}
+	if c := firstByProvider(r.fast, providerID); c != nil {
+		return c, "fast"
+	}
+	if c := firstByProvider(r.vision, providerID); c != nil {
+		return c, "vision"
+	}
+	return nil, ""
+}
+
+func firstByProvider(clients []*Client, providerID string) *Client {
+	for _, c := range clients {
+		if c != nil && c.cfg.Provider == providerID {
+			return c
+		}
 	}
 	return nil
 }
