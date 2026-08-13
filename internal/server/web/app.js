@@ -6463,13 +6463,15 @@ function renderAskUserCard() {
 
   const otherHTML = question.allowOther
     ? `
-      <button type="button" class="ask-user-option is-other${otherSelected ? " is-selected" : ""}" data-option-id="__other__" ${historical || resolved ? "disabled" : ""}>
-        <span class="ask-user-option-main">
-          <span class="ask-user-option-label">Other</span>
-        </span>
-        <span class="ask-user-option-key">${Math.min(question.options.length + 1, 9)}</span>
+      <div class="ask-user-option is-other${otherSelected ? " is-selected" : ""}" data-option-id="__other__">
+        <button type="button" class="ask-user-other-toggle" ${historical || resolved ? "disabled" : ""}>
+          <span class="ask-user-option-main">
+            <span class="ask-user-option-label">Other</span>
+          </span>
+          <span class="ask-user-option-key">${Math.min(question.options.length + 1, 9)}</span>
+        </button>
         <textarea class="ask-user-other-input${otherSelected ? "" : " hidden"}" rows="2" placeholder="Type your own answer here" ${historical || resolved ? "disabled" : ""}>${escapeHTML(selection.otherText || "")}</textarea>
-      </button>
+      </div>
     `
     : "";
 
