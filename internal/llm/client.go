@@ -291,8 +291,10 @@ func providerByID(id string) Provider {
 
 // Client calls the selected provider and normalizes its response for the agent.
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg    Config
+	http   *http.Client
+	router *suiCodeRouter // non-nil when Provider == "suicode"
+	routed *Client        // sticky sub-client chosen for this turn
 }
 
 // NewClient reads provider config from environment variables.
