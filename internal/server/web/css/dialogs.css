@@ -845,7 +845,9 @@
 
 /* Author display rules beat the UA [hidden] stylesheet — keep hide working. */
 .material-button[hidden],
-.material-button.hidden {
+.material-button.hidden,
+.settings-field[hidden],
+.settings-field.hidden {
   display: none !important;
 }
 
