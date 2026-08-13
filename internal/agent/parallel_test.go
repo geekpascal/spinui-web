@@ -108,3 +108,130 @@ func TestRunToolsParallelPreservesOrder(t *testing.T) {
 		}
 	}
 }
+
+
+func TestPathsConflict(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"proj/a.txt", "proj/a.txt", true},
+		{"proj/a.txt", "proj/b.txt", false},
+		{"proj", "proj/a.txt", true},
+		{"proj/a.txt", "proj", true},
+		{"proj/a", "proj/ab", false}, // no separator after prefix
+		{"proj/", "proj/a.txt", true},
+		{"", "proj/a.txt", false},
+	}
+	for _, c := range cases {
+		if got := pathsConflict(c.a, c.b); got != c.want {
+			t.Errorf("pathsConflict(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestCanParallelizeMutations(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		calls []llm.ToolCall
+		want  bool
+	}{
+		{
+			name: "distinct write + write",
+			calls: []llm.ToolCall{
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+				tc("write_file", `{"path":"a/y.txt","content":"y"}`),
+			},
+			want: true,
+		},
+		{
+			name: "same path write + write blocked",
+			calls: []llm.ToolCall{
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+				tc("append_file", `{"path":"a/x.txt","content":"y"}`),
+			},
+			want: false,
+		},
+		{
+			name: "distinct write + edit + append",
+			calls: []llm.ToolCall{
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+				tc("edit_file", `{"path":"a/y.txt","old_str":"a","new_str":"b"}`),
+				tc("append_file", `{"path":"a/z.txt","content":"z"}`),
+			},
+			want: true,
+		},
+		{
+			name: "read + write distinct paths",
+			calls: []llm.ToolCall{
+				tc("read_file", `{"path":"a/existing.txt"}`),
+				tc("write_file", `{"path":"a/new.txt","content":"x"}`),
+			},
+			want: true,
+		},
+		{
+			name: "read + write same path blocked",
+			calls: []llm.ToolCall{
+				tc("read_file", `{"path":"a/x.txt"}`),
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+			},
+			want: false,
+		},
+		{
+			name: "write + global read allowed",
+			calls: []llm.ToolCall{
+				tc("web_search", `{"query":"q"}`),
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+			},
+			want: true,
+		},
+		{
+			name: "list_dir prefix conflict with write",
+			calls: []llm.ToolCall{
+				tc("list_dir", `{"path":"proj"}`),
+				tc("write_file", `{"path":"proj/a.txt","content":"x"}`),
+			},
+			want: false,
+		},
+		{
+			name: "delete_file stays serial",
+			calls: []llm.ToolCall{
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+				tc("delete_file", `{"path":"a/y.txt"}`),
+			},
+			want: false,
+		},
+		{
+			name: "rename_project stays serial",
+			calls: []llm.ToolCall{
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+				tc("rename_project", `{"from":"a","to":"b"}`),
+			},
+			want: false,
+		},
+		{
+			name: "run_command stays serial",
+			calls: []llm.ToolCall{
+				tc("write_file", `{"path":"a/x.txt","content":"x"}`),
+				tc("run_command", `{"command":"go build"}`),
+			},
+			want: false,
+		},
+		{
+			name: "pure read-only still parallel",
+			calls: []llm.ToolCall{
+				tc("read_file", `{"path":"a/x"}`),
+				tc("grep_files", `{"pattern":"foo"}`),
+				tc("list_dir", `{}`),
+			},
+			want: true,
+		},
+	}
+	for _, c := range cases {
+		if got := canParallelize(c.calls); got != c.want {
+			t.Errorf("%s: canParallelize = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
