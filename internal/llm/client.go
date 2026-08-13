@@ -595,17 +595,24 @@ func (c *Client) QuickComplete(ctx context.Context, system, user string, maxToke
 			}
 		}
 
-		text, err := c.quickCompleteOnce(ctx, system, user, maxTokens)
-		if err == nil {
-			return text, nil
+				text, err := c.quickCompleteOnce(ctx, system, user, maxTokens)
+				if err == nil {
+					c.recordHealthSuccess()
+					return text, nil
+				}
+				lastErr = err
+				if failoverEligible(err) {
+					c.recordHealthFailure(err)
+				}
+				if c.failFast && providerDownError(err) {
+					return "", err
+				}
+				if !isRetryableError(err) {
+					return "", err
+				}
+			}
+			return "", fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts)
 		}
-		lastErr = err
-		if !isRetryableError(err) {
-			return "", err
-		}
-	}
-	return "", fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts)
-}
 
 func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if c.cfg.Provider == "anthropic" {
