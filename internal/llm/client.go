@@ -464,6 +464,9 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []ToolDefin
 
 // ChatWithRetry is Chat with automatic retries and optional retry notifications.
 func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []ToolDefinition, onRetry RetryCallback) (Message, error) {
+	if c.router != nil {
+		return c.routedClient(messages).ChatWithRetry(ctx, messages, tools, onRetry)
+	}
 	maxAttempts := maxRetryAttempts()
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
