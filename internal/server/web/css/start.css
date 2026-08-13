@@ -1022,9 +1022,14 @@ body.spinui-app.project-active .shell {
 }
 
 .gh-name-mark.is-checking {
-  border: 2px solid color-mix(in srgb, var(--muted) 35%, transparent);
-  border-top-color: var(--accent);
-  animation: gh-spin 0.7s linear infinite;
+  border: none;
+  color: var(--accent);
+}
+
+/* The name mark is 16px, a touch smaller than the progress spinners. */
+.gh-name-mark .gh-swirl {
+  width: 16px;
+  height: 16px;
 }
 
 .gh-name-mark.is-available::before,
