@@ -8,11 +8,12 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
-	"spinui/internal/llm"
-	"spinui/internal/tools"
-	"strconv"
-	"strings"
-)
+		"spinui/internal/llm"
+		"spinui/internal/tools"
+		"strconv"
+		"strings"
+		"time"
+	)
 
 // systemPrompt is defined in prompt.go to keep agent.go manageable.
 
