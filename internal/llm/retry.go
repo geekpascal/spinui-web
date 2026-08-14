@@ -41,6 +41,11 @@ func clientTimeout() time.Duration {
 	return 300 * time.Second
 }
 
+// streamKeepThreshold is the minimum number of characters that must have been
+// streamed before a mid-stream drop returns the partial message instead of
+// re-streaming from scratch (which would duplicate UI text and double charge).
+const streamKeepThreshold = 256
+
 func retryDelay(attempt int) time.Duration {
 	if attempt <= 0 {
 		return 0
