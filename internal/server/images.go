@@ -27,8 +27,11 @@ func (s *Server) handleImageUpload(w http.ResponseWriter, r *http.Request) {
 		MimeType  string `json:"mimeType"`  // e.g. "image/png"
 		Name      string `json:"name"`      // optional filename
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+	// Bound the body before decoding. The 5 MB check further down only sees
+	// the image after base64-decoding it, by which point an oversized upload
+	// has already been held in memory twice over.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImageUploadBytes)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": decodeErrorMessage(err, maxImageUploadBytes)})
 		return
 	}
 

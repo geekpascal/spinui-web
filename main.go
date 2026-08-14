@@ -28,10 +28,20 @@ func main() {
 
 	agent.MustLoadEnv()
 
-	// Prune session directories older than 7 days in the background
+	// Prune session workspaces nothing has touched in a while, in the
+	// background. This deletes generated code, so it says what it removed
+	// rather than doing it silently.
 	go func() {
-		if err := paths.PruneOldSessions(7); err != nil {
+		days := paths.RetentionDays()
+		pruned, err := paths.PruneOldSessions(days)
+		if err != nil {
 			slog.Error("Pruning old sessions failed", "error", err)
+			return
+		}
+		for _, id := range pruned {
+			slog.Warn("Deleted session workspace untouched beyond retention",
+				"session", id, "retentionDays", days,
+				"hint", "set SPINUI_RETENTION_DAYS to change or 0 to disable")
 		}
 	}()
 

@@ -1704,3 +1704,36 @@
 [data-theme="dark"] .file-tab .tab-dirty {
   background: var(--accent);
 }
+
+/* ── Integration status row (Settings) ────────────────────────────────────
+   Read-only state for things configured by .env rather than by this dialog,
+   so a missing key is visible before a run depends on it. */
+.integration-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.integration-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.integration-status.ok {
+  color: var(--text);
+}
+
+.integration-status.ok .integration-dot {
+  background: var(--green);
+}

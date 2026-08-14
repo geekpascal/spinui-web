@@ -209,6 +209,45 @@ func (s *Store) Recent(project string, limit int) []Lesson {
 	return out
 }
 
+// All returns every stored lesson, newest first. The slice is a copy, so
+// callers can hand it straight to a JSON encoder without holding the lock.
+func (s *Store) All() []Lesson {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]Lesson, 0, len(s.Lessons))
+	for i := len(s.Lessons) - 1; i >= 0; i-- {
+		out = append(out, s.Lessons[i])
+	}
+	return out
+}
+
+// Delete removes the lesson matching kind+text — the same identity Add uses to
+// deduplicate — and reports whether one was found.
+func (s *Store) Delete(kind, text string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i := range s.Lessons {
+		if s.Lessons[i].Kind == kind && s.Lessons[i].Text == text {
+			s.Lessons = append(s.Lessons[:i], s.Lessons[i+1:]...)
+			s.rebuildIndex()
+			return true, s.saveLocked()
+		}
+	}
+	return false, nil
+}
+
+// Clear drops every lesson and persists the empty store.
+func (s *Store) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.Lessons = nil
+	s.rebuildIndex()
+	return s.saveLocked()
+}
+
 // Save persists the store to disk.
 func (s *Store) Save() error {
 	s.mu.Lock()

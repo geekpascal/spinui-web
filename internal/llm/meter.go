@@ -2,6 +2,7 @@ package llm
 
 import (
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,6 +80,69 @@ func (m *costMeter) totalCostUSD() float64 {
 		total += st.CostUSD
 	}
 	return total
+}
+
+// ModelUsage is one provider/model's accumulated usage, as reported to the UI.
+type ModelUsage struct {
+	Provider         string  `json:"provider"`
+	Model            string  `json:"model"`
+	PromptTokens     int     `json:"promptTokens"`
+	CompletionTokens int     `json:"completionTokens"`
+	TotalTokens      int     `json:"totalTokens"`
+	CostUSD          float64 `json:"costUSD"`
+	Requests         int64   `json:"requests"`
+	AvgLatencyMs     float64 `json:"avgLatencyMs"`
+}
+
+// UsageSnapshot is the whole cost ledger plus the configured budget.
+type UsageSnapshot struct {
+	Models       []ModelUsage `json:"models"`
+	TotalTokens  int          `json:"totalTokens"`
+	TotalCostUSD float64      `json:"totalCostUSD"`
+	BudgetUSD    float64      `json:"budgetUSD"` // 0 = no budget configured
+	Exceeded     bool         `json:"exceeded"`
+}
+
+// MeterSnapshot returns a snapshot of the process-wide cost ledger. The meter
+// has been recording since startup but nothing read it back — this is what the
+// UI's usage panel is built on. (Named for the meter, not "Usage", because
+// Usage is already the per-request token count type.)
+func MeterSnapshot() UsageSnapshot {
+	globalMeter.mu.Lock()
+	snap := UsageSnapshot{Models: make([]ModelUsage, 0, len(globalMeter.state))}
+	for key, st := range globalMeter.state {
+		provider, model, _ := strings.Cut(key, "|")
+		avg := 0.0
+		if st.Requests > 0 {
+			avg = float64(st.LatencyMsTotal) / float64(st.Requests)
+		}
+		snap.Models = append(snap.Models, ModelUsage{
+			Provider:         provider,
+			Model:            model,
+			PromptTokens:     st.PromptTokens,
+			CompletionTokens: st.CompletionTokens,
+			TotalTokens:      st.TotalTokens,
+			CostUSD:          st.CostUSD,
+			Requests:         st.Requests,
+			AvgLatencyMs:     avg,
+		})
+		snap.TotalTokens += st.TotalTokens
+		snap.TotalCostUSD += st.CostUSD
+	}
+	globalMeter.mu.Unlock()
+
+	// Stable order so the panel doesn't reshuffle rows between polls — Go
+	// randomizes map iteration.
+	sort.Slice(snap.Models, func(i, j int) bool {
+		if snap.Models[i].CostUSD != snap.Models[j].CostUSD {
+			return snap.Models[i].CostUSD > snap.Models[j].CostUSD
+		}
+		return snap.Models[i].Provider+snap.Models[i].Model < snap.Models[j].Provider+snap.Models[j].Model
+	})
+
+	snap.BudgetUSD = budgetUSD()
+	snap.Exceeded = snap.BudgetUSD > 0 && snap.TotalCostUSD > snap.BudgetUSD
+	return snap
 }
 
 // costFor returns the accumulated cost for one provider/model.

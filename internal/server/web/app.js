@@ -52,6 +52,10 @@ const els = {
   debugInput: document.getElementById("debugInput"),
   portsBadge: document.getElementById("portsBadge"),
   portsList: document.getElementById("portsList"),
+  memoryBadge: document.getElementById("memoryBadge"),
+  memoryList: document.getElementById("memoryList"),
+  usageBody: document.getElementById("usageBody"),
+  webSearchStatus: document.getElementById("webSearchStatus"),
   tabBar: document.getElementById("tabBar"),
   editorEmpty: document.getElementById("editorEmpty"),
   planWorkspaceView: document.getElementById("planWorkspaceView"),
@@ -450,6 +454,8 @@ let providers = [];
 let serverDefaultConfig = null;
 let syncingSettings = false;
 let isRunning = false;
+/** Whether TAVILY_API_KEY is set server-side, i.e. whether web_search works. */
+let webSearchAvailable = false;
 let currentSessionId = localStorage.getItem(storage.sessionId) || crypto.randomUUID();
 let currentAgentId =
   localStorage.getItem(`spinui.agentId.${currentSessionId}`) ||
@@ -667,6 +673,11 @@ async function init() {
           "warning"
         );
       }
+      // The server reports whether TAVILY_API_KEY is set. Record it so the
+      // settings dialog can say plainly whether the web_search tool will work
+      // instead of letting the agent discover it by failing mid-run.
+      webSearchAvailable = Boolean(healthData.webSearch);
+      updateWebSearchStatus();
     }
 
     await restoreCurrentAgent();
@@ -722,6 +733,23 @@ async function checkServerHealth() {
   }
 }
 
+/**
+ * Say plainly in Settings whether the web_search tool is usable. Without this
+ * the only way to find out TAVILY_API_KEY is missing was to watch the agent
+ * call web_search and fail.
+ */
+function updateWebSearchStatus() {
+  const host = els.webSearchStatus;
+  if (!host) return;
+  host.classList.toggle("ok", webSearchAvailable);
+  const text = host.querySelector(".integration-text");
+  if (text) {
+    text.textContent = webSearchAvailable
+      ? "Enabled via Tavily"
+      : "Not configured — set TAVILY_API_KEY in .env to enable web_search";
+  }
+}
+
 function markServerUnreachable() {
   setServerOnline(false);
 }
@@ -763,6 +791,43 @@ function hidePreviewLoading() {
  * rather than the site. Reloading is forced by blanking the frame first,
  * which costs nothing and leaves the request the app receives untouched.
  */
+// Loopback names that all reach this machine but are *different sites* to the
+// browser.
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * Rewrite a dev-server URL to use the same hostname the page itself is on.
+ *
+ * The dev server reports http://127.0.0.1:<port>/ while SpinUI is typically
+ * browsed at http://localhost:8080. Those are different *sites*, so every
+ * request the preview iframe makes counts as cross-site and the browser
+ * withholds the app's session cookie — SameSite=Lax is the default. The
+ * symptom is that signing in inside the preview appears to work and then
+ * bounces straight back to the login page, while the same app works in its own
+ * tab. Matching the hostname makes the frame same-site (ports do not affect
+ * same-site) so the cookie is sent.
+ *
+ * Only loopback aliases are swapped: if SpinUI is reached over the network, the
+ * dev server may not be listening on that interface, and rewriting would point
+ * the frame somewhere that does not answer.
+ */
+function sameSitePreviewUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  try {
+    const url = new URL(rawUrl, window.location.href);
+    if (
+      url.hostname !== window.location.hostname &&
+      LOOPBACK_HOSTNAMES.has(url.hostname) &&
+      LOOPBACK_HOSTNAMES.has(window.location.hostname)
+    ) {
+      url.hostname = window.location.hostname;
+    }
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 function loadPreviewFrame(url) {
   const frame = els.previewFrame;
   if (!frame) return;
@@ -821,10 +886,13 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
       const statusRes = await fetch(`/api/project/dev?${params}`);
       const status = await statusRes.json().catch(() => ({}));
       if (status.state === "ready" && status.url) {
-        devPreviewUrl = status.url;
+        // Normalise once here so the iframe, the "open in new tab" button and
+        // the debug labels all agree on one URL — and so a session started in
+        // the preview is still valid in the new tab.
+        devPreviewUrl = sameSitePreviewUrl(status.url);
         hidePreviewLoading();
         hidePreviewError();
-        loadPreviewFrame(status.url);
+        loadPreviewFrame(devPreviewUrl);
         void refreshPorts();
         return true;
       }
@@ -5197,9 +5265,83 @@ function handleEvent(event, assistantBody, appendToken) {
         if (event.error) {
           addActivityItem(event.error, "error");
         }
+      } else if (event.name === "remember") {
+        if (!event.error) {
+          // Keep the Memory panel and its badge in step with what the agent
+          // just learned, without waiting for the next panel poll.
+          void refreshMemory();
+        }
       }
       // Revert to "Thinking of next steps..." placeholder while model decides next action
       showWorkingPlaceholderIfNeeded(assistantBody, "thinking_next_steps", "");
+      break;
+    case "skills": {
+      const skills = (event.content || "").split(",").filter(Boolean);
+      if (skills.length > 0) {
+        setTurnSkillBadges(assistantBody, skills);
+      }
+      break;
+    }
+    case "git_commit": {
+      const feed = getActivityFeed();
+      if (feed) {
+        const item = document.createElement("div");
+        item.className = "activity-item git-commit-item";
+        item.innerHTML = `
+          <span class="codicon codicon-git-commit"></span>
+          <span class="activity-label">${escapeHTML(event.content || `Committed ${event.name || ""}`)}</span>
+          ${event.output ? `<code class="git-commit-mini-hash">${escapeHTML(event.output.slice(0, 7))}</code>` : ""}
+        `;
+        feed.appendChild(item);
+      }
+      window.FileHistory?.onCommit?.(event.name || currentProject);
+      void refreshGitFileStatus();
+      break;
+    }
+    case "lint": {
+      const feed = getActivityFeed();
+      if (feed && event.content) {
+        const item = document.createElement("div");
+        item.className = "activity-item lint-feedback-item";
+        const issueCount = (event.content.match(/### /g) || []).length;
+        item.innerHTML = `
+          <span class="codicon codicon-warning"></span>
+          <span class="activity-label">Lint: ${issueCount} file${issueCount !== 1 ? "s" : ""} with issues  -  auto-fixing...</span>
+        `;
+        feed.appendChild(item);
+      }
+      break;
+    }
+    // "context" (which system-prompt profile was picked) and "prefetch"
+    // (read-only tool cache warm-up) are internal tuning details. They say
+    // nothing the user can act on and prefetch fires repeatedly within a
+    // single turn, so they are deliberately not rendered. Do not add them
+    // back as activity rows.
+    case "context":
+    case "prefetch":
+      break;
+    case "config":
+      // Provider/model for this run. Recorded on the turn rather than the feed
+      // so it stays available for the usage badge without adding a row.
+      setTurnRunConfig(assistantBody, event.content, event.name);
+      break;
+    case "usage":
+      recordTurnUsage(assistantBody, event);
+      break;
+    case "test":
+      addActivityItem(
+        `Tests passed${event.name ? ` in ${event.name}` : ""}: ${event.content || ""}`.trim(),
+        "success",
+        `test-${event.name || ""}-${event.step || 0}`
+      );
+      break;
+    case "test_failure":
+      addTestFailureCard(event);
+      break;
+    case "error_pattern":
+      if (event.content) {
+        addActivityItem("Recurring failure detected — correcting approach", "retry", `errpat-${event.step || 0}`, event.content);
+      }
       break;
     case "done":
       if (event.answer?.trim()) {
@@ -5389,6 +5531,27 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "web_search" || toolName === "fetch_url") {
     icon = "codicon-globe";
     text = "Searching web...";
+  } else if (toolName === "explore") {
+    icon = "codicon-telescope";
+    text = "Exploring the codebase...";
+  } else if (toolName === "fan_out") {
+    icon = "codicon-type-hierarchy";
+    text = "Running parallel lookups...";
+  } else if (toolName === "remember") {
+    icon = "codicon-lightbulb";
+    text = "Saving to project memory...";
+  } else if (toolName === "recall") {
+    icon = "codicon-history";
+    text = "Recalling project memory...";
+  } else if (toolName === "rename_project") {
+    icon = "codicon-symbol-file";
+    text = "Renaming project...";
+  } else if (toolName === "lint_code") {
+    icon = "codicon-checklist";
+    text = "Checking code quality...";
+  } else if (toolName === "undo") {
+    icon = "codicon-discard";
+    text = "Undoing changes...";
   } else if (toolName === "manage_plan") {
     icon = "codicon-checklist";
     text = "Planning...";
@@ -8728,58 +8891,12 @@ async function refreshGitFileStatus() {
 }
 
 
-// -- SpinUi Enhanced Event Handlers (appended) --------------------------
-
-// Override handleEvent to also process new event types
-const _originalHandleEvent = handleEvent;
-handleEvent = function(event, assistantBody, appendToken) {
-  // Handle new event types before falling back to original
-  switch (event.type) {
-    case "skills": {
-      const skills = (event.content || "").split(",").filter(Boolean);
-      if (skills.length > 0) {
-        setTurnSkillBadges(assistantBody, skills);
-      }
-      break;
-    }
-    case "git_commit": {
-      // Show a small commit indicator in the activity feed
-      const feed = getActivityFeed();
-      if (feed) {
-        const item = document.createElement("div");
-        item.className = "activity-item git-commit-item";
-        item.innerHTML = `
-          <span class="codicon codicon-git-commit"></span>
-          <span class="activity-label">${escapeHTML(event.content || `Committed ${event.name || ""}`)}</span>
-          ${event.output ? `<code class="git-commit-mini-hash">${escapeHTML(event.output.slice(0, 7))}</code>` : ""}
-        `;
-        feed.appendChild(item);
-      }
-      window.FileHistory?.onCommit?.(event.name || currentProject);
-      void refreshGitFileStatus();
-      break;
-    }
-    case "lint": {
-      // Lint feedback is handled automatically  -  show a brief lint indicator
-      const feed = getActivityFeed();
-      if (feed && event.content) {
-        const item = document.createElement("div");
-        item.className = "activity-item lint-feedback-item";
-        const issueCount = (event.content.match(/### /g) || []).length;
-        item.innerHTML = `
-          <span class="codicon codicon-warning"></span>
-          <span class="activity-label">Lint: ${issueCount} file${issueCount !== 1 ? "s" : ""} with issues  -  auto-fixing...</span>
-        `;
-        feed.appendChild(item);
-      }
-      break;
-    }
-    default:
-      // Fall through to original handler
-      return _originalHandleEvent(event, assistantBody, appendToken);
-  }
-  scrollChat();
-};
+// -- Turn badge helpers -------------------------------------------------
+//
+// These used to sit behind a handleEvent wrapper that reassigned the function
+// and fell through to the original. Two registration points meant new event
+// types kept getting added to one switch and dropped by the other, so the
+// cases moved into handleEvent itself and only the helpers remain here.
 
 function getTurnBadgesEl(assistantBody) {
   const turn = assistantBody?.closest(".chat-turn");
@@ -8799,6 +8916,159 @@ function setTurnSkillBadges(assistantBody, skills) {
     badge.textContent = skillShortName(skill);
     container.appendChild(badge);
   }
+}
+
+// -- Usage / cost reporting ---------------------------------------------
+//
+// The agent emits one "usage" event per LLM request with token counts, a cost
+// estimate and latency. They accumulate onto the turn that produced them and
+// render as a single badge, so a turn that took six model calls reads as one
+// number rather than six rows in the activity feed.
+
+// Per-turn running totals, keyed by the turn element.
+const turnUsageTotals = new WeakMap();
+// Provider/model for the current run, recorded from the "config" event.
+const turnRunConfig = new WeakMap();
+
+function getTurnEl(assistantBody) {
+  return assistantBody?.closest(".chat-turn") || null;
+}
+
+function setTurnRunConfig(assistantBody, provider, model) {
+  const turn = getTurnEl(assistantBody);
+  if (!turn) return;
+  turnRunConfig.set(turn, {
+    provider: String(provider || "").trim(),
+    model: String(model || "").trim(),
+  });
+  // A usage badge may already exist from a previous step; refresh its tooltip.
+  renderTurnUsageBadge(assistantBody);
+}
+
+function recordTurnUsage(assistantBody, event) {
+  const turn = getTurnEl(assistantBody);
+  if (!turn) return;
+
+  const totals = turnUsageTotals.get(turn) || {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    costUSD: 0,
+    latencyMs: 0,
+    requests: 0,
+    estimated: false,
+  };
+
+  totals.promptTokens += event.promptTokens || 0;
+  totals.completionTokens += event.completionTokens || 0;
+  // Providers that omit a total still give the two halves.
+  totals.totalTokens +=
+    event.totalTokens || (event.promptTokens || 0) + (event.completionTokens || 0);
+  totals.costUSD += event.costUSD || 0;
+  totals.latencyMs += event.latencyMs || 0;
+  totals.requests += 1;
+  if (event.usageEstimated) totals.estimated = true;
+
+  turnUsageTotals.set(turn, totals);
+  renderTurnUsageBadge(assistantBody);
+  scheduleUsagePanelRefresh();
+}
+
+function formatTokenCount(n) {
+  if (!n) return "0";
+  if (n < 1000) return String(n);
+  if (n < 1000000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}k`;
+  return `${(n / 1000000).toFixed(1)}M`;
+}
+
+// Costs run to fractions of a cent, so a fixed 2dp would show every turn as
+// $0.00. Widen the precision until the number actually says something.
+function formatCostUSD(cost) {
+  if (!cost) return "$0.00";
+  if (cost >= 0.01) return `$${cost.toFixed(2)}`;
+  if (cost >= 0.0001) return `$${cost.toFixed(4)}`;
+  return "<$0.0001";
+}
+
+function renderTurnUsageBadge(assistantBody) {
+  const turn = getTurnEl(assistantBody);
+  if (!turn) return;
+  const totals = turnUsageTotals.get(turn);
+  if (!totals) return;
+  const container = getTurnBadgesEl(assistantBody);
+  if (!container) return;
+
+  let badge = container.querySelector(".turn-badge-usage");
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = "turn-badge turn-badge-usage";
+    container.appendChild(badge);
+  }
+
+  const cfg = turnRunConfig.get(turn);
+  const tokens = formatTokenCount(totals.totalTokens);
+  const cost = formatCostUSD(totals.costUSD);
+
+  const tooltip = [
+    cfg?.provider ? `${cfg.provider}${cfg.model ? ` · ${cfg.model}` : ""}` : "",
+    `${totals.requests} request${totals.requests !== 1 ? "s" : ""}`,
+    `${totals.promptTokens.toLocaleString()} in / ${totals.completionTokens.toLocaleString()} out`,
+    `${cost}${totals.estimated ? " (estimated)" : ""}`,
+    totals.latencyMs ? `${(totals.latencyMs / 1000).toFixed(1)}s model time` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  badge.title = tooltip;
+  badge.innerHTML = `
+    <span class="codicon codicon-dashboard" aria-hidden="true"></span>
+    <span>${escapeHTML(tokens)} tok</span>
+    <span class="turn-badge-usage-cost">${escapeHTML(cost)}</span>
+  `;
+}
+
+// -- Auto-test reporting ------------------------------------------------
+//
+// SPINUI_AUTO_ROLLBACK is on by default, so a failed test suite can reset the
+// project with `git reset --hard`. That has to be visible: the card below is
+// the only place the user finds out their files were reverted.
+
+function addTestFailureCard(event) {
+  const feed = getActivityFeed();
+  if (!feed) return;
+
+  const card = document.createElement("div");
+  card.className = `activity-card test-failure-card${event.rolledBack ? " rolled-back" : ""}`;
+
+  const project = event.name ? escapeHTML(event.name) : "project";
+  const command = event.content ? escapeHTML(event.content) : "tests";
+  const output = (event.output || "").trim();
+
+  card.innerHTML = `
+    <div class="test-failure-head">
+      <span class="codicon codicon-beaker-stop" aria-hidden="true"></span>
+      <span class="test-failure-title">Tests failed in ${project}</span>
+      <code class="test-failure-cmd">${command}</code>
+    </div>
+    ${
+      event.rolledBack
+        ? `<div class="test-failure-rollback">
+             <span class="codicon codicon-discard" aria-hidden="true"></span>
+             <span>Project was reset to the last commit — changes from this turn were discarded.
+             Set <code>SPINUI_AUTO_ROLLBACK=0</code> to keep them.</span>
+           </div>`
+        : ""
+    }
+    ${output ? `<pre class="test-failure-output"><code></code></pre>` : ""}
+  `;
+
+  if (output) {
+    // textContent, not innerHTML: test output is arbitrary program output.
+    card.querySelector(".test-failure-output code").textContent = output;
+  }
+
+  feed.appendChild(card);
+  scrollChat();
 }
 
 function setTurnPhaseBadge(assistantBody, phase, detail) {
@@ -9186,7 +9456,12 @@ function hideGlobalLoading() {
 
 
 // 4. Trace Restoration Helper
-function renderPastEvents(feed, events) {
+//
+// assistantBody is the turn's message body. Usage and config events attach
+// badges to the turn rather than rows to the feed, so they need it; it is
+// optional only so an older call site cannot break.
+function renderPastEvents(feed, events, assistantBody = null) {
+  const replayAssistantBody = assistantBody || feed;
   if (!events || !events.length) return;
   
   const oldFeed = currentActivityFeed;
@@ -9200,8 +9475,9 @@ function renderPastEvents(feed, events) {
   
   for (const event of events) {
     switch (event.type) {
+      // Internal tuning details — see the note in handleEvent. Not rendered.
       case "context":
-        addActivityItem(`Loaded context profile: ${event.name}`, "done");
+      case "prefetch":
         break;
       case "skills":
         addActivityItem(`Loaded skills: ${event.content}`, "done");
@@ -9301,6 +9577,34 @@ function renderPastEvents(feed, events) {
           addActivityItem(`Committed to Git: ${event.output.substring(0, 7)}`, "success");
         }
         break;
+      case "usage":
+        // Same accumulation as the live path, so a reloaded turn keeps its
+        // token/cost badge instead of losing it on refresh.
+        recordTurnUsage(replayAssistantBody, event);
+        break;
+      case "config":
+        setTurnRunConfig(replayAssistantBody, event.content, event.name);
+        break;
+      case "test":
+        addActivityItem(
+          `Tests passed${event.name ? ` in ${event.name}` : ""}: ${event.content || ""}`.trim(),
+          "success",
+          `test-${event.name || ""}-${event.step || 0}`
+        );
+        break;
+      case "test_failure":
+        addTestFailureCard(event);
+        break;
+      case "error_pattern":
+        if (event.content) {
+          addActivityItem(
+            "Recurring failure detected — corrected approach",
+            "done",
+            `errpat-${event.step || 0}`,
+            event.content
+          );
+        }
+        break;
       case "error":
         addActivityItem(event.error, "error");
         break;
@@ -9371,7 +9675,7 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
             body.insertAdjacentElement("beforebegin", feed);
           }
           if (feed) {
-            renderPastEvents(feed, data.events[assistantTurnIndex]);
+            renderPastEvents(feed, data.events[assistantTurnIndex], body);
           }
         }
         assistantTurnIndex++;
@@ -10403,7 +10707,7 @@ async function stopTerminalRun(term) {
 // right, the way VS Code and Cursor lay it out.
 // ?????????????????????????????????????????????????????????????????????????????
 
-const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports"];
+const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports", "memory", "usage"];
 let activePanelTab = "terminal";
 let panelPollTimer = null;
 
@@ -10447,6 +10751,13 @@ const PANEL_ACTIONS = {
   ports: [
     { icon: "codicon-refresh", title: "Refresh ports", run: () => void refreshPorts() },
   ],
+  memory: [
+    { icon: "codicon-refresh", title: "Reload memory", run: () => void refreshMemory() },
+    { icon: "codicon-clear-all", title: "Forget everything in this project", run: () => void clearProjectMemory() },
+  ],
+  usage: [
+    { icon: "codicon-refresh", title: "Refresh usage", run: () => void refreshUsage() },
+  ],
 };
 
 function setPanelTab(name) {
@@ -10477,6 +10788,10 @@ function setPanelTab(name) {
     els.debugInput?.focus();
   } else if (name === "ports") {
     void refreshPorts();
+  } else if (name === "memory") {
+    void refreshMemory();
+  } else if (name === "usage") {
+    void refreshUsage();
   }
 }
 
@@ -10486,6 +10801,8 @@ const PANEL_LABELS = {
   debug: "Debug Console",
   terminal: "Terminal",
   ports: "Ports",
+  memory: "Agent memory",
+  usage: "Token usage",
 };
 
 /** The breadcrumb above the panel names whatever the panel is currently showing. */
@@ -11270,6 +11587,240 @@ async function refreshPanelData({ force = false } = {}) {
   if (activePanelTab === "output" || force) await refreshOutputChannels();
   if (activePanelTab === "ports" || force) await refreshPorts();
   if (activePanelTab === "debug") updateDebugTargetLabel();
+  if (activePanelTab === "memory" || force) await refreshMemory();
+  if (activePanelTab === "usage") await refreshUsage();
+}
+
+// ── Memory ───────────────────────────────────────────────────────────────────
+// What the agent wrote with the `remember` tool and reads back with `recall`.
+// It lives in <project>/.spinui/memory.json and steers later turns, so it needs
+// to be reviewable — a wrong "lesson" otherwise keeps misleading the agent with
+// no way to see why.
+
+let projectMemory = [];
+
+async function refreshMemory() {
+  if (!currentProject) {
+    projectMemory = [];
+    updateMemoryBadge();
+    if (activePanelTab === "memory") renderMemory();
+    return;
+  }
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
+    const res = await fetch(`/api/memory?${params}`);
+    if (res.ok) {
+      const data = await res.json();
+      projectMemory = Array.isArray(data.lessons) ? data.lessons : [];
+    } else {
+      projectMemory = [];
+    }
+  } catch {
+    /* keep the last known list when the fetch fails */
+  }
+  updateMemoryBadge();
+  if (activePanelTab === "memory") renderMemory();
+}
+
+function updateMemoryBadge() {
+  const badge = els.memoryBadge;
+  if (!badge) return;
+  badge.textContent = String(projectMemory.length);
+  badge.classList.toggle("hidden", projectMemory.length === 0);
+}
+
+async function forgetMemory(lesson) {
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
+    const res = await fetch(`/api/memory?${params}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: lesson.kind, text: lesson.text }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      showToast(data.error || "Could not forget that memory", "error");
+      return;
+    }
+    showToast("Memory forgotten", "success");
+  } catch (err) {
+    showToast(err.message || "Could not forget that memory", "error");
+    return;
+  }
+  await refreshMemory();
+}
+
+async function clearProjectMemory() {
+  if (!currentProject) {
+    showToast("Open a project first", "error");
+    return;
+  }
+  if (projectMemory.length === 0) return;
+
+  const ok = await showConfirmDialog({
+    title: "Forget everything?",
+    subtitle: currentProject,
+    lines: [
+      `This deletes all ${projectMemory.length} remembered ${
+        projectMemory.length === 1 ? "lesson" : "lessons"
+      } for this project.`,
+      "The agent will rediscover them from scratch on later runs.",
+    ],
+    confirmLabel: "Forget all",
+    tone: "danger",
+  });
+  if (!ok) return;
+
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
+    const res = await fetch(`/api/memory?${params}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      showToast(data.error || "Could not clear memory", "error");
+      return;
+    }
+    showToast("Project memory cleared", "success");
+  } catch (err) {
+    showToast(err.message || "Could not clear memory", "error");
+    return;
+  }
+  await refreshMemory();
+}
+
+function renderMemory() {
+  const host = els.memoryList;
+  if (!host) return;
+
+  if (!currentProject) {
+    host.innerHTML = `<div class="panel-empty">Open a project to see what the agent has remembered about it.</div>`;
+    return;
+  }
+  if (projectMemory.length === 0) {
+    host.innerHTML = `<div class="panel-empty">Nothing remembered yet for <strong>${escapeHTML(
+      currentProject
+    )}</strong>. The agent writes here when it learns a build command, a convention or a gotcha worth keeping.</div>`;
+    return;
+  }
+
+  host.innerHTML = "";
+  const list = document.createElement("div");
+  list.className = "memory-list";
+
+  for (const lesson of projectMemory) {
+    const item = document.createElement("div");
+    item.className = "memory-item";
+
+    const created = lesson.created ? new Date(lesson.created) : null;
+    const when = created && !isNaN(created) ? created.toLocaleString() : "";
+
+    item.innerHTML = `
+      <div class="memory-item-head">
+        <span class="memory-kind">${escapeHTML(lesson.kind || "note")}</span>
+        ${when ? `<span class="memory-when">${escapeHTML(when)}</span>` : ""}
+        <button type="button" class="panel-icon-btn memory-forget" title="Forget this">
+          <span class="codicon codicon-trash" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="memory-text"></div>
+      ${
+        Array.isArray(lesson.tags) && lesson.tags.length
+          ? `<div class="memory-tags">${lesson.tags
+              .map((t) => `<span class="memory-tag">${escapeHTML(t)}</span>`)
+              .join("")}</div>`
+          : ""
+      }
+    `;
+    // Lesson text is model-authored; never inject it as markup.
+    item.querySelector(".memory-text").textContent = lesson.text || "";
+    item.querySelector(".memory-forget").addEventListener("click", () => void forgetMemory(lesson));
+    list.appendChild(item);
+  }
+
+  host.appendChild(list);
+}
+
+// ── Usage ────────────────────────────────────────────────────────────────────
+// The cost meter has always recorded tokens, spend and latency per model; this
+// is where it finally becomes visible, alongside the SPINUI_BUDGET_USD cap.
+
+let usageSnapshot = null;
+let usageRefreshTimer = null;
+
+/** Coalesce the burst of usage events a single turn produces into one fetch. */
+function scheduleUsagePanelRefresh() {
+  if (usageRefreshTimer) return;
+  usageRefreshTimer = setTimeout(() => {
+    usageRefreshTimer = null;
+    if (activePanelTab === "usage") void refreshUsage();
+  }, 1500);
+}
+
+async function refreshUsage() {
+  try {
+    const res = await fetch("/api/usage");
+    if (res.ok) usageSnapshot = await res.json();
+  } catch {
+    /* keep the last snapshot when the fetch fails */
+  }
+  if (activePanelTab === "usage") renderUsage();
+}
+
+function renderUsage() {
+  const host = els.usageBody;
+  if (!host) return;
+
+  const snap = usageSnapshot;
+  if (!snap || !Array.isArray(snap.models) || snap.models.length === 0) {
+    host.innerHTML = `<div class="panel-empty">No model calls yet this session. Token counts, cost and latency show up here as the agent runs.</div>`;
+    return;
+  }
+
+  const budgetRow = snap.budgetUSD
+    ? `<div class="usage-budget${snap.exceeded ? " exceeded" : ""}">
+         <span class="codicon codicon-${snap.exceeded ? "warning" : "credit-card"}" aria-hidden="true"></span>
+         <span>${escapeHTML(formatCostUSD(snap.totalCostUSD))} of ${escapeHTML(
+        formatCostUSD(snap.budgetUSD)
+      )} budget${snap.exceeded ? " — exceeded, routing to cheaper models" : ""}</span>
+       </div>`
+    : `<div class="usage-budget subtle">
+         <span class="codicon codicon-info" aria-hidden="true"></span>
+         <span>No spend budget set. Add <code>SPINUI_BUDGET_USD</code> to .env to cap it.</span>
+       </div>`;
+
+  host.innerHTML = `
+    <div class="usage-summary">
+      <div class="usage-stat">
+        <span class="usage-stat-value">${escapeHTML(formatTokenCount(snap.totalTokens))}</span>
+        <span class="usage-stat-label">tokens</span>
+      </div>
+      <div class="usage-stat">
+        <span class="usage-stat-value">${escapeHTML(formatCostUSD(snap.totalCostUSD))}</span>
+        <span class="usage-stat-label">estimated cost</span>
+      </div>
+    </div>
+    ${budgetRow}
+    <table class="usage-table">
+      <thead>
+        <tr><th>Model</th><th>Requests</th><th>In</th><th>Out</th><th>Cost</th><th>Avg latency</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <p class="usage-note">Cost is estimated from the built-in price catalog, not billed amounts. Totals reset when SpinUI restarts.</p>
+  `;
+
+  const body = host.querySelector("tbody");
+  for (const m of snap.models) {
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td><span class="usage-provider">${escapeHTML(m.provider || "")}</span> ${escapeHTML(m.model || "")}</td>
+      <td>${escapeHTML(String(m.requests || 0))}</td>
+      <td>${escapeHTML(formatTokenCount(m.promptTokens))}</td>
+      <td>${escapeHTML(formatTokenCount(m.completionTokens))}</td>
+      <td>${escapeHTML(formatCostUSD(m.costUSD))}</td>
+      <td>${m.avgLatencyMs ? escapeHTML(`${(m.avgLatencyMs / 1000).toFixed(1)}s`) : "—"}</td>
+    `;
+    body.appendChild(row);
+  }
 }
 
 /** Wipe the active terminal's scrollback, keeping its welcome line. */
@@ -11297,6 +11848,8 @@ function initPanel() {
     debug: "panelDebug",
     terminal: "panelTerminal",
     ports: "panelPorts",
+    memory: "panelMemory",
+    usage: "panelUsage",
   };
   for (const [name, id] of Object.entries(paneIds)) {
     document.getElementById(id)?.setAttribute("data-panel", name);

@@ -2,8 +2,10 @@ package paths
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -138,32 +140,102 @@ func SanitizeSessionID(id string) string {
 	return b.String()
 }
 
-// PruneOldSessions removes session directories that haven't been modified in maxDays.
-func PruneOldSessions(maxDays int) error {
+// RetentionDays is how long an untouched session workspace is kept, read from
+// SPINUI_RETENTION_DAYS. 0 or a negative value disables pruning entirely, for
+// anyone who would rather clean up by hand than have generated code deleted.
+func RetentionDays() int {
+	const defaultDays = 7
+	raw := strings.TrimSpace(os.Getenv("SPINUI_RETENTION_DAYS"))
+	if raw == "" {
+		return defaultDays
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return defaultDays
+	}
+	return n
+}
+
+// newestModTime returns the most recent modification time anywhere under dir.
+//
+// A directory's own mtime only moves when an entry is added to or removed from
+// that directory itself — editing session/project/index.html never touches
+// session/. Judging staleness by the top-level mtime therefore deleted
+// workspaces that were being actively worked on, as long as no new project had
+// been created in them recently. This walks for the real answer.
+func newestModTime(dir string) time.Time {
+	newest := time.Time{}
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			// An unreadable subtree is not evidence of staleness; skip it and
+			// keep whatever the rest of the walk finds.
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		return nil
+	})
+	return newest
+}
+
+// hasMounts reports whether a session has folders opened from outside the
+// workspace. Those live on the user's own disk, so deleting the session drops
+// the only record of the link while leaving the real directories orphaned.
+func hasMounts(sessionDir string) bool {
+	_, err := os.Stat(filepath.Join(sessionDir, ".mounts.json"))
+	return err == nil
+}
+
+// PruneOldSessions removes session workspaces untouched for maxDays, and
+// reports the session IDs it deleted so the caller can log them.
+//
+// This deletes generated code, so it errs toward keeping: a session is removed
+// only when nothing anywhere inside it has changed within the window and it
+// holds no opened-folder mounts.
+func PruneOldSessions(maxDays int) ([]string, error) {
+	if maxDays <= 0 {
+		return nil, nil
+	}
 	root, err := DataRoot()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
-	
+
 	threshold := time.Now().Add(-time.Duration(maxDays) * 24 * time.Hour)
+	var pruned []string
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
+		dir := filepath.Join(root, entry.Name())
+		if hasMounts(dir) {
 			continue
 		}
-		if info.ModTime().Before(threshold) {
-			os.RemoveAll(filepath.Join(root, entry.Name()))
+		newest := newestModTime(dir)
+		// A zero time means the walk found nothing readable — treat that as
+		// "unknown", not "ancient", and leave the directory alone.
+		if newest.IsZero() || !newest.Before(threshold) {
+			continue
 		}
+		if err := os.RemoveAll(dir); err != nil {
+			continue
+		}
+		pruned = append(pruned, entry.Name())
 	}
-	return nil
+	return pruned, nil
 }

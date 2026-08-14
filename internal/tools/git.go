@@ -36,21 +36,47 @@ func ensureGitignore(projectPath string) {
 	gitignorePath := filepath.Join(projectPath, ".gitignore")
 	data, err := os.ReadFile(gitignorePath)
 	if err != nil {
-		_ = os.WriteFile(gitignorePath, []byte(".spinui\nnode_modules\n.DS_Store\n"), 0644)
+		_ = os.WriteFile(gitignorePath, []byte(spinUIGitignore), 0644)
 		return
 	}
+
+	// Top up every missing default, not just .spinui. Commits stage with
+	// `git add -A`, so a pattern that is missing here is a file that gets
+	// committed — and for .env that means a live credential pushed to GitHub
+	// by the publish flow. Projects created before a default was added get
+	// it retroactively on their next commit.
 	content := string(data)
-	changed := false
-	if !strings.Contains(content, ".spinui") {
-		if len(content) > 0 && !strings.HasSuffix(content, "\n") {
-			content += "\n"
+	var missing []string
+	for _, pattern := range gitignoreDefaults {
+		if !gitignoreHasPattern(content, pattern) {
+			missing = append(missing, pattern)
 		}
-		content += ".spinui\n"
-		changed = true
 	}
-	if changed {
-		_ = os.WriteFile(gitignorePath, []byte(content), 0644)
+	if len(missing) == 0 {
+		return
 	}
+
+	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	content += "\n# Added by SpinUI\n" + strings.Join(missing, "\n") + "\n"
+	_ = os.WriteFile(gitignorePath, []byte(content), 0644)
+}
+
+// gitignoreHasPattern reports whether an ignore rule is already present,
+// matching whole lines so that "*.pem" is not considered covered by a comment
+// mentioning it, and ".env" is not satisfied by ".env.example".
+func gitignoreHasPattern(content, pattern string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if line == pattern {
+			return true
+		}
+	}
+	return false
 }
 
 // EnsureInit initializes a git repo inside the project if not already done.

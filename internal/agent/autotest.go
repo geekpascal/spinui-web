@@ -153,9 +153,15 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 
 		if !outcome.passed {
 			if autoRollbackEnabled() {
+				// Rollback takes a filesystem path, not a project name. Passing
+				// the bare name made git run against the server's own working
+				// directory, so the rollback silently never happened — and on a
+				// name collision it would have reset an unrelated folder.
 				if gitSvc := a.tools.Git(); gitSvc != nil {
-					if _, err := gitSvc.Rollback(project, "HEAD"); err == nil {
-						outcome.rolledBack = true
+					if abs, err := a.tools.ProjectAbsPath(project); err == nil {
+						if _, err := gitSvc.Rollback(abs, "HEAD"); err == nil {
+							outcome.rolledBack = true
+						}
 					}
 				}
 			}
@@ -238,7 +244,7 @@ func (a *Agent) injectTestFeedback(step int, emit func(Event) bool, messages []l
 			continue
 		}
 		output := strings.TrimSpace(o.output)
-		if !emit(Event{Type: "test_failure", Step: step, Name: o.project, Content: o.command, Output: output}) {
+		if !emit(Event{Type: "test_failure", Step: step, Name: o.project, Content: o.command, Output: output, RolledBack: o.rolledBack}) {
 			return messages
 		}
 	}

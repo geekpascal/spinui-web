@@ -117,3 +117,13 @@ Opening a folder points the agent at code that lives outside the workspace, and 
 - Agent commits land on your current branch. They are ordinary commits — inspect them with `git log`, keep them, or drop them.
 
 Undo is still destructive by design: it runs `git reset --hard` and `git clean -fd`, so uncommitted edits made *after* you opened the folder are discarded along with the agent's work. Point it at something you have backed up or under version control.
+
+### Auto-test and auto-rollback
+
+After the agent changes files, SpinUI detects and runs that project's test suite. **If the tests fail, the project is reset to its last commit** (`git reset --hard` + `git clean -fd`) so the model retries from a known-green state — the chat shows a card when this happens. Both behaviors are on by default; set `SPINUI_AUTO_ROLLBACK=0` (or `SPINUI_AUTO_TEST=0`) in `.env` to turn them off.
+
+---
+
+## License
+
+[MIT](LICENSE) © Dike Victor Pascal

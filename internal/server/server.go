@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"spinui/internal/agent"
@@ -37,6 +38,15 @@ type Session struct {
 	AgentEvents    map[string][][]agent.Event // Added for traces persistence
 	Mu             sync.Mutex
 	Registry       *tools.Registry
+
+	// running marks that an agent run owns this session's Registry.
+	//
+	// The Registry is cached per session but SetActiveProject/SetActiveAgent
+	// are per-run state on it. Two runs at once — two browser tabs share a
+	// session id through localStorage — would each overwrite the other's
+	// project scope and plan path, so the agent writes into the wrong project.
+	// The mutex on Registry prevents a data race but not this logical one.
+	running atomic.Bool
 }
 
 // Server hosts the web UI and chat API.
@@ -165,13 +175,13 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/command/approve", s.handleCommandApprove)
 	mux.HandleFunc("/api/plan/approve", s.handlePlanApprove)
 	mux.HandleFunc("/api/ask/answer", s.handleAskUserAnswer)
-	mux.HandleFunc("/api/sessions", s.handleSessions)
-	mux.HandleFunc("/api/session", s.handleSession)
 	mux.HandleFunc("/api/agents", s.handleAgents)
 	mux.HandleFunc("/api/agent/revert", s.handleAgentRevert)
 	mux.HandleFunc("/api/agent", s.handleAgent)
 	mux.HandleFunc("/api/image/upload", s.handleImageUpload)
 	mux.HandleFunc("/api/image/serve", s.handleImageServe)
+	mux.HandleFunc("/api/usage", s.handleUsage)
+	mux.HandleFunc("/api/memory", s.handleMemory)
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
 	s.initGitHubRoutes(mux)
 	mux.HandleFunc("/api/git/log", s.handleGitLog)
@@ -298,8 +308,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req chatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+	// Pasted screenshots ride along as base64 data URLs, so this body is
+	// legitimately large — but it was previously unbounded, and a runaway
+	// paste would be buffered in full before anything looked at its size.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChatRequestBytes)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": decodeErrorMessage(err, maxChatRequestBytes)})
 		return
 	}
 
@@ -329,7 +342,18 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agentId is required"})
 		return
 	}
-	_ = s.getSession(sessionID)
+	// Claim the session's Registry for this run. Rejecting here — before the
+	// streaming header goes out, so the client gets a real status code — is
+	// better than letting a second run silently repoint the first one's
+	// project.
+	sess := s.getSession(sessionID)
+	if !sess.running.CompareAndSwap(false, true) {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "another agent is already running in this session — wait for it to finish before starting a new run",
+		})
+		return
+	}
+	defer sess.running.Store(false)
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -681,10 +705,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 		completed := append(savedHistory, llm.Message{Role: "assistant", Content: partialText})
 
-		s.mu.Lock()
-		sess := s.getSessionLocked(sessionID)
-		s.mu.Unlock()
-
+		// Same session pointer claimed at the top of the run.
 		sess.Mu.Lock()
 		sess.AgentHistories[agentID] = append([]llm.Message(nil), completed...)
 		sess.AgentEvents[agentID] = append(sess.AgentEvents[agentID], turnEvents)
@@ -697,10 +718,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	completed := append(savedHistory, llm.Message{Role: "assistant", Content: finalAnswer})
 
-	s.mu.Lock()
-	sess := s.getSessionLocked(sessionID)
-	s.mu.Unlock()
-
+	// sess was claimed at the top of the run — same pointer, no need to re-look it up.
 	sess.Mu.Lock()
 	sess.AgentHistories[agentID] = append([]llm.Message(nil), completed...)
 	sess.AgentEvents[agentID] = append(sess.AgentEvents[agentID], turnEvents)

@@ -976,3 +976,179 @@
 .file-tab.active .tab-icon-terminal svg {
   color: var(--accent-text, #a8b8d4) !important;
 }
+
+/* ── Memory panel ─────────────────────────────────────────────────────────
+   The lessons the agent wrote with `remember`, read back by `recall`. These
+   steer later turns, so they are listed here to be reviewed and deleted. */
+.memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.memory-item {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+.memory-item:hover {
+  background: var(--hover-overlay);
+}
+
+.memory-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.memory-kind {
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  background: var(--blue-container);
+  border-radius: var(--radius);
+}
+
+.memory-when {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Keep the row height stable — the button only appears on hover but must
+   never reflow the text when it does. */
+.memory-forget {
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.memory-item:hover .memory-forget,
+.memory-forget:focus-visible {
+  visibility: visible;
+}
+
+.memory-text {
+  color: var(--text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.memory-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.memory-tag {
+  padding: 1px 6px;
+  font-size: 10px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+/* ── Usage panel ──────────────────────────────────────────────────────────
+   Process-wide token/cost ledger from internal/llm/meter.go. */
+.usage-summary {
+  display: flex;
+  gap: 28px;
+  padding: 14px 16px 12px;
+}
+
+.usage-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.usage-stat-value {
+  font-family: var(--font-body);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.usage-stat-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.usage-budget {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 16px 12px;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-family: var(--font-body);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.usage-budget .codicon {
+  font-size: 13px;
+  color: var(--accent-text);
+}
+
+.usage-budget.exceeded {
+  background: rgba(241, 76, 76, 0.1);
+  color: var(--text);
+}
+
+.usage-budget.exceeded .codicon {
+  color: var(--red);
+}
+
+.usage-budget code {
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  background: var(--surface-3);
+  border-radius: 2px;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+.usage-table th {
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.usage-table td {
+  padding: 5px 12px;
+  color: var(--text);
+  vertical-align: middle;
+}
+
+.usage-table tr:hover td {
+  background: var(--hover-overlay);
+}
+
+.usage-provider {
+  color: var(--muted);
+}
+
+.usage-note {
+  margin: 10px 16px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}

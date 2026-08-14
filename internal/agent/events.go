@@ -23,7 +23,8 @@ package agent
 //   - "retry_ok"         — reconnection succeeded; run continues
 //   - "prefetch"         — background cache warm-up started (Name: detected project type, Content: status)
 //   - "test"             — auto-test passed for a mutated project (Name: project, Content: command + " passed")
-//   - "test_failure"     — auto-test failed for a mutated project (Name: project, Content: command, Output: test output)
+//   - "test_failure"     — auto-test failed for a mutated project (Name: project, Content: command, Output: test output, RolledBack: project was reset)
+//   - "error_pattern"    — a recurring failure was recognised (Content: corrective guidance, Step)
 //   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens, CostUSD, LatencyMs)
 //   - "budget"           — spend budget exceeded; routing toward cheaper models (Content: status, CostUSD)
 //   - "done"             — final answer (Answer, Partial: true if step limit reached)
@@ -46,6 +47,11 @@ type Event struct {
 	LinesRemoved int    `json:"linesRemoved,omitempty"`
 	ApprovalID   string `json:"approvalId,omitempty"`
 	Command      string `json:"command,omitempty"`
+
+	// RolledBack reports that a failed auto-test reset the project
+	// (Type == "test_failure"). The UI warns about it, so it must be
+	// accurate: only set it when the reset actually succeeded.
+	RolledBack bool `json:"rolledBack,omitempty"`
 
 		// Token usage (Type == "usage")
 		PromptTokens     int  `json:"promptTokens,omitempty"`

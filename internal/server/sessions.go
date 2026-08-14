@@ -295,59 +295,6 @@ func uiMessagesFromHistory(messages []llm.Message) []llm.Message {
 	return out
 }
 
-// Legacy session endpoints kept for older clients.
-func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": []agentMeta{}})
-}
-
-func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(r.URL.Query().Get("session"))
-	if id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session is required"})
-		return
-	}
-	agentID := strings.TrimSpace(r.URL.Query().Get("agent"))
-	if agentID == "" {
-		agents, _ := listStoredAgents(id)
-		if len(agents) > 0 {
-			agentID = agents[0].ID
-		} else {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"session":  agentMeta{ID: id, Title: "Untitled agent"},
-				"messages": []llm.Message{},
-				"events":   [][]agent.Event{},
-			})
-			return
-		}
-	}
-
-	switch r.Method {
-	case http.MethodGet:
-		s.hydrateAgentFromDisk(id, agentID)
-		meta, msgs, events, err := loadAgentFromDisk(id, agentID)
-		if err != nil {
-			history := s.getAgentHistory(id, agentID)
-			writeJSON(w, http.StatusOK, map[string]any{
-				"session":  agentMeta{ID: agentID, Title: "Untitled agent"},
-				"messages": uiMessagesFromHistory(history),
-				"events":   [][]agent.Event{},
-			})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"session":  meta,
-			"messages": uiMessagesFromHistory(msgs),
-			"events":   events,
-		})
-	default:
-		methodNotAllowed(w)
-	}
-}
-
 func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)

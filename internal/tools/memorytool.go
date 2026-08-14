@@ -16,6 +16,17 @@ func (r *Registry) memoryStore() (*memory.Store, error) {
 	if project == "" {
 		return nil, fmt.Errorf("no active project — open a project to use memory")
 	}
+	return r.MemoryStoreFor(project)
+}
+
+// MemoryStoreFor opens a named project's memory index. The HTTP layer uses this
+// to list and clear memories for a project the user picked in the UI, which is
+// not necessarily the one the agent has active.
+func (r *Registry) MemoryStoreFor(project string) (*memory.Store, error) {
+	project = strings.TrimSpace(project)
+	if project == "" {
+		return nil, fmt.Errorf("project is required")
+	}
 	abs, err := r.ProjectAbsPath(project)
 	if err != nil {
 		return nil, err

@@ -401,13 +401,45 @@ func ProjectHasFiles(projectPath string) bool {
 	return false
 }
 
+// gitignoreDefaults are the ignore rules every SpinUI-initialized project gets.
+//
+// The credential entries are the important ones. Commits stage with
+// `git add -A` and "Publish to GitHub" pushes whatever was committed, so a
+// project whose .gitignore misses .env will publish a live API key the first
+// time the agent writes one. The negations keep .env.example — the file the
+// agent is told to write instead — visible.
+var gitignoreDefaults = []string{
+	".spinui",
+	"node_modules",
+	".DS_Store",
+	".env",
+	".env.*",
+	"!.env.example",
+	"!.env.sample",
+	"*.pem",
+	"__pycache__/",
+	"*.pyc",
+}
+
 // spinUIGitignore is what ensureGitignore writes into a repository SpinUI
 // initialized itself.
-const spinUIGitignore = ".spinui\nnode_modules\n.DS_Store\n"
+var spinUIGitignore = "# SpinUI defaults\n" + strings.Join(gitignoreDefaults, "\n") + "\n"
 
+// legacySpinUIGitignore is what SpinUI wrote before the credential entries were
+// added. Projects created then are still recognised as untouched scaffolding.
+const legacySpinUIGitignore = ".spinui\nnode_modules\n.DS_Store\n"
+
+// isSpinUIGitignore reports whether a .gitignore is one SpinUI wrote and the
+// user never edited — which is what lets ProjectHasFiles treat a project
+// containing only scaffolding as empty.
 func isSpinUIGitignore(path string) bool {
 	data, err := os.ReadFile(path)
-	return err == nil && strings.TrimSpace(string(data)) == strings.TrimSpace(spinUIGitignore)
+	if err != nil {
+		return false
+	}
+	got := strings.TrimSpace(string(data))
+	return got == strings.TrimSpace(spinUIGitignore) ||
+		got == strings.TrimSpace(legacySpinUIGitignore)
 }
 
 // pickRemoteBranch chooses which remote branch to work with: the preferred one

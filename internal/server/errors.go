@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -92,6 +93,29 @@ func serveErrorsCSS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	_, _ = w.Write(data)
+}
+
+// Request body caps. Most endpoints take small JSON and use 1<<16 inline;
+// these two carry base64 image data and need real headroom without being
+// unbounded.
+const (
+	// maxImageUploadBytes leaves room for base64's ~4/3 expansion plus JSON
+	// overhead around the 5 MB decoded limit handleImageUpload enforces.
+	maxImageUploadBytes = 8 << 20 // 8 MiB
+
+	// maxChatRequestBytes fits a prompt plus several pasted screenshots.
+	maxChatRequestBytes = 32 << 20 // 32 MiB
+)
+
+// decodeErrorMessage tells "you sent too much" apart from "that wasn't JSON".
+// Reporting an oversized upload as malformed JSON sends the user hunting for a
+// syntax error that isn't there.
+func decodeErrorMessage(err error, limit int64) string {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		return fmt.Sprintf("request too large (limit %d MB)", limit>>20)
+	}
+	return "invalid JSON"
 }
 
 func withRecovery(next http.Handler) http.Handler {
