@@ -212,6 +212,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		recoveredFromRetry = false
 
 		if reply.Usage != nil {
+			latencyMs := time.Since(stepStarted).Milliseconds()
+			costUSD := a.llm.RecordUsage(reply.Usage, latencyMs)
 			emit(Event{
 				Type:             "usage",
 				Step:             step,
@@ -219,7 +221,18 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				CompletionTokens: reply.Usage.CompletionTokens,
 				TotalTokens:      reply.Usage.TotalTokens,
 				UsageEstimated:   reply.Usage.Estimated,
+				CostUSD:          costUSD,
+				LatencyMs:        latencyMs,
 			})
+			if !budgetWarned && a.llm.BudgetExceeded() {
+				budgetWarned = true
+				emit(Event{
+					Type:    "budget",
+					Step:    step,
+					Content: fmt.Sprintf("Spend budget exceeded — routing toward cheaper models (total: $%.4f)", a.llm.MeterTotalCostUSD()),
+					CostUSD: a.llm.MeterTotalCostUSD(),
+				})
+			}
 		}
 
 		messages = append(messages, reply)
