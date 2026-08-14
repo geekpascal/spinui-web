@@ -221,15 +221,16 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 			}
 		}
 
-		// Auto-heal: when edit_file fails, read the target file and inject its
-		// content so the model can construct a correct old_str without another
-		// round-trip (mirrors the serial dispatch path).
+		// Auto-heal: when edit_file fails, read the target file and inject a
+		// bounded snippet around the nearest match to old_str so the model can
+		// construct a correct old_str without another round-trip.
 		if result.Error != "" && toolName == "edit_file" {
-			if path := extractPathFromArgs(args); path != "" {
+			if path, oldStr := editArgsFromJSON(args); path != "" {
 				readResult, _ := runToolCached(a.tools, "read_file", `{"path":"`+path+`"}`)
 				if readResult.Error == "" {
-					toolMessage += "\n\n[Auto-read of \"" + path + "\" for edit retry:\n\n" +
-						readResult.Output + "\n\nEdit your old_str to match the EXACT content above (including whitespace and indentation).]"
+					toolMessage += "\n\n[Edit retry anchor:\n\n" +
+						suggestEditAnchor(path, readResult.Output, oldStr) +
+						"\nEdit your old_str to match the EXACT text above (including whitespace and indentation).]"
 				}
 			}
 		}
