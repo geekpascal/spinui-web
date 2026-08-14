@@ -105,6 +105,7 @@ func writePlanCheckpoint(projectAbs, planContent string) {
 
 // writePlanJSON persists the canonical structured plan.json next to plan.md.
 func writePlanJSON(projectAbs, planContent string) {
+	_ = os.MkdirAll(filepath.Join(projectAbs, ".spinui"), 0o755)
 	p := parsePlanMarkdown(planContent)
 	currentTodo, completed := deriveCheckpoint(planContent)
 	doc := planJSONDoc{
