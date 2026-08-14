@@ -167,6 +167,19 @@ func firstByProvider(clients []*Client, providerID string) *Client {
 	return nil
 }
 
+// rerankCheaper returns a copy of a pool re-sorted by ascending cost tier so
+// the cheapest eligible model is tried first. Used only when the spend budget
+// is exceeded; it never mutates the router's stored pool.
+func rerankCheaper(clients []*Client) []*Client {
+	out := make([]*Client, len(clients))
+	copy(out, clients)
+	sort.SliceStable(out, func(i, j int) bool {
+		return catalogCostTier(out[i].cfg.Provider, out[i].cfg.Model) <
+			catalogCostTier(out[j].cfg.Provider, out[j].cfg.Model)
+	})
+	return out
+}
+
 // orchestratorTarget resolves the sub-client to delegate to, or returns the
 // client itself when this is a normal (non-orchestrator) client.
 func (c *Client) orchestratorTarget(messages []Message) (*Client, error) {
