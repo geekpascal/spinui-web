@@ -45,12 +45,16 @@ type Event struct {
 	ApprovalID   string `json:"approvalId,omitempty"`
 	Command      string `json:"command,omitempty"`
 
-	// Token usage (Type == "usage")
-	PromptTokens     int  `json:"promptTokens,omitempty"`
-	CompletionTokens int  `json:"completionTokens,omitempty"`
-	TotalTokens      int  `json:"totalTokens,omitempty"`
-	UsageEstimated   bool `json:"usageEstimated,omitempty"`
-}
+		// Token usage (Type == "usage")
+		PromptTokens     int  `json:"promptTokens,omitempty"`
+		CompletionTokens int  `json:"completionTokens,omitempty"`
+		TotalTokens      int  `json:"totalTokens,omitempty"`
+		UsageEstimated   bool `json:"usageEstimated,omitempty"`
+
+		// Cost / latency instrumentation (Type == "usage" or "budget")
+		CostUSD   float64 `json:"costUSD,omitempty"`
+		LatencyMs int64   `json:"latencyMs,omitempty"`
+	}
 
 // EventHandler receives live agent updates. Return false to stop the run.
 type EventHandler func(Event) bool
