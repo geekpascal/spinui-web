@@ -3,6 +3,8 @@ package llm
 import (
 	"errors"
 	"io"
+	"math/rand"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
