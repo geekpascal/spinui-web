@@ -98,6 +98,9 @@ func TestDetectPreviewModeStaticHTML(t *testing.T) {
 	if plan.Mode != PreviewModeStatic {
 		t.Fatalf("mode = %s, want static", plan.Mode)
 	}
+	if !plan.CanDevPreview || !shouldUseLivePreview(plan) {
+		t.Fatal("static HTML should run on its own preview origin")
+	}
 	got, err := resolvePreviewEntry(sessionID, project, "index.html")
 	if err != nil || got != "index.html" {
 		t.Fatalf("got %q err=%v", got, err)

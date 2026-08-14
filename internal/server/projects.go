@@ -246,7 +246,7 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := os.RemoveAll(target); err != nil {
+	if err := removeAllBestEffort(target); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -453,8 +453,9 @@ func (s *Server) deleteProjectFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if info.IsDir() {
-		err = os.RemoveAll(abs)
+		err = removeAllBestEffort(abs)
 	} else {
+		_ = os.Chmod(abs, 0o666)
 		err = os.Remove(abs)
 	}
 	if err != nil {
@@ -1047,4 +1048,3 @@ func contentTypeForPath(path string) string {
 		return "application/octet-stream"
 	}
 }
-

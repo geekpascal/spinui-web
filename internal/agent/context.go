@@ -211,7 +211,7 @@ Planning complex tasks:
 - Mid-build, resend the SAME step texts with only checkboxes changed. Rewording or replacing approved steps reads as a new plan and forces the user to approve everything again.
 - When every step is done, tick the final boxes once, then stop calling manage_plan and summarize in chat. Never re-present a finished plan for confirmation. Overwrite the plan only when starting a genuinely new task.
 
-Tools: ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, git_history, undo.
+Tools: ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, git_history, undo.
 
 File size: prefer under 6000 characters per write_file/append_file call.
 Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.

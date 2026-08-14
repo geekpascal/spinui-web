@@ -17,8 +17,8 @@ type fileOpRequest struct {
 	SessionID string `json:"sessionId"`
 	Project   string `json:"project"`
 	Path      string `json:"path"`
-	NewPath   string `json:"newPath,omitempty"`   // rename/move target
-	NewName   string `json:"newName,omitempty"`   // rename within same dir
+	NewPath   string `json:"newPath,omitempty"` // rename/move target
+	NewName   string `json:"newName,omitempty"` // rename within same dir
 }
 
 // handleFileDelete deletes a file or folder inside a project.
@@ -47,11 +47,12 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if info.IsDir() {
-		if err := os.RemoveAll(abs); err != nil {
+		if err := removeAllBestEffort(abs); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to delete folder: %v", err)})
 			return
 		}
 	} else {
+		_ = os.Chmod(abs, 0o666)
 		if err := os.Remove(abs); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to delete file: %v", err)})
 			return

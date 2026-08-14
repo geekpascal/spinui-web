@@ -88,6 +88,28 @@ func isPreviewDocumentRequest(r *http.Request, rel string) bool {
 	return ext == "" || ext == ".html" || ext == ".htm"
 }
 
+// isPreviewAuthAction reports a logout/sign-out call from a previewed app.
+// Those requests are same-origin with Studio in the static preview, so they
+// would otherwise hit SpinUI's API 404 and the session would never clear.
+func isPreviewAuthAction(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost, http.MethodDelete, http.MethodPut, http.MethodPatch, http.MethodGet:
+	default:
+		return false
+	}
+	p := strings.ToLower(r.URL.Path)
+	for _, needle := range []string{
+		"logout", "log-out", "log_out",
+		"signout", "sign-out", "sign_out",
+		"signoff", "sign-off",
+	} {
+		if strings.Contains(p, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // previewContentType resolves a content type for arbitrary project files.
 // contentTypeForPath covers the common web types but falls back to
 // application/octet-stream, which makes a browser download the file instead of
@@ -202,14 +224,18 @@ func (s *Server) handlePreviewNamespace(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	s.servePreviewPath(w, r, sessionID, project, rel)
+	s.servePreviewPath(w, r, sessionID, project, rel, false)
 }
 
-func (s *Server) servePreviewPath(w http.ResponseWriter, r *http.Request, sessionID, project, rel string) {
+func (s *Server) servePreviewPath(w http.ResponseWriter, r *http.Request, sessionID, project, rel string, atOrigin bool) {
 	// A previewed app may POST a form it has no backend for. Re-serving the
 	// document keeps the app usable instead of dropping a JSON 405 into the
 	// frame; there is nothing to mutate in a static preview anyway.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
+		if isPreviewAuthAction(r) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+			return
+		}
 		writePreviewErrorPage(w, http.StatusMethodNotAllowed, "Not supported",
 			"The preview only serves project files.", false)
 		return
@@ -243,6 +269,18 @@ func (s *Server) servePreviewPath(w http.ResponseWriter, r *http.Request, sessio
 
 	info, statErr := os.Stat(abs)
 	if statErr == nil && info.IsDir() {
+		if atOrigin {
+			if !strings.HasSuffix(r.URL.Path, "/") {
+				target := r.URL.Path + "/"
+				if r.URL.RawQuery != "" {
+					target += "?" + r.URL.RawQuery
+				}
+				http.Redirect(w, r, target, http.StatusFound)
+			} else {
+				s.servePreviewMiss(w, r, sessionID, project, rel, atOrigin)
+			}
+			return
+		}
 		// Redirect so the browser resolves relative URLs from inside the dir.
 		target := previewBasePath(sessionID, project) + strings.TrimSuffix(rel, "/") + "/"
 		http.Redirect(w, r, target, http.StatusFound)
@@ -250,22 +288,22 @@ func (s *Server) servePreviewPath(w http.ResponseWriter, r *http.Request, sessio
 	}
 
 	if statErr != nil {
-		s.servePreviewMiss(w, r, sessionID, project, rel)
+		s.servePreviewMiss(w, r, sessionID, project, rel, atOrigin)
 		return
 	}
 
-	s.writePreviewFile(w, r, sessionID, project, rel, abs)
+	s.writePreviewFile(w, r, sessionID, project, rel, abs, atOrigin)
 }
 
 // servePreviewMiss handles a request for a path that is not a file on disk.
 // Client-side routers ("/board", "/tasks/3") depend on the server answering
 // with the entry document rather than a 404, exactly as a real SPA host does.
-func (s *Server) servePreviewMiss(w http.ResponseWriter, r *http.Request, sessionID, project, rel string) {
+func (s *Server) servePreviewMiss(w http.ResponseWriter, r *http.Request, sessionID, project, rel string, atOrigin bool) {
 	if isPreviewDocumentRequest(r, rel) {
 		if entry, err := resolvePreviewEntry(sessionID, project, ""); err == nil {
 			if abs, err := projectFilePath(sessionID, project, entry); err == nil {
 				if _, err := os.Stat(abs); err == nil {
-					s.writePreviewFile(w, r, sessionID, project, entry, abs)
+					s.writePreviewFile(w, r, sessionID, project, entry, abs, atOrigin)
 					return
 				}
 			}
@@ -274,15 +312,19 @@ func (s *Server) servePreviewMiss(w http.ResponseWriter, r *http.Request, sessio
 			fmt.Sprintf("This project has no file at %q.", rel), false)
 		return
 	}
+	if isPreviewAuthAction(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	// Subresource: a plain 404 is correct and keeps the app's own error
 	// handling intact.
 	http.Error(w, "not found", http.StatusNotFound)
 }
 
-func (s *Server) writePreviewFile(w http.ResponseWriter, r *http.Request, sessionID, project, rel, abs string) {
+func (s *Server) writePreviewFile(w http.ResponseWriter, r *http.Request, sessionID, project, rel, abs string, atOrigin bool) {
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		s.servePreviewMiss(w, r, sessionID, project, rel)
+		s.servePreviewMiss(w, r, sessionID, project, rel, atOrigin)
 		return
 	}
 
@@ -296,7 +338,10 @@ func (s *Server) writePreviewFile(w http.ResponseWriter, r *http.Request, sessio
 	ext := strings.ToLower(path.Ext(rel))
 	switch ext {
 	case ".html", ".htm":
-		doc := injectPreviewBase(string(data), previewBasePath(sessionID, project))
+		doc := string(data)
+		if !atOrigin {
+			doc = injectPreviewBase(doc, previewBasePath(sessionID, project))
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(doc))
 	case ".md", ".markdown":
@@ -334,7 +379,7 @@ func (s *Server) servePreviewRefererAsset(w http.ResponseWriter, r *http.Request
 	}
 	rel := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, "/")), "/")
 	if rel == "" {
-		s.servePreviewPath(w, r, sessionID, project, "")
+		s.servePreviewPath(w, r, sessionID, project, "", false)
 		return true
 	}
 	abs, err := projectFilePath(sessionID, project, rel)
@@ -346,12 +391,20 @@ func (s *Server) servePreviewRefererAsset(w http.ResponseWriter, r *http.Request
 		// (an SPA route), so let the preview handler answer; anything else
 		// falls through to Studio's own static handling.
 		if isPreviewDocumentRequest(r, rel) {
-			s.servePreviewPath(w, r, sessionID, project, rel)
+			s.servePreviewPath(w, r, sessionID, project, rel, false)
+			return true
+		}
+		// App called /api/logout (or similar) from the static preview origin.
+		// SpinUI's real API routes are registered first, so this is the app's
+		// own endpoint with no matching file — acknowledge so client-side
+		// logout can finish instead of getting a JSON 404 from Studio.
+		if isPreviewAuthAction(r) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return true
 		}
 		return false
 	}
-	s.writePreviewFile(w, r, sessionID, project, rel, abs)
+	s.writePreviewFile(w, r, sessionID, project, rel, abs, false)
 	return true
 }
 

@@ -275,8 +275,11 @@ func TestLegacyPreviewEndpointStillProbesJSON(t *testing.T) {
 	req.Header.Set("Sec-Fetch-Dest", "empty")
 	s.handleProjectPreview(rec, req)
 
-	if rec.Code != 200 {
-		t.Fatalf("probe status = %d, want 200", rec.Code)
+	if rec.Code != 409 {
+		t.Fatalf("probe status = %d, want 409 (static apps now use a live origin)", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"canDevPreview":true`) {
+		t.Fatalf("probe body = %s", rec.Body.String())
 	}
 }
 
@@ -315,6 +318,71 @@ func TestLegacyPreviewFormSubmitRecoversViaReferer(t *testing.T) {
 	}
 	if rec.Code != 302 {
 		t.Fatalf("status = %d, want redirect into the preview origin", rec.Code)
+	}
+}
+
+// Logout from a static preview is a same-origin fetch against Studio. Without
+// a matching file, the /api/ catch-all used to return JSON 404 and the app
+// stayed signed in. Acknowledge the call so client-side sign-out can finish.
+func TestPreviewRefererLogoutAcknowledged(t *testing.T) {
+	sessionID, project := newPreviewProject(t, map[string]string{"index.html": kanbanIndex})
+	s := &Server{}
+	referer := "http://localhost:8080/preview/" + sessionID + "/" + project + "/"
+
+	cases := []struct {
+		method, path string
+	}{
+		{"POST", "/api/logout"},
+		{"POST", "/api/auth/signout"},
+		{"DELETE", "/logout"},
+		{"GET", "/api/auth/sign-out"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, "http://localhost:8080"+tc.path, nil)
+			req.Header.Set("Referer", referer)
+			req.Header.Set("Sec-Fetch-Dest", "empty")
+			req.Header.Set("Accept", "application/json")
+			if !s.servePreviewRefererAsset(rec, req) {
+				t.Fatal("preview logout was not captured")
+			}
+			if rec.Code != 200 {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if !strings.Contains(rec.Body.String(), `"ok":true`) {
+				t.Fatalf("body = %q", rec.Body.String())
+			}
+		})
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "http://localhost:8080/api/logout", nil)
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	if s.servePreviewRefererAsset(rec, req) {
+		t.Fatal("logout without a preview Referer must not be captured")
+	}
+}
+
+// A full-page GET to /logout is a document navigation, not a fetch. Serve the
+// app so the iframe shows the login route instead of a JSON stub.
+func TestPreviewLogoutDocumentStaysHTML(t *testing.T) {
+	sessionID, project := newPreviewProject(t, map[string]string{"index.html": kanbanIndex})
+	s := &Server{}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "http://localhost:8080/logout", nil)
+	req.Header.Set("Referer", "http://localhost:8080/preview/"+sessionID+"/"+project+"/")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+
+	if !s.servePreviewRefererAsset(rec, req) {
+		t.Fatal("document /logout was not routed into the preview")
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("content-type = %q, want text/html", ct)
+	}
+	if !strings.Contains(rec.Body.String(), "Team Board") {
+		t.Fatalf("body = %q", rec.Body.String())
 	}
 }
 

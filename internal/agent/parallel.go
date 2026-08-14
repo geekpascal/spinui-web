@@ -25,6 +25,7 @@ var readOnlyTools = map[string]bool{
 	"web_search":    true,
 	"git_history":   true,
 	"list_images":   true,
+	"read_dev_logs": true,
 }
 
 // safeMutationTools are file mutations that can safely run concurrently with

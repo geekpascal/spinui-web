@@ -113,14 +113,49 @@ func (s *Server) getRegistry(sessionID string) (*tools.Registry, error) {
 	sess.Mu.Lock()
 	defer sess.Mu.Unlock()
 	if sess.Registry != nil {
+		s.attachPreviewLogs(sessionID, sess.Registry)
 		return sess.Registry, nil
 	}
 	r, err := tools.NewRegistry(sessionID)
 	if err != nil {
 		return nil, err
 	}
+	s.attachPreviewLogs(sessionID, r)
 	sess.Registry = r
 	return r, nil
+}
+
+func (s *Server) attachPreviewLogs(sessionID string, r *tools.Registry) {
+	r.SetPreviewLogs(func(project string, since int64) tools.PreviewLogsSnapshot {
+		if s.devServers == nil {
+			return tools.PreviewLogsSnapshot{State: "stopped"}
+		}
+		entry := s.devServers.get(sessionID, project)
+		if entry == nil {
+			return tools.PreviewLogsSnapshot{State: "stopped"}
+		}
+		lines, next := entry.logsSince(since)
+		out := make([]tools.PreviewLogLine, len(lines))
+		for i, line := range lines {
+			out[i] = tools.PreviewLogLine{
+				Seq:    line.Seq,
+				Stream: line.Stream,
+				Text:   line.Text,
+				Time:   line.Time,
+			}
+		}
+		snap := entry.snapshot()
+		url, _ := snap["url"].(string)
+		state, _ := snap["state"].(string)
+		errMsg, _ := snap["error"].(string)
+		return tools.PreviewLogsSnapshot{
+			State:   state,
+			Error:   errMsg,
+			URL:     url,
+			Lines:   out,
+			NextSeq: next,
+		}
+	})
 }
 
 // ListenAndServe starts the HTTP server.
@@ -197,6 +232,12 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/file/move", s.handleFileMove)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		// A previewed app's own /api/logout (etc.) shares this host in the
+		// static preview. Known Studio routes are registered above; anything
+		// else with a preview Referer belongs to the app, not a Studio 404.
+		if s.servePreviewRefererAsset(w, r) {
+			return
+		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})
 
@@ -279,13 +320,13 @@ func providerHasKey(p llm.Provider) bool {
 }
 
 type chatRequest struct {
-	Task            string     `json:"task"`
-	SessionID       string     `json:"sessionId"`
-	AgentID         string     `json:"agentId"`
-	ActiveProject   string     `json:"activeProject"`
-	Config          llm.Config `json:"config"`
-	Images          []imageRef `json:"images,omitempty"`
-	Files           []fileRef  `json:"files,omitempty"`
+	Task          string     `json:"task"`
+	SessionID     string     `json:"sessionId"`
+	AgentID       string     `json:"agentId"`
+	ActiveProject string     `json:"activeProject"`
+	Config        llm.Config `json:"config"`
+	Images        []imageRef `json:"images,omitempty"`
+	Files         []fileRef  `json:"files,omitempty"`
 }
 
 // imageRef describes an uploaded image for vision model support.
@@ -746,6 +787,7 @@ func buildUserMessage(text string, images []imageRef) llm.Message {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

@@ -105,6 +105,7 @@ Research & quality tools:
 - fetch_url — read a public http(s) URL (documentation, product pages, design references, CDN docs). Use after web_search when you need the full page.
 - lint_code — check a generated file for syntax issues (Go, JS, HTML, CSS, JSON)
 - diff_files — preview changes before applying them; prefer surgical edits
+- read_dev_logs — read the open project's preview/dev-server stdout and stderr (same stream as the Output panel). Use this when the preview is blank, a page fails to load, compile errors appear, or an API/login call fails. Do not guess at server errors — read the logs.
 
 ## ── RESEARCH BEFORE YOU INVENT (CRITICAL — ALL MODELS) ─────────────
 

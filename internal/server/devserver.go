@@ -44,14 +44,15 @@ type devServerEntry struct {
 	// is learned from the URL it prints on startup.
 	adoptsPort bool
 	state      devServerState
-	err       string
-	cmd       *exec.Cmd
-	cancel    context.CancelFunc
-	lastUsed  time.Time
-	startedAt time.Time
-	logs      []devServerLogLine
-	logSeq    int64
-	mu        sync.Mutex
+	err        string
+	cmd        *exec.Cmd
+	httpServer *http.Server
+	cancel     context.CancelFunc
+	lastUsed   time.Time
+	startedAt  time.Time
+	logs       []devServerLogLine
+	logSeq     int64
+	mu         sync.Mutex
 }
 
 type devServerBroker struct {
@@ -103,9 +104,14 @@ func (e *devServerEntry) shutdown() {
 	cancel := e.cancel
 	cmd := e.cmd
 	port := e.port
+	srv := e.httpServer
+	e.httpServer = nil
 	e.state = devServerStopped
 	e.mu.Unlock()
 
+	if srv != nil {
+		_ = srv.Close()
+	}
 	// Kill the whole tree first. cmd.exe / sh is only a wrapper — Process.Kill
 	// or cancelling CommandContext would stop that wrapper and leave node/python
 	// holding the port, while the Ports panel already dropped the row.
@@ -227,6 +233,10 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	plan := detectPreviewModeAtRoot(sessionID, project, root)
+	if plan.Mode == PreviewModeStatic || plan.Mode == PreviewModeStaticBuild {
+		s.startStaticPreviewOrigin(w, sessionID, project, plan)
+		return
+	}
 	if plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
 		port, err := allocateLocalPort()
 		if err != nil {

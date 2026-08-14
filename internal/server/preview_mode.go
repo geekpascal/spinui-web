@@ -23,16 +23,16 @@ const (
 
 // PreviewPlan is the classifier result consumed by /api/project/preview and the UI.
 type PreviewPlan struct {
-	Mode               PreviewMode `json:"mode"`
-	CanDevPreview      bool        `json:"canDevPreview"`
-	Reason             string      `json:"reason,omitempty"`
-	Framework          string      `json:"framework,omitempty"`
-	StaticEntry        string      `json:"staticEntry,omitempty"`
-	AllowStaticFallback bool       `json:"allowStaticFallback,omitempty"`
-	DevKind            string      `json:"devKind,omitempty"` // "npm" | "go" | "python"
-	DevScript          string      `json:"devScript,omitempty"`
-	DevEntry           string      `json:"devEntry,omitempty"` // Python entry module, relative to the project
-	NeedsInstall       bool        `json:"needsInstall,omitempty"`
+	Mode                PreviewMode `json:"mode"`
+	CanDevPreview       bool        `json:"canDevPreview"`
+	Reason              string      `json:"reason,omitempty"`
+	Framework           string      `json:"framework,omitempty"`
+	StaticEntry         string      `json:"staticEntry,omitempty"`
+	AllowStaticFallback bool        `json:"allowStaticFallback,omitempty"`
+	DevKind             string      `json:"devKind,omitempty"` // "npm" | "go" | "python"
+	DevScript           string      `json:"devScript,omitempty"`
+	DevEntry            string      `json:"devEntry,omitempty"` // Python entry module, relative to the project
+	NeedsInstall        bool        `json:"needsInstall,omitempty"`
 }
 
 type packageJSONInfo struct {
@@ -422,22 +422,21 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 	if built != "" {
 		return PreviewPlan{
 			Mode:                PreviewModeStaticBuild,
-			CanDevPreview:       hasPkg && script != "" && hasMods,
+			CanDevPreview:       true,
 			Framework:           "static-build",
 			StaticEntry:         built,
 			AllowStaticFallback: true,
-			DevKind:             "npm",
-			DevScript:           script,
+			DevKind:             "static",
 			Reason:              "Using built static output",
 		}
 	}
 
 	// 8) Pure static HTML site
 	if entry := firstExistingProjectFile(sessionID, project, "index.html"); entry != "" {
-		// Guard: Vite-style source index that imports /src without being marked above
-		// (no package.json). Still allow static.
 		return PreviewPlan{
 			Mode:                PreviewModeStatic,
+			CanDevPreview:       true,
+			DevKind:             "static",
 			StaticEntry:         entry,
 			AllowStaticFallback: true,
 			Reason:              "Static HTML preview",
@@ -446,6 +445,8 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 	if fallback, err := findAnyHTMLFile(sessionID, project); err == nil {
 		return PreviewPlan{
 			Mode:                PreviewModeStatic,
+			CanDevPreview:       true,
+			DevKind:             "static",
 			StaticEntry:         fallback,
 			AllowStaticFallback: true,
 			Reason:              "Static HTML preview",
@@ -474,6 +475,8 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 func shouldUseLivePreview(plan PreviewPlan) bool {
 	switch plan.Mode {
 	case PreviewModeNPMDev, PreviewModeGoDev, PreviewModePyDev:
+		return plan.CanDevPreview
+	case PreviewModeStatic, PreviewModeStaticBuild:
 		return plan.CanDevPreview
 	default:
 		return false
