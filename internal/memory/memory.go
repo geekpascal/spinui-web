@@ -59,6 +59,15 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// SetEmbedder attaches a semantic embedder to the store and invalidates any
+// cached vectors. Pass nil to disable vector scoring and use pure TF-IDF.
+func (s *Store) SetEmbedder(e Embedder) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.embed = e
+	s.vecs = nil
+}
+
 // Add stores a lesson, replacing any existing lesson with the same Kind+Text.
 func (s *Store) Add(l Lesson) error {
 	s.mu.Lock()
