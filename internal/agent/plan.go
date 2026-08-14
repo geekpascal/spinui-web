@@ -161,6 +161,31 @@ func SaveCheckpoint(path string, c Checkpoint) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
+// SavePlanJSON persists the structured Plan + Checkpoint to path.
+func SavePlanJSON(path string, p Plan, c Checkpoint) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(PlanJSON{Plan: p, Checkpoint: c}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+// LoadPlanJSON reads a structured Plan + Checkpoint from path.
+func LoadPlanJSON(path string) (Plan, Checkpoint, error) {
+	var pj PlanJSON
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Plan{}, Checkpoint{}, err
+	}
+	if err := json.Unmarshal(data, &pj); err != nil {
+		return Plan{}, Checkpoint{}, err
+	}
+	return pj.Plan, pj.Checkpoint, nil
+}
+
 // planPaths resolves the active project's plan.md and progress.json paths.
 func (a *Agent) planPaths() (planFile, progressFile string, ok bool) {
 	if a == nil || a.tools == nil {
