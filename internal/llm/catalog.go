@@ -66,7 +66,7 @@ var modelCatalog = []modelSpec{
 	{Provider: "openai", Model: "gpt-5.6-luna", Roles: []string{"fast"}, Priority: map[string]int{"fast": 6}, Vision: false, ToolCall: true, CostTier: 2},
 
 	{Provider: "anthropic", Model: "claude-sonnet-5", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 4, "strong": 6}, Vision: true, ToolCall: true, CostTier: 3},
-	{Provider: "anthropic", Model: "claude-haiku-4-5", Roles: []string{"fast"}, Priority: map[string]int{"fast": 7}, Vision: false, ToolCall: true, CostTier: 1},
+	{Provider: "anthropic", Model: "claude-haiku-4-5", Roles: []string{"fast"}, Priority: map[string]int{"fast": 7}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 1.00, OutputPriceUSD: 5.00},
 
 	{Provider: "deepseek", Model: "deepseek-v4-pro", Roles: []string{"strong"}, Priority: map[string]int{"strong": 0}, Vision: false, ToolCall: true, CostTier: 2},
 	{Provider: "deepseek", Model: "deepseek-reasoner", Roles: []string{"strong"}, Priority: map[string]int{"strong": 1}, Vision: false, ToolCall: true, CostTier: 2, InputPriceUSD: 0.55, OutputPriceUSD: 2.19},
