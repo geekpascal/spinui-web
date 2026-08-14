@@ -718,14 +718,28 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 			if onRetry != nil {
 				onRetry(attempt, maxAttempts, lastErr)
 			}
-			select {
-			case <-ctx.Done():
-				return Message{}, ctx.Err()
-			case <-time.After(retryDelay(attempt)):
+				select {
+				case <-ctx.Done():
+					return Message{}, ctx.Err()
+				case <-time.After(retryBackoff(attempt, lastErr)):
+				}
+				// Circuit breaker: stop hammering a rate-limited / 5xx provider.
+				if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
+					return Message{}, c.wrapError(fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt))
+				}
 			}
-		}
 
-				msg, err := c.streamChatOnce(ctx, messages, tools, onChunk)
+				streamed := 0
+				wrapped := func(delta Message) {
+					streamed += len(MessageString(delta)) + len(delta.ReasoningContent)
+					for _, tc := range delta.ToolCalls {
+						streamed += len(tc.Function.Name) + len(tc.Function.Arguments)
+					}
+					if onChunk != nil {
+						onChunk(delta)
+					}
+				}
+				msg, err := c.streamChatOnce(ctx, messages, tools, wrapped)
 				if err == nil {
 					c.recordHealthSuccess()
 					return msg, nil
@@ -733,6 +747,14 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 				lastErr = err
 				if failoverEligible(err) {
 					c.recordHealthFailure(err)
+				}
+				// Skip re-stream: if we already delivered significant output, keep
+				// the partial message instead of starting over and double-charging.
+				if streamed >= streamKeepThreshold && isRetryableError(err) {
+					if msg.FinishReason == "" {
+						msg.FinishReason = "length"
+					}
+					return msg, nil
 				}
 				if c.failFast && providerDownError(err) {
 					return msg, c.wrapError(err)
