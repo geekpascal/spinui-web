@@ -581,7 +581,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolD
 		return Message{}, err
 	}
 	if resp.StatusCode >= 400 {
-		return Message{}, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw))
+		return Message{}, withRetryAfter(resp, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw)))
 	}
 
 	var parsed chatResponse
@@ -676,7 +676,7 @@ func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, max
 		return "", err
 	}
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw))
+		return "", withRetryAfter(resp, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw)))
 	}
 
 	var parsed chatResponse
@@ -758,7 +758,7 @@ func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools [
 
 	if resp.StatusCode >= 400 {
 		raw, _ := io.ReadAll(resp.Body)
-		return Message{}, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw))
+		return Message{}, withRetryAfter(resp, fmt.Errorf("%s API error %d: %s", c.cfg.Provider, resp.StatusCode, string(raw)))
 	}
 
 	fullMsg := Message{Role: "assistant"}
