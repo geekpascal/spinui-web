@@ -219,6 +219,7 @@ func (r *Registry) managePlanTool() Tool {
 				f.Close()
 				data, _ := os.ReadFile(planFile)
 				writePlanCheckpoint(projectAbs, string(data))
+				writePlanJSON(projectAbs, string(data))
 				return Result{Output: string(data)}
 
 			case "clear":
