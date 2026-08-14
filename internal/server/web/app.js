@@ -5071,6 +5071,20 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     }
+    case "budget": {
+      const feed = getActivityFeed();
+      if (feed) {
+        const item = document.createElement("div");
+        item.className = "activity-item sui-budget-item";
+        const total = typeof event.costUSD === "number" ? ` (total $${event.costUSD.toFixed(4)})` : "";
+        item.innerHTML = `
+          <span class="codicon codicon-warning"></span>
+          <span class="activity-label">${escapeHTML(String(event.content || "Spend budget exceeded"))}${total}</span>
+        `;
+        feed.appendChild(item);
+      }
+      break;
+    }
     case "tool_call":
       showWorkingPlaceholderIfNeeded(assistantBody, event.name, event.args);
       if (isFileTool(event.name)) {
