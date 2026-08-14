@@ -530,12 +530,16 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 			if onRetry != nil {
 				onRetry(attempt, maxAttempts, lastErr)
 			}
-			select {
-			case <-ctx.Done():
-				return Message{}, ctx.Err()
-			case <-time.After(retryDelay(attempt)):
+				select {
+				case <-ctx.Done():
+					return Message{}, ctx.Err()
+				case <-time.After(retryBackoff(attempt, lastErr)):
+				}
+				// Circuit breaker: stop hammering a rate-limited / 5xx provider.
+				if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
+					return Message{}, c.wrapError(fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt))
+				}
 			}
-		}
 
 				msg, err := c.chatOnce(ctx, messages, tools)
 				if err == nil {
@@ -621,12 +625,16 @@ func (c *Client) QuickComplete(ctx context.Context, system, user string, maxToke
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return "", ctx.Err()
-			case <-time.After(retryDelay(attempt)):
+				select {
+				case <-ctx.Done():
+					return "", ctx.Err()
+				case <-time.After(retryBackoff(attempt, lastErr)):
+				}
+				// Circuit breaker: stop hammering a rate-limited / 5xx provider.
+				if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
+					return "", fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt)
+				}
 			}
-		}
 
 				text, err := c.quickCompleteOnce(ctx, system, user, maxTokens)
 				if err == nil {
