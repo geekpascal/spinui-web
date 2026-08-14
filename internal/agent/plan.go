@@ -186,30 +186,46 @@ func LoadPlanJSON(path string) (Plan, Checkpoint, error) {
 	return pj.Plan, pj.Checkpoint, nil
 }
 
-// planPaths resolves the active project's plan.md and progress.json paths.
-func (a *Agent) planPaths() (planFile, progressFile string, ok bool) {
+// planPaths resolves the active project's plan.md, progress.json, and the
+// canonical structured plan.json paths.
+func (a *Agent) planPaths() (planFile, progressFile, jsonFile string, ok bool) {
 	if a == nil || a.tools == nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	project := strings.TrimSpace(a.tools.ActiveProjectName())
 	if project == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 	abs, err := a.tools.ProjectAbsPath(project)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	dir := filepath.Join(abs, ".spinui")
-	return filepath.Join(dir, "plan.md"), filepath.Join(dir, "progress.json"), true
+	return filepath.Join(dir, "plan.md"), filepath.Join(dir, "progress.json"),
+		filepath.Join(dir, "plan.json"), true
 }
 
 // loadPlanState reads and parses the active project's plan plus its checkpoint.
 // ok is false when there is no plan (or no openable project).
+//
+// It prefers the canonical structured plan.json (first-class plan object),
+// falling back to parsing plan.md when plan.json is absent or invalid.
 func (a *Agent) loadPlanState() (plan Plan, cp Checkpoint, ok bool) {
-	planFile, progressFile, ok := a.planPaths()
+	planFile, progressFile, jsonFile, ok := a.planPaths()
 	if !ok {
 		return Plan{}, Checkpoint{}, false
 	}
+
+	// Canonical structured plan first.
+	if p, c, err := LoadPlanJSON(jsonFile); err == nil && len(p.Todos) > 0 {
+		// Reconcile a checkpoint that lags the structured plan's own todo state.
+		if derived := p.Progress(); c.StepCount < derived.StepCount {
+			c = derived
+		}
+		return p, c, true
+	}
+
+	// Fallback: parse markdown and load the legacy progress.json checkpoint.
 	data, err := os.ReadFile(planFile)
 	if err != nil {
 		return Plan{}, Checkpoint{}, false
