@@ -111,3 +111,36 @@ func TestLoadCheckpointMissing(t *testing.T) {
 		t.Fatalf("expected no error for missing file, got %v", err)
 	}
 }
+
+func TestPlanJSONRoundTrip(t *testing.T) {
+	p := ParsePlan(samplePlan)
+	cp := p.Progress()
+	path := filepath.Join(t.TempDir(), ".spinui", "plan.json")
+
+	if err := SavePlanJSON(path, p, cp); err != nil {
+		t.Fatalf("SavePlanJSON: %v", err)
+	}
+
+	gotPlan, gotCP, err := LoadPlanJSON(path)
+	if err != nil {
+		t.Fatalf("LoadPlanJSON: %v", err)
+	}
+	if gotPlan.Title != p.Title {
+		t.Fatalf("title mismatch: %q", gotPlan.Title)
+	}
+	if len(gotPlan.Todos) != len(p.Todos) {
+		t.Fatalf("todos mismatch: got %d want %d", len(gotPlan.Todos), len(p.Todos))
+	}
+	if gotPlan.Todos[0].Text != p.Todos[0].Text || gotPlan.Todos[0].Done != p.Todos[0].Done {
+		t.Fatalf("todo[0] mismatch: %+v", gotPlan.Todos[0])
+	}
+	if gotCP.CurrentTodo != cp.CurrentTodo || gotCP.StepCount != cp.StepCount {
+		t.Fatalf("checkpoint mismatch: got %+v want %+v", gotCP, cp)
+	}
+}
+
+func TestLoadPlanJSONMissing(t *testing.T) {
+	if _, _, err := LoadPlanJSON(filepath.Join(t.TempDir(), "nope.json")); err == nil {
+		t.Fatal("expected error for missing plan.json")
+	}
+}
