@@ -73,8 +73,8 @@ var modelCatalog = []modelSpec{
 	{Provider: "deepseek", Model: "deepseek-v4-flash", Roles: []string{"fast"}, Priority: map[string]int{"fast": 0}, Vision: false, ToolCall: true, CostTier: 1},
 	{Provider: "deepseek", Model: "deepseek-chat", Roles: []string{"fast"}, Priority: map[string]int{"fast": 1}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 0.27, OutputPriceUSD: 1.10},
 
-	{Provider: "groq", Model: "llama-3.3-70b-versatile", Roles: []string{"fast"}, Priority: map[string]int{"fast": 8}, Vision: false, ToolCall: true, CostTier: 1},
-	{Provider: "groq", Model: "qwen/qwen3-32b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 9}, Vision: false, ToolCall: true, CostTier: 1},
+	{Provider: "groq", Model: "llama-3.3-70b-versatile", Roles: []string{"fast"}, Priority: map[string]int{"fast": 8}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 0.59, OutputPriceUSD: 0.79},
+	{Provider: "groq", Model: "qwen/qwen3-32b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 9}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 0.39, OutputPriceUSD: 0.39},
 
 	{Provider: "openrouter", Model: "moonshotai/kimi-k3", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 5, "strong": 7}, Vision: true, ToolCall: true, CostTier: 2},
 	{Provider: "openrouter", Model: "google/gemini-3.5-flash", Roles: []string{"vision"}, Priority: map[string]int{"vision": 6}, Vision: true, ToolCall: true, CostTier: 2},
