@@ -90,6 +90,10 @@ func detectTestCommand(reg *tools.Registry, project string) string {
 	return ""
 }
 
+func isCommandSafetyBlock(err string) bool {
+	return strings.Contains(strings.ToLower(err), "not allowed for safety")
+}
+
 // runTestCommand executes a single test command in the given project with a
 // soft timeout. It reuses the sandboxed run_command tool (plain output) so the
 // command is validated exactly like an interactive test run.
@@ -140,6 +144,11 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 		}
 
 		res := runTestCommand(a.tools, project, command)
+		if isCommandSafetyBlock(res.Error) {
+			// The suite never ran — a sandbox miss is not a test failure, and
+			// must not wipe the turn's edits.
+			continue
+		}
 		outcome := testOutcome{
 			project: project,
 			command: command,

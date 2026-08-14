@@ -130,3 +130,13 @@ func TestFirstLine(t *testing.T) {
 		t.Fatalf("firstLine = %q, want placeholder", got)
 	}
 }
+
+func TestIsCommandSafetyBlock(t *testing.T) {
+	t.Parallel()
+	if !isCommandSafetyBlock("command not allowed for safety: pytest") {
+		t.Fatal("expected safety block to be detected")
+	}
+	if isCommandSafetyBlock("1 failed, 2 passed") {
+		t.Fatal("real pytest output is not a safety block")
+	}
+}

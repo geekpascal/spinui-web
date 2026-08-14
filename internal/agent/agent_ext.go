@@ -33,6 +33,10 @@ func getLearner() *errorLearner {
 	return sharedLearner
 }
 
+func resetErrorLearner() {
+	getLearner().reset()
+}
+
 // ── Enhanced tool execution ──────────────────────────────────────────────────
 
 // runToolCached executes a tool call with intra-turn caching for read-only tools.

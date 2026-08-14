@@ -160,6 +160,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	var trunc truncRecovery
 	prefetch := NewPrefetcher()
 	budgetWarned := false
+	resetErrorLearner()
 
 	for step := 1; step <= a.max; step++ {
 		clearToolCache()

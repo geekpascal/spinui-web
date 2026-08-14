@@ -31,6 +31,7 @@ var (
 		// Runtimes & package managers
 		"go": true, "npm": true, "npx": true, "node": true, "yarn": true, "pnpm": true, "bun": true,
 		"python": true, "python3": true, "pip": true, "pip3": true, "py": true,
+		"pytest": true, "tox": true, "poetry": true, "uv": true,
 		"deno": true, "cargo": true, "rustc": true, "dotnet": true,
 		"java": true, "javac": true, "jar": true, "gradle": true, "gradlew": true, "mvn": true, "mvnw": true,
 		"ruby": true, "gem": true, "php": true, "composer": true,

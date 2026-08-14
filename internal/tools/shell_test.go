@@ -39,11 +39,11 @@ func TestValidateShellCommandAllowsGoBuildWithCwd(t *testing.T) {
 	}
 }
 
-func TestValidateShellCommandAllowsPipedHead(t *testing.T) {
+func TestValidateShellCommandAllowsPytest(t *testing.T) {
 	ws := testWorkspace(t)
-	_, err := validateShellCommand(ws, "go build ./... 2>&1 | head -50", "go-project")
+	_, err := validateShellCommand(ws, "pytest", "go-project")
 	if err != nil {
-		t.Fatalf("expected allowed, got %v", err)
+		t.Fatalf("expected pytest allowed, got %v", err)
 	}
 }
 

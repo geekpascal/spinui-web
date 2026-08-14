@@ -28,16 +28,26 @@ const (
 )
 
 type errorLearner struct {
-	mu        sync.Mutex
-	counts    map[errorPattern]int
-	summaries map[errorPattern]string
+	mu          sync.Mutex
+	counts      map[errorPattern]int
+	summaries   map[errorPattern]string
+	lastEmitted map[errorPattern]int
 }
 
 func newErrorLearner() *errorLearner {
 	return &errorLearner{
-		counts:    make(map[errorPattern]int),
-		summaries: make(map[errorPattern]string),
+		counts:      make(map[errorPattern]int),
+		summaries:   make(map[errorPattern]string),
+		lastEmitted: make(map[errorPattern]int),
 	}
+}
+
+func (el *errorLearner) reset() {
+	el.mu.Lock()
+	defer el.mu.Unlock()
+	el.counts = make(map[errorPattern]int)
+	el.summaries = make(map[errorPattern]string)
+	el.lastEmitted = make(map[errorPattern]int)
 }
 
 func (el *errorLearner) observe(toolName, args, errMsg string) {
@@ -61,13 +71,15 @@ func (el *errorLearner) guidance() string {
 
 	var msgs []string
 	for pat, count := range el.counts {
-		if count < 2 {
+		if count < 2 || count <= el.lastEmitted[pat] {
 			continue
 		}
 		msg := patternGuidance(pat, count)
-		if msg != "" {
-			msgs = append(msgs, msg)
+		if msg == "" {
+			continue
 		}
+		el.lastEmitted[pat] = count
+		msgs = append(msgs, msg)
 	}
 	if len(msgs) == 0 {
 		return ""
