@@ -34,6 +34,9 @@ type Store struct {
 	path    string
 	Lessons []Lesson `json:"lessons"`
 
+	embed Embedder          `json:"-"` // optional semantic embedder (not persisted)
+	vecs  map[int][]float32 `json:"-"` // lesson index -> cached embedding
+
 	index map[string]map[int]float64 // term -> lesson index -> term frequency
 	df    map[string]int             // term -> document frequency
 }
