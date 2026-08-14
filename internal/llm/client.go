@@ -359,6 +359,39 @@ func (c *Client) Model() string {
 	return c.cfg.Model
 }
 
+// RoutedKey returns "provider|model" for the model actually serving this turn:
+// the routed sub-model when this client is a SuiCode orchestrator, otherwise
+// its own provider/model.
+func (c *Client) RoutedKey() string {
+	target := c
+	if c.routed != nil {
+		target = c.routed
+	}
+	return meterKey(target.cfg.Provider, target.cfg.Model)
+}
+
+// RecordUsage accumulates one request's token usage, estimated dollar cost, and
+// latency onto the process-global meter. It returns the estimated cost in USD.
+func (c *Client) RecordUsage(u *Usage, latencyMs int64) float64 {
+	if u == nil {
+		return 0
+	}
+	target := c
+	if c.routed != nil {
+		target = c.routed
+	}
+	cost := costUSDFor(target.cfg.Provider, target.cfg.Model, u)
+	globalMeter.record(meterKey(target.cfg.Provider, target.cfg.Model),
+		u.PromptTokens, u.CompletionTokens, cost, latencyMs)
+	return cost
+}
+
+// MeterTotalCostUSD returns the process-wide spend recorded so far.
+func (c *Client) MeterTotalCostUSD() float64 { return globalMeter.totalCostUSD() }
+
+// BudgetExceeded reports whether a configured spend budget has been exceeded.
+func (c *Client) BudgetExceeded() bool { return globalMeter.budgetExceeded() }
+
 type chatRequest struct {
 	Model               string           `json:"model"`
 	Messages            []Message        `json:"messages"`
