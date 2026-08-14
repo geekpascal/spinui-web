@@ -69,9 +69,9 @@ var modelCatalog = []modelSpec{
 	{Provider: "anthropic", Model: "claude-haiku-4-5", Roles: []string{"fast"}, Priority: map[string]int{"fast": 7}, Vision: false, ToolCall: true, CostTier: 1},
 
 	{Provider: "deepseek", Model: "deepseek-v4-pro", Roles: []string{"strong"}, Priority: map[string]int{"strong": 0}, Vision: false, ToolCall: true, CostTier: 2},
-	{Provider: "deepseek", Model: "deepseek-reasoner", Roles: []string{"strong"}, Priority: map[string]int{"strong": 1}, Vision: false, ToolCall: true, CostTier: 2},
+	{Provider: "deepseek", Model: "deepseek-reasoner", Roles: []string{"strong"}, Priority: map[string]int{"strong": 1}, Vision: false, ToolCall: true, CostTier: 2, InputPriceUSD: 0.55, OutputPriceUSD: 2.19},
 	{Provider: "deepseek", Model: "deepseek-v4-flash", Roles: []string{"fast"}, Priority: map[string]int{"fast": 0}, Vision: false, ToolCall: true, CostTier: 1},
-	{Provider: "deepseek", Model: "deepseek-chat", Roles: []string{"fast"}, Priority: map[string]int{"fast": 1}, Vision: false, ToolCall: true, CostTier: 1},
+	{Provider: "deepseek", Model: "deepseek-chat", Roles: []string{"fast"}, Priority: map[string]int{"fast": 1}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 0.27, OutputPriceUSD: 1.10},
 
 	{Provider: "groq", Model: "llama-3.3-70b-versatile", Roles: []string{"fast"}, Priority: map[string]int{"fast": 8}, Vision: false, ToolCall: true, CostTier: 1},
 	{Provider: "groq", Model: "qwen/qwen3-32b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 9}, Vision: false, ToolCall: true, CostTier: 1},
