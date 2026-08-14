@@ -47,9 +47,76 @@ func retryDelay(attempt int) time.Duration {
 	}
 	delay := time.Duration(1<<(attempt-1)) * time.Second
 	if delay > 12*time.Second {
-		return 12 * time.Second
+		delay = 12 * time.Second
 	}
-	return delay
+	// Add +/-20% jitter so concurrent clients don't retry in lock-step.
+	jitter := time.Duration(float64(delay) * (0.8 + 0.4*rand.Float64()))
+	if jitter < 0 {
+		return delay
+	}
+	return jitter
+}
+
+// retryAfterError carries a parsed Retry-After duration so the retry loop can
+// honour a provider's requested backoff instead of blindly using exponential
+// delay. It wraps the underlying error so error inspection keeps working.
+type retryAfterError struct {
+	Err  error
+	Wait time.Duration
+}
+
+func (e *retryAfterError) Error() string { return e.Err.Error() }
+func (e *retryAfterError) Unwrap() error { return e.Err }
+
+// retryAfter extracts a Retry-After override from an error, if present.
+func retryAfter(err error) time.Duration {
+	var ra *retryAfterError
+	if errors.As(err, &ra) {
+		return ra.Wait
+	}
+	return 0
+}
+
+// retryBackoff returns the delay to wait before the next attempt: the larger of
+// the exponential backoff and any provider-requested Retry-After.
+func retryBackoff(attempt int, err error) time.Duration {
+	d := retryDelay(attempt)
+	if ra := retryAfter(err); ra > d {
+		return ra
+	}
+	return d
+}
+
+// parseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date).
+func parseRetryAfter(v string) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		if d := time.Until(t); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+// withRetryAfter wraps err with a Retry-After duration parsed from the response
+// header when the status is a retryable 429/503.
+func withRetryAfter(resp *http.Response, err error) error {
+	if resp == nil || err == nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusServiceUnavailable {
+		return err
+	}
+	if d := parseRetryAfter(resp.Header.Get("Retry-After")); d > 0 {
+		return &retryAfterError{Err: err, Wait: d}
+	}
+	return err
 }
 
 func isRetryableError(err error) bool {
