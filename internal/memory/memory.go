@@ -233,6 +233,7 @@ func (s *Store) saveLocked() error {
 func (s *Store) rebuildIndex() {
 	s.index = make(map[string]map[int]float64)
 	s.df = make(map[string]int)
+	s.vecs = nil
 	for i, l := range s.Lessons {
 		doc := strings.ToLower(strings.Join(append([]string{l.Kind, l.Text, l.Project}, l.Tags...), " "))
 		for _, term := range tokenize(doc) {
@@ -245,6 +246,27 @@ func (s *Store) rebuildIndex() {
 	for term, docs := range s.index {
 		s.df[term] = len(docs)
 	}
+}
+
+// lessonVectorLocked returns the cached embedding for a lesson, computing and
+// caching it on first use. Callers must hold s.mu.
+func (s *Store) lessonVectorLocked(i int) []float32 {
+	if s.embed == nil {
+		return nil
+	}
+	if s.vecs == nil {
+		s.vecs = make(map[int][]float32)
+	}
+	if v, ok := s.vecs[i]; ok {
+		return v
+	}
+	doc := strings.ToLower(strings.Join(append([]string{s.Lessons[i].Kind, s.Lessons[i].Text, s.Lessons[i].Project}, s.Lessons[i].Tags...), " "))
+	v, err := s.embed.Embed(doc)
+	if err != nil {
+		return nil
+	}
+	s.vecs[i] = v
+	return v
 }
 
 // tokenize lowercases, splits on non-alphanumerics, and applies a light
