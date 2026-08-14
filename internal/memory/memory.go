@@ -90,8 +90,9 @@ func (s *Store) Add(l Lesson) error {
 	return s.saveLocked()
 }
 
-// Search returns up to limit lessons ranked by relevance to query. It scores
-// each lesson by the TF-IDF weight of the query terms found in it.
+// Search returns up to limit lessons ranked by relevance to query. When a
+// semantic embedder is attached it combines normalized TF-IDF keyword scores
+// with cosine similarity; otherwise it is pure TF-IDF.
 func (s *Store) Search(query string, limit int) []Lesson {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,8 +104,12 @@ func (s *Store) Search(query string, limit int) []Lesson {
 	if len(terms) == 0 {
 		return nil
 	}
+	if len(s.Lessons) == 0 {
+		return nil
+	}
 
-	scores := map[int]float64{}
+	// 1. TF-IDF keyword scores (existing behavior).
+	tfidf := map[int]float64{}
 	for _, term := range terms {
 		docs, ok := s.index[term]
 		if !ok {
@@ -112,7 +117,49 @@ func (s *Store) Search(query string, limit int) []Lesson {
 		}
 		idf := 1.0 + math.Log(float64(len(s.Lessons)+1)/float64(s.df[term]+1))
 		for idx, tf := range docs {
-			scores[idx] += tf * idf
+			tfidf[idx] += tf * idf
+		}
+	}
+
+	// 2. Semantic vector scores when an embedder is attached.
+	vec := map[int]float64{}
+	if s.embed != nil {
+		qv, err := s.embed.Embed(query)
+		if err == nil && len(qv) > 0 {
+			for i := range s.Lessons {
+				lv := s.lessonVectorLocked(i)
+				if len(lv) == 0 {
+					continue
+				}
+				vec[i] = cosineSimilarity(qv, lv)
+			}
+		}
+	}
+
+	// 3. Merge into a normalized hybrid score.
+	scores := map[int]float64{}
+	var maxTfidf float64
+	for _, sc := range tfidf {
+		if sc > maxTfidf {
+			maxTfidf = sc
+		}
+	}
+	useTfidf := len(tfidf) > 0
+	for i := range s.Lessons {
+		var t, v float64
+		if useTfidf && maxTfidf > 0 {
+			t = tfidf[i] / maxTfidf
+		}
+		if vec[i] > 0 {
+			v = (vec[i] + 1) / 2 // cosine [-1,1] -> [0,1]
+		}
+		switch {
+		case useTfidf && v > 0:
+			scores[i] = 0.6*t + 0.4*v
+		case useTfidf:
+			scores[i] = t
+		case v > 0:
+			scores[i] = v
 		}
 	}
 
@@ -122,6 +169,9 @@ func (s *Store) Search(query string, limit int) []Lesson {
 	}
 	list := make([]scored, 0, len(scores))
 	for idx, sc := range scores {
+		if sc <= 0 {
+			continue
+		}
 		list = append(list, scored{idx, sc})
 	}
 	sort.Slice(list, func(i, j int) bool {
