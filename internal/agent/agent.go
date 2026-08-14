@@ -159,6 +159,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	scriptCleanup := newScriptCleanupTracker()
 	var trunc truncRecovery
 	prefetch := NewPrefetcher()
+	budgetWarned := false
 
 	for step := 1; step <= a.max; step++ {
 		clearToolCache()
