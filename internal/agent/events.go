@@ -22,6 +22,8 @@ package agent
 	//   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
 //   - "retry_ok"         — reconnection succeeded; run continues
 //   - "prefetch"         — background cache warm-up started (Name: detected project type, Content: status)
+//   - "test"             — auto-test passed for a mutated project (Name: project, Content: command + " passed")
+//   - "test_failure"     — auto-test failed for a mutated project (Name: project, Content: command, Output: test output)
 //   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens, CostUSD, LatencyMs)
 //   - "budget"           — spend budget exceeded; routing toward cheaper models (Content: status, CostUSD)
 //   - "done"             — final answer (Answer, Partial: true if step limit reached)
