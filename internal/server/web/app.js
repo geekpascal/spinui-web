@@ -193,6 +193,7 @@ const storage = {
   agentPanelOpen: "spinui.agentPanelOpen.v2",
   theme: "spinui.theme",
   activeProject: "spinui.activeProject",
+  preferStart: "spinui.preferStart",
 };
 
 const legacyStorageKeys = {
@@ -462,7 +463,10 @@ let currentAgentId =
   localStorage.getItem(storage.agentId) ||
   crypto.randomUUID();
 let currentConfig = loadConfig();
-let currentProject = localStorage.getItem("spinui.activeProject") || null;
+let currentProject =
+  localStorage.getItem(storage.preferStart) === "1"
+    ? null
+    : localStorage.getItem(storage.activeProject) || null;
 let currentActiveFolderPath = "";
 /** Last clicked explorer row — drives highlight independently of the open editor file. */
 let explorerSelection = null; // { kind: "file"|"folder"|"project", path: string }
@@ -663,7 +667,6 @@ async function init() {
 
     await loadAgents();
 
-    // Check if any provider has a valid API key configured
     const healthRes = await fetch("/api/health");
     if (healthRes.ok) {
       const healthData = await healthRes.json();
@@ -673,19 +676,24 @@ async function init() {
           "warning"
         );
       }
-      // The server reports whether TAVILY_API_KEY is set. Record it so the
-      // settings dialog can say plainly whether the web_search tool will work
-      // instead of letting the agent discover it by failing mid-run.
       webSearchAvailable = Boolean(healthData.webSearch);
       updateWebSearchStatus();
     }
 
+    // Restore the last open project — never the last agent chat's project,
+    // and never "whatever is first in the list".
+    const preferStart = localStorage.getItem(storage.preferStart) === "1";
+    const intendedProject = preferStart ? "" : (localStorage.getItem(storage.activeProject) || "");
+    currentProject = intendedProject || null;
+    await loadApps(intendedProject, { autoSelect: false, skipAgentSwitch: true });
+    if (currentProject && !projects.some((p) => p.name === currentProject)) {
+      currentProject = null;
+      localStorage.removeItem(storage.activeProject);
+      document.documentElement.classList.remove("project-active");
+      document.body.classList.remove("project-active");
+    }
     await restoreCurrentAgent();
-    // Boot never auto-picks a project: with nothing restored we want the start
-    // screen, not whichever project happens to be last in the workspace.
-    await loadApps(currentProject, { autoSelect: false });
 
-    // Show the start screen when there is no project open yet.
     await window.Start?.init?.();
   } catch (error) {
     console.error("Startup failed:", error);
@@ -744,9 +752,13 @@ function updateWebSearchStatus() {
   host.classList.toggle("ok", webSearchAvailable);
   const text = host.querySelector(".integration-text");
   if (text) {
-    text.textContent = webSearchAvailable
-      ? "Enabled via Tavily"
-      : "Not configured — set TAVILY_API_KEY in .env to enable web_search";
+    text.textContent = webSearchAvailable ? "On" : "Off";
+  }
+  const hint = document.getElementById("webSearchHint");
+  if (hint) {
+    hint.innerHTML = webSearchAvailable
+      ? "The agent can search the web (Tavily). This comes from <code>TAVILY_API_KEY</code> in <code>.env</code>."
+      : "Add <code>TAVILY_API_KEY</code> to <code>.env</code> and restart SpinUI to let the agent search the web. Get a key at tavily.com.";
   }
 }
 
@@ -828,17 +840,62 @@ function sameSitePreviewUrl(rawUrl) {
   }
 }
 
-function loadPreviewFrame(url) {
+// Static /preview/… documents are same-origin with Studio, so they stay
+// sandboxed. Live dev servers run on another origin (different port); the
+// browser already blocks them from reading Studio. The sandbox was also
+// blocking logout: SPA sign-out often does await fetch() then
+// window.top.location = "/login", and user-activation has expired by then.
+const PREVIEW_SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-downloads";
+
+function isLivePreviewUrl(url) {
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function onPreviewFrameLoad() {
+  debugConsoleHookedFrame = null;
+  updateDebugTargetLabel();
+}
+
+function applyPreviewFrameSandbox(url) {
   const frame = els.previewFrame;
   if (!frame) return;
-  frame.classList.remove("hidden");
+  const wantSandbox = !isLivePreviewUrl(url);
+  const hasSandbox = frame.hasAttribute("sandbox");
+  if (wantSandbox === hasSandbox) {
+    if (wantSandbox) frame.setAttribute("sandbox", PREVIEW_SANDBOX);
+    return;
+  }
+  // Toggling sandbox on an existing iframe is ignored until the node is
+  // replaced. Live previews are another origin, so the browser already
+  // isolates them; keeping sandbox there blocked logout after await fetch().
+  const next = document.createElement("iframe");
+  next.className = frame.className;
+  next.id = frame.id;
+  next.title = frame.title;
+  if (wantSandbox) next.setAttribute("sandbox", PREVIEW_SANDBOX);
+  frame.replaceWith(next);
+  els.previewFrame = next;
+  next.addEventListener("load", onPreviewFrameLoad);
+}
+
+function loadPreviewFrame(url) {
+  if (!els.previewFrame) return;
+  els.previewFrame.classList.remove("hidden");
+  applyPreviewFrameSandbox(url);
+  const frame = els.previewFrame;
   frame.src = "about:blank";
   // Let the blank document commit, or assigning the same URL is a no-op.
   // This has to be a timer rather than requestAnimationFrame: rAF does not run
   // while the tab is in the background, which would strand the preview on the
   // blank page until the user came back to it.
   setTimeout(() => {
-    frame.src = url;
+    applyPreviewFrameSandbox(url);
+    if (els.previewFrame) els.previewFrame.src = url;
   }, 0);
 }
 
@@ -1117,6 +1174,26 @@ function initDeleteDialog() {
   });
 }
 
+function confirmDestructiveAction({ title, subtitle, bodyHTML, confirmLabel } = {}) {
+  return new Promise((resolve) => {
+    if (!els.deleteDialog) {
+      resolve(window.confirm(title || "Delete?"));
+      return;
+    }
+    const heading = els.deleteDialog.querySelector(".confirm-header h2");
+    const subtitleEl = els.deleteDialog.querySelector(".confirm-subtitle");
+    const body = els.deleteDialog.querySelector(".confirm-body p");
+    const confirmBtn = els.deleteDialog.querySelector(".settings-footer .danger");
+    if (heading && title) heading.textContent = title;
+    if (subtitleEl && subtitle) subtitleEl.textContent = subtitle;
+    if (body && bodyHTML) body.innerHTML = bodyHTML;
+    if (confirmBtn && confirmLabel) confirmBtn.textContent = confirmLabel;
+    deleteConfirmResolver = resolve;
+    els.deleteDialog.returnValue = "";
+    els.deleteDialog.showModal();
+  });
+}
+
 function formatAppTitle(name) {
   return name
     .split(/[-_]/)
@@ -1245,21 +1322,21 @@ async function openApp(sessionId, projectName, { sourceCard = null } = {}) {
     });
   }
 }
-async function loadApps(selectProject = currentProject, { autoSelect = true } = {}) {
+async function loadApps(selectProject = currentProject, { autoSelect = true, skipAgentSwitch = false } = {}) {
   try {
     const res = await fetch(`/api/projects?session=${encodeURIComponent(currentSessionId)}`);
     const data = await res.json();
     projects = deduplicateProjects(data.projects || []);
 
     if (selectProject && projects.some((p) => p.name === selectProject)) {
-      await selectProjectByName(selectProject, true, false, { skipAgentSwitch: false });
+      await selectProjectByName(selectProject, true, false, { skipAgentSwitch });
     } else if (autoSelect && projects.length === 1) {
-      await selectProjectByName(projects[0].name, true, false, { skipAgentSwitch: false });
+      await selectProjectByName(projects[0].name, true, false, { skipAgentSwitch });
     } else if (autoSelect && projects.length > 0 && !currentProject) {
       const activeAgent = agentThreads.find((agent) => agent.id === currentAgentId);
       const agentHasNoProject = activeAgent && !activeAgent.project;
       if (!agentHasNoProject) {
-        await selectProjectByName(projects[projects.length - 1].name, true, false, { skipAgentSwitch: false });
+        await selectProjectByName(projects[projects.length - 1].name, true, false, { skipAgentSwitch });
       } else {
         await renderExplorer({ preserveScroll: true });
       }
@@ -1447,18 +1524,18 @@ async function renderExplorer({ preserveScroll = false } = {}) {
     return;
   }
 
-  // Heal a stale selection (e.g. ".spinui" from a mis-parsed memory path).
+  // Heal a stale selection only when the saved name still exists. Never pick
+  // an arbitrary project — that is how restart opened the wrong app.
   if (currentProject && !projects.some((p) => p.name === currentProject)) {
     const saved = localStorage.getItem(storage.activeProject);
-    const recovered =
-      (saved && projects.some((p) => p.name === saved) && saved) ||
-      projects.find((p) => p.name && !String(p.name).startsWith("."))?.name ||
-      null;
-    if (recovered) {
-      currentProject = recovered;
-      localStorage.setItem(storage.activeProject, recovered);
-      window.Start?.setProjectLabel?.(recovered);
-      expandedProjects.add(recovered);
+    if (saved && projects.some((p) => p.name === saved)) {
+      currentProject = saved;
+      window.Start?.setProjectLabel?.(saved);
+      expandedProjects.add(saved);
+    } else {
+      currentProject = null;
+      localStorage.removeItem(storage.activeProject);
+      window.Start?.setProjectLabel?.("");
     }
   }
 
@@ -2070,6 +2147,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   }
 
   void refreshActivePlan();
+  void refreshMemory();
   window.FileHistory?.onProjectChange?.(name);
 }
 
@@ -2165,6 +2243,8 @@ function syncOpenFileIcon() {
     debug: "codicon-debug-console",
     terminal: "codicon-terminal",
     ports: "codicon-plug",
+    memory: "codicon-book",
+    usage: "codicon-graph",
   };
   let kind = "codicon-file";
   if (editorView === "plan") kind = "codicon-checklist";
@@ -2348,6 +2428,10 @@ function updateEditorPanels() {
   els.editorArea?.classList.toggle("hidden", !showText);
   els.filePreviewArea?.classList.toggle("hidden", !showFilePreview);
   els.terminalContainerView?.classList.toggle("hidden", !isTerminal);
+  if (isTerminal) {
+    void refreshMemory();
+    void refreshUsage();
+  }
 
   if (inPlan || isTerminal) {
     hidePreviewLoading();
@@ -3423,6 +3507,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
     }
     els.previewFrame.classList.remove("hidden");
     const docUrl = getPreviewDocUrl(currentSessionId, currentProject, previewPath);
+    applyPreviewFrameSandbox(docUrl);
     els.previewFrame.src = `${docUrl}?_=${Date.now()}`;
   } catch (error) {
     markServerUnreachable();
@@ -5061,6 +5146,8 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       await openFile(openPath, true, { silent: true });
     }
     await refreshAgents();
+    scheduleMemoryPanelRefresh();
+    scheduleUsagePanelRefresh();
     els.taskInput.focus();
     if (!drainingMessageQueue) {
       void drainMessageQueue();
@@ -5103,17 +5190,15 @@ function handleEvent(event, assistantBody, appendToken) {
     case "route": {
       const provider = String(event.content || "").trim();
       const model = String(event.output || "").trim();
-      const role = String(event.name || "").trim();
+      const modelLabel = shortModelLabel(model) || model;
       if (provider || model) {
         const feed = getActivityFeed();
         if (feed) {
           const item = document.createElement("div");
           item.className = "activity-item sui-route-item";
-          const modelPart = model ? ` (${escapeHTML(model)})` : "";
-          const rolePart = role ? ` — ${escapeHTML(role)}` : "";
           item.innerHTML = `
-            <span class="codicon codicon-pulse"></span>
-            <span class="activity-label">SuiCode routed to ${escapeHTML(provider || "model")}${modelPart}${rolePart}</span>
+            ${providerLogoHTML(provider, model)}
+            <span class="activity-label">SuiCode routed to ${escapeHTML(modelLabel || "model")}</span>
           `;
           feed.appendChild(item);
         }
@@ -5121,19 +5206,16 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     }
     case "failover": {
-      const fromProvider = String(event.name || "").trim();
-      const fromModel = String(event.content || "").trim();
       const toProvider = String(event.output || "").trim();
       const toModel = String(event.args || "").trim();
+      const toLabel = shortModelLabel(toModel) || toModel || toProvider;
       const feed = getActivityFeed();
-      if (feed && (fromProvider || toProvider)) {
+      if (feed && (toProvider || toModel)) {
         const item = document.createElement("div");
         item.className = "activity-item sui-failover-item";
-        const from = fromModel ? `${fromProvider} (${fromModel})` : fromProvider;
-        const to = toModel ? `${toProvider} (${toModel})` : toProvider;
         item.innerHTML = `
-          <span class="codicon codicon-arrow-swap"></span>
-          <span class="activity-label">SuiCode failover: ${escapeHTML(from || "model")} &rarr; ${escapeHTML(to || "model")}</span>
+          ${providerLogoHTML(toProvider, toModel)}
+          <span class="activity-label">SuiCode failover to ${escapeHTML(toLabel || "model")}</span>
         `;
         feed.appendChild(item);
       }
@@ -5250,6 +5332,8 @@ function handleEvent(event, assistantBody, appendToken) {
           addCommandResultCard(event.error, event.output, true);
         } else {
           addCommandResultCard(event.output || "Command completed", event.output, false);
+          // Successful builds are also written into project memory.
+          scheduleMemoryPanelRefresh();
         }
       } else if (event.name === "manage_plan") {
         if (!event.error && event.output) {
@@ -5267,9 +5351,7 @@ function handleEvent(event, assistantBody, appendToken) {
         }
       } else if (event.name === "remember") {
         if (!event.error) {
-          // Keep the Memory panel and its badge in step with what the agent
-          // just learned, without waiting for the next panel poll.
-          void refreshMemory();
+          scheduleMemoryPanelRefresh();
         }
       }
       // Revert to "Thinking of next steps..." placeholder while model decides next action
@@ -7782,6 +7864,52 @@ function formatErrorDetail(detail) {
   return raw;
 }
 
+function logoBrandForModel(provider, model) {
+  const p = String(provider || "").toLowerCase();
+  const m = String(model || "").toLowerCase();
+  if (m.includes("deepseek") || p === "deepseek") return "deepseek";
+  if (m.includes("kimi") || m.includes("moonshot") || p === "moonshot") return "moonshot";
+  if (m.includes("gpt-") || m.includes("openai") || p === "openai") return "openai";
+  if (m.includes("claude") || p === "anthropic") return "anthropic";
+  if (m.includes("gemini") || p === "gemini") return "gemini";
+  if (m.includes("qwen")) return "qwen";
+  if (m.includes("llama") || m.includes("meta")) return "meta";
+  if (m.includes("grok") || p === "xai" || p === "grok") return "grok";
+  if (p === "groq") return "groq";
+  if (p === "openrouter") return "openrouter";
+  return p || "unknown";
+}
+
+function providerLogoHTML(provider, model) {
+  const brand = logoBrandForModel(provider, model);
+  const files = {
+    deepseek: "/images/providers/deepseek.svg",
+    moonshot: "/images/providers/kimi.svg",
+    openai: "/images/providers/openai.svg",
+    anthropic: "/images/providers/claude.svg",
+    gemini: "/images/providers/gemini.svg",
+    qwen: "/images/providers/qwen.svg",
+    meta: "/images/providers/meta.svg",
+    grok: "/images/providers/grok.svg",
+    groq: "/images/providers/groq.svg",
+    openrouter: "/images/providers/openrouter.svg",
+  };
+  if (files[brand]) {
+    return `<span class="provider-logo" data-brand="${escapeHTML(brand)}" aria-hidden="true"><img src="${files[brand]}" alt="" width="16" height="16"></span>`;
+  }
+  const paths = {
+    deepseek: '<path fill="currentColor" d="M12 2c3.2 0 5.4 1.6 6.8 4.1 1.1 1.9 1.4 4.1.8 6.2-.5 1.9-1.8 3.5-3.5 4.4 1.2.6 2.2 1.6 2.7 2.9.2.6-.2 1.2-.8 1.2H6c-.6 0-1-.6-.8-1.2.5-1.3 1.5-2.3 2.7-2.9-1.7-.9-3-2.5-3.5-4.4-.6-2.1-.3-4.3.8-6.2C6.6 3.6 8.8 2 12 2zm0 2.2c-2.3 0-3.9 1.1-4.9 2.8-.8 1.4-1 3-.5 4.6.5 1.6 1.8 2.9 3.4 3.4.6.2 1.3.3 2 .3s1.4-.1 2-.3c1.6-.5 2.9-1.8 3.4-3.4.5-1.6.3-3.2-.5-4.6C15.9 5.3 14.3 4.2 12 4.2z"/>',
+    openai: '<path fill="currentColor" d="M22.28 9.82a6 6 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.06 6.06 0 0 0 4.98 4.18a6 6 0 0 0-4 2.9 6.05 6.05 0 0 0 .75 7.1 6 6 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9A6 6 0 0 0 13.26 24a6.06 6.06 0 0 0 5.77-4.21 6 6 0 0 0 4-2.9 6.06 6.06 0 0 0-.75-7.07zM13.26 22.43a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5zM3.6 18.3a4.47 4.47 0 0 1-.54-3.01l.15.08 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06L9.74 19.95a4.5 4.5 0 0 1-6.14-1.65zm-1.26-10.4a4.49 4.49 0 0 1 2.37-1.98V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0l-4.83-2.79A4.5 4.5 0 0 1 2.34 7.87zm16.6 3.86-5.84-3.39 2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.69 8.11v-5.68a.79.79 0 0 0-.4-.67zm2.01-3.03-.14-.08-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.14-2.02-1.17a.08.08 0 0 1-.04-.05V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68v6.73z"/>',
+    anthropic: '<path fill="currentColor" d="M13.83 4.2h-3.66L4.5 19.8h3.07l1.17-3.12h6.52l1.17 3.12h3.07L13.83 4.2zm-3.2 9.6 1.83-4.89h.08l1.83 4.89H10.63z"/>',
+    gemini: '<path fill="currentColor" d="M12 2c1.6 4.4 5.6 8.4 10 10-4.4 1.6-8.4 5.6-10 10C10.4 17.6 6.4 13.6 2 12 6.4 10.4 10.4 6.4 12 2z"/>',
+    moonshot: '<path fill="currentColor" d="M15.2 3.1A9 9 0 1 0 20.9 15 7.2 7.2 0 0 1 15.2 3.1z"/>',
+    groq: '<path fill="currentColor" d="M4 7.5A3.5 3.5 0 0 1 7.5 4h9A3.5 3.5 0 0 1 20 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-9A3.5 3.5 0 0 1 4 16.5v-9zM8.2 8.5v7h2.1v-2.6h2.4c1.9 0 3.1-1.1 3.1-2.7s-1.2-1.7-3.2-1.7H8.2zm2.1 1.6h2c.8 0 1.2.3 1.2.9s-.4.9-1.2.9h-2V10.1z"/>',
+    openrouter: '<path fill="currentColor" d="M3 12.5 12 4l9 8.5-2.1 1.9L12 8.3 5.1 14.4 3 12.5zm0 5.2L12 9.7l9 8-2.1 1.9-6.9-6.1-6.9 6.1L3 17.7z"/>',
+  };
+  const inner = paths[brand] || '<path fill="currentColor" d="M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 2.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 0 0 0-11.6z"/>';
+  return `<span class="provider-logo" data-brand="${escapeHTML(brand)}" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" focusable="false">${inner}</svg></span>`;
+}
+
 function providerSupportsVision(config = currentConfig) {
   const provider = String(config?.provider || "").toLowerCase();
   const model = String(config?.model || "").toLowerCase();
@@ -8249,19 +8377,36 @@ async function createNewAgent(withProjectContext = true) {
 }
 
 async function restoreCurrentAgent() {
-  if (!agentThreads.some((agent) => agent.id === currentAgentId)) {
+  if (!currentProject) {
+    if (!agentThreads.some((agent) => agent.id === currentAgentId)) {
+      upsertLocalAgent({
+        id: currentAgentId,
+        title: DEFAULT_SESSION_TITLE,
+        project: "",
+        updatedAt: "",
+      });
+    }
+    await restoreChatFromAgent(currentAgentId, { adoptProject: false });
+    return;
+  }
+
+  const matches = agentThreads.filter((agent) => agent.project === currentProject);
+  matches.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  const match = matches[0];
+  if (match) {
+    currentAgentId = match.id;
+    persistActiveAgentId(match.id);
+  } else if (!agentThreads.some((agent) => agent.id === currentAgentId)) {
     upsertLocalAgent({
       id: currentAgentId,
       title: DEFAULT_SESSION_TITLE,
-      project: currentProject || "",
+      project: currentProject,
       updatedAt: "",
     });
   }
-  // Only adopt the restored agent's project when that project was actually
-  // open last time. An old chat thread pointing at some project is not a
-  // reason to skip the start screen.
-  const hadStoredProject = Boolean(localStorage.getItem(storage.activeProject));
-  await restoreChatFromAgent(currentAgentId, { adoptProject: hadStoredProject });
+  // Never adopt a different project from chat metadata on boot — the last
+  // open folder is the source of truth.
+  await restoreChatFromAgent(currentAgentId, { adoptProject: false });
 }
 
 function renderProviderOptions() {
@@ -9768,9 +9913,16 @@ function showExplorerContextMenu(event, entry, project, isDir) {
   if (!isRoot) {
     addSeparator();
 
-    addMenuItem('trash', 'Delete', () => {
+    addMenuItem("trash", isDir ? "Delete folder" : "Delete", () => {
       promptDeleteFileItem(project, targetPath, isDir);
-    }, 'danger');
+    }, "danger");
+  } else {
+    addSeparator();
+    const meta = (typeof projects !== "undefined" ? projects : []).find((p) => p.name === project);
+    const external = Boolean(meta?.external);
+    addMenuItem("trash", external ? "Remove from workspace" : "Delete project", () => {
+      void deleteWorkspaceProject(project, { external });
+    }, "danger");
   }
 
   // Position the menu
@@ -9805,34 +9957,54 @@ async function promptRenameFile(project, targetPath, isDir) {
   await renderExplorer({ preserveScroll: true });
 }
 
-let deleteFileConfirmResolver = null;
-
-function confirmDeleteFile(filePath) {
-  return new Promise((resolve) => {
-    if (!els.deleteDialog) {
-      resolve(window.confirm(`Delete ${filePath}?`));
-      return;
-    }
-    const label = fileNameFromPath(filePath);
-    const title = els.deleteDialog.querySelector(".confirm-header h2");
-    const subtitle = els.deleteDialog.querySelector(".confirm-subtitle");
-    const body = els.deleteDialog.querySelector(".confirm-body p");
-    const confirmBtn = els.deleteDialog.querySelector(".settings-footer .danger");
-    if (title) title.textContent = "Delete file";
-    if (subtitle) subtitle.textContent = "This action cannot be undone";
-    if (body) {
-      body.innerHTML = `Delete <strong id="deleteAppName">${escapeHTML(label)}</strong>? This removes the file and cannot be undone.`;
-    } else if (els.deleteAppName) {
-      els.deleteAppName.textContent = label;
-    }
-    if (confirmBtn) confirmBtn.textContent = "Delete file";
-    deleteConfirmResolver = resolve;
-    els.deleteDialog.returnValue = "";
-    els.deleteDialog.showModal();
+function confirmDeleteFile(filePath, { isDir = false } = {}) {
+  const kind = isDir ? "folder" : "file";
+  const label = fileNameFromPath(filePath) || filePath;
+  return confirmDestructiveAction({
+    title: `Delete ${kind}`,
+    subtitle: "This action cannot be undone",
+    bodyHTML: `Delete ${kind} <strong id="deleteAppName">${escapeHTML(label)}</strong>? This cannot be undone.`,
+    confirmLabel: `Delete ${kind}`,
   });
 }
+
+async function deleteWorkspaceProject(projectName, { external = false } = {}) {
+  const name = String(projectName || "").trim();
+  if (!name) return false;
+  const confirmed = await confirmDestructiveAction({
+    title: external ? "Remove folder" : "Delete project",
+    subtitle: external ? "Files on disk are not deleted" : "This cannot be undone",
+    bodyHTML: external
+      ? `Remove <strong id="deleteAppName">${escapeHTML(name)}</strong> from the workspace? The folder on disk stays put.`
+      : `Delete project <strong id="deleteAppName">${escapeHTML(name)}</strong> and all of its files? This cannot be undone.`,
+    confirmLabel: external ? "Remove" : "Delete project",
+  });
+  if (!confirmed) return false;
+
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project: name });
+    const res = await fetch(`/api/project?${params}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Could not delete project");
+
+    const wasOpen = currentProject === name;
+    if (wasOpen) {
+      localStorage.removeItem(storage.activeProject);
+      resetWorkspaceUI();
+      window.Start?.show?.();
+    }
+    await loadApps("", { autoSelect: false });
+    await window.Start?.refreshProjects?.();
+    showToast(external ? `Removed ${name}` : `Deleted ${name}`, "success");
+    return true;
+  } catch (err) {
+    showToast(err.message || "Could not delete project", "error");
+    return false;
+  }
+}
+
 async function promptDeleteFileItem(project, targetPath, isDir) {
-  const confirmed = await confirmDeleteFile(targetPath);
+  const confirmed = await confirmDeleteFile(targetPath, { isDir });
   if (!confirmed) return;
 
   try {
@@ -11580,15 +11752,19 @@ function renderPorts() {
 
 // ?? Panel wiring ????????????????????????????????????????????????????????????
 
-/** Poll the sources that change on their own: dev-server logs and ports. */
+/** Poll sources that change on their own. Memory and usage always refresh so
+ *  tab badges stay current even when another panel tab is selected. */
 async function refreshPanelData({ force = false } = {}) {
   const panelVisible = !els.terminalContainerView?.classList.contains("hidden");
-  if (!panelVisible && !force) return;
-  if (activePanelTab === "output" || force) await refreshOutputChannels();
-  if (activePanelTab === "ports" || force) await refreshPorts();
-  if (activePanelTab === "debug") updateDebugTargetLabel();
-  if (activePanelTab === "memory" || force) await refreshMemory();
-  if (activePanelTab === "usage") await refreshUsage();
+  if (panelVisible || force) {
+    if (activePanelTab === "output" || force) await refreshOutputChannels();
+    if (activePanelTab === "ports" || force) await refreshPorts();
+    if (activePanelTab === "debug") updateDebugTargetLabel();
+  }
+  // Memory/usage badges live on the tab bar — keep them current even if
+  // another tab (or the editor) is showing.
+  await refreshMemory();
+  await refreshUsage();
 }
 
 // ── Memory ───────────────────────────────────────────────────────────────────
@@ -11598,6 +11774,16 @@ async function refreshPanelData({ force = false } = {}) {
 // no way to see why.
 
 let projectMemory = [];
+let memoryRefreshTimer = null;
+
+/** Coalesce remember/build-command writes so the badge updates without opening the tab. */
+function scheduleMemoryPanelRefresh() {
+  if (memoryRefreshTimer) return;
+  memoryRefreshTimer = setTimeout(() => {
+    memoryRefreshTimer = null;
+    void refreshMemory();
+  }, 200);
+}
 
 async function refreshMemory() {
   if (!currentProject) {
@@ -11608,7 +11794,7 @@ async function refreshMemory() {
   }
   try {
     const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
-    const res = await fetch(`/api/memory?${params}`);
+    const res = await fetch(`/api/memory?${params}`, { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       projectMemory = Array.isArray(data.lessons) ? data.lessons : [];
@@ -11751,13 +11937,13 @@ function scheduleUsagePanelRefresh() {
   if (usageRefreshTimer) return;
   usageRefreshTimer = setTimeout(() => {
     usageRefreshTimer = null;
-    if (activePanelTab === "usage") void refreshUsage();
-  }, 1500);
+    void refreshUsage();
+  }, 400);
 }
 
 async function refreshUsage() {
   try {
-    const res = await fetch("/api/usage");
+    const res = await fetch("/api/usage", { cache: "no-store" });
     if (res.ok) usageSnapshot = await res.json();
   } catch {
     /* keep the last snapshot when the fetch fails */
@@ -11906,14 +12092,13 @@ function initPanel() {
     }
   });
 
-  els.previewFrame?.addEventListener("load", () => {
-    debugConsoleHookedFrame = null;
-    updateDebugTargetLabel();
-  });
+  els.previewFrame?.addEventListener("load", onPreviewFrameLoad);
 
   renderOutputChannelSelect();
   setPanelTab("terminal");
   updateProblemsBadge();
+  void refreshMemory();
+  void refreshUsage();
 
   if (panelPollTimer) clearInterval(panelPollTimer);
   panelPollTimer = setInterval(() => void refreshPanelData(), 2000);

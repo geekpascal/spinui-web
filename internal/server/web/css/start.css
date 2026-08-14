@@ -29,6 +29,11 @@ body.spinui-app:not(.project-active) #startScreen {
   display: flex !important;
 }
 
+/* Last-open project: hide the overlay from the first paint (class is set in <head>). */
+html.project-active body.spinui-app #startScreen {
+  display: none !important;
+}
+
 .start-card {
   width: 100%;
   max-width: 34rem;
@@ -130,11 +135,24 @@ body.spinui-app:not(.project-active) #startScreen {
   gap: 2px;
 }
 
-.start-recent-list button {
+.start-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 8px;
+}
+
+.start-recent-item:hover,
+.start-recent-item:focus-within {
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+}
+
+.start-recent-open {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 8px 10px;
   border: 0;
   border-radius: 8px;
@@ -145,8 +163,31 @@ body.spinui-app:not(.project-active) #startScreen {
   cursor: pointer;
 }
 
-.start-recent-list button:hover {
-  background: var(--hover-overlay, rgba(255, 255, 255, 0.06));
+.start-recent-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.start-recent-item:hover .start-recent-delete,
+.start-recent-item:focus-within .start-recent-delete,
+.start-recent-delete:focus-visible {
+  opacity: 1;
+}
+
+.start-recent-delete:hover {
+  color: var(--red, #f48771);
+  background: rgba(244, 135, 113, 0.12);
 }
 
 .start-recent-meta {
@@ -434,6 +475,38 @@ body.spinui-app.project-active .shell {
   font: 500 13px/1.3 var(--font-display);
   text-align: left;
   cursor: pointer;
+}
+
+.project-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.project-menu-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-menu-delete {
+  width: auto !important;
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0 !important;
+  justify-content: center;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.project-menu-row:hover .project-menu-delete,
+.project-menu-row:focus-within .project-menu-delete,
+.project-menu-delete:focus-visible {
+  opacity: 1;
+}
+
+.project-menu-delete:hover {
+  color: var(--red, #f48771);
+  background: rgba(244, 135, 113, 0.12);
 }
 
 .project-menu button:hover {

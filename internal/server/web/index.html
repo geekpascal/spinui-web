@@ -41,6 +41,14 @@
       try {
         localStorage.setItem("spinui.theme", "dark");
         localStorage.setItem("go-agent.theme", "dark");
+        // Hide the start overlay before first paint when we will restore
+        // the last open project. JS confirms that project still exists.
+        if (
+          localStorage.getItem("spinui.activeProject") &&
+          localStorage.getItem("spinui.preferStart") !== "1"
+        ) {
+          document.documentElement.classList.add("project-active");
+        }
       } catch (e) {}
     })();
   </script>
@@ -622,12 +630,13 @@
             </div>
           </label>
 
-          <div class="settings-field">
+          <div class="settings-field settings-status-field">
             <span class="settings-label">Web search</span>
-            <div class="integration-status" id="webSearchStatus">
+            <p class="integration-status" id="webSearchStatus">
               <span class="integration-dot" aria-hidden="true"></span>
               <span class="integration-text">Checking&hellip;</span>
-            </div>
+            </p>
+            <span class="settings-hint" id="webSearchHint">Set in <code>.env</code> — nothing to click here.</span>
           </div>
         </div>
       </div>

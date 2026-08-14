@@ -79,8 +79,11 @@ const Start = {
     list.innerHTML = "";
     for (const project of this.projects) {
       const li = document.createElement("li");
+      li.className = "start-recent-item";
+
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.className = "start-recent-open";
 
       const icon = document.createElement("span");
       icon.className = `codicon codicon-${
@@ -96,7 +99,22 @@ const Start = {
 
       btn.append(icon, name, meta);
       btn.addEventListener("click", () => this.openProject(project.name));
-      li.append(btn);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "start-recent-delete";
+      del.title = project.external ? `Remove ${project.name}` : `Delete ${project.name}`;
+      del.setAttribute("aria-label", del.title);
+      const trash = document.createElement("span");
+      trash.className = "codicon codicon-trash";
+      trash.setAttribute("aria-hidden", "true");
+      del.append(trash);
+      del.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void this.deleteProject(project);
+      });
+
+      li.append(btn, del);
       list.append(li);
     }
   },
@@ -104,7 +122,11 @@ const Start = {
   // ── Gate ────────────────────────────────────────────────────
 
   show() {
+    document.documentElement.classList.remove("project-active");
     document.body.classList.remove("project-active");
+    try {
+      localStorage.setItem("spinui.preferStart", "1");
+    } catch (e) {}
     const screen = document.getElementById("startScreen");
     if (screen) screen.hidden = false;
     document.getElementById("startPromptInput")?.focus();
@@ -116,7 +138,11 @@ const Start = {
   },
 
   activateWorkspace(projectName) {
+    document.documentElement.classList.add("project-active");
     document.body.classList.add("project-active");
+    try {
+      localStorage.removeItem("spinui.preferStart");
+    } catch (e) {}
     this.hide();
     this.setProjectLabel(projectName);
     window.GitHub?.refresh?.();
@@ -136,6 +162,13 @@ const Start = {
       console.error("Start: could not open project", err);
       showToast(`Could not open ${name}: ${err.message}`, "error");
     }
+  },
+
+  async deleteProject(project) {
+    const name = project?.name || project;
+    if (!name) return;
+    const ok = await deleteWorkspaceProject(name, { external: Boolean(project?.external) });
+    if (ok) await this.refreshProjects();
   },
 
   // ── Actions ─────────────────────────────────────────────────
@@ -276,6 +309,9 @@ const Start = {
     menu.className = "project-menu";
 
     for (const project of this.projects) {
+      const row = document.createElement("div");
+      row.className = "project-menu-row";
+
       const btn = document.createElement("button");
       btn.type = "button";
       if (project.name === currentProject) btn.classList.add("active");
@@ -290,7 +326,23 @@ const Start = {
         menu.remove();
         void this.openProject(project.name);
       });
-      menu.append(btn);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "project-menu-delete";
+      del.title = project.external ? `Remove ${project.name}` : `Delete ${project.name}`;
+      del.setAttribute("aria-label", del.title);
+      const trash = document.createElement("span");
+      trash.className = "codicon codicon-trash";
+      del.append(trash);
+      del.addEventListener("click", (event) => {
+        event.stopPropagation();
+        menu.remove();
+        void this.deleteProject(project);
+      });
+
+      row.append(btn, del);
+      menu.append(row);
     }
 
     if (this.projects.length > 0) {

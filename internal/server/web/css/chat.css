@@ -1435,6 +1435,51 @@
   font-size: 14px !important;
 }
 
+.activity-item .activity-label {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.activity-item.sui-route-item,
+.activity-item.sui-failover-item {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.activity-item.sui-route-item .activity-label,
+.activity-item.sui-failover-item .activity-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+
+.activity-item .provider-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+
+.activity-item .provider-logo svg,
+.activity-item .provider-logo img {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+html:not([data-theme="dark"]) .provider-logo[data-brand="openai"] img,
+html:not([data-theme="dark"]) .provider-logo[data-brand="qwen"] img,
+html:not([data-theme="dark"]) .provider-logo[data-brand="openrouter"] img,
+html:not([data-theme="dark"]) .provider-logo[data-brand="grok"] img,
+html:not([data-theme="dark"]) .provider-logo[data-brand="groq"] img {
+  filter: invert(1);
+}
+
 .check-icon {
   display: inline-flex;
   align-items: center;
