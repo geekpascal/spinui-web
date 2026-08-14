@@ -305,6 +305,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if pErr != nil {
 				return "", pErr
 			}
+			messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
 			if reply.FinishReason == "length" {
 				trunc.noteLength()
 				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
