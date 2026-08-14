@@ -185,6 +185,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 
 		recoveredFromRetry := false
+		stepStarted := time.Now()
 		reply, err := a.llm.StreamChat(ctx, messages, toolDefs, func(delta llm.Message) {
 			if delta.ReasoningContent != "" {
 				emit(Event{Type: "reasoning", Step: step, Content: delta.ReasoningContent})
