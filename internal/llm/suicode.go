@@ -85,59 +85,76 @@ func (r *suiCodeRouter) route(messages []Message) (*Client, RouteDecision) {
 
 	text := latestUserText(messages)
 
+	// Budget guard: when SPINUI_BUDGET_USD is exceeded, rerank every pool
+	// toward cheaper tiers for the rest of the session. Provider hints still
+	// win because they are an explicit user override.
+	vision, strong, fast := r.vision, r.strong, r.fast
+	overBudget := globalMeter.budgetExceeded()
+	if overBudget {
+		vision = rerankCheaper(vision)
+		strong = rerankCheaper(strong)
+		fast = rerankCheaper(fast)
+	}
+	tag := func(base string) string {
+		if overBudget {
+			return base + " (budget exceeded — preferring cheaper models)"
+		}
+		return base
+	}
+
 	// 1. Explicit "use <provider>" / "@provider" hints win, before images so a
 	//    user can override the default vision choice for an image task.
 	if hint := providerHint(text); hint != "" {
 		if c, sub := r.firstForHint(hint); c != nil {
-			return c, decision("hint", c, fmt.Sprintf("user requested %s (%s pool)", hint, sub))
+			return c, decision("hint", c, tag(fmt.Sprintf("user requested %s (%s pool)", hint, sub)))
 		}
 	}
 
 	// 2. Images always go to a vision-capable model first.
 	if hasImageParts(messages) {
-		if c := firstClient(r.vision); c != nil {
-			return c, decision("vision", c, "image attached — routed to a vision model")
+		if c := firstClient(vision); c != nil {
+			return c, decision("vision", c, tag("image attached — routed to a vision model"))
 		}
 	}
 
 	// 3. Debug / repair tasks go to a strong code model.
 	if suiDebugIntent(text) {
-		if c := firstClient(r.strong); c != nil {
-			return c, decision("fix", c, "debug/fix task — routed to a strong code model")
+		if c := firstClient(strong); c != nil {
+			return c, decision("fix", c, tag("debug/fix task — routed to a strong code model"))
 		}
 	}
 
 	// 4. Deep reasoning / planning tasks go to a strong model.
 	if suiDeepIntent(text) {
-		if c := firstClient(r.strong); c != nil {
-			return c, decision("deep", c, "deep reasoning/planning task — routed to a strong model")
+		if c := firstClient(strong); c != nil {
+			return c, decision("deep", c, tag("deep reasoning/planning task — routed to a strong model"))
 		}
 	}
 
 	// 5. Complex builds go to a strong reasoning/coding model.
 	if suiComplexityScore(text) >= 3 {
-		if c := firstClient(r.strong); c != nil {
-			return c, decision("strong", c, "complex build — routed to a strong model")
+		if c := firstClient(strong); c != nil {
+			return c, decision("strong", c, tag("complex build — routed to a strong model"))
 		}
 	}
 
 	// 6. Default: fastest, cheapest available model.
-	if c := firstClient(r.fast); c != nil {
-		return c, decision("fast", c, "quick task — routed to a fast model")
+	if c := firstClient(fast); c != nil {
+		return c, decision("fast", c, tag("quick task — routed to a fast model"))
 	}
-	if c := firstClient(r.strong); c != nil {
-		return c, decision("strong", c, "no fast model configured — fell back to a strong model")
+	if c := firstClient(strong); c != nil {
+		return c, decision("strong", c, tag("no fast model configured — fell back to a strong model"))
 	}
-	if c := firstClient(r.vision); c != nil {
-		return c, decision("vision", c, "no fast/strong model configured — fell back to a vision model")
+	if c := firstClient(vision); c != nil {
+		return c, decision("vision", c, tag("no fast/strong model configured — fell back to a vision model"))
 	}
 
 	// Last resort: every configured model is cooling down — pick the first one
 	// anyway and let the failover loop skip it if it is still unavailable.
-	for _, pool := range [][]*Client{r.fast, r.strong, r.vision} {
+	for _, pool := range [][]*Client{fast, strong, vision} {
 		for _, c := range pool {
 			if c != nil {
-				return c, decision("fast", c, "all models cooling down — attempting first configured model")
+				return c, decision("fast", c, tag("all models cooling down — attempting first configured model"))
 			}
 		}
 	}
