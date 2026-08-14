@@ -89,6 +89,7 @@ func parsePlanMarkdown(md string) planJSONPlan {
 // writePlanCheckpoint derives a progress.json checkpoint from plan markdown and
 // persists it next to plan.md.
 func writePlanCheckpoint(projectAbs, planContent string) {
+	_ = os.MkdirAll(filepath.Join(projectAbs, ".spinui"), 0o755)
 	currentTodo, completed := deriveCheckpoint(planContent)
 	checkpoint := map[string]any{
 		"currentTodo": currentTodo,
