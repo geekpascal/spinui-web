@@ -22,7 +22,8 @@ package agent
 	//   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
 //   - "retry_ok"         — reconnection succeeded; run continues
 //   - "prefetch"         — background cache warm-up started (Name: detected project type, Content: status)
-//   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens)
+//   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens, CostUSD, LatencyMs)
+//   - "budget"           — spend budget exceeded; routing toward cheaper models (Content: status, CostUSD)
 //   - "done"             — final answer (Answer, Partial: true if step limit reached)
 //   - "error"            — unrecoverable error (Error)
 type Event struct {
