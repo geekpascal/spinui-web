@@ -201,6 +201,7 @@ func (r *Registry) managePlanTool() Tool {
 					return Result{Error: err.Error()}
 				}
 				writePlanCheckpoint(projectAbs, content)
+				writePlanJSON(projectAbs, content)
 				return Result{Output: content}
 
 			case "append":
