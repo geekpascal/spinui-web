@@ -509,6 +509,10 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// Self-healing: run lint on mutated files and inject feedback
 		messages = a.injectLintFeedback(step, emit, messages)
 
+		// Auto-run the project's test suite after mutations and inject failures.
+		messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
+
+
 		// Error pattern guidance: accumulate and inject corrective feedback
 		if guidance := errorGuidance(); guidance != "" {
 			emit(Event{Type: "error_pattern", Content: guidance, Step: step})
