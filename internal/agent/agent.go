@@ -468,15 +468,16 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					"As you finish each step, update checkboxes with manage_plan action=\"set\"."
 			}
 
-			// Auto-heal: when edit_file fails, automatically read the target file
-			// and inject its content so the model can construct a correct old_str
-			// without an extra round-trip. This breaks the #1 loop-causing failure.
+			// Auto-heal: when edit_file fails, read the target file and inject a
+			// bounded snippet around the nearest match to old_str so the model can
+			// construct a correct old_str without an extra round-trip.
 			if result.Error != "" && toolName == "edit_file" {
-				if path := extractPathFromArgs(execArgs); path != "" {
+				if path, oldStr := editArgsFromJSON(execArgs); path != "" {
 					readResult, _ := runToolCached(a.tools, "read_file", `{"path":"`+path+`"}`)
 					if readResult.Error == "" {
-						toolMessage += "\n\n[Auto-read of \"" + path + "\" for edit retry:\n\n" +
-							readResult.Output + "\n\nEdit your old_str to match the EXACT content above (including whitespace and indentation).]"
+						toolMessage += "\n\n[Edit retry anchor:\n\n" +
+							suggestEditAnchor(path, readResult.Output, oldStr) +
+							"\nEdit your old_str to match the EXACT text above (including whitespace and indentation).]"
 					}
 				}
 			}
