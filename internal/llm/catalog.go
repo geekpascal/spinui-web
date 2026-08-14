@@ -78,9 +78,9 @@ var modelCatalog = []modelSpec{
 
 	{Provider: "openrouter", Model: "moonshotai/kimi-k3", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 5, "strong": 7}, Vision: true, ToolCall: true, CostTier: 2},
 	{Provider: "openrouter", Model: "google/gemini-3.5-flash", Roles: []string{"vision"}, Priority: map[string]int{"vision": 6}, Vision: true, ToolCall: true, CostTier: 2},
-	{Provider: "openrouter", Model: "anthropic/claude-sonnet-4", Roles: []string{"strong"}, Priority: map[string]int{"strong": 8}, Vision: true, ToolCall: true, CostTier: 3},
-	{Provider: "openrouter", Model: "deepseek/deepseek-chat", Roles: []string{"fast"}, Priority: map[string]int{"fast": 10}, Vision: false, ToolCall: true, CostTier: 1},
-	{Provider: "openrouter", Model: "qwen/qwen3-32b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 11}, Vision: false, ToolCall: true, CostTier: 1},
+	{Provider: "openrouter", Model: "anthropic/claude-sonnet-4", Roles: []string{"strong"}, Priority: map[string]int{"strong": 8}, Vision: true, ToolCall: true, CostTier: 3, InputPriceUSD: 3.00, OutputPriceUSD: 15.00},
+	{Provider: "openrouter", Model: "deepseek/deepseek-chat", Roles: []string{"fast"}, Priority: map[string]int{"fast": 10}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 0.27, OutputPriceUSD: 1.10},
+	{Provider: "openrouter", Model: "qwen/qwen3-32b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 11}, Vision: false, ToolCall: true, CostTier: 1, InputPriceUSD: 0.39, OutputPriceUSD: 0.39},
 	{Provider: "openrouter", Model: "google/gemini-3.1-flash-lite", Roles: []string{"fast"}, Priority: map[string]int{"fast": 12}, Vision: true, ToolCall: true, CostTier: 1},
 }
 
