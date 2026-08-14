@@ -5,8 +5,8 @@ import "sort"
 // modelSpec is a single catalog entry describing a routable sub-model.
 //
 // This replaces the hardcoded string lists previously embedded in buildPool
-// with a single structured source of truth. Routing (and future cost/latency
-// budgeting) can be capability-aware instead of guessing from model names.
+// with a single structured source of truth. Routing and cost/latency budgeting
+// are capability-aware instead of guessing from model names.
 type modelSpec struct {
 	Provider string
 	Model    string
@@ -15,6 +15,38 @@ type modelSpec struct {
 	Vision   bool              // supports image inputs
 	ToolCall bool              // supports tool/function calling
 	CostTier int               // 1 = cheap, 2 = mid, 3 = premium
+	// USD per 1M tokens (0 = unknown; falls back to tierPriceUSD below).
+	InputPriceUSD  float64
+	OutputPriceUSD float64
+}
+
+// perMillionTokens is the denominator for catalog prices: every price is
+// expressed in USD per one million tokens.
+const perMillionTokens = 1_000_000.0
+
+// tierPriceUSD is the hybrid-budget fallback for models whose exact price is
+// unknown. Index by CostTier: [0] = input USD/1M, [1] = output USD/1M.
+var tierPriceUSD = map[int][2]float64{
+	1: {0.30, 0.90},   // cheap tier
+	2: {1.00, 4.00},   // mid tier
+	3: {3.00, 15.00},  // premium tier
+}
+
+// priceUSD returns the (input, output) USD-per-1M-token price for a spec,
+// using the CostTier fallback for whichever direction is unknown.
+func (s modelSpec) priceUSD() (float64, float64) {
+	in, out := s.InputPriceUSD, s.OutputPriceUSD
+	fallback, ok := tierPriceUSD[s.CostTier]
+	if !ok {
+		fallback = tierPriceUSD[1]
+	}
+	if in <= 0 {
+		in = fallback[0]
+	}
+	if out <= 0 {
+		out = fallback[1]
+	}
+	return in, out
 }
 
 // modelCatalog is the full set of models SuiCode can route to. Each entry is
