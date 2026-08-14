@@ -10,16 +10,33 @@ import (
 
 // planCheckRe matches a markdown checkbox todo: "- [ ] text" or "- [x] text".
 // Kept in sync with the agent package's Plan parser; the JSON contract is the
-// same shape so both sides can read/write progress.json without a shared import
-// (tools cannot import agent — that would be a cycle).
+// same shape so both sides can read/write progress.json and plan.json without a
+// shared import (tools cannot import agent — that would be a cycle).
 var planCheckRe = regexp.MustCompile(`(?m)^\s*[-*]\s+\[([ xX])\]\s*(.*)$`)
 
-// writePlanCheckpoint derives a progress.json checkpoint from plan markdown and
-// persists it next to plan.md. currentTodo is the index of the first unchecked
-// todo (or -1), completed holds finished todo texts, stepCount their count.
-func writePlanCheckpoint(projectAbs, planContent string) {
-	completed := []string{}
-	currentTodo := -1
+// planJSONTodo is the JSON form of a todo item, mirroring agent.Todo.
+type planJSONTodo struct {
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+
+// planJSONPlan mirrors agent.Plan for on-disk persistence.
+type planJSONPlan struct {
+	Title    string         `json:"title"`
+	Overview string         `json:"overview"`
+	Approach string         `json:"approach"`
+	Todos    []planJSONTodo `json:"todos"`
+}
+
+// planJSONDoc is the canonical .spinui/plan.json document.
+type planJSONDoc struct {
+	Plan       planJSONPlan  `json:"plan"`
+	Checkpoint map[string]any `json:"checkpoint"`
+}
+
+// deriveCheckpoint extracts (currentTodo, completed) from plan markdown.
+func deriveCheckpoint(planContent string) (currentTodo int, completed []string) {
+	currentTodo = -1
 	idx := 0
 	for _, m := range planCheckRe.FindAllStringSubmatch(planContent, -1) {
 		done := strings.TrimSpace(m[1]) == "x" || strings.TrimSpace(m[1]) == "X"
@@ -30,7 +47,49 @@ func writePlanCheckpoint(projectAbs, planContent string) {
 		}
 		idx++
 	}
+	return currentTodo, completed
+}
 
+// parsePlanMarkdown extracts the structured plan fields from markdown, mirroring
+// agent.ParsePlan without importing agent (which would create a cycle).
+func parsePlanMarkdown(md string) planJSONPlan {
+	p := planJSONPlan{}
+	section := ""
+	var overview, approach []string
+	for _, line := range strings.Split(md, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "## "):
+			section = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
+		case strings.HasPrefix(trimmed, "# "):
+			if p.Title == "" {
+				p.Title = strings.TrimSpace(strings.TrimPrefix(trimmed, "# "))
+			}
+		default:
+			if m := planCheckRe.FindStringSubmatch(trimmed); len(m) == 3 {
+				p.Todos = append(p.Todos, planJSONTodo{
+					Text: strings.TrimSpace(m[2]),
+					Done: m[1] == "x" || m[1] == "X",
+				})
+			} else {
+				switch section {
+				case "overview":
+					overview = append(overview, trimmed)
+				case "approach":
+					approach = append(approach, trimmed)
+				}
+			}
+		}
+	}
+	p.Overview = strings.TrimSpace(strings.Join(overview, " "))
+	p.Approach = strings.TrimSpace(strings.Join(approach, " "))
+	return p
+}
+
+// writePlanCheckpoint derives a progress.json checkpoint from plan markdown and
+// persists it next to plan.md.
+func writePlanCheckpoint(projectAbs, planContent string) {
+	currentTodo, completed := deriveCheckpoint(planContent)
 	checkpoint := map[string]any{
 		"currentTodo": currentTodo,
 		"completed":   completed,
@@ -43,9 +102,29 @@ func writePlanCheckpoint(projectAbs, planContent string) {
 	_ = os.WriteFile(filepath.Join(projectAbs, ".spinui", "progress.json"), data, 0o644)
 }
 
-// clearPlanCheckpoint removes progress.json when a plan is cleared.
+// writePlanJSON persists the canonical structured plan.json next to plan.md.
+func writePlanJSON(projectAbs, planContent string) {
+	p := parsePlanMarkdown(planContent)
+	currentTodo, completed := deriveCheckpoint(planContent)
+	doc := planJSONDoc{
+		Plan: p,
+		Checkpoint: map[string]any{
+			"currentTodo": currentTodo,
+			"completed":   completed,
+			"stepCount":   len(completed),
+		},
+	}
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(projectAbs, ".spinui", "plan.json"), data, 0o644)
+}
+
+// clearPlanCheckpoint removes progress.json and plan.json when a plan is cleared.
 func clearPlanCheckpoint(projectAbs string) {
 	_ = os.Remove(filepath.Join(projectAbs, ".spinui", "progress.json"))
+	_ = os.Remove(filepath.Join(projectAbs, ".spinui", "plan.json"))
 }
 
 // managePlanTool returns a tool for maintaining a markdown-based action plan.
