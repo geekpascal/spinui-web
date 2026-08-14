@@ -20,7 +20,12 @@ func (r *Registry) memoryStore() (*memory.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return memory.Open(filepath.Join(abs, ".spinui", "memory.json"))
+	store, err := memory.Open(filepath.Join(abs, ".spinui", "memory.json"))
+	if err != nil {
+		return nil, err
+	}
+	store.SetEmbedder(memory.NewEmbedder())
+	return store, nil
 }
 
 // captureLesson records a lesson for the active project, silently ignoring
