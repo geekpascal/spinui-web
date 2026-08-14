@@ -31,8 +31,8 @@ func TestProvidersIncludeAnthropicAndExcludeOllama(t *testing.T) {
 	if anthropic.EnvKey != "ANTHROPIC_API_KEY" || anthropic.DefaultModel == "" || len(anthropic.Models) == 0 {
 		t.Fatalf("anthropic provider is incomplete: %#v", anthropic)
 	}
-	if openai == nil || openai.DefaultModel != "gpt-5.6-terra" {
-		t.Fatalf("OpenAI provider should default to GPT-5.6 Terra: %#v", openai)
+	if openai == nil || openai.DefaultModel != "gpt-5" {
+		t.Fatalf("OpenAI provider should default to GPT-5: %#v", openai)
 	}
 }
 

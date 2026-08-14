@@ -12,7 +12,7 @@ func TestNormalizeModel(t *testing.T) {
 	cases := []struct {
 		in, want string
 	}{
-		{"deepseek-v4-prodeepseek-v4-pro", "deepseek-v4-pro"},
+		{"deepseek-chatdeepseek-chat", "deepseek-chat"},
 		{"deepseek-chat", "deepseek-chat"},
 		{"", ""},
 		{"  gpt-4o-mini  ", "gpt-4o-mini"},
@@ -58,10 +58,10 @@ func TestNormalizeMessagesForAPI(t *testing.T) {
 	}
 }
 
-func TestBuildOpenAIGPT56RequestUsesCompatibleChatParameters(t *testing.T) {
+func TestBuildOpenAIGPT5RequestUsesCompatibleChatParameters(t *testing.T) {
 	t.Parallel()
 
-	client := NewClientFromConfig(Config{Provider: "openai", Model: "gpt-5.6-terra"})
+	client := NewClientFromConfig(Config{Provider: "openai", Model: "gpt-5"})
 	body, err := client.buildChatRequestWithMax(
 		[]Message{{Role: "user", Content: "build something"}},
 		[]ToolDefinition{{
@@ -93,7 +93,7 @@ func TestBuildOpenAIGPT56RequestUsesCompatibleChatParameters(t *testing.T) {
 	}
 	payload := string(body)
 	if strings.Contains(payload, `"max_tokens"`) {
-		t.Fatalf("GPT-5.6 request should not send deprecated max_tokens: %s", payload)
+		t.Fatalf("GPT-5 request should not send deprecated max_tokens: %s", payload)
 	}
 }
 

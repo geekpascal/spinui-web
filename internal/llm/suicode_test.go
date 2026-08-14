@@ -86,8 +86,8 @@ func TestProviderHint(t *testing.T) {
 }
 
 func TestSuiRouteDecision(t *testing.T) {
-	fast := NewClientFromConfig(Config{Provider: "deepseek", Model: "deepseek-v4-flash"})
-	strong := NewClientFromConfig(Config{Provider: "deepseek", Model: "deepseek-v4-pro"})
+	fast := NewClientFromConfig(Config{Provider: "deepseek", Model: "deepseek-chat"})
+	strong := NewClientFromConfig(Config{Provider: "deepseek", Model: "deepseek-reasoner"})
 	vision := NewClientFromConfig(Config{Provider: "moonshot", Model: "kimi-k3"})
 	r := &suiCodeRouter{
 		vision: []*Client{vision},

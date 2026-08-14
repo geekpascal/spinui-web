@@ -145,104 +145,43 @@ type Config struct {
 
 // Providers returns the providers available in Studio.
 func Providers() []Provider {
-	return []Provider{
-		{
-			ID:           "suicode",
-			Name:         "SuiCode",
-			BaseURL:      "",
-			DefaultModel: "auto",
-			Models:       []string{"auto"},
-			EnvKey:       "",
-			NeedsKey:     false,
-			Description:  "Agentic orchestrator — picks the best configured model per task (Kimi for vision, DeepSeek Pro for complex, Flash for quick).",
-		},
-		{
-			ID:           "deepseek",
-			Name:         "DeepSeek",
-			BaseURL:      "https://api.deepseek.com",
-			DefaultModel: "deepseek-chat",
-			Models:       []string{"deepseek-chat", "deepseek-reasoner", "deepseek-v4-pro", "deepseek-v4-flash"},
-			EnvKey:       "DEEPSEEK_API_KEY",
-			NeedsKey:     true,
-			Description:  "Default low-cost coding model. Bring a DeepSeek key or set DEEPSEEK_API_KEY.",
-		},
-		{
-			ID:           "gemini",
-			Name:         "Google Gemini",
-			BaseURL:      "https://generativelanguage.googleapis.com/v1beta/openai",
-			// Prefer Flash-Lite as default: higher free-tier RPM than 3.5 Flash.
-			// Skip Gemma here — Gemini API Gemma builds lack reliable native tool calling.
-			DefaultModel: "gemini-3.1-flash-lite",
-			Models: []string{
-				"gemini-3.1-flash-lite",
-				"gemini-3-flash-preview",
-				"gemini-3.5-flash",
-				"gemini-3.1-pro-preview",
-			},
-			EnvKey:      "GEMINI_API_KEY",
-			NeedsKey:    true,
-			Description: "Google Gemini via OpenAI-compatible API. Set GEMINI_API_KEY.",
-		},
-		{
-			ID:           "openai",
-			Name:         "OpenAI",
-			BaseURL:      "https://api.openai.com/v1",
-			DefaultModel: "gpt-5.6-terra",
-			Models:       []string{"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"},
-			EnvKey:       "OPENAI_API_KEY",
-			NeedsKey:     true,
-			Description:  "OpenAI Chat Completions with tool calling. Set OPENAI_API_KEY.",
-		},
-		{
-			ID:           "anthropic",
-			Name:         "Anthropic Claude",
-			BaseURL:      "https://api.anthropic.com/v1",
-			DefaultModel: "claude-sonnet-5",
-			Models:       []string{"claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-haiku-4-5"},
-			EnvKey:       "ANTHROPIC_API_KEY",
-			NeedsKey:     true,
-			Description:  "Claude via Anthropic's native Messages API. Set ANTHROPIC_API_KEY.",
-		},
-		{
-			ID:           "moonshot",
-			Name:         "Kimi (Moonshot AI)",
-			BaseURL:      "https://api.moonshot.ai/v1",
-			DefaultModel: "kimi-k3",
-			// The kimi-k2-* previews and moonshot-v1-* series are deprecated;
-			// only currently-served IDs are listed.
-			Models:      []string{"kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"},
-			EnvKey:      "MOONSHOT_API_KEY",
-			NeedsKey:    true,
-			Description: "Kimi K3 (preserved thinking, vision, 1M context) and K2.7 Code via Moonshot. Set MOONSHOT_API_KEY.",
-		},
-		{
-			ID:           "groq",
-			Name:         "Groq",
-			BaseURL:      "https://api.groq.com/openai/v1",
-			DefaultModel: "llama-3.3-70b-versatile",
-			Models:       []string{"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b"},
-			EnvKey:       "GROQ_API_KEY",
-			NeedsKey:     true,
-			Description:  "Bring your own Groq key for fast open models.",
-		},
-		{
-			ID:           "openrouter",
-			Name:         "OpenRouter",
-			BaseURL:      "https://openrouter.ai/api/v1",
-			DefaultModel: "deepseek/deepseek-chat",
-			Models: []string{
-				"deepseek/deepseek-chat",
-				"moonshotai/kimi-k3",
-				"anthropic/claude-sonnet-4",
-				"google/gemini-3.1-flash-lite",
-				"google/gemini-3.5-flash",
-				"openai/gpt-4o-mini",
-			},
-			EnvKey:      "OPENROUTER_API_KEY",
-			NeedsKey:    true,
-			Description: "Bring your own OpenRouter key to access many models.",
-		},
+	out := []Provider{{
+		ID:           "suicode",
+		Name:         "SuiCode",
+		BaseURL:      "",
+		DefaultModel: "auto",
+		Models:       []string{"auto"},
+		EnvKey:       "",
+		NeedsKey:     false,
+		Description:  "Agentic orchestrator - picks the best configured model per task (Kimi for vision, DeepSeek for complex, fast models for quick).",
+	}}
+	for _, p := range providerCatalog {
+		models := catalogModelsForProvider(p.ID)
+		if len(models) == 0 {
+			models = []string{p.DefaultModel}
+		}
+		hasDefault := false
+		for _, m := range models {
+			if m == p.DefaultModel {
+				hasDefault = true
+				break
+			}
+		}
+		if !hasDefault {
+			models = append([]string{p.DefaultModel}, models...)
+		}
+		out = append(out, Provider{
+			ID:           p.ID,
+			Name:         p.Name,
+			BaseURL:      p.BaseURL,
+			DefaultModel: p.DefaultModel,
+			Models:       models,
+			EnvKey:       p.EnvKey,
+			NeedsKey:     p.NeedsKey,
+			Description:  p.Description,
+		})
 	}
+	return out
 }
 
 // DefaultConfig returns the DeepSeek-first configuration.
@@ -457,10 +396,11 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 		Tools:    tools,
 		Stream:   stream,
 	}
-	if c.cfg.Provider == "openai" && strings.HasPrefix(strings.ToLower(c.cfg.Model), "gpt-5.6") {
+	if c.cfg.Provider == "openai" && strings.HasPrefix(strings.ToLower(c.cfg.Model), "gpt-5") {
 		req.MaxCompletionTokens = maxTokens
-		// GPT-5.6 Chat Completions function tools require effective reasoning none.
-		// This also preserves the non-reasoning behavior of Studio's previous GPT-4.1 default.
+		// GPT-5 / GPT-5-mini Chat Completions function tools require effective
+		// reasoning none. This also preserves the non-reasoning behavior of
+		// Studio's previous GPT-4.1 default.
 		req.ReasoningEffort = "none"
 	} else if c.usesKimiCompletions() {
 		c.applyKimiRequestOptions(&req, maxTokens)
