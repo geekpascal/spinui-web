@@ -11,16 +11,24 @@ import (
 
 // Todo is a single checkbox item in a plan.
 type Todo struct {
-	Text string
-	Done bool
+	Text string `json:"text"`
+	Done bool   `json:"done"`
 }
 
 // Plan is the parsed form of a .spinui/plan.md file.
 type Plan struct {
-	Title    string
-	Overview string
-	Approach string
-	Todos    []Todo
+	Title    string `json:"title"`
+	Overview string `json:"overview"`
+	Approach string `json:"approach"`
+	Todos    []Todo `json:"todos"`
+}
+
+// PlanJSON is the canonical structured on-disk form of a plan: the parsed Plan
+// plus its Checkpoint, persisted to .spinui/plan.json so the loop and planner
+// can operate on the object graph instead of re-parsing markdown every step.
+type PlanJSON struct {
+	Plan       Plan       `json:"plan"`
+	Checkpoint Checkpoint `json:"checkpoint"`
 }
 
 // Checkpoint is persisted to .spinui/progress.json so an in-flight sub-goal
