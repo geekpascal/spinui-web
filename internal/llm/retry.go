@@ -126,6 +126,11 @@ func isRetryableError(err error) bool {
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
+	// 429/5xx are transient server-side signals and should be retried with
+	// backoff (honouring Retry-After) rather than surfaced immediately.
+	if providerDownError(err) {
+		return true
+	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "unexpected eof") ||
 		strings.Contains(msg, "connection reset") ||
