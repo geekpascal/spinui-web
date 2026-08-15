@@ -7,7 +7,11 @@ import (
 )
 
 func TestBuildKimiK3RequestPreservesReasoningAndEffort(t *testing.T) {
-	t.Parallel()
+	// The suite may run with KIMI_REASONING_EFFORT set in the ambient env
+	// (e.g. loaded from .env). Clear it so this test exercises the "high"
+	// quality default, not whatever the host environment happens to use.
+	// Note: t.Setenv forbids t.Parallel(), so this test runs sequentially.
+	t.Setenv("KIMI_REASONING_EFFORT", "")
 
 	client := NewClientFromConfig(Config{Provider: "moonshot", Model: "kimi-k3"})
 	body, err := client.buildChatRequestWithMax(
