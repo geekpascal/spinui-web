@@ -563,7 +563,7 @@ const LARGE_REPLY_CHARS = 20000;
 const LARGE_REPLY_RENDER_MS = 250;
 const COMPOSER_PLACEHOLDER_IDLE = "Describe your app or ask for changes...";
 const COMPOSER_PLACEHOLDER_RUNNING = "Send follow-up...";
-const COMPOSER_PLACEHOLDER_EDITING = "Edit queued messageâ€¦";
+const COMPOSER_PLACEHOLDER_EDITING = "Edit queued message…";
 const COMPOSER_HINT_IDLE = `<kbd>Enter</kbd> send &middot; <kbd>Shift+Enter</kbd> newline`;
 const COMPOSER_HINT_RUNNING = `<kbd>Enter</kbd> queue &middot; <kbd>Esc</kbd> stop`;
 const COMPOSER_HINT_EDITING = `<kbd>Enter</kbd> save to queue &middot; <kbd>Esc</kbd> cancel edit`;
@@ -799,7 +799,7 @@ function hidePreviewLoading() {
  *
  * The URL is used exactly as the server reported it — no cache-busting query
  * appended. That parameter is invisible to a bundler but not to an app that
- * routes on the raw path: a handler checking `path == "/"` sees `/?_=1712â€¦`
+ * routes on the raw path: a handler checking `path == "/"` sees `/?_=1712…`
  * instead and falls through to its 404, so the preview showed the error page
  * rather than the site. Reloading is forced by blanking the frame first,
  * which costs nothing and leaves the request the app receives untouched.
@@ -841,7 +841,7 @@ function sameSitePreviewUrl(rawUrl) {
   }
 }
 
-// Static /preview/â€¦ documents are same-origin with Studio, so they stay
+// Static /preview/… documents are same-origin with Studio, so they stay
 // sandboxed. Live dev servers run on another origin (different port); the
 // browser already blocks them from reading Studio. The sandbox was also
 // blocking logout: SPA sign-out often does await fetch() then
@@ -3868,7 +3868,7 @@ async function loadPromptBrowser(path) {
   const requestId = ++promptBrowserState.requestId;
   promptBrowserState.loading = true;
   setPromptBrowserBusy(true);
-  setPromptBrowserHint("Loadingâ€¦");
+  setPromptBrowserHint("Loading…");
 
   try {
     const url = "/api/fs/list?path=" + encodeURIComponent(path || "");
@@ -4521,7 +4521,7 @@ function updateComposerChrome() {
     if (editingQueueId) {
       els.taskInput.placeholder = COMPOSER_PLACEHOLDER_EDITING;
     } else if (pendingPlanApproval) {
-      els.taskInput.placeholder = "Ask for changes, or click Buildâ€¦";
+      els.taskInput.placeholder = "Ask for changes, or click Build…";
     } else {
       els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE;
     }
@@ -4757,7 +4757,7 @@ function renderMessageQueue() {
       <div class="message-queue-status">
         <span class="message-queue-icon codicon codicon-list-ordered" aria-hidden="true"></span>
         <span class="message-queue-count">${escapeHTML(countLabel)}</span>
-        <span class="message-queue-hint">Runs after the current task Â· drag to reorder</span>
+        <span class="message-queue-hint">Runs after the current task · drag to reorder</span>
       </div>
       <button type="button" class="message-queue-clear" data-queue-clear title="Clear queue">Clear</button>
     </div>
@@ -4835,7 +4835,7 @@ function setRunning(running) {
   if (!running) {
     void refreshGitFileStatus();
   }
-  // Refresh Created Plan status (Buildingâ€¦ / Build / Complete) when run state flips.
+  // Refresh Created Plan status (Building… / Build / Complete) when run state flips.
   if (activePlanContent && !pendingPlanApproval) {
     const items = parsePlanChecklist(activePlanContent);
     const complete = items.length > 0 && items.every((item) => item.done);
@@ -4867,7 +4867,7 @@ function deriveAgentTitleFromTask(task) {
   const chars = [...text];
   const max = 42;
   if (chars.length <= max) return text;
-  return `${chars.slice(0, max - 1).join("")}â€¦`;
+  return `${chars.slice(0, max - 1).join("")}…`;
 }
 
 function resolveAgentTitleClient(serverTitle, localTitle, firstUserContent) {
@@ -4930,7 +4930,7 @@ async function runTask(task, opts = {}) {
   const currentAgent = agentThreads.find((agent) => agent.id === currentAgentId);
   const keepExistingTitle = currentAgent?.title && !isPlaceholderSessionTitle(currentAgent.title);
   const selectionTitle = selectionsToSend[0]
-    ? `Selection Â· ${selectionsToSend[0].path ? selectionsToSend[0].path.split("/").pop() : "code"}`
+    ? `Selection · ${selectionsToSend[0].path ? selectionsToSend[0].path.split("/").pop() : "code"}`
     : "";
   const firstMessageTitle =
     deriveAgentTitleFromTask(task) ||
@@ -4972,7 +4972,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
   if (opts.preservePlan && activePlanContent) {
-    // Build kickoff: keep the approved plan card and flip it to Buildingâ€¦
+    // Build kickoff: keep the approved plan card and flip it to Building…
     planWorkspaceState = "building";
     planRevisionMode = false;
   } else {
@@ -6174,7 +6174,7 @@ function beginPlanRevision() {
   setPlanReviewLock(true);
   renderPlanWorkspace();
   if (els.taskInput) {
-    els.taskInput.placeholder = "Describe the plan changesâ€¦";
+    els.taskInput.placeholder = "Describe the plan changes…";
     els.taskInput.focus();
   }
   showToast("Describe your changes in chat, then send.", "info", { duration: 2600 });
@@ -6193,7 +6193,7 @@ function setPlanReviewLock(locked) {
   if (els.taskInput) {
     els.taskInput.disabled = false;
     els.taskInput.placeholder = locked
-      ? "Ask for changes, or click Buildâ€¦"
+      ? "Ask for changes, or click Build…"
       : (isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE);
   }
   syncComposerSendButton();
@@ -6301,8 +6301,8 @@ function renderActivePlan(content, opts = {}) {
     // much is already done instead of presenting finished work as new.
     const stepLabel = `${total} step${total === 1 ? "" : "s"}`;
     const meta = completed > 0
-      ? `${stepLabel} Â· ${completed} already done Â· review the rest`
-      : `${stepLabel} Â· review, then build`;
+      ? `${stepLabel} · ${completed} already done · review the rest`
+      : `${stepLabel} · review, then build`;
     const card = document.createElement("div");
     card.className = "plan-ready-notice";
     card.innerHTML = `
@@ -6333,7 +6333,7 @@ function renderActivePlan(content, opts = {}) {
     : isComplete
       ? "Complete"
       : isRunning
-        ? "Buildingâ€¦"
+        ? "Building…"
         : isPaused
           ? "Continue"
           : "Build";
@@ -6346,7 +6346,7 @@ function renderActivePlan(content, opts = {}) {
     <div class="created-plan-copy">
       <span class="created-plan-kicker">${isStale ? "Stopped plan" : isPaused ? "Plan in progress" : "Created Plan"}</span>
       <strong class="created-plan-title">${escapeHTML(planTitle)}</strong>
-      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps Â· from a previous session` : `${completed}/${total} steps${isPaused && !isComplete ? " Â· not finished" : ""}`}</span>
+      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps · from a previous session` : `${completed}/${total} steps${isPaused && !isComplete ? " · not finished" : ""}`}</span>
     </div>
     <div class="created-plan-actions">
       <button type="button" class="created-plan-view">View Plan</button>
@@ -7139,7 +7139,7 @@ function addAskUserSummaryCard(questions, answers) {
       if (!ans.skipped) {
         const parts = [...(ans.labels || [])];
         if (ans.otherText) parts.push(ans.otherText);
-        value = parts.filter(Boolean).join(" Â· ") || "(no selection)";
+        value = parts.filter(Boolean).join(" · ") || "(no selection)";
       }
       return `<li><span class="ask-user-summary-q">${escapeHTML(q.prompt)}</span><span class="ask-user-summary-a">${escapeHTML(value)}</span></li>`;
     })
@@ -7458,7 +7458,7 @@ function addStoppedBanner() {
   const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
   let detail = "Ready when you are";
   if (assistantHasContent && changes > 0) {
-    detail = `Kept partial reply Â· ${changes} file change${changes === 1 ? "" : "s"}`;
+    detail = `Kept partial reply · ${changes} file change${changes === 1 ? "" : "s"}`;
   } else if (assistantHasContent) {
     detail = "Kept partial reply";
   } else if (changes > 0) {
@@ -8626,18 +8626,18 @@ function updateComposerModelLabel() {
     els.composerModelLogo.innerHTML = providerLogoHTML(currentConfig.provider, model);
   }
   if (provider?.id === "suicode") {
-    els.composerModelLabel.textContent = "SuiCode Â· Auto";
+    els.composerModelLabel.textContent = "SuiCode · Auto";
   } else if (providerSupportsReasoningEffort(provider, model)) {
-    els.composerModelLabel.textContent = `${short} Â· ${reasoningEffortLabel(currentConfig.reasoningEffort)}`;
+    els.composerModelLabel.textContent = `${short} · ${reasoningEffortLabel(currentConfig.reasoningEffort)}`;
   } else {
     els.composerModelLabel.textContent = short;
   }
   if (els.composerModelButton) {
     const providerName = provider?.name || currentConfig.provider || "Provider";
     const effort = providerSupportsReasoningEffort(provider, model)
-      ? ` Â· thinking ${normalizeReasoningEffort(currentConfig.reasoningEffort)}`
+      ? ` · thinking ${normalizeReasoningEffort(currentConfig.reasoningEffort)}`
       : "";
-    els.composerModelButton.title = `${providerName} Â· ${model}${effort}`;
+    els.composerModelButton.title = `${providerName} · ${model}${effort}`;
   }
 }
 
@@ -9251,7 +9251,7 @@ function renderTurnUsageBadge(assistantBody) {
   const cost = formatCostUSD(totals.costUSD);
 
   const tooltip = [
-    cfg?.provider ? `${cfg.provider}${cfg.model ? ` Â· ${cfg.model}` : ""}` : "",
+    cfg?.provider ? `${cfg.provider}${cfg.model ? ` · ${cfg.model}` : ""}` : "",
     `${totals.requests} request${totals.requests !== 1 ? "s" : ""}`,
     `${totals.promptTokens.toLocaleString()} in / ${totals.completionTokens.toLocaleString()} out`,
     `${cost}${totals.estimated ? " (estimated)" : ""}`,
@@ -10630,7 +10630,7 @@ function renderTerminalTabs() {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "terminal-rail-item" + (index === col.activeIndex ? " active" : "");
-    item.title = `${term.title} Â· ${term.cwd || term.project}`;
+    item.title = `${term.title} · ${term.cwd || term.project}`;
     item.setAttribute("role", "tab");
     item.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
 
@@ -11416,7 +11416,7 @@ function renderProblems() {
       row.innerHTML = `
         <span class="codicon codicon-${iconName}" aria-hidden="true"></span>
         <span class="problem-message">${escapeHTML(problem.message)}${
-          problem.count > 1 ? ` <span class="problem-location">(Ã—${problem.count})</span>` : ""
+          problem.count > 1 ? ` <span class="problem-location">(×${problem.count})</span>` : ""
         }</span>
         ${location ? `<span class="problem-location">${escapeHTML(location)}</span>` : ""}
       `;
@@ -11620,7 +11620,7 @@ function updateDebugTargetLabel() {
   if (!label) return;
   switch (debugAttachState()) {
     case "attached":
-      label.textContent = `Attached to preview Â· ${devPreviewUrl || "loaded page"}`;
+      label.textContent = `Attached to preview · ${devPreviewUrl || "loaded page"}`;
       break;
     case "cross-origin":
       label.textContent = `Dev server preview (${devPreviewUrl || "another origin"}) runs on its own origin ... the browser blocks console access`;
@@ -11879,7 +11879,7 @@ async function refreshPanelData({ force = false } = {}) {
   await refreshUsage();
 }
 
-// â”€â”€ Memory â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Memory ───────────────────────────────────────────────────────────────────
 // What the agent wrote with the `remember` tool and reads back with `recall`.
 // It lives in <project>/.spinui/memory.json and steers later turns, so it needs
 // to be reviewable — a wrong "lesson" otherwise keeps misleading the agent with
@@ -12037,7 +12037,7 @@ function renderMemory() {
   host.appendChild(list);
 }
 
-// â”€â”€ Usage â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Usage ────────────────────────────────────────────────────────────────────
 // The cost meter has always recorded tokens, spend and latency per model; this
 // is where it finally becomes visible, alongside the SPINUI_BUDGET_USD cap.
 

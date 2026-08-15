@@ -1,4 +1,4 @@
-/* â”€â”€ image-preview.css                        Image preview lightbox dialog â”€â”€ */
+/* ── image-preview.css                        Image preview lightbox dialog ── */
 .image-preview-dialog {
   width: min(92vw, 960px);
   max-width: none;
@@ -389,7 +389,7 @@
   text-decoration: underline;
 }
 
-/* â”€â”€ confirm.css                              Confirm + prompt dialogs â”€â”€ */
+/* ── confirm.css                              Confirm + prompt dialogs ── */
 .editor-area {
   display: grid;
   grid-template-columns: 48px 1fr;
@@ -1033,7 +1033,7 @@
   height: 28px;
 }
 
-/* â”€â”€ settings.css                             Settings dialog â”€â”€ */
+/* ── settings.css                             Settings dialog ── */
 .settings-dialog {
   width: min(520px, calc(100vw - 32px));
   padding: 0;
@@ -1610,7 +1610,7 @@
   }
 }
 
-/* â”€â”€ Theme toggle â”€â”€ */
+/* ── Theme toggle ── */
 
 /* Todo Card */
 .todo-card {
@@ -1680,7 +1680,7 @@
 }
 
 
-/* â”€â”€ Dark theme component overrides â”€â”€ */
+/* ── Dark theme component overrides ── */
 
 [data-theme="dark"] .top-app-bar {
   box-shadow: none;

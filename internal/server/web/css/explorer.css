@@ -1,4 +1,4 @@
-/* â”€â”€ explorer.css                             File explorer tree, filter, context menu, error states â”€â”€ */
+/* ── explorer.css                             File explorer tree, filter, context menu, error states ── */
 .explorer-filter {
   display: flex;
   align-items: center;
@@ -352,7 +352,7 @@
   background: #fce8e6;
 }
 
-/* â”€â”€ Explorer context menu â”€â”€ */
+/* ── Explorer context menu ── */
 .explorer-context-menu {
   position: fixed;
   z-index: 2000;

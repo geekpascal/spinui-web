@@ -29,7 +29,7 @@
 [data-theme="dark"] .turn-badge-css { background: #1572b622; color: #5ba3d9; border-color: #1572b644; }
 
 
-/* â”€â”€ Independent activity-feed scroll container â”€â”€
+/* ── Independent activity-feed scroll container ──
    Prevents agent traces from being pushed around during streaming.
    The wrapper has its own scrollbar and a fixed max-height so it
    does NOT grow/unbounded when new trace cards are added.          */
@@ -82,13 +82,13 @@
   border-bottom-color: var(--outline);
 }
 
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+/* ═══════════════════════════════════════════════════════════════════════
    Independent scrollable panels in the agent feed
    Each assistant turn has two scroll containers:
-   1. .turn-body.agent-response â€” the streaming text response
-   2. .activity-feed-wrapper â€” the agent traces (tool calls, file changes)
+   1. .turn-body.agent-response — the streaming text response
+   2. .activity-feed-wrapper — the agent traces (tool calls, file changes)
    Both have their own max-height and scrollbar so they don't push each other.
-   â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+   ═══════════════════════════════════════════════════════════════════════ */
 
 /* Each assistant turn's content area flows naturally */
 .chat-turn.assistant .turn-content {
@@ -161,7 +161,7 @@
   border-bottom-color: var(--outline);
 }
 
-/* â”€â”€ Response text scrollbar styling â”€â”€ */
+/* ── Response text scrollbar styling ── */
 .chat-turn.assistant .turn-body.agent-response::-webkit-scrollbar {
   width: 6px;
 }
@@ -175,10 +175,10 @@
   background: transparent;
 }
 
-/* â”€â”€ Skills panel removal: removed Skills nav button and sidepanel â”€â”€ */
+/* ── Skills panel removal: removed Skills nav button and sidepanel ── */
 /* Skills inline badges in the turn header remain (they show during streaming) */
 
-/* Global Loading Overlay â”€â”€ */
+/* Global Loading Overlay ── */
 .global-loading {
   position: fixed;
   top: 0;
@@ -254,7 +254,7 @@ img[alt="orchestrator"] {
   margin: 20px 0;
 }
 
-/* â”€â”€ Responsive / Mobile Styles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Responsive / Mobile Styles ───────────────────────────────── */
 
 @media (max-width: 768px) {
   .shell {

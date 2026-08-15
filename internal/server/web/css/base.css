@@ -35,7 +35,7 @@ button { cursor: pointer; }
   font-size: 16px !important;
 }
 
-/* â”€â”€ base.css                                 Reset + base elements (body, buttons, inputs) â”€â”€ */
+/* ── base.css                                 Reset + base elements (body, buttons, inputs) ── */
 
 .server-offline-banner {
   position: fixed;
@@ -67,7 +67,7 @@ button { cursor: pointer; }
   flex: 1;
   font-size: 12px;
 
-/* â”€â”€ icons.css                                Codicon + Material Symbols icons â”€â”€ */
+/* ── icons.css                                Codicon + Material Symbols icons ── */
   line-height: 1.35;
 }
 
@@ -79,7 +79,7 @@ button { cursor: pointer; }
 
 .offline-banner-copy span {
 
-/* â”€â”€ offline.css                              Server offline banner â”€â”€ */
+/* ── offline.css                              Server offline banner ── */
   color: #5f6368;
 }
 
@@ -152,6 +152,6 @@ body.has-offline-banner .shell {
 
 .top-app-bar-spacer {
 
-/* â”€â”€ shell.css                                Shell layout, top app bar, brand â”€â”€ */
+/* ── shell.css                                Shell layout, top app bar, brand ── */
   flex: 1;
 }

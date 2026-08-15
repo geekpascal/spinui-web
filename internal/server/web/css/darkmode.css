@@ -1,4 +1,4 @@
-/* â”€â”€ darkmode.css                             Dark theme [data-theme] overrides (consolidated) â”€â”€ */
+/* ── darkmode.css                             Dark theme [data-theme] overrides (consolidated) ── */
 [data-theme="dark"] .empty-editor-icon {
   color: var(--muted);
 }
