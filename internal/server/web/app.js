@@ -165,6 +165,7 @@ const els = {
   imageUploadButton: document.getElementById("imageUploadButton"),
   composerModelPicker: document.getElementById("composerModelPicker"),
   composerModelButton: document.getElementById("composerModelButton"),
+  composerModelLogo: document.getElementById("composerModelLogo"),
   composerModelLabel: document.getElementById("composerModelLabel"),
   composerModelMenu: document.getElementById("composerModelMenu"),
   imageUploadInput: document.getElementById("imageUploadInput"),
@@ -201,7 +202,7 @@ const legacyStorageKeys = {
   [storage.agentId]: "go-agent.agentId",
   [storage.agentOrder]: "go-agent.agentOrder",
   [storage.config]: "go-agent.modelConfig",
-  // Intentionally omit agentPanelOpen — v2 resets the default to open.
+  // Intentionally omit agentPanelOpen â€” v2 resets the default to open.
   [storage.theme]: "go-agent.theme",
 };
 
@@ -468,7 +469,7 @@ let currentProject =
     ? null
     : localStorage.getItem(storage.activeProject) || null;
 let currentActiveFolderPath = "";
-/** Last clicked explorer row — drives highlight independently of the open editor file. */
+/** Last clicked explorer row â€” drives highlight independently of the open editor file. */
 let explorerSelection = null; // { kind: "file"|"folder"|"project", path: string }
 let inlineCreateState = null;
 let inlineRenameState = null;
@@ -562,7 +563,7 @@ const LARGE_REPLY_CHARS = 20000;
 const LARGE_REPLY_RENDER_MS = 250;
 const COMPOSER_PLACEHOLDER_IDLE = "Describe your app or ask for changes...";
 const COMPOSER_PLACEHOLDER_RUNNING = "Send follow-up...";
-const COMPOSER_PLACEHOLDER_EDITING = "Edit queued message…";
+const COMPOSER_PLACEHOLDER_EDITING = "Edit queued messageâ€¦";
 const COMPOSER_HINT_IDLE = `<kbd>Enter</kbd> send &middot; <kbd>Shift+Enter</kbd> newline`;
 const COMPOSER_HINT_RUNNING = `<kbd>Enter</kbd> queue &middot; <kbd>Esc</kbd> stop`;
 const COMPOSER_HINT_EDITING = `<kbd>Enter</kbd> save to queue &middot; <kbd>Esc</kbd> cancel edit`;
@@ -680,7 +681,7 @@ async function init() {
       updateWebSearchStatus();
     }
 
-    // Restore the last open project — never the last agent chat's project,
+    // Restore the last open project â€” never the last agent chat's project,
     // and never "whatever is first in the list".
     const preferStart = localStorage.getItem(storage.preferStart) === "1";
     const intendedProject = preferStart ? "" : (localStorage.getItem(storage.activeProject) || "");
@@ -796,9 +797,9 @@ function hidePreviewLoading() {
 /**
  * Point the preview iframe at a running dev server.
  *
- * The URL is used exactly as the server reported it — no cache-busting query
+ * The URL is used exactly as the server reported it â€” no cache-busting query
  * appended. That parameter is invisible to a bundler but not to an app that
- * routes on the raw path: a handler checking `path == "/"` sees `/?_=1712…`
+ * routes on the raw path: a handler checking `path == "/"` sees `/?_=1712â€¦`
  * instead and falls through to its 404, so the preview showed the error page
  * rather than the site. Reloading is forced by blanking the frame first,
  * which costs nothing and leaves the request the app receives untouched.
@@ -813,7 +814,7 @@ const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
  * The dev server reports http://127.0.0.1:<port>/ while SpinUI is typically
  * browsed at http://localhost:8080. Those are different *sites*, so every
  * request the preview iframe makes counts as cross-site and the browser
- * withholds the app's session cookie — SameSite=Lax is the default. The
+ * withholds the app's session cookie â€” SameSite=Lax is the default. The
  * symptom is that signing in inside the preview appears to work and then
  * bounces straight back to the login page, while the same app works in its own
  * tab. Matching the hostname makes the frame same-site (ports do not affect
@@ -840,7 +841,7 @@ function sameSitePreviewUrl(rawUrl) {
   }
 }
 
-// Static /preview/… documents are same-origin with Studio, so they stay
+// Static /preview/â€¦ documents are same-origin with Studio, so they stay
 // sandboxed. Live dev servers run on another origin (different port); the
 // browser already blocks them from reading Studio. The sandbox was also
 // blocking logout: SPA sign-out often does await fetch() then
@@ -944,7 +945,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
       const status = await statusRes.json().catch(() => ({}));
       if (status.state === "ready" && status.url) {
         // Normalise once here so the iframe, the "open in new tab" button and
-        // the debug labels all agree on one URL — and so a session started in
+        // the debug labels all agree on one URL â€” and so a session started in
         // the preview is still valid in the new tab.
         devPreviewUrl = sameSitePreviewUrl(status.url);
         hidePreviewLoading();
@@ -1083,7 +1084,7 @@ let genericConfirmResolver = null;
 
 /**
  * In-app replacement for window.confirm(). A native confirm renders as browser
- * chrome rather than as part of the app, and it blocks the tab's event loop —
+ * chrome rather than as part of the app, and it blocks the tab's event loop â€”
  * which is how a confirm raised during a long agent run turns into Chrome's
  * "Page Unresponsive" prompt.
  *
@@ -1525,7 +1526,7 @@ async function renderExplorer({ preserveScroll = false } = {}) {
   }
 
   // Heal a stale selection only when the saved name still exists. Never pick
-  // an arbitrary project — that is how restart opened the wrong app.
+  // an arbitrary project â€” that is how restart opened the wrong app.
   if (currentProject && !projects.some((p) => p.name === currentProject)) {
     const saved = localStorage.getItem(storage.activeProject);
     if (saved && projects.some((p) => p.name === saved)) {
@@ -2477,7 +2478,7 @@ function splitWorkspacePath(workspacePath) {
   }
 
   // Paths like ".spinui/design.md" or "src/app.js" are relative to the open
-  // project — never treat hidden folders (or unknown first segments) as project names.
+  // project â€” never treat hidden folders (or unknown first segments) as project names.
   if (currentProject) {
     return { project: currentProject, filePath: clean };
   }
@@ -2555,7 +2556,7 @@ function markFileState(workspacePath, change) {
  * Workspace paths of folders holding a changed file somewhere beneath them.
  *
  * Keyed the same way as fileStates ("project/rel/path"), so a folder row can
- * check membership directly. Rebuilt whenever fileStates changes — it is a walk
+ * check membership directly. Rebuilt whenever fileStates changes â€” it is a walk
  * over the changed files only, not the tree.
  */
 let dirtyFolderPaths = new Set();
@@ -3867,7 +3868,7 @@ async function loadPromptBrowser(path) {
   const requestId = ++promptBrowserState.requestId;
   promptBrowserState.loading = true;
   setPromptBrowserBusy(true);
-  setPromptBrowserHint("Loading…");
+  setPromptBrowserHint("Loadingâ€¦");
 
   try {
     const url = "/api/fs/list?path=" + encodeURIComponent(path || "");
@@ -4180,7 +4181,7 @@ function bindEvents() {
   });
 
   els.sendButton.addEventListener("click", (event) => {
-    // While running, the send button is a Stop control — unless we're editing a queued item.
+    // While running, the send button is a Stop control â€” unless we're editing a queued item.
     if (isRunning && !editingQueueId && !pendingPlanApproval) {
       event.preventDefault();
       stopAgent();
@@ -4520,7 +4521,7 @@ function updateComposerChrome() {
     if (editingQueueId) {
       els.taskInput.placeholder = COMPOSER_PLACEHOLDER_EDITING;
     } else if (pendingPlanApproval) {
-      els.taskInput.placeholder = "Ask for changes, or click Build…";
+      els.taskInput.placeholder = "Ask for changes, or click Buildâ€¦";
     } else {
       els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE;
     }
@@ -4548,7 +4549,7 @@ function buildSelectionContextPrefix(selections) {
         const text = String(sel.text || "").replace(/\n$/, "");
         if (sel.source === "plan") {
           return (
-            "The user highlighted this excerpt from the implementation plan — treat it as the part they want changed or discussed:\n\n" +
+            "The user highlighted this excerpt from the implementation plan â€” treat it as the part they want changed or discussed:\n\n" +
             "```markdown\n" +
             text +
             "\n```"
@@ -4557,7 +4558,7 @@ function buildSelectionContextPrefix(selections) {
         if (sel.source === "terminal") {
           const title = sel.path && sel.path !== "terminal" ? sel.path : "Terminal";
           return (
-            `The user highlighted this output from ${title} — use it as context for the change they want:\n\n` +
+            `The user highlighted this output from ${title} â€” use it as context for the change they want:\n\n` +
             "```\n" +
             text +
             "\n```"
@@ -4756,7 +4757,7 @@ function renderMessageQueue() {
       <div class="message-queue-status">
         <span class="message-queue-icon codicon codicon-list-ordered" aria-hidden="true"></span>
         <span class="message-queue-count">${escapeHTML(countLabel)}</span>
-        <span class="message-queue-hint">Runs after the current task · drag to reorder</span>
+        <span class="message-queue-hint">Runs after the current task Â· drag to reorder</span>
       </div>
       <button type="button" class="message-queue-clear" data-queue-clear title="Clear queue">Clear</button>
     </div>
@@ -4834,7 +4835,7 @@ function setRunning(running) {
   if (!running) {
     void refreshGitFileStatus();
   }
-  // Refresh Created Plan status (Building… / Build / Complete) when run state flips.
+  // Refresh Created Plan status (Buildingâ€¦ / Build / Complete) when run state flips.
   if (activePlanContent && !pendingPlanApproval) {
     const items = parsePlanChecklist(activePlanContent);
     const complete = items.length > 0 && items.every((item) => item.done);
@@ -4866,7 +4867,7 @@ function deriveAgentTitleFromTask(task) {
   const chars = [...text];
   const max = 42;
   if (chars.length <= max) return text;
-  return `${chars.slice(0, max - 1).join("")}…`;
+  return `${chars.slice(0, max - 1).join("")}â€¦`;
 }
 
 function resolveAgentTitleClient(serverTitle, localTitle, firstUserContent) {
@@ -4929,7 +4930,7 @@ async function runTask(task, opts = {}) {
   const currentAgent = agentThreads.find((agent) => agent.id === currentAgentId);
   const keepExistingTitle = currentAgent?.title && !isPlaceholderSessionTitle(currentAgent.title);
   const selectionTitle = selectionsToSend[0]
-    ? `Selection · ${selectionsToSend[0].path ? selectionsToSend[0].path.split("/").pop() : "code"}`
+    ? `Selection Â· ${selectionsToSend[0].path ? selectionsToSend[0].path.split("/").pop() : "code"}`
     : "";
   const firstMessageTitle =
     deriveAgentTitleFromTask(task) ||
@@ -4971,7 +4972,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
   if (opts.preservePlan && activePlanContent) {
-    // Build kickoff: keep the approved plan card and flip it to Building…
+    // Build kickoff: keep the approved plan card and flip it to Buildingâ€¦
     planWorkspaceState = "building";
     planRevisionMode = false;
   } else {
@@ -5040,7 +5041,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         currentAssistantBody.innerHTML = renderMarkdown(currentContentBlock);
         // Syntax highlighting re-walks and re-tokenizes every code block in the
         // message. Doing that on each frame costs more than the markdown parse
-        // itself and is pure waste while the code is still being written — the
+        // itself and is pure waste while the code is still being written â€” the
         // final flush (and the finally block) highlight the finished message.
         if (final) enhanceMessageCode(currentAssistantBody);
       }
@@ -5050,7 +5051,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       if (renderScheduled) return;
       renderScheduled = true;
       // Each flush re-parses the whole block, so per-frame repaints are O(n)
-      // per frame — fine for a normal reply, quadratic for the 100k-token
+      // per frame â€” fine for a normal reply, quadratic for the 100k-token
       // answers Kimi can produce with a large completion budget. Past a few
       // screenfuls, step down to a fixed interval so the main thread stays free
       // for input and scrolling.
@@ -5411,18 +5412,14 @@ function handleEvent(event, assistantBody, appendToken) {
       recordTurnUsage(assistantBody, event);
       break;
     case "test":
-      addActivityItem(
-        `Tests passed${event.name ? ` in ${event.name}` : ""}: ${event.content || ""}`.trim(),
-        "success",
-        `test-${event.name || ""}-${event.step || 0}`
-      );
+      addTestPassedCard(event);
       break;
     case "test_failure":
       addTestFailureCard(event);
       break;
     case "error_pattern":
       if (event.content) {
-        addActivityItem("Recurring failure detected — correcting approach", "retry", `errpat-${event.step || 0}`, event.content);
+        addActivityItem("Recurring failure detected â€” correcting approach", "retry", `errpat-${event.step || 0}`, event.content);
       }
       break;
     case "done":
@@ -5496,7 +5493,7 @@ function getPlanReviewContent() {
 // K3 on high/max thinks for tens of thousands of characters, delivered as
 // thousands of few-character deltas. Writing each one straight to the DOM meant
 // a full read-modify-write of the accumulated transcript plus a layout
-// invalidation per delta — quadratic work that pinned the main thread and
+// invalidation per delta â€” quadratic work that pinned the main thread and
 // produced Chrome's "Page Unresponsive". Deltas are buffered and appended once
 // per frame instead, and the retained transcript is capped.
 const REASONING_MAX_CHARS = 200000;
@@ -5519,7 +5516,7 @@ function flushReasoning() {
   body.appendChild(document.createTextNode(text));
   let len = Number(body.dataset.reasoningLen || "0") + text.length;
   // Drop the oldest chunks rather than let a long run grow the node without
-  // bound — the tail is what tells the user what the agent is doing now.
+  // bound â€” the tail is what tells the user what the agent is doing now.
   while (len > REASONING_MAX_CHARS && body.childNodes.length > 1) {
     const first = body.firstChild;
     len -= first.length || 0;
@@ -5824,6 +5821,49 @@ function syncPlanContent(content) {
   }
 }
 
+function isPlanTodoTextField(el) {
+  return (
+    (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) &&
+    el.classList.contains("plan-todo-text")
+  );
+}
+
+function sizePlanTodoText(textarea, expanded) {
+  if (!(textarea instanceof HTMLTextAreaElement)) return;
+  textarea.style.height = "auto";
+  if (expanded) {
+    textarea.style.height = `${Math.max(textarea.scrollHeight, 22)}px`;
+  } else {
+    textarea.style.height = "";
+  }
+}
+
+function syncPlanTodoExpand(row) {
+  const textarea = row?.querySelector(".plan-todo-text");
+  const btn = row?.querySelector(".plan-todo-expand");
+  if (!(textarea instanceof HTMLTextAreaElement) || !btn) return;
+  const expanded = row.classList.contains("is-expanded");
+  sizePlanTodoText(textarea, expanded);
+  const overflows =
+    expanded ||
+    textarea.scrollWidth > textarea.clientWidth + 4 ||
+    textarea.scrollHeight > textarea.clientHeight + 2;
+  btn.hidden = !overflows;
+  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+  btn.setAttribute("aria-label", expanded ? "Hide extra detail" : "Show full step");
+  btn.title = expanded ? "Hide extra detail" : "Show full step";
+  const icon = btn.querySelector(".codicon");
+  if (icon) {
+    icon.classList.toggle("codicon-chevron-up", expanded);
+    icon.classList.toggle("codicon-chevron-down", !expanded);
+  }
+}
+
+function togglePlanTodoExpand(row, expanded = !row.classList.contains("is-expanded")) {
+  row.classList.toggle("is-expanded", expanded);
+  syncPlanTodoExpand(row);
+}
+
 function readPlanTodosFromDom(listEl) {
   if (!listEl) return [];
   return Array.from(listEl.querySelectorAll(".plan-todo-item")).map((row) => {
@@ -5881,18 +5921,27 @@ function mountPlanTodosEditor(container, items, opts = {}) {
       <label class="plan-todo-check">
         <input type="checkbox" ${item.done ? "checked" : ""} data-todo-index="${index}" aria-label="Mark step complete">
       </label>
-      <input type="text" class="plan-todo-text" data-todo-index="${index}" value="${textValue}" placeholder="Describe this step…" maxlength="500">
+      <div class="plan-todo-body">
+        <textarea class="plan-todo-text" data-todo-index="${index}" rows="1" placeholder="Describe this step…" maxlength="500">${textValue}</textarea>
+      </div>
+      <button type="button" class="plan-todo-expand" data-todo-expand="${index}" aria-expanded="false" aria-label="Show full step" title="Show full step" hidden>
+        <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+      </button>
       <button type="button" class="plan-todo-remove" data-todo-remove="${index}" aria-label="Remove to-do" title="Remove">
         <span class="codicon codicon-close" aria-hidden="true"></span>
       </button>
     `;
     list.appendChild(li);
+    syncPlanTodoExpand(li);
   });
   container.appendChild(section);
+  requestAnimationFrame(() => {
+    list.querySelectorAll(".plan-todo-item").forEach((row) => syncPlanTodoExpand(row));
+  });
 
   const isPlanTodosChrome = (el) =>
     el instanceof Element &&
-    Boolean(el.closest(".plan-todos-new, .plan-todo-remove, .plan-todo-handle"));
+    Boolean(el.closest(".plan-todos-new, .plan-todo-remove, .plan-todo-handle, .plan-todo-expand"));
 
   section.querySelector("#planTodosNewBtn")?.addEventListener("mousedown", (e) => {
     // Prevent focusout-on-previous-input from wiping the new empty draft before click runs.
@@ -5907,8 +5956,8 @@ function mountPlanTodosEditor(container, items, opts = {}) {
   list?.addEventListener("mousedown", (e) => {
     const target = e.target;
     if (!(target instanceof Element)) return;
-    if (target.closest(".plan-todo-remove")) {
-      // Keep focusout from filtering empties before remove runs.
+    if (target.closest(".plan-todo-remove") || target.closest(".plan-todo-expand")) {
+      // Keep focusout from filtering empties before remove/expand runs.
       e.preventDefault();
       suppressFocusout = true;
       return;
@@ -5924,6 +5973,18 @@ function mountPlanTodosEditor(container, items, opts = {}) {
   });
 
   list?.addEventListener("click", (e) => {
+    const expandBtn = e.target instanceof Element ? e.target.closest("[data-todo-expand]") : null;
+    if (expandBtn) {
+      e.preventDefault();
+      const row = expandBtn.closest(".plan-todo-item");
+      if (row) {
+        const next = !row.classList.contains("is-expanded");
+        togglePlanTodoExpand(row, next);
+        if (!next) row.querySelector(".plan-todo-text")?.blur();
+      }
+      suppressFocusout = false;
+      return;
+    }
     const btn = e.target instanceof Element ? e.target.closest("[data-todo-remove]") : null;
     if (!btn) return;
     e.preventDefault();
@@ -6003,9 +6064,27 @@ function mountPlanTodosEditor(container, items, opts = {}) {
     });
   });
 
+  list?.addEventListener("input", (e) => {
+    const field = e.target;
+    if (!isPlanTodoTextField(field)) return;
+    const row = field.closest(".plan-todo-item");
+    if (row && !row.classList.contains("is-expanded")) togglePlanTodoExpand(row, true);
+    else if (row) syncPlanTodoExpand(row);
+  });
+
+  list?.addEventListener("focusin", (e) => {
+    const field = e.target;
+    if (!isPlanTodoTextField(field)) return;
+    const row = field.closest(".plan-todo-item");
+    if (row && !row.classList.contains("is-expanded")) {
+      const btn = row.querySelector(".plan-todo-expand");
+      if (btn && !btn.hidden) togglePlanTodoExpand(row, true);
+    }
+  });
+
   list?.addEventListener("keydown", (e) => {
     const input = e.target;
-    if (!(input instanceof HTMLInputElement) || !input.classList.contains("plan-todo-text")) return;
+    if (!isPlanTodoTextField(input)) return;
     if (e.key === "Enter") {
       e.preventDefault();
       const live = readPlanTodosFromDom(list);
@@ -6033,7 +6112,7 @@ function mountPlanTodosEditor(container, items, opts = {}) {
 
   list?.addEventListener("focusout", (e) => {
     const input = e.target;
-    if (!(input instanceof HTMLInputElement) || !input.classList.contains("plan-todo-text")) return;
+    if (!isPlanTodoTextField(input)) return;
     if (suppressFocusout) return;
     const related = e.relatedTarget;
     if (isPlanTodosChrome(related)) return;
@@ -6095,7 +6174,7 @@ function beginPlanRevision() {
   setPlanReviewLock(true);
   renderPlanWorkspace();
   if (els.taskInput) {
-    els.taskInput.placeholder = "Describe the plan changes…";
+    els.taskInput.placeholder = "Describe the plan changesâ€¦";
     els.taskInput.focus();
   }
   showToast("Describe your changes in chat, then send.", "info", { duration: 2600 });
@@ -6114,7 +6193,7 @@ function setPlanReviewLock(locked) {
   if (els.taskInput) {
     els.taskInput.disabled = false;
     els.taskInput.placeholder = locked
-      ? "Ask for changes, or click Build…"
+      ? "Ask for changes, or click Buildâ€¦"
       : (isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE);
   }
   syncComposerSendButton();
@@ -6180,7 +6259,7 @@ function startBuildingApprovedPlan() {
   if (!items.length || items.every((item) => item.done)) return;
   void runTask(
     "The plan is approved. Implement every incomplete todo in the current plan now. " +
-      "Do not ask for confirmation — start coding the first incomplete step immediately, " +
+      "Do not ask for confirmation â€” start coding the first incomplete step immediately, " +
       "and update manage_plan checkboxes as you finish each step.",
     { preservePlan: true },
   );
@@ -6216,14 +6295,14 @@ function renderActivePlan(content, opts = {}) {
   els.activePlanContainer.classList.remove("hidden");
   els.activePlanContainer.innerHTML = "";
 
-  // Gate card: pause after plan is written — Build starts implementation.
+  // Gate card: pause after plan is written â€” Build starts implementation.
   if (isReview) {
     // The agent revising an approved plan keeps its ticked steps, so say how
     // much is already done instead of presenting finished work as new.
     const stepLabel = `${total} step${total === 1 ? "" : "s"}`;
     const meta = completed > 0
-      ? `${stepLabel} · ${completed} already done · review the rest`
-      : `${stepLabel} · review, then build`;
+      ? `${stepLabel} Â· ${completed} already done Â· review the rest`
+      : `${stepLabel} Â· review, then build`;
     const card = document.createElement("div");
     card.className = "plan-ready-notice";
     card.innerHTML = `
@@ -6246,7 +6325,7 @@ function renderActivePlan(content, opts = {}) {
   }
 
   // After Build: Created Plan + progress. Build again only if the agent stopped early.
-  // Historical / previous-session plans are stale — viewable, not completable.
+  // Historical / previous-session plans are stale â€” viewable, not completable.
   const isComplete = total > 0 && completed === total;
   const canBuild = !isStale && !isRunning && !isComplete;
   const statusLabel = isStale
@@ -6254,7 +6333,7 @@ function renderActivePlan(content, opts = {}) {
     : isComplete
       ? "Complete"
       : isRunning
-        ? "Building…"
+        ? "Buildingâ€¦"
         : isPaused
           ? "Continue"
           : "Build";
@@ -6267,7 +6346,7 @@ function renderActivePlan(content, opts = {}) {
     <div class="created-plan-copy">
       <span class="created-plan-kicker">${isStale ? "Stopped plan" : isPaused ? "Plan in progress" : "Created Plan"}</span>
       <strong class="created-plan-title">${escapeHTML(planTitle)}</strong>
-      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps · from a previous session` : `${completed}/${total} steps${isPaused && !isComplete ? " · not finished" : ""}`}</span>
+      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps Â· from a previous session` : `${completed}/${total} steps${isPaused && !isComplete ? " Â· not finished" : ""}`}</span>
     </div>
     <div class="created-plan-actions">
       <button type="button" class="created-plan-view">View Plan</button>
@@ -6285,7 +6364,7 @@ function renderActivePlan(content, opts = {}) {
 
   const header = document.createElement("div");
   header.className = `todo-header active-plan-header${isExpanded ? "" : " collapsed"}`;
-  // The header tracks the same phase as the status button — reading "Build"
+  // The header tracks the same phase as the status button â€” reading "Build"
   // over a finished checklist made a done plan look like it still owed work.
   const headerLabel = isStale
     ? (isComplete ? "Complete" : "Stopped")
@@ -7060,7 +7139,7 @@ function addAskUserSummaryCard(questions, answers) {
       if (!ans.skipped) {
         const parts = [...(ans.labels || [])];
         if (ans.otherText) parts.push(ans.otherText);
-        value = parts.filter(Boolean).join(" · ") || "(no selection)";
+        value = parts.filter(Boolean).join(" Â· ") || "(no selection)";
       }
       return `<li><span class="ask-user-summary-q">${escapeHTML(q.prompt)}</span><span class="ask-user-summary-a">${escapeHTML(value)}</span></li>`;
     })
@@ -7379,7 +7458,7 @@ function addStoppedBanner() {
   const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
   let detail = "Ready when you are";
   if (assistantHasContent && changes > 0) {
-    detail = `Kept partial reply · ${changes} file change${changes === 1 ? "" : "s"}`;
+    detail = `Kept partial reply Â· ${changes} file change${changes === 1 ? "" : "s"}`;
   } else if (assistantHasContent) {
     detail = "Kept partial reply";
   } else if (changes > 0) {
@@ -7495,7 +7574,7 @@ async function handleRevert(turnEl) {
     const data = await res.json();
     if (data.skipped?.length) {
       showToast(
-        `Chat reverted, but files in ${data.skipped.join(", ")} could not be rolled back — that commit no longer exists.`,
+        `Chat reverted, but files in ${data.skipped.join(", ")} could not be rolled back â€” that commit no longer exists.`,
         "warning",
         { duration: 7000 }
       );
@@ -7867,6 +7946,7 @@ function formatErrorDetail(detail) {
 function logoBrandForModel(provider, model) {
   const p = String(provider || "").toLowerCase();
   const m = String(model || "").toLowerCase();
+  if (p === "suicode") return "suicode";
   if (m.includes("deepseek") || p === "deepseek") return "deepseek";
   if (m.includes("kimi") || m.includes("moonshot") || p === "moonshot") return "moonshot";
   if (m.includes("gpt-") || m.includes("openai") || p === "openai") return "openai";
@@ -7883,6 +7963,7 @@ function logoBrandForModel(provider, model) {
 function providerLogoHTML(provider, model) {
   const brand = logoBrandForModel(provider, model);
   const files = {
+    suicode: "/images/spinui_logo.svg",
     deepseek: "/images/providers/deepseek.svg",
     moonshot: "/images/providers/kimi.svg",
     openai: "/images/providers/openai.svg",
@@ -8055,40 +8136,46 @@ function buildErrorCard(detail, text) {
   return card;
 }
 
-function showReconnectingState(assistantBody, message) {
+function showReconnectingState(assistantBody, _message) {
+  // Status lives on the activity item so it can flip to "restored".
+  // Do not leave a second copy in the turn body — after reconnect, tokens
+  // open a new body and the old italic line would stay on screen.
   if (!assistantBody || assistantHasContent) return;
-  assistantBody.innerHTML = `<span class="agent-working-placeholder reconnecting">${escapeHTML(message)}</span>`;
-  beginAssistantResponse(assistantBody);
+  const stale = assistantBody.querySelector(".agent-working-placeholder, .agent-tool-state-row");
+  if (stale) {
+    assistantBody.innerHTML = "";
+    assistantBody.classList.remove("streaming");
+    setTurnStreaming(assistantBody, false);
+  }
+}
+
+function isReconnectStatusLabel(label) {
+  return label.includes("Connection issue") || label.includes("Reconnecting to");
 }
 
 function clearReconnectRetryItems(assistantBody) {
-  const feed = getActivityFeed();
-  if (feed) {
-    feed.querySelectorAll(".activity-item.retry").forEach((el) => {
-      const label = el.querySelector(".activity-label")?.textContent || "";
-      if (label.includes("Connection issue") || label.includes("Reconnecting to")) {
-        el.remove();
-      }
-    });
-  }
-  // Also search globally in the entire messages area to ensure no orphan retry elements are left
-  if (els.messages) {
-    els.messages.querySelectorAll(".activity-item.retry").forEach((el) => {
-      const label = el.querySelector(".activity-label")?.textContent || "";
-      if (label.includes("Connection issue") || label.includes("Reconnecting to")) {
-        el.remove();
-      }
-    });
+  const scope = assistantBody?.closest(".turn-content")
+    || currentAssistantBody?.closest(".turn-content")
+    || els.messages;
+  if (!scope) {
+    activityItems.delete(RECONNECT_ACTIVITY_KEY);
+    return;
   }
 
-  // Clear any reconnecting placeholder from assistantBody or currentAssistantBody
-  const body = assistantBody || currentAssistantBody;
-  if (body) {
-    const placeholder = body.querySelector(".agent-working-placeholder.reconnecting");
-    if (placeholder) {
-      placeholder.remove();
+  scope.querySelectorAll(".activity-item.retry").forEach((el) => {
+    const label = el.querySelector(".activity-label")?.textContent || "";
+    if (isReconnectStatusLabel(label)) {
+      el.remove();
     }
-  }
+  });
+
+  scope.querySelectorAll(".agent-working-placeholder.reconnecting").forEach((el) => {
+    const body = el.closest(".turn-body");
+    el.remove();
+    if (body && !body.textContent.trim() && !body.querySelector(".agent-tool-state-row, .activity-item")) {
+      body.remove();
+    }
+  });
 
   activityItems.delete(RECONNECT_ACTIVITY_KEY);
 }
@@ -8338,7 +8425,7 @@ async function switchAgent(agentId) {
 async function createNewAgent(withProjectContext = true) {
   if (isRunning) return;
 
-  // Don't stack empty agent tabs — reuse the current unused one.
+  // Don't stack empty agent tabs â€” reuse the current unused one.
   const current = agentThreads.find((agent) => agent.id === currentAgentId);
   const currentIsEmpty =
     current &&
@@ -8404,7 +8491,7 @@ async function restoreCurrentAgent() {
       updatedAt: "",
     });
   }
-  // Never adopt a different project from chat metadata on boot — the last
+  // Never adopt a different project from chat metadata on boot â€” the last
   // open folder is the source of truth.
   await restoreChatFromAgent(currentAgentId, { adoptProject: false });
 }
@@ -8535,19 +8622,22 @@ function updateComposerModelLabel() {
   const provider = providerByID(currentConfig.provider);
   const model = normalizeModelName(currentConfig.model) || provider?.defaultModel || "Model";
   const short = shortModelLabel(model);
+  if (els.composerModelLogo) {
+    els.composerModelLogo.innerHTML = providerLogoHTML(currentConfig.provider, model);
+  }
   if (provider?.id === "suicode") {
-    els.composerModelLabel.textContent = "SuiCode · Auto";
+    els.composerModelLabel.textContent = "SuiCode Â· Auto";
   } else if (providerSupportsReasoningEffort(provider, model)) {
-    els.composerModelLabel.textContent = `${short} · ${reasoningEffortLabel(currentConfig.reasoningEffort)}`;
+    els.composerModelLabel.textContent = `${short} Â· ${reasoningEffortLabel(currentConfig.reasoningEffort)}`;
   } else {
     els.composerModelLabel.textContent = short;
   }
   if (els.composerModelButton) {
     const providerName = provider?.name || currentConfig.provider || "Provider";
     const effort = providerSupportsReasoningEffort(provider, model)
-      ? ` · thinking ${normalizeReasoningEffort(currentConfig.reasoningEffort)}`
+      ? ` Â· thinking ${normalizeReasoningEffort(currentConfig.reasoningEffort)}`
       : "";
-    els.composerModelButton.title = `${providerName} · ${model}${effort}`;
+    els.composerModelButton.title = `${providerName} Â· ${model}${effort}`;
   }
 }
 
@@ -8668,7 +8758,10 @@ function renderComposerModelMenu() {
           role="option"
           aria-selected="${isActive ? "true" : "false"}"
           title="${ready ? escapeHTML(model) : "Add an API key in Settings to use this model"}">
-          <span>${escapeHTML(shortModelLabel(model))}</span>
+          <span class="composer-model-option-main">
+            ${providerLogoHTML(provider.id, model)}
+            <span>${escapeHTML(shortModelLabel(model))}</span>
+          </span>
           ${isActive ? `<span class="codicon codicon-check" aria-hidden="true"></span>` : ""}
         </button>
       `;
@@ -8676,7 +8769,10 @@ function renderComposerModelMenu() {
     return `
       <div class="composer-model-group">
         <div class="composer-model-group-label">
-          <span>${escapeHTML(provider.name)}</span>
+          <span class="composer-model-group-title">
+            ${providerLogoHTML(provider.id, "")}
+            <span>${escapeHTML(provider.name)}</span>
+          </span>
           ${status}
         </div>
         ${options || `<div class="composer-model-group-label">No models</div>`}
@@ -9155,7 +9251,7 @@ function renderTurnUsageBadge(assistantBody) {
   const cost = formatCostUSD(totals.costUSD);
 
   const tooltip = [
-    cfg?.provider ? `${cfg.provider}${cfg.model ? ` · ${cfg.model}` : ""}` : "",
+    cfg?.provider ? `${cfg.provider}${cfg.model ? ` Â· ${cfg.model}` : ""}` : "",
     `${totals.requests} request${totals.requests !== 1 ? "s" : ""}`,
     `${totals.promptTokens.toLocaleString()} in / ${totals.completionTokens.toLocaleString()} out`,
     `${cost}${totals.estimated ? " (estimated)" : ""}`,
@@ -9178,6 +9274,21 @@ function renderTurnUsageBadge(assistantBody) {
 // project with `git reset --hard`. That has to be visible: the card below is
 // the only place the user finds out their files were reverted.
 
+function addTestPassedCard(event) {
+  const feed = getActivityFeed();
+  if (!feed) return;
+
+  const item = document.createElement("div");
+  item.className = "activity-item test-passed-item";
+  const label = `Tests passed${event.name ? ` in ${event.name}` : ""}: ${event.content || ""}`.trim();
+  item.innerHTML = `
+    <span class="test-passed-icon" aria-hidden="true">${TEST_PASSED_ICON_SVG}</span>
+    <span class="activity-label">${escapeHTML(label)}</span>
+  `;
+  feed.appendChild(item);
+  scrollChat();
+}
+
 function addTestFailureCard(event) {
   const feed = getActivityFeed();
   if (!feed) return;
@@ -9199,7 +9310,7 @@ function addTestFailureCard(event) {
       event.rolledBack
         ? `<div class="test-failure-rollback">
              <span class="codicon codicon-discard" aria-hidden="true"></span>
-             <span>Project was reset to the last commit — changes from this turn were discarded.
+             <span>Project was reset to the last commit â€” changes from this turn were discarded.
              Set <code>SPINUI_AUTO_ROLLBACK=0</code> to keep them.</span>
            </div>`
         : ""
@@ -9620,7 +9731,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
   
   for (const event of events) {
     switch (event.type) {
-      // Internal tuning details — see the note in handleEvent. Not rendered.
+      // Internal tuning details â€” see the note in handleEvent. Not rendered.
       case "context":
       case "prefetch":
         break;
@@ -9731,11 +9842,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         setTurnRunConfig(replayAssistantBody, event.content, event.name);
         break;
       case "test":
-        addActivityItem(
-          `Tests passed${event.name ? ` in ${event.name}` : ""}: ${event.content || ""}`.trim(),
-          "success",
-          `test-${event.name || ""}-${event.step || 0}`
-        );
+        addTestPassedCard(event);
         break;
       case "test_failure":
         addTestFailureCard(event);
@@ -9743,12 +9850,17 @@ function renderPastEvents(feed, events, assistantBody = null) {
       case "error_pattern":
         if (event.content) {
           addActivityItem(
-            "Recurring failure detected — corrected approach",
+            "Recurring failure detected â€” corrected approach",
             "done",
             `errpat-${event.step || 0}`,
             event.content
           );
         }
+        break;
+      case "retry":
+        break;
+      case "retry_ok":
+        addActivityItem("Connection restored  -  continuing...", "done", null, null, "reconnect-ok");
         break;
       case "error":
         addActivityItem(event.error, "error");
@@ -10188,7 +10300,7 @@ async function closeTerminal(index) {
   }
 
   if (col.list.length === 1) {
-    // Never leave the project with zero terminals — reset to a fresh one.
+    // Never leave the project with zero terminals â€” reset to a fresh one.
     col.list = [createTerminalObject(currentProject, 0)];
     col.activeIndex = 0;
   } else {
@@ -10518,7 +10630,7 @@ function renderTerminalTabs() {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "terminal-rail-item" + (index === col.activeIndex ? " active" : "");
-    item.title = `${term.title} · ${term.cwd || term.project}`;
+    item.title = `${term.title} Â· ${term.cwd || term.project}`;
     item.setAttribute("role", "tab");
     item.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
 
@@ -11304,7 +11416,7 @@ function renderProblems() {
       row.innerHTML = `
         <span class="codicon codicon-${iconName}" aria-hidden="true"></span>
         <span class="problem-message">${escapeHTML(problem.message)}${
-          problem.count > 1 ? ` <span class="problem-location">(×${problem.count})</span>` : ""
+          problem.count > 1 ? ` <span class="problem-location">(Ã—${problem.count})</span>` : ""
         }</span>
         ${location ? `<span class="problem-location">${escapeHTML(location)}</span>` : ""}
       `;
@@ -11508,7 +11620,7 @@ function updateDebugTargetLabel() {
   if (!label) return;
   switch (debugAttachState()) {
     case "attached":
-      label.textContent = `Attached to preview · ${devPreviewUrl || "loaded page"}`;
+      label.textContent = `Attached to preview Â· ${devPreviewUrl || "loaded page"}`;
       break;
     case "cross-origin":
       label.textContent = `Dev server preview (${devPreviewUrl || "another origin"}) runs on its own origin ... the browser blocks console access`;
@@ -11761,16 +11873,16 @@ async function refreshPanelData({ force = false } = {}) {
     if (activePanelTab === "ports" || force) await refreshPorts();
     if (activePanelTab === "debug") updateDebugTargetLabel();
   }
-  // Memory/usage badges live on the tab bar — keep them current even if
+  // Memory/usage badges live on the tab bar â€” keep them current even if
   // another tab (or the editor) is showing.
   await refreshMemory();
   await refreshUsage();
 }
 
-// ── Memory ───────────────────────────────────────────────────────────────────
+// â”€â”€ Memory â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // What the agent wrote with the `remember` tool and reads back with `recall`.
 // It lives in <project>/.spinui/memory.json and steers later turns, so it needs
-// to be reviewable — a wrong "lesson" otherwise keeps misleading the agent with
+// to be reviewable â€” a wrong "lesson" otherwise keeps misleading the agent with
 // no way to see why.
 
 let projectMemory = [];
@@ -11925,7 +12037,7 @@ function renderMemory() {
   host.appendChild(list);
 }
 
-// ── Usage ────────────────────────────────────────────────────────────────────
+// â”€â”€ Usage â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // The cost meter has always recorded tokens, spend and latency per model; this
 // is where it finally becomes visible, alongside the SPINUI_BUDGET_USD cap.
 
@@ -11966,7 +12078,7 @@ function renderUsage() {
          <span class="codicon codicon-${snap.exceeded ? "warning" : "credit-card"}" aria-hidden="true"></span>
          <span>${escapeHTML(formatCostUSD(snap.totalCostUSD))} of ${escapeHTML(
         formatCostUSD(snap.budgetUSD)
-      )} budget${snap.exceeded ? " — exceeded, routing to cheaper models" : ""}</span>
+      )} budget${snap.exceeded ? " â€” exceeded, routing to cheaper models" : ""}</span>
        </div>`
     : `<div class="usage-budget subtle">
          <span class="codicon codicon-info" aria-hidden="true"></span>
@@ -12003,7 +12115,7 @@ function renderUsage() {
       <td>${escapeHTML(formatTokenCount(m.promptTokens))}</td>
       <td>${escapeHTML(formatTokenCount(m.completionTokens))}</td>
       <td>${escapeHTML(formatCostUSD(m.costUSD))}</td>
-      <td>${m.avgLatencyMs ? escapeHTML(`${(m.avgLatencyMs / 1000).toFixed(1)}s`) : "—"}</td>
+      <td>${m.avgLatencyMs ? escapeHTML(`${(m.avgLatencyMs / 1000).toFixed(1)}s`) : "â€”"}</td>
     `;
     body.appendChild(row);
   }

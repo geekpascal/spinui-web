@@ -37,6 +37,7 @@ const Start = {
     document.getElementById("newProjectButton")?.addEventListener("click", () => this.promptNewProject());
     document.getElementById("openFolderButton")?.addEventListener("click", () => this.promptOpenFolder());
     document.getElementById("projectSwitcher")?.addEventListener("click", (event) => {
+      event.preventDefault();
       event.stopPropagation();
       this.toggleProjectMenu();
     });
@@ -122,6 +123,7 @@ const Start = {
   // ── Gate ────────────────────────────────────────────────────
 
   show() {
+    this.closeProjectMenu();
     document.documentElement.classList.remove("project-active");
     document.body.classList.remove("project-active");
     try {
@@ -296,17 +298,49 @@ const Start = {
 
   // ── Project switcher menu ───────────────────────────────────
 
-  async toggleProjectMenu() {
-    const existing = document.querySelector(".project-menu");
-    if (existing) {
-      existing.remove();
+  toggleProjectMenu() {
+    if (this._menuEl) {
+      this.closeProjectMenu();
       return;
     }
+    this.openProjectMenu();
+    void this.refreshProjects().then(() => {
+      if (this._menuEl) this.fillProjectMenu(this._menuEl);
+    });
+  },
 
-    await this.refreshProjects();
+  openProjectMenu() {
+    const anchor = document.getElementById("projectSwitcher");
+    if (!anchor) return;
 
     const menu = document.createElement("div");
     menu.className = "project-menu";
+    menu.id = "projectMenu";
+    menu.setAttribute("role", "menu");
+    this._menuEl = menu;
+    this.fillProjectMenu(menu);
+
+    const rect = anchor.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, rect.left)}px`;
+    menu.style.top = `${rect.bottom + 6}px`;
+    document.body.append(menu);
+    anchor.setAttribute("aria-expanded", "true");
+
+    this._menuClose = (event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (menu.contains(target) || anchor.contains(target)) return;
+      this.closeProjectMenu();
+    };
+    this._menuKey = (event) => {
+      if (event.key === "Escape") this.closeProjectMenu();
+    };
+    document.addEventListener("pointerdown", this._menuClose, true);
+    document.addEventListener("keydown", this._menuKey);
+  },
+
+  fillProjectMenu(menu) {
+    menu.replaceChildren();
 
     for (const project of this.projects) {
       const row = document.createElement("div");
@@ -314,6 +348,7 @@ const Start = {
 
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.setAttribute("role", "menuitem");
       if (project.name === currentProject) btn.classList.add("active");
       const icon = document.createElement("span");
       icon.className = `codicon codicon-${
@@ -323,7 +358,7 @@ const Start = {
       name.textContent = project.name;
       btn.append(icon, name);
       btn.addEventListener("click", () => {
-        menu.remove();
+        this.closeProjectMenu();
         void this.openProject(project.name);
       });
 
@@ -337,7 +372,7 @@ const Start = {
       del.append(trash);
       del.addEventListener("click", (event) => {
         event.stopPropagation();
-        menu.remove();
+        this.closeProjectMenu();
         void this.deleteProject(project);
       });
 
@@ -353,30 +388,31 @@ const Start = {
 
     const back = document.createElement("button");
     back.type = "button";
+    back.setAttribute("role", "menuitem");
     const backIcon = document.createElement("span");
     backIcon.className = "codicon codicon-home";
     const backLabel = document.createElement("span");
     backLabel.textContent = "Start screen";
     back.append(backIcon, backLabel);
     back.addEventListener("click", () => {
-      menu.remove();
+      this.closeProjectMenu();
       this.show();
     });
     menu.append(back);
+  },
 
-    const anchor = document.getElementById("projectSwitcher");
-    const rect = anchor.getBoundingClientRect();
-    menu.style.left = `${rect.left}px`;
-    menu.style.top = `${rect.bottom + 6}px`;
-    document.body.append(menu);
-
-    const close = (event) => {
-      if (!menu.contains(event.target)) {
-        menu.remove();
-        document.removeEventListener("click", close);
-      }
-    };
-    setTimeout(() => document.addEventListener("click", close), 0);
+  closeProjectMenu() {
+    this._menuEl?.remove();
+    this._menuEl = null;
+    document.getElementById("projectSwitcher")?.setAttribute("aria-expanded", "false");
+    if (this._menuClose) {
+      document.removeEventListener("pointerdown", this._menuClose, true);
+      this._menuClose = null;
+    }
+    if (this._menuKey) {
+      document.removeEventListener("keydown", this._menuKey);
+      this._menuKey = null;
+    }
   },
 };
 

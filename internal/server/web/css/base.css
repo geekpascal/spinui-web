@@ -118,7 +118,7 @@ body.has-offline-banner .shell {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 18px;
+  padding: 8px 18px;
   background: var(--top-bar-bg);
   border-bottom: 1px solid var(--outline);
   box-shadow: 0 1px 0 rgba(60, 64, 67, 0.04);

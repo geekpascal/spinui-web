@@ -1435,6 +1435,22 @@
   font-size: 14px !important;
 }
 
+.activity-item .test-passed-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+
+.activity-item .test-passed-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
 .activity-item .activity-label {
   min-width: 0;
   line-height: 1.35;

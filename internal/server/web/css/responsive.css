@@ -134,7 +134,7 @@
 /* Extra small devices */
 @media (max-width: 480px) {
   .top-app-bar {
-    padding: 0 8px;
+    padding: 8px 8px;
     gap: 4px;
   }
 
@@ -971,8 +971,14 @@ body.plan-review-pending #composer {
   cursor: pointer;
 }
 
-.plan-todo-text {
+.plan-todo-body {
   flex: 1;
+  min-width: 0;
+}
+
+.plan-todo-text {
+  display: block;
+  width: 100%;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -982,15 +988,54 @@ body.plan-review-pending #composer {
   color: var(--text);
   font: inherit;
   line-height: 1.5;
-  /* Auto-grown in JS; never scroll or clip a step. */
   resize: none;
   overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+.plan-todo-item:not(.is-expanded) .plan-todo-text {
+  max-height: 1.5em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.plan-todo-item.is-expanded .plan-todo-text {
+  max-height: none;
+  white-space: pre-wrap;
+}
+
 .plan-todo-text::placeholder {
   color: color-mix(in srgb, var(--muted) 80%, transparent);
+}
+
+.plan-todo-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--muted) 80%, transparent);
+  cursor: pointer;
+}
+
+.plan-todo-expand:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.plan-todo-expand .codicon {
+  font-size: 14px;
+}
+
+.plan-todo-expand[hidden] {
+  display: none;
 }
 
 .plan-todo-remove {

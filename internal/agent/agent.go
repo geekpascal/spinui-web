@@ -187,8 +187,16 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 
 		recoveredFromRetry := false
+		notifiedRetryOK := false
 		stepStarted := time.Now()
 		reply, err := a.llm.StreamChat(ctx, messages, toolDefs, func(delta llm.Message) {
+			// Tell the UI the socket is back as soon as the recovered stream
+			// produces anything — waiting until StreamChat returns leaves the
+			// "reconnecting" banner up for the whole successful reply.
+			if recoveredFromRetry && !notifiedRetryOK {
+				notifiedRetryOK = true
+				emit(Event{Type: "retry_ok"})
+			}
 			if delta.ReasoningContent != "" {
 				emit(Event{Type: "reasoning", Step: step, Content: delta.ReasoningContent})
 			}
@@ -197,6 +205,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 		}, func(attempt, maxAttempts int, retryErr error) {
 			recoveredFromRetry = true
+			notifiedRetryOK = false
 			emit(Event{
 				Type:    "retry",
 				Step:    attempt,
@@ -208,7 +217,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		if err != nil {
 			emit(Event{Type: "error", Error: err.Error()})
 			return "", fmt.Errorf("LLM call failed: %w", err)
-		} else if recoveredFromRetry {
+		} else if recoveredFromRetry && !notifiedRetryOK {
 			emit(Event{Type: "retry_ok"})
 		}
 		recoveredFromRetry = false
