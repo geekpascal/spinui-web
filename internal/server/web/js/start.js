@@ -47,6 +47,11 @@ const Start = {
       event.preventDefault();
       void this.startFromPrompt();
     });
+    document.getElementById("startRecentMoreBtn")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.toggleRecentMore();
+    });
   },
 
   // ── Project list ────────────────────────────────────────────
@@ -68,55 +73,134 @@ const Start = {
   renderRecent() {
     const wrap = document.getElementById("startRecent");
     const list = document.getElementById("startRecentList");
+    const moreWrap = document.getElementById("startRecentMore");
+    const moreBtn = document.getElementById("startRecentMoreBtn");
+    const moreLabel = document.getElementById("startRecentMoreLabel");
+    const moreMenu = document.getElementById("startRecentMoreMenu");
     if (!wrap || !list) return;
 
     if (this.projects.length === 0) {
       wrap.hidden = true;
       list.innerHTML = "";
+      if (moreWrap) moreWrap.hidden = true;
+      this.closeRecentMore();
       return;
     }
 
+    const visible = this.projects.slice(0, 2);
+    const extra = this.projects.slice(2);
+
     wrap.hidden = false;
-    list.innerHTML = "";
-    for (const project of this.projects) {
-      const li = document.createElement("li");
-      li.className = "start-recent-item";
+    list.replaceChildren();
+    for (const project of visible) {
+      list.append(this.buildRecentItem(project, "li"));
+    }
 
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "start-recent-open";
+    if (!moreWrap || !moreBtn || !moreLabel || !moreMenu) return;
 
-      const icon = document.createElement("span");
-      icon.className = `codicon codicon-${
-        project.gitRemote ? "repo" : project.external ? "folder-opened" : "folder"
-      }`;
-      const name = document.createElement("span");
-      name.textContent = project.name;
-      const meta = document.createElement("span");
-      meta.className = "start-recent-meta";
-      meta.textContent = project.external
-        ? project.localPath || "local folder"
-        : `${project.fileCount || 0} file${project.fileCount === 1 ? "" : "s"}`;
+    if (extra.length === 0) {
+      moreWrap.hidden = true;
+      moreMenu.replaceChildren();
+      this.closeRecentMore();
+      return;
+    }
 
-      btn.append(icon, name, meta);
-      btn.addEventListener("click", () => this.openProject(project.name));
+    moreWrap.hidden = false;
+    moreLabel.textContent = `${extra.length} more project${extra.length === 1 ? "" : "s"}`;
+    moreMenu.replaceChildren();
+    for (const project of extra) {
+      moreMenu.append(this.buildRecentItem(project, "div"));
+    }
+  },
 
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "start-recent-delete";
-      del.title = project.external ? `Remove ${project.name}` : `Delete ${project.name}`;
-      del.setAttribute("aria-label", del.title);
-      const trash = document.createElement("span");
-      trash.className = "codicon codicon-trash";
-      trash.setAttribute("aria-hidden", "true");
-      del.append(trash);
-      del.addEventListener("click", (event) => {
-        event.stopPropagation();
-        void this.deleteProject(project);
-      });
+  buildRecentItem(project, tagName) {
+    const row = document.createElement(tagName);
+    row.className = "start-recent-item";
+    if (tagName === "div") row.setAttribute("role", "none");
 
-      li.append(btn, del);
-      list.append(li);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "start-recent-open";
+    if (tagName === "div") btn.setAttribute("role", "menuitem");
+
+    const icon = document.createElement("span");
+    icon.className = `codicon codicon-${
+      project.gitRemote ? "repo" : project.external ? "folder-opened" : "folder"
+    }`;
+    const name = document.createElement("span");
+    name.textContent = project.name;
+    const meta = document.createElement("span");
+    meta.className = "start-recent-meta";
+    meta.textContent = project.external
+      ? project.localPath || "local folder"
+      : `${project.fileCount || 0} file${project.fileCount === 1 ? "" : "s"}`;
+
+    btn.append(icon, name, meta);
+    btn.addEventListener("click", () => {
+      this.closeRecentMore();
+      void this.openProject(project.name);
+    });
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "start-recent-delete";
+    del.title = project.external ? `Remove ${project.name}` : `Delete ${project.name}`;
+    del.setAttribute("aria-label", del.title);
+    const trash = document.createElement("span");
+    trash.className = "codicon codicon-trash";
+    trash.setAttribute("aria-hidden", "true");
+    del.append(trash);
+    del.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.closeRecentMore();
+      void this.deleteProject(project);
+    });
+
+    row.append(btn, del);
+    return row;
+  },
+
+  toggleRecentMore() {
+    const menu = document.getElementById("startRecentMoreMenu");
+    if (!menu || menu.hidden) this.openRecentMore();
+    else this.closeRecentMore();
+  },
+
+  openRecentMore() {
+    const menu = document.getElementById("startRecentMoreMenu");
+    const btn = document.getElementById("startRecentMoreBtn");
+    if (!menu || !btn || !menu.childElementCount) return;
+
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    btn.querySelector(".codicon")?.classList.replace("codicon-chevron-down", "codicon-chevron-up");
+
+    this._recentMoreClose = (event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (menu.contains(target) || btn.contains(target)) return;
+      this.closeRecentMore();
+    };
+    this._recentMoreKey = (event) => {
+      if (event.key === "Escape") this.closeRecentMore();
+    };
+    document.addEventListener("pointerdown", this._recentMoreClose, true);
+    document.addEventListener("keydown", this._recentMoreKey);
+  },
+
+  closeRecentMore() {
+    const menu = document.getElementById("startRecentMoreMenu");
+    const btn = document.getElementById("startRecentMoreBtn");
+    if (menu) menu.hidden = true;
+    btn?.setAttribute("aria-expanded", "false");
+    btn?.querySelector(".codicon")?.classList.replace("codicon-chevron-up", "codicon-chevron-down");
+    if (this._recentMoreClose) {
+      document.removeEventListener("pointerdown", this._recentMoreClose, true);
+      this._recentMoreClose = null;
+    }
+    if (this._recentMoreKey) {
+      document.removeEventListener("keydown", this._recentMoreKey);
+      this._recentMoreKey = null;
     }
   },
 
@@ -124,6 +208,7 @@ const Start = {
 
   show() {
     this.closeProjectMenu();
+    this.closeRecentMore();
     document.documentElement.classList.remove("project-active");
     document.body.classList.remove("project-active");
     try {
