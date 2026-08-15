@@ -202,7 +202,7 @@ const legacyStorageKeys = {
   [storage.agentId]: "go-agent.agentId",
   [storage.agentOrder]: "go-agent.agentOrder",
   [storage.config]: "go-agent.modelConfig",
-  // Intentionally omit agentPanelOpen â€” v2 resets the default to open.
+  // Intentionally omit agentPanelOpen — v2 resets the default to open.
   [storage.theme]: "go-agent.theme",
 };
 
@@ -469,7 +469,7 @@ let currentProject =
     ? null
     : localStorage.getItem(storage.activeProject) || null;
 let currentActiveFolderPath = "";
-/** Last clicked explorer row â€” drives highlight independently of the open editor file. */
+/** Last clicked explorer row — drives highlight independently of the open editor file. */
 let explorerSelection = null; // { kind: "file"|"folder"|"project", path: string }
 let inlineCreateState = null;
 let inlineRenameState = null;
@@ -681,7 +681,7 @@ async function init() {
       updateWebSearchStatus();
     }
 
-    // Restore the last open project â€” never the last agent chat's project,
+    // Restore the last open project — never the last agent chat's project,
     // and never "whatever is first in the list".
     const preferStart = localStorage.getItem(storage.preferStart) === "1";
     const intendedProject = preferStart ? "" : (localStorage.getItem(storage.activeProject) || "");
@@ -797,7 +797,7 @@ function hidePreviewLoading() {
 /**
  * Point the preview iframe at a running dev server.
  *
- * The URL is used exactly as the server reported it â€” no cache-busting query
+ * The URL is used exactly as the server reported it — no cache-busting query
  * appended. That parameter is invisible to a bundler but not to an app that
  * routes on the raw path: a handler checking `path == "/"` sees `/?_=1712â€¦`
  * instead and falls through to its 404, so the preview showed the error page
@@ -814,7 +814,7 @@ const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
  * The dev server reports http://127.0.0.1:<port>/ while SpinUI is typically
  * browsed at http://localhost:8080. Those are different *sites*, so every
  * request the preview iframe makes counts as cross-site and the browser
- * withholds the app's session cookie â€” SameSite=Lax is the default. The
+ * withholds the app's session cookie — SameSite=Lax is the default. The
  * symptom is that signing in inside the preview appears to work and then
  * bounces straight back to the login page, while the same app works in its own
  * tab. Matching the hostname makes the frame same-site (ports do not affect
@@ -945,7 +945,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
       const status = await statusRes.json().catch(() => ({}));
       if (status.state === "ready" && status.url) {
         // Normalise once here so the iframe, the "open in new tab" button and
-        // the debug labels all agree on one URL â€” and so a session started in
+        // the debug labels all agree on one URL — and so a session started in
         // the preview is still valid in the new tab.
         devPreviewUrl = sameSitePreviewUrl(status.url);
         hidePreviewLoading();
@@ -1084,7 +1084,7 @@ let genericConfirmResolver = null;
 
 /**
  * In-app replacement for window.confirm(). A native confirm renders as browser
- * chrome rather than as part of the app, and it blocks the tab's event loop â€”
+ * chrome rather than as part of the app, and it blocks the tab's event loop —
  * which is how a confirm raised during a long agent run turns into Chrome's
  * "Page Unresponsive" prompt.
  *
@@ -1526,7 +1526,7 @@ async function renderExplorer({ preserveScroll = false } = {}) {
   }
 
   // Heal a stale selection only when the saved name still exists. Never pick
-  // an arbitrary project â€” that is how restart opened the wrong app.
+  // an arbitrary project — that is how restart opened the wrong app.
   if (currentProject && !projects.some((p) => p.name === currentProject)) {
     const saved = localStorage.getItem(storage.activeProject);
     if (saved && projects.some((p) => p.name === saved)) {
@@ -2478,7 +2478,7 @@ function splitWorkspacePath(workspacePath) {
   }
 
   // Paths like ".spinui/design.md" or "src/app.js" are relative to the open
-  // project â€” never treat hidden folders (or unknown first segments) as project names.
+  // project — never treat hidden folders (or unknown first segments) as project names.
   if (currentProject) {
     return { project: currentProject, filePath: clean };
   }
@@ -2556,7 +2556,7 @@ function markFileState(workspacePath, change) {
  * Workspace paths of folders holding a changed file somewhere beneath them.
  *
  * Keyed the same way as fileStates ("project/rel/path"), so a folder row can
- * check membership directly. Rebuilt whenever fileStates changes â€” it is a walk
+ * check membership directly. Rebuilt whenever fileStates changes — it is a walk
  * over the changed files only, not the tree.
  */
 let dirtyFolderPaths = new Set();
@@ -4181,7 +4181,7 @@ function bindEvents() {
   });
 
   els.sendButton.addEventListener("click", (event) => {
-    // While running, the send button is a Stop control â€” unless we're editing a queued item.
+    // While running, the send button is a Stop control — unless we're editing a queued item.
     if (isRunning && !editingQueueId && !pendingPlanApproval) {
       event.preventDefault();
       stopAgent();
@@ -4549,7 +4549,7 @@ function buildSelectionContextPrefix(selections) {
         const text = String(sel.text || "").replace(/\n$/, "");
         if (sel.source === "plan") {
           return (
-            "The user highlighted this excerpt from the implementation plan â€” treat it as the part they want changed or discussed:\n\n" +
+            "The user highlighted this excerpt from the implementation plan — treat it as the part they want changed or discussed:\n\n" +
             "```markdown\n" +
             text +
             "\n```"
@@ -4558,7 +4558,7 @@ function buildSelectionContextPrefix(selections) {
         if (sel.source === "terminal") {
           const title = sel.path && sel.path !== "terminal" ? sel.path : "Terminal";
           return (
-            `The user highlighted this output from ${title} â€” use it as context for the change they want:\n\n` +
+            `The user highlighted this output from ${title} — use it as context for the change they want:\n\n` +
             "```\n" +
             text +
             "\n```"
@@ -5041,7 +5041,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         currentAssistantBody.innerHTML = renderMarkdown(currentContentBlock);
         // Syntax highlighting re-walks and re-tokenizes every code block in the
         // message. Doing that on each frame costs more than the markdown parse
-        // itself and is pure waste while the code is still being written â€” the
+        // itself and is pure waste while the code is still being written — the
         // final flush (and the finally block) highlight the finished message.
         if (final) enhanceMessageCode(currentAssistantBody);
       }
@@ -5051,7 +5051,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       if (renderScheduled) return;
       renderScheduled = true;
       // Each flush re-parses the whole block, so per-frame repaints are O(n)
-      // per frame â€” fine for a normal reply, quadratic for the 100k-token
+      // per frame — fine for a normal reply, quadratic for the 100k-token
       // answers Kimi can produce with a large completion budget. Past a few
       // screenfuls, step down to a fixed interval so the main thread stays free
       // for input and scrolling.
@@ -5419,7 +5419,7 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     case "error_pattern":
       if (event.content) {
-        addActivityItem("Recurring failure detected â€” correcting approach", "retry", `errpat-${event.step || 0}`, event.content);
+        addActivityItem("Recurring failure detected — correcting approach", "retry", `errpat-${event.step || 0}`, event.content);
       }
       break;
     case "done":
@@ -5493,7 +5493,7 @@ function getPlanReviewContent() {
 // K3 on high/max thinks for tens of thousands of characters, delivered as
 // thousands of few-character deltas. Writing each one straight to the DOM meant
 // a full read-modify-write of the accumulated transcript plus a layout
-// invalidation per delta â€” quadratic work that pinned the main thread and
+// invalidation per delta — quadratic work that pinned the main thread and
 // produced Chrome's "Page Unresponsive". Deltas are buffered and appended once
 // per frame instead, and the retained transcript is capped.
 const REASONING_MAX_CHARS = 200000;
@@ -5516,7 +5516,7 @@ function flushReasoning() {
   body.appendChild(document.createTextNode(text));
   let len = Number(body.dataset.reasoningLen || "0") + text.length;
   // Drop the oldest chunks rather than let a long run grow the node without
-  // bound â€” the tail is what tells the user what the agent is doing now.
+  // bound — the tail is what tells the user what the agent is doing now.
   while (len > REASONING_MAX_CHARS && body.childNodes.length > 1) {
     const first = body.firstChild;
     len -= first.length || 0;
@@ -6259,7 +6259,7 @@ function startBuildingApprovedPlan() {
   if (!items.length || items.every((item) => item.done)) return;
   void runTask(
     "The plan is approved. Implement every incomplete todo in the current plan now. " +
-      "Do not ask for confirmation â€” start coding the first incomplete step immediately, " +
+      "Do not ask for confirmation — start coding the first incomplete step immediately, " +
       "and update manage_plan checkboxes as you finish each step.",
     { preservePlan: true },
   );
@@ -6295,7 +6295,7 @@ function renderActivePlan(content, opts = {}) {
   els.activePlanContainer.classList.remove("hidden");
   els.activePlanContainer.innerHTML = "";
 
-  // Gate card: pause after plan is written â€” Build starts implementation.
+  // Gate card: pause after plan is written — Build starts implementation.
   if (isReview) {
     // The agent revising an approved plan keeps its ticked steps, so say how
     // much is already done instead of presenting finished work as new.
@@ -6325,7 +6325,7 @@ function renderActivePlan(content, opts = {}) {
   }
 
   // After Build: Created Plan + progress. Build again only if the agent stopped early.
-  // Historical / previous-session plans are stale â€” viewable, not completable.
+  // Historical / previous-session plans are stale — viewable, not completable.
   const isComplete = total > 0 && completed === total;
   const canBuild = !isStale && !isRunning && !isComplete;
   const statusLabel = isStale
@@ -6364,7 +6364,7 @@ function renderActivePlan(content, opts = {}) {
 
   const header = document.createElement("div");
   header.className = `todo-header active-plan-header${isExpanded ? "" : " collapsed"}`;
-  // The header tracks the same phase as the status button â€” reading "Build"
+  // The header tracks the same phase as the status button — reading "Build"
   // over a finished checklist made a done plan look like it still owed work.
   const headerLabel = isStale
     ? (isComplete ? "Complete" : "Stopped")
@@ -7574,7 +7574,7 @@ async function handleRevert(turnEl) {
     const data = await res.json();
     if (data.skipped?.length) {
       showToast(
-        `Chat reverted, but files in ${data.skipped.join(", ")} could not be rolled back â€” that commit no longer exists.`,
+        `Chat reverted, but files in ${data.skipped.join(", ")} could not be rolled back — that commit no longer exists.`,
         "warning",
         { duration: 7000 }
       );
@@ -8425,7 +8425,7 @@ async function switchAgent(agentId) {
 async function createNewAgent(withProjectContext = true) {
   if (isRunning) return;
 
-  // Don't stack empty agent tabs â€” reuse the current unused one.
+  // Don't stack empty agent tabs — reuse the current unused one.
   const current = agentThreads.find((agent) => agent.id === currentAgentId);
   const currentIsEmpty =
     current &&
@@ -8491,7 +8491,7 @@ async function restoreCurrentAgent() {
       updatedAt: "",
     });
   }
-  // Never adopt a different project from chat metadata on boot â€” the last
+  // Never adopt a different project from chat metadata on boot — the last
   // open folder is the source of truth.
   await restoreChatFromAgent(currentAgentId, { adoptProject: false });
 }
@@ -9310,7 +9310,7 @@ function addTestFailureCard(event) {
       event.rolledBack
         ? `<div class="test-failure-rollback">
              <span class="codicon codicon-discard" aria-hidden="true"></span>
-             <span>Project was reset to the last commit â€” changes from this turn were discarded.
+             <span>Project was reset to the last commit — changes from this turn were discarded.
              Set <code>SPINUI_AUTO_ROLLBACK=0</code> to keep them.</span>
            </div>`
         : ""
@@ -9731,7 +9731,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
   
   for (const event of events) {
     switch (event.type) {
-      // Internal tuning details â€” see the note in handleEvent. Not rendered.
+      // Internal tuning details — see the note in handleEvent. Not rendered.
       case "context":
       case "prefetch":
         break;
@@ -9850,7 +9850,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
       case "error_pattern":
         if (event.content) {
           addActivityItem(
-            "Recurring failure detected â€” corrected approach",
+            "Recurring failure detected — corrected approach",
             "done",
             `errpat-${event.step || 0}`,
             event.content
@@ -10300,7 +10300,7 @@ async function closeTerminal(index) {
   }
 
   if (col.list.length === 1) {
-    // Never leave the project with zero terminals â€” reset to a fresh one.
+    // Never leave the project with zero terminals — reset to a fresh one.
     col.list = [createTerminalObject(currentProject, 0)];
     col.activeIndex = 0;
   } else {
@@ -11873,7 +11873,7 @@ async function refreshPanelData({ force = false } = {}) {
     if (activePanelTab === "ports" || force) await refreshPorts();
     if (activePanelTab === "debug") updateDebugTargetLabel();
   }
-  // Memory/usage badges live on the tab bar â€” keep them current even if
+  // Memory/usage badges live on the tab bar — keep them current even if
   // another tab (or the editor) is showing.
   await refreshMemory();
   await refreshUsage();
@@ -11882,7 +11882,7 @@ async function refreshPanelData({ force = false } = {}) {
 // â”€â”€ Memory â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // What the agent wrote with the `remember` tool and reads back with `recall`.
 // It lives in <project>/.spinui/memory.json and steers later turns, so it needs
-// to be reviewable â€” a wrong "lesson" otherwise keeps misleading the agent with
+// to be reviewable — a wrong "lesson" otherwise keeps misleading the agent with
 // no way to see why.
 
 let projectMemory = [];
@@ -12078,7 +12078,7 @@ function renderUsage() {
          <span class="codicon codicon-${snap.exceeded ? "warning" : "credit-card"}" aria-hidden="true"></span>
          <span>${escapeHTML(formatCostUSD(snap.totalCostUSD))} of ${escapeHTML(
         formatCostUSD(snap.budgetUSD)
-      )} budget${snap.exceeded ? " â€” exceeded, routing to cheaper models" : ""}</span>
+      )} budget${snap.exceeded ? " — exceeded, routing to cheaper models" : ""}</span>
        </div>`
     : `<div class="usage-budget subtle">
          <span class="codicon codicon-info" aria-hidden="true"></span>
@@ -12115,7 +12115,7 @@ function renderUsage() {
       <td>${escapeHTML(formatTokenCount(m.promptTokens))}</td>
       <td>${escapeHTML(formatTokenCount(m.completionTokens))}</td>
       <td>${escapeHTML(formatCostUSD(m.costUSD))}</td>
-      <td>${m.avgLatencyMs ? escapeHTML(`${(m.avgLatencyMs / 1000).toFixed(1)}s`) : "â€”"}</td>
+      <td>${m.avgLatencyMs ? escapeHTML(`${(m.avgLatencyMs / 1000).toFixed(1)}s`) : "—"}</td>
     `;
     body.appendChild(row);
   }
