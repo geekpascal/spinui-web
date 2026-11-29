@@ -15,6 +15,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/term"
 
+	"spinui/internal/mcp"
+	"spinui/internal/tools"
 	"spinui/internal/tui"
 )
 
@@ -37,9 +39,27 @@ var (
 	cmdStyle   = lipgloss.NewStyle().Foreground(accent)
 )
 
+// startIntegrations connects the user's MCP servers in the background and
+// offers their tools to the agent. Called only by commands that run the agent
+// or the server, so `spinui help` never starts anything.
+func startIntegrations() func() {
+	mcp.ClientVersion = Version
+	tools.SetExternalTools(mcp.Default())
+	if err := mcp.Default().Sync(); err != nil {
+		slog.Warn("MCP servers not loaded", "error", err)
+	}
+	return mcp.Default().Close
+}
+
 // Run executes the spinui command line and returns the process exit code.
 func Run(args []string) int {
 	configureLogging(args)
+	if len(args) == 0 || !map[string]bool{
+		"help": true, "-h": true, "--help": true, "version": true, "-v": true, "--version": true,
+		"setup": true, "config": true, "mcp": true, "skills": true,
+	}[args[0]] {
+		defer startIntegrations()()
+	}
 
 	if len(args) == 0 {
 		if task := readTaskFromStdin(); task != "" {
@@ -70,6 +90,8 @@ func Run(args []string) int {
 		return cmdRun(args[1:])
 	case "setup", "config":
 		return cmdSetup(args[1:])
+	case "mcp":
+		return cmdMCP(args[1:])
 	}
 
 	if strings.HasPrefix(args[0], "-") {

@@ -223,11 +223,17 @@ func (r *Registry) Definitions() []map[string]any {
 			},
 		})
 	}
+	if e := externalTools(); e != nil {
+		defs = append(defs, e.Definitions()...)
+	}
 	return defs
 }
 
 // Run executes a tool by name with JSON argument string.
 func (r *Registry) Run(name, argsJSON string) Result {
+	if e := externalTools(); e != nil && e.Handles(name) {
+		return e.Call(name, argsJSON)
+	}
 	t, ok := r.Get(name)
 	if !ok {
 		return Result{Error: fmt.Sprintf("unknown tool: %s", name)}

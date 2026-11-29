@@ -204,6 +204,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/open", s.handleProjectOpen)
 	mux.HandleFunc("/api/launch", s.handleLaunch)
 	mux.HandleFunc("/api/settings/websearch", s.handleWebSearchKey)
+	mux.HandleFunc("/api/mcp", s.handleMCP)
 	mux.HandleFunc("/api/fs/list", s.handleFSList)
 	mux.HandleFunc("/api/project/tree", s.handleProjectTree)
 	mux.HandleFunc("/api/project/file", s.handleProjectFile)
@@ -593,6 +594,31 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				return false, rebuildManagePlanArgs("set", approvedContent), nil
 			}
 			return true, rebuildManagePlanArgs("set", approvedContent), nil
+		}
+
+		// MCP tools from servers the user has not marked trusted wait for a
+		// yes, like shell commands (YOLO mode skips both).
+		if tools.ExternalNeedsApproval(toolName) {
+			if cfg.AutoApprove {
+				return true, args, nil
+			}
+			server, tool := tools.DescribeExternal(toolName)
+			approvalID := newApprovalID()
+			if err := enc.Encode(agent.Event{
+				Type:       "tool_approval",
+				ApprovalID: approvalID,
+				Name:       tool,
+				Content:    server,
+				Args:       args,
+			}); err != nil {
+				return false, args, err
+			}
+			flusher.Flush()
+			res, err := s.waitForCommandApproval(ctx, approvalID, server+"/"+tool)
+			if err != nil {
+				return false, args, err
+			}
+			return res.Approved, args, nil
 		}
 
 		if toolName != "run_command" {

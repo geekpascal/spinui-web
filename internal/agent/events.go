@@ -14,6 +14,7 @@ package agent
 //   - "tool_call"        — model requested a tool (Name: tool name, Args: JSON args)
 //   - "tool_result"      — tool returned (Name, Output, Error, Path, Change, etc.)
 //   - "command_approval" — run_command needs approval (ApprovalID, Command, Name: cwd)
+//   - "tool_approval"    — an MCP tool needs approval (ApprovalID, Name: tool, Content: server, Args: JSON args)
 //   - "plan_approval"    — manage_plan set needs review (ApprovalID, Content, Path: plan file, Name: project)
 //   - "user_question"    — ask_user follow-ups (ApprovalID, Args: questions JSON)
 //   - "lint"             — self-healing lint feedback (Content: formatted lint output)

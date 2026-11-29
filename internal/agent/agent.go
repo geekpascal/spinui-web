@@ -398,7 +398,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			execArgs := args
-			needsApproval := toolName == "run_command" || toolName == "ask_user" || (toolName == "manage_plan" && isManagePlanSetArgs(args))
+			needsApproval := toolName == "run_command" || toolName == "ask_user" ||
+				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName)
 			planJustApproved := false
 			if needsApproval && a.approval != nil {
 				approved, modifiedArgs, approvalErr := a.approval(ctx, toolName, args)
@@ -418,6 +419,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				}
 				if !approved {
 					rejectMsg := "command cancelled by user"
+					if tools.IsExternalTool(toolName) {
+						rejectMsg = "The user declined this tool call. Do not retry it; continue another way or ask."
+					}
 					if toolName == "ask_user" {
 						rejectMsg = "The user dismissed the follow-up questions. Continue with reasonable defaults, " +
 							"or ask again only if a decision is truly blocking."

@@ -1757,3 +1757,108 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* Settings: integration lists (MCP servers, skills). */
+.integration-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.integration-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+}
+
+.integration-row .integration-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted, #8b8fa3);
+}
+
+.integration-row.state-ready .integration-dot { background: #3fb950; }
+.integration-row.state-starting .integration-dot { background: #d29922; }
+.integration-row.state-error .integration-dot { background: #f85149; }
+
+.integration-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.integration-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.integration-meta,
+.integration-error {
+  font-size: 11px;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.integration-error {
+  color: #f85149;
+  opacity: 1;
+  white-space: normal;
+}
+
+.integration-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.integration-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.integration-remove {
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.integration-remove:hover { opacity: 1; }
+
+.integration-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.integration-add summary {
+  cursor: pointer;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.integration-add[open] {
+  display: flex;
+}
+
+.integration-add textarea,
+.integration-add input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  font: 12px/1.45 var(--font-mono, ui-monospace, Menlo, monospace);
+}
