@@ -149,3 +149,40 @@ func TestOpenPlanTodoRegex(t *testing.T) {
 		t.Fatal("did not expect open todos when all are checked")
 	}
 }
+
+// A finished conversational answer must not be pushed into another round just
+// because it says "I'll" or "let me know" somewhere.
+func TestConversationalAnswerIsNotAStall(t *testing.T) {
+	t.Parallel()
+	answer := "I can help with that in a few ways:\n\n" +
+		"- **Build a feature** — I'll plan it, edit the files and run the tests.\n" +
+		"- **Fix a bug** — point me at the behavior and I'll trace it.\n" +
+		"- **Explain the code** — I can map how the agent loop works.\n\n" +
+		"Just describe what you want in your own words, and let me know if you'd like a walkthrough."
+	for _, text := range []string{
+		answer,
+		"Which database should I use — Postgres or SQLite?",
+		"Done. Let me know if you want the tests too.",
+	} {
+		if looksLikePrematureStop(text) {
+			t.Errorf("finished answer treated as a stall: %q", text)
+		}
+	}
+	var tr truncRecovery
+	if _, ok := tr.tryIncompleteResume(answer, false, false, false); ok {
+		t.Fatal("a long chat answer with no tool work was auto-continued")
+	}
+
+	// Still caught: an answer that ends by announcing the next step.
+	for _, text := range []string{
+		"The header is fixed.\n\nNow let me update the footer.",
+		"Here is the plan:",
+	} {
+		if !looksLikePrematureStop(text) {
+			t.Errorf("stall not detected: %q", text)
+		}
+	}
+	if _, ok := tr.tryIncompleteResume("Let me look at the files first.", false, false, false); !ok {
+		t.Fatal("a bare announcement with no tool call should still be nudged on")
+	}
+}

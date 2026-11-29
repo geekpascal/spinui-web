@@ -269,7 +269,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				// Hit max_tokens with no tool calls — keep the loop alive and
 				// steer toward tools instead of more prose (see truncate_continue.go).
 				trunc.noteLength()
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: lengthContinuePrompt(trunc.consecutiveLength),
@@ -280,7 +280,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			// Model stopped without tools right after a truncation episode —
 			// soft-resume a few times so the user does not have to type "continue".
 			if resumeMsg, ok := trunc.trySoftResume(); ok {
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: resuming after truncation]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "Resuming after the cut-off reply"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: resumeMsg,
@@ -291,7 +291,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			replyText := llm.MessageString(reply)
 			openPlan := planHasOpenTodos(a.tools)
 			if resumeMsg, ok := trunc.tryIncompleteResume(replyText, openPlan, sawToolsThisRun, userAskedToContinue(taskMsg)); ok {
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: work still incomplete]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "The reply stopped mid-task — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: resumeMsg,
@@ -334,7 +334,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
 			if reply.FinishReason == "length" {
 				trunc.noteLength()
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: toolLengthContinuePrompt(),
@@ -582,7 +582,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// Cut off mid-tool-call: nudge the next step instead of waiting for the user.
 		if reply.FinishReason == "length" {
 			trunc.noteLength()
-			emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+			emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
 			messages = append(messages, llm.Message{
 				Role:    "user",
 				Content: toolLengthContinuePrompt(),

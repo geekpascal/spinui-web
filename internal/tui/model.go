@@ -513,6 +513,9 @@ func (m *model) applyEvent(e agent.Event) {
 		m.push(&block{kind: kindNotice, tone: "warn", text: fmt.Sprintf("Switched from %s to %s", e.Content, e.Args)})
 	case "budget", "notice":
 		m.push(&block{kind: kindNotice, tone: "warn", text: e.Content})
+	case "continue":
+		m.endStreams()
+		m.push(&block{kind: kindNotice, text: "↻ " + e.Content})
 	case "usage":
 		m.tokens += e.TotalTokens
 		m.cost += e.CostUSD

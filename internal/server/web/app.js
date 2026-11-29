@@ -5558,6 +5558,21 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     }
+    case "continue": {
+      // The agent nudged itself on after a cut-off or stalled reply: a quiet
+      // status row, not text inside the answer.
+      const feed = getActivityFeed();
+      if (feed) {
+        const item = document.createElement("div");
+        item.className = "activity-item sui-continue-item";
+        item.innerHTML = `
+          <span class="codicon codicon-debug-continue"></span>
+          <span class="activity-label">${escapeHTML(String(event.content || "Continuing"))}</span>
+        `;
+        feed.appendChild(item);
+      }
+      break;
+    }
     case "budget": {
       const feed = getActivityFeed();
       if (feed) {

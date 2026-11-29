@@ -85,10 +85,10 @@ func runOnce(dir, task string, autoApprove bool) int {
 	onEvent := func(e agent.Event) bool {
 		switch e.Type {
 		case "token":
-			if !strings.HasPrefix(e.Content, "\n\n*[Auto-continue") {
-				fmt.Print(e.Content)
-				streamed = true
-			}
+			fmt.Print(e.Content)
+			streamed = true
+		case "continue":
+			fmt.Fprintf(os.Stderr, "%s %s\n", mutedStyle.Render("↻"), mutedStyle.Render(e.Content))
 		case "tool_call":
 			if streamed {
 				fmt.Println()

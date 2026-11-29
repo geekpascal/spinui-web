@@ -28,12 +28,18 @@ It runs entirely on your machine against whichever LLM provider you configure (D
 ### 1. Install
 
 ```bash
-git clone https://github.com/geekpascal/spinui-web.git
-cd spinui-web
-./install.sh            # or: make install
+curl -fsSL https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.sh | sh
 ```
 
-This builds `spinui` into `~/.local/bin` (set `PREFIX` to change it) and tells you if that folder still needs to go on your `PATH`. You need Go and git.
+You need Go and git. This builds `spinui` into `~/.local/bin` (set `PREFIX` to change it) and tells you if that folder still needs to go on your `PATH`.
+
+While the repository is private, the line above returns 404. If you have access, install with the GitHub CLI instead:
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw' repos/geekpascal/spinui-web/contents/install.sh | sh
+```
+
+Already have a checkout? Run `make install` in it.
 
 ### 2. Add a model provider
 
