@@ -135,12 +135,12 @@ SpinUI runs code on your machine, so its defaults are conservative:
 
 ### Opening a folder
 
-Opening a folder points the agent at code that lives outside the workspace, and it edits those files in place. Two things to know:
+Opening a folder points the agent at code that lives outside the workspace, and it edits those files in place. What happens to your git history:
 
-- SpinUI commits the folder's current contents before the agent's first change, so undo can never reach past the state you started from. If the folder isn't a git repo yet, it becomes one.
-- Agent commits land on your current branch. They are ordinary commits — inspect them with `git log`, keep them, or drop them.
-
-Undo is still destructive by design: it runs `git reset --hard` and `git clean -fd`, so uncommitted edits made *after* you opened the folder are discarded along with the agent's work. Point it at something you have backed up or under version control.
+- **Opening changes nothing.** No commit, no `git init`, no files touched — your branch, `git log` and `git status` stay as they were.
+- **Your uncommitted work is snapshotted, not committed.** At the start of each agent turn SpinUI saves your working tree (edits, new files, deletions) under a hidden ref, `refs/spinui/baseline/…`. The agent's commits leave those changes out unless the agent edits the same file, so they stay yours and uncommitted.
+- **Agent commits land on your current branch.** They are ordinary commits — inspect them with `git log`, keep them, or drop them. (A folder that isn't a git repo becomes one at the agent's first turn.)
+- **Undoing a chat turn** resets to the commit before the agent's first change and puts your uncommitted work from the start of that turn back, exactly as it was. Anything on disk right before the undo is saved under `refs/spinui/safety/…` first, so an undo is recoverable too (`git for-each-ref refs/spinui` lists them; `git checkout <snapshot> -- <file>` brings a file back).
 
 ### Tests, rollback and clean-up are opt-in
 

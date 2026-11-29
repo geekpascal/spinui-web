@@ -127,6 +127,19 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	toolDefs := toLLMTools(a.tools.Definitions())
 	gitService := a.tools.Git()
 
+	// Snapshot the open project's uncommitted work before the agent touches
+	// it: a hidden ref, not a commit, so the user's branch and history are left
+	// alone. The turn's commits leave that work out, and undo restores it.
+	if gitService != nil {
+		if active := a.tools.ActiveProjectName(); active != "" {
+			if abs, err := a.tools.ProjectAbsPath(active); err == nil {
+				if _, err := gitService.BeginTurn(abs); err != nil {
+					emit(Event{Type: "notice", Content: "Could not snapshot your uncommitted work before this turn: " + err.Error()})
+				}
+			}
+		}
+	}
+
 	var taskMsg string
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" {

@@ -15,6 +15,9 @@ type GitService struct {
 	mu      sync.Mutex
 	inited  map[string]bool
 	rootDir string
+	// turnBase is the snapshot BeginTurn took for each project path: the
+	// user's pending work at the start of the current agent turn.
+	turnBase map[string]string
 }
 
 // NewGitService creates a git service for a workspace.
@@ -133,6 +136,9 @@ func (g *GitService) PrepareCommit(projectPath string) (summary string, hasChang
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", false, fmt.Errorf("git add failed: %v — %s", err, string(out))
 	}
+	// The user's own pending changes that the agent has not touched stay
+	// theirs: uncommitted, and out of an AI-written commit.
+	unstageLocked(projectPath, g.pendingUntouched(projectPath))
 
 	cmd = exec.Command("git", "diff", "--cached", "--quiet")
 	cmd.Dir = projectPath
@@ -472,13 +478,15 @@ func (g *GitService) EnsureBaseline(projectPath string) (string, error) {
 }
 
 // RollbackBefore restores a project to the state it had immediately before
-// commitHash was made.
+// commitHash was made — the commit and everything after it go, and the user's
+// uncommitted work from that moment comes back from the turn's snapshot (see
+// snapshot.go). Whatever is on disk right now is saved first under
+// refs/spinui/safety/, so an undo can itself be recovered.
 //
-// Normally that is the commit's parent. A root commit has none — repos created
-// before SpinUI started anchoring them with an empty initial commit, or folders
-// opened while still unborn. In that case "before" means "nothing": the branch
-// is returned to its unborn state and the working tree is emptied of tracked
-// files. Ignored files (node_modules, .env) survive either path.
+// Normally "before" is the commit's parent. A root commit has none — repos
+// created before SpinUI anchored them with an empty initial commit, or folders
+// opened while still unborn — so the branch returns to its unborn state.
+// Ignored files (node_modules, .env) survive either path.
 func (g *GitService) RollbackBefore(projectPath, commitHash string) (string, error) {
 	commitHash = strings.TrimSpace(commitHash)
 	if commitHash == "" {
@@ -488,43 +496,43 @@ func (g *GitService) RollbackBefore(projectPath, commitHash string) (string, err
 		return "", fmt.Errorf("git is not installed")
 	}
 
-	parent := exec.Command("git", "rev-parse", "--verify", commitHash+"^")
-	parent.Dir = projectPath
-	if out, err := parent.Output(); err == nil {
-		return g.Rollback(projectPath, strings.TrimSpace(string(out)))
-	}
-
-	// Root commit: unwind to an empty repository.
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	if err := g.ensureRepoLocked(projectPath); err != nil {
 		return "", err
 	}
-
-	verify := exec.Command("git", "rev-parse", "--verify", commitHash)
-	verify.Dir = projectPath
-	if _, err := verify.Output(); err != nil {
+	full := gitQuiet(projectPath, "rev-parse", "--verify", "-q", commitHash+"^{commit}")
+	if full == "" {
 		return "", fmt.Errorf("unknown commit %q", commitHash)
 	}
+	if _, err := g.snapshotLocked(projectPath, safetyRefPrefix, "before undo"); err != nil {
+		return "", fmt.Errorf("could not save the current state before undoing: %w", err)
+	}
+	delete(g.turnBase, filepath.Clean(projectPath))
 
-	del := exec.Command("git", "update-ref", "-d", "HEAD")
-	del.Dir = projectPath
-	if out, err := del.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("rollback failed: %v — %s", err, string(out))
+	parent := gitQuiet(projectPath, "rev-parse", "--verify", "-q", full+"^")
+	if parent != "" {
+		if _, err := gitExec(projectPath, nil, "reset", "--hard", parent); err != nil {
+			return "", fmt.Errorf("rollback failed: %w", err)
+		}
+	} else {
+		// Root commit: unwind to an empty repository.
+		if _, err := gitExec(projectPath, nil, "update-ref", "-d", "HEAD"); err != nil {
+			return "", fmt.Errorf("rollback failed: %w", err)
+		}
+		gitExec(projectPath, nil, "read-tree", "--empty")
+	}
+	if _, err := gitExec(projectPath, nil, "clean", "-fd"); err != nil {
+		return "", fmt.Errorf("cleanup failed: %w", err)
 	}
 
-	reset := exec.Command("git", "reset")
-	reset.Dir = projectPath
-	reset.CombinedOutput()
-
-	clean := exec.Command("git", "clean", "-fd")
-	clean.Dir = projectPath
-	if out, err := clean.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("cleanup failed: %v — %s", err, string(out))
+	if snap := baselineFor(projectPath, parent, full); snap != "" {
+		if err := restoreLocked(projectPath, snap); err != nil {
+			return parent, fmt.Errorf("files rolled back, but your earlier uncommitted changes could not be restored (they are saved as %s): %w", snap, err)
+		}
 	}
-
-	return "", nil
+	return parent, nil
 }
 
 // DiffSinceCommit shows what changed since a given commit.

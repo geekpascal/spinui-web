@@ -33,6 +33,8 @@ func cmdWeb(args []string) int {
 	srv.OnReady(func(url string) {
 		if isTerminal(os.Stdout) {
 			fmt.Printf("\n  %s  %s\n  %s\n\n", brandStyle.Render("◆ SpinUI"), boldStyle.Render(url), mutedStyle.Render("Press Ctrl+C to stop."))
+		} else {
+			fmt.Printf("SpinUI -> %s\n", url)
 		}
 		if openTab {
 			OpenBrowser(url)

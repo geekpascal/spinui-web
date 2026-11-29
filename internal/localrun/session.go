@@ -29,10 +29,9 @@ type Session struct {
 	Project  string // the folder's project name inside the workspace
 	Registry *tools.Registry
 
-	mu        sync.Mutex
-	client    *llm.Client
-	history   []llm.Message
-	baselined bool
+	mu      sync.Mutex
+	client  *llm.Client
+	history []llm.Message
 }
 
 // Open mounts dir and prepares a model client from the environment.
@@ -170,19 +169,10 @@ func (s *Session) Run(ctx context.Context, task string, onEvent agent.EventHandl
 	s.mu.Lock()
 	client := s.client
 	prev := append([]llm.Message(nil), s.history...)
-	needBaseline := !s.baselined
-	s.baselined = true
 	s.mu.Unlock()
 
-	if needBaseline {
-		// Commit whatever is in the folder before the agent's first change, so
-		// the user's own uncommitted work can never be folded into (and later
-		// reverted with) an agent commit. Same rule as the web IDE.
-		if _, err := s.Registry.Git().EnsureBaseline(s.Dir); err != nil && onEvent != nil {
-			onEvent(agent.Event{Type: "notice", Content: "Could not record a git baseline: " + err.Error()})
-		}
-	}
-
+	// The agent snapshots the user's uncommitted work at the start of the turn
+	// (hidden ref, nothing committed on their branch) — see agent.RunWithMessages.
 	ag := agent.New(client, s.Registry)
 	ag.SetApprovalHandler(approve)
 

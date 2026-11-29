@@ -270,9 +270,10 @@ func (s *Server) ListenAndServe() error {
 		fmt.Printf("WARNING: SPINUI_HOST=%s exposes SpinUI to the network. It has no login and can run commands on this machine.\n", host)
 	}
 	url := s.URL()
-	fmt.Printf("SpinUI -> %s\n", url)
 	if s.onReady != nil {
-		go s.onReady(url)
+		go s.onReady(url) // the caller announces the URL its own way
+	} else {
+		fmt.Printf("SpinUI -> %s\n", url)
 	}
 
 	errCh := make(chan error, len(listeners))
