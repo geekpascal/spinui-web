@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joho/godotenv"
 	"golang.org/x/term"
 
 	"spinui/internal/llm"
@@ -36,11 +37,7 @@ func cmdSetup(_ []string) int {
 		}
 	}
 	for i, p := range providers {
-		status := mutedStyle.Render("not set")
-		if v := strings.TrimSpace(os.Getenv(p.EnvKey)); v != "" && !strings.Contains(strings.ToLower(v), "your-") {
-			status = okStyle.Render("✓ configured")
-		}
-		fmt.Printf("  %s %-20s %s\n", cmdStyle.Render(fmt.Sprintf("%d)", i+1)), p.Name, status)
+		fmt.Printf("  %s %-20s %s\n", cmdStyle.Render(fmt.Sprintf("%d)", i+1)), p.Name, renderKeySource(keySourceFor(p.EnvKey, path)))
 	}
 
 	fmt.Printf("\n  Which provider? %s ", mutedStyle.Render(fmt.Sprintf("[1-%d, Enter to skip]", len(providers))))
@@ -101,4 +98,56 @@ func jsonField(raw, field string) string {
 	}
 	s, _ := m[field].(string)
 	return s
+}
+
+// keySource says where spinui would find a key, so setup never calls a key
+// "configured" when it only works in the folder or shell setup was run from.
+type keySource int
+
+const (
+	keyMissing   keySource = iota
+	keySaved               // in the global settings file: works everywhere
+	keyRepoOnly            // only in the SpinUI checkout's .env (this folder)
+	keyFileOnly            // only in the file SPINUI_ENV_FILE points at
+	keyShellOnly           // only exported in this shell
+)
+
+func keySourceFor(name, globalPath string) keySource {
+	usable := func(v string) bool {
+		v = strings.TrimSpace(v)
+		return v != "" && !strings.Contains(strings.ToLower(v), "your-")
+	}
+	inFile := func(path string) bool {
+		if path == "" {
+			return false
+		}
+		vals, err := godotenv.Read(path)
+		return err == nil && usable(vals[name])
+	}
+	switch {
+	case inFile(globalPath):
+		return keySaved
+	case !usable(os.Getenv(name)):
+		return keyMissing
+	case isSpinUISourceDir(".") && inFile(".env"):
+		return keyRepoOnly
+	case inFile(strings.TrimSpace(os.Getenv("SPINUI_ENV_FILE"))):
+		return keyFileOnly
+	default:
+		return keyShellOnly
+	}
+}
+
+func renderKeySource(src keySource) string {
+	switch src {
+	case keySaved:
+		return okStyle.Render("✓ saved")
+	case keyRepoOnly:
+		return warnStyle.Render("only in this repo's .env — not saved")
+	case keyFileOnly:
+		return warnStyle.Render("only in $SPINUI_ENV_FILE — not saved")
+	case keyShellOnly:
+		return warnStyle.Render("only in this shell — not saved")
+	}
+	return mutedStyle.Render("not set")
 }

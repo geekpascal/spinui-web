@@ -75,3 +75,58 @@ func TestIsSpinUISourceDir(t *testing.T) {
 		t.Fatal("another Go module was taken for SpinUI's source")
 	}
 }
+
+// setup must only call a key "saved" when it is in the global settings file;
+// a key that only exists in the folder or shell setup runs from must say so.
+func TestKeySourceFor(t *testing.T) {
+	global := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(global, []byte("ANTHROPIC_API_KEY=sk-ant-saved\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-saved")
+	t.Setenv("GROQ_API_KEY", "gsk-exported")
+	t.Setenv("OPENAI_API_KEY", "sk-your-key-here")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("SPINUI_ENV_FILE", "")
+
+	cases := map[string]keySource{
+		"ANTHROPIC_API_KEY": keySaved,
+		"GROQ_API_KEY":      keyShellOnly,
+		"OPENAI_API_KEY":    keyMissing, // placeholder from .env.example
+		"GEMINI_API_KEY":    keyMissing,
+	}
+	for name, want := range cases {
+		if got := keySourceFor(name, global); got != want {
+			t.Errorf("%s: got %d, want %d", name, got, want)
+		}
+	}
+
+	envFile := filepath.Join(t.TempDir(), "keys.env")
+	if err := os.WriteFile(envFile, []byte("GROQ_API_KEY=gsk-exported\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SPINUI_ENV_FILE", envFile)
+	if got := keySourceFor("GROQ_API_KEY", global); got != keyFileOnly {
+		t.Errorf("key from SPINUI_ENV_FILE: got %d, want %d", got, keyFileOnly)
+	}
+}
+
+func TestKeySourceRepoDotEnv(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module spinui\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".env"), []byte("DEEPSEEK_API_KEY=sk-repo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wd, _ := os.Getwd()
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	if err := os.Chdir(repo); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEEPSEEK_API_KEY", "sk-repo")
+	t.Setenv("SPINUI_ENV_FILE", "")
+	if got := keySourceFor("DEEPSEEK_API_KEY", filepath.Join(t.TempDir(), ".env")); got != keyRepoOnly {
+		t.Fatalf("key from the SpinUI checkout's .env: got %d, want %d", got, keyRepoOnly)
+	}
+}
