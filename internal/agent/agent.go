@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"spinui/internal/llm"
 	"spinui/internal/tools"
 	"strconv"
@@ -75,6 +76,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	enrichedPrompt := BuildSystemPromptForModel(task, a.llm.Model())
 	if a.tools != nil {
 		if digest := a.tools.MemoryDigest(task, 8); digest != "" {
+			enrichedPrompt += "\n\n" + digest
+		}
+		if digest, _ := a.tools.SkillsDigest(); digest != "" {
 			enrichedPrompt += "\n\n" + digest
 		}
 	}
@@ -166,6 +170,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 	anyMutations := false
 	sawToolsThisRun := false
+	var skillsUsed []string // skills loaded this turn, for the reply's badges
 	guard := &loopGuard{}
 	scriptCleanup := newScriptCleanupTracker()
 	var trunc truncRecovery
@@ -264,7 +269,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				// Hit max_tokens with no tool calls — keep the loop alive and
 				// steer toward tools instead of more prose (see truncate_continue.go).
 				trunc.noteLength()
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: lengthContinuePrompt(trunc.consecutiveLength),
@@ -275,7 +280,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			// Model stopped without tools right after a truncation episode —
 			// soft-resume a few times so the user does not have to type "continue".
 			if resumeMsg, ok := trunc.trySoftResume(); ok {
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: resuming after truncation]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "Resuming after the cut-off reply"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: resumeMsg,
@@ -286,7 +291,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			replyText := llm.MessageString(reply)
 			openPlan := planHasOpenTodos(a.tools)
 			if resumeMsg, ok := trunc.tryIncompleteResume(replyText, openPlan, sawToolsThisRun, userAskedToContinue(taskMsg)); ok {
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: work still incomplete]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "The reply stopped mid-task — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: resumeMsg,
@@ -329,7 +334,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
 			if reply.FinishReason == "length" {
 				trunc.noteLength()
-				emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+				emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",
 					Content: toolLengthContinuePrompt(),
@@ -398,7 +403,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			execArgs := args
-			needsApproval := toolName == "run_command" || toolName == "ask_user" || (toolName == "manage_plan" && isManagePlanSetArgs(args))
+			needsApproval := toolName == "run_command" || toolName == "ask_user" ||
+				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName)
 			planJustApproved := false
 			if needsApproval && a.approval != nil {
 				approved, modifiedArgs, approvalErr := a.approval(ctx, toolName, args)
@@ -418,6 +424,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				}
 				if !approved {
 					rejectMsg := "command cancelled by user"
+					if tools.IsExternalTool(toolName) {
+						rejectMsg = "The user declined this tool call. Do not retry it; continue another way or ask."
+					}
 					if toolName == "ask_user" {
 						rejectMsg = "The user dismissed the follow-up questions. Continue with reasonable defaults, " +
 							"or ask again only if a decision is truly blocking."
@@ -518,6 +527,14 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 			if result.Error != "" {
 				learnFromFailure(a.tools, toolName, execArgs, result.Error)
+			} else if toolName == "use_skill" {
+				var sk struct {
+					Name string `json:"name"`
+				}
+				if json.Unmarshal([]byte(execArgs), &sk) == nil && sk.Name != "" && !slices.Contains(skillsUsed, sk.Name) {
+					skillsUsed = append(skillsUsed, sk.Name)
+					emit(Event{Type: "skills", Content: strings.Join(skillsUsed, ",")})
+				}
 			}
 
 			if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {
@@ -565,7 +582,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// Cut off mid-tool-call: nudge the next step instead of waiting for the user.
 		if reply.FinishReason == "length" {
 			trunc.noteLength()
-			emit(Event{Type: "token", Step: step, Content: "\n\n*[Auto-continue: output was truncated]*\n\n"})
+			emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
 			messages = append(messages, llm.Message{
 				Role:    "user",
 				Content: toolLengthContinuePrompt(),

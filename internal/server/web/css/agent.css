@@ -384,3 +384,16 @@
   font-size: 16px !important;
 }
 
+
+/* MCP tool approval: arguments shown read-only under the card head. */
+.tool-approval-args {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  font: 12px/1.45 var(--font-mono, ui-monospace, Menlo, monospace);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

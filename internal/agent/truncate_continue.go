@@ -91,10 +91,23 @@ func incompleteResumePrompt(openPlan bool) string {
 	return msg
 }
 
+// looksLikePrematureStop reports a reply that ends by announcing work instead
+// of doing it ("Let me fix that."). Only the last paragraph counts: an answer
+// that says "I'll" somewhere in an explanation is finished, and so is one that
+// ends by asking the user something or offering "let me know".
 func looksLikePrematureStop(text string) bool {
 	s := strings.ToLower(strings.TrimSpace(text))
 	if s == "" {
 		return true
+	}
+	if i := strings.LastIndex(s, "\n\n"); i >= 0 {
+		s = strings.TrimSpace(s[i+2:])
+	}
+	if strings.HasSuffix(s, "?") {
+		return false // waiting on the user, not stalled
+	}
+	for _, polite := range []string{"let me know", "let me explain", "let me clarify"} {
+		s = strings.ReplaceAll(s, polite, "")
 	}
 	markers := []string{
 		"let me ", "let's ",
@@ -110,8 +123,12 @@ func looksLikePrematureStop(text string) bool {
 			return true
 		}
 	}
-	return strings.HasSuffix(s, "...") || strings.HasSuffix(s, "…")
+	return strings.HasSuffix(s, "...") || strings.HasSuffix(s, "…") || strings.HasSuffix(s, ":")
 }
+
+// announcementOnly is the longest reply that can be a bare "Let me look at
+// the files." from a model that has not used a tool yet this turn.
+const announcementOnly = 280
 
 func userAskedToContinue(task string) bool {
 	s := strings.ToLower(strings.TrimSpace(task))
@@ -169,6 +186,11 @@ func (t *truncRecovery) tryIncompleteResume(text string, openPlan, sawTools, use
 	}
 	premature := looksLikePrematureStop(text)
 	if !premature && !(openPlan && (sawTools || userContinue)) {
+		return "", false
+	}
+	// A turn with no tool work and no plan is a conversation: only a short
+	// bare announcement counts as stalling. Long answers are finished.
+	if premature && !sawTools && !openPlan && len(strings.TrimSpace(text)) > announcementOnly {
 		return "", false
 	}
 	t.incompleteResumes++

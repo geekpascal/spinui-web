@@ -14,17 +14,19 @@ package agent
 //   - "tool_call"        — model requested a tool (Name: tool name, Args: JSON args)
 //   - "tool_result"      — tool returned (Name, Output, Error, Path, Change, etc.)
 //   - "command_approval" — run_command needs approval (ApprovalID, Command, Name: cwd)
+//   - "tool_approval"    — an MCP tool needs approval (ApprovalID, Name: tool, Content: server, Args: JSON args)
 //   - "plan_approval"    — manage_plan set needs review (ApprovalID, Content, Path: plan file, Name: project)
 //   - "user_question"    — ask_user follow-ups (ApprovalID, Args: questions JSON)
 //   - "lint"             — self-healing lint feedback (Content: formatted lint output)
 //   - "git_commit"       — auto-commit completed (Name: project, Output: commit hash)
-	//   - "agent_title"      — session tab title from truncated first user message
-	//   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
+//   - "agent_title"      — session tab title from truncated first user message
+//   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
 //   - "retry_ok"         — reconnection succeeded; run continues
 //   - "prefetch"         — background cache warm-up started (Name: detected project type, Content: status)
 //   - "test"             — auto-test passed for a mutated project (Name: project, Content: command + " passed")
 //   - "test_failure"     — auto-test failed for a mutated project (Name: project, Content: command, Output: test output, RolledBack: project was reset)
 //   - "error_pattern"    — a recurring failure was recognised (Content: corrective guidance, Step)
+//   - "continue"         — the agent is nudging itself on after a cut-off or stalled reply (Content: why)
 //   - "usage"            — token usage for one LLM request (PromptTokens/CompletionTokens/TotalTokens, CostUSD, LatencyMs)
 //   - "budget"           — spend budget exceeded; routing toward cheaper models (Content: status, CostUSD)
 //   - "done"             — final answer (Answer, Partial: true if step limit reached)
@@ -53,16 +55,16 @@ type Event struct {
 	// accurate: only set it when the reset actually succeeded.
 	RolledBack bool `json:"rolledBack,omitempty"`
 
-		// Token usage (Type == "usage")
-		PromptTokens     int  `json:"promptTokens,omitempty"`
-		CompletionTokens int  `json:"completionTokens,omitempty"`
-		TotalTokens      int  `json:"totalTokens,omitempty"`
-		UsageEstimated   bool `json:"usageEstimated,omitempty"`
+	// Token usage (Type == "usage")
+	PromptTokens     int  `json:"promptTokens,omitempty"`
+	CompletionTokens int  `json:"completionTokens,omitempty"`
+	TotalTokens      int  `json:"totalTokens,omitempty"`
+	UsageEstimated   bool `json:"usageEstimated,omitempty"`
 
-		// Cost / latency instrumentation (Type == "usage" or "budget")
-		CostUSD   float64 `json:"costUSD,omitempty"`
-		LatencyMs int64   `json:"latencyMs,omitempty"`
-	}
+	// Cost / latency instrumentation (Type == "usage" or "budget")
+	CostUSD   float64 `json:"costUSD,omitempty"`
+	LatencyMs int64   `json:"latencyMs,omitempty"`
+}
 
 // EventHandler receives live agent updates. Return false to stop the run.
 type EventHandler func(Event) bool

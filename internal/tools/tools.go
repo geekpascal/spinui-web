@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"spinui/internal/skills"
 )
 
 // Result is returned after running a tool.
@@ -107,9 +109,10 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.grepFilesTool())
 	r.register(r.runCommandTool())
 
-	if os.Getenv("TAVILY_API_KEY") != "" {
-		r.register(r.webSearchTool())
-	}
+	// Always registered; Definitions offers it only while a Tavily key is set,
+	// so adding the key in Settings turns web search on without a restart.
+	r.register(r.webSearchTool())
+	r.register(r.useSkillTool())
 
 	r.register(r.fetchURLTool())
 	r.register(r.lintCodeTool())
@@ -204,6 +207,12 @@ func (r *Registry) Definitions() []map[string]any {
 		if t.Name == "list_projects" && active != "" {
 			continue
 		}
+		if t.Name == "web_search" && !WebSearchConfigured() {
+			continue
+		}
+		if t.Name == "use_skill" && len(skills.Discover(r.activeProjectAbs())) == 0 {
+			continue
+		}
 		desc := t.Description
 		if t.Name == "list_dir" && active != "" {
 			desc = fmt.Sprintf("List files inside the open project %q only. Other projects in the workspace are not accessible.", active)
@@ -220,11 +229,17 @@ func (r *Registry) Definitions() []map[string]any {
 			},
 		})
 	}
+	if e := externalTools(); e != nil {
+		defs = append(defs, e.Definitions()...)
+	}
 	return defs
 }
 
 // Run executes a tool by name with JSON argument string.
 func (r *Registry) Run(name, argsJSON string) Result {
+	if e := externalTools(); e != nil && e.Handles(name) {
+		return e.Call(name, argsJSON)
+	}
 	t, ok := r.Get(name)
 	if !ok {
 		return Result{Error: fmt.Sprintf("unknown tool: %s", name)}

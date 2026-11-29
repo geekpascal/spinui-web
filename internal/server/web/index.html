@@ -630,7 +630,7 @@
           <label class="settings-field settings-checkbox-field">
             <div style="display: flex; align-items: center; gap: 8px;">
               <input id="autoApproveInput" type="checkbox" style="width: 16px; height: 16px; margin: 0; cursor: pointer;" />
-              <span class="settings-label" style="text-transform: none; font-size: 11px; cursor: pointer;">YOLO Mode (Auto-approve all terminal commands)</span>
+              <span class="settings-label" style="text-transform: none; font-size: 11px; cursor: pointer;">YOLO Mode (auto-approve terminal commands and MCP tools)</span>
             </div>
           </label>
 
@@ -640,7 +640,37 @@
               <span class="integration-dot" aria-hidden="true"></span>
               <span class="integration-text">Checking&hellip;</span>
             </p>
-            <span class="settings-hint" id="webSearchHint">Set in <code>.env</code> — nothing to click here.</span>
+            <div class="settings-inline-row">
+              <input id="tavilyKeyInput" type="password" autocomplete="off" placeholder="Paste a Tavily API key (tvly-…)" aria-label="Tavily API key" />
+              <button class="material-button tonal" id="tavilySaveButton" type="button">Save key</button>
+              <button class="material-button text" id="tavilyRemoveButton" type="button" hidden>Remove</button>
+            </div>
+            <span class="settings-hint" id="webSearchHint">Lets the agent search the web. Get a free key at tavily.com.</span>
+          </div>
+
+          <div class="settings-field settings-status-field" id="mcpSettings">
+            <span class="settings-label">MCP servers</span>
+            <div class="integration-list" id="mcpList"><span class="settings-hint">Loading&hellip;</span></div>
+            <details class="integration-add" id="mcpAdd">
+              <summary>Add a server</summary>
+              <input id="mcpNameInput" type="text" autocomplete="off" spellcheck="false" placeholder="Name (only needed if the JSON doesn't name it)" aria-label="Server name" />
+              <textarea id="mcpJsonInput" rows="5" spellcheck="false" aria-label="Server configuration JSON" placeholder='{"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "…"}}}}'></textarea>
+              <div class="settings-inline-row">
+                <span class="settings-hint">Paste the config from the server's README. Local servers run on this machine.</span>
+                <button class="material-button tonal" id="mcpAddButton" type="button">Add</button>
+              </div>
+            </details>
+            <span class="settings-hint">The agent asks before using a server's tools unless you mark it trusted. Also: <code>spinui mcp</code>.</span>
+          </div>
+
+          <div class="settings-field settings-status-field" id="skillsSettings">
+            <span class="settings-label">Skills</span>
+            <div class="integration-list" id="skillsList"><span class="settings-hint">Loading&hellip;</span></div>
+            <div class="settings-inline-row">
+              <input id="skillSourceInput" type="text" autocomplete="off" spellcheck="false" placeholder="Folder with a SKILL.md, or a git URL" aria-label="Skill folder or git URL" />
+              <button class="material-button tonal" id="skillInstallButton" type="button">Install</button>
+            </div>
+            <span class="settings-hint">A skill is a folder with a SKILL.md: when to use it, then instructions. The agent loads one only when a task matches. Project skills live in <code>.spinui/skills/</code>.</span>
           </div>
         </div>
       </div>

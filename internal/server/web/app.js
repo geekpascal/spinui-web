@@ -663,6 +663,9 @@ async function init() {
   initRevertDialog();
   initConfirmDialog();
   initUnsavedDialog();
+  bindWebSearchSettings();
+  bindMCPSettings();
+  bindSkillsSettings();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -766,10 +769,303 @@ function updateWebSearchStatus() {
   }
   const hint = document.getElementById("webSearchHint");
   if (hint) {
-    hint.innerHTML = webSearchAvailable
-      ? "The agent can search the web (Tavily). This comes from <code>TAVILY_API_KEY</code> in <code>.env</code>."
-      : "Add <code>TAVILY_API_KEY</code> to <code>.env</code> and restart SpinUI to let the agent search the web. Get a key at tavily.com.";
+    hint.textContent = webSearchAvailable
+      ? "The agent can search the web with Tavily. Your key is saved privately in ~/.config/spinui/.env."
+      : "Lets the agent search the web. Get a free key at tavily.com.";
   }
+  const input = document.getElementById("tavilyKeyInput");
+  if (input) input.placeholder = webSearchAvailable ? "Paste a new key to replace it" : "Paste a Tavily API key (tvly-…)";
+  const remove = document.getElementById("tavilyRemoveButton");
+  if (remove) remove.hidden = !webSearchAvailable;
+}
+
+/** Save or remove the Tavily key; web search switches on or off immediately. */
+async function setWebSearchKey(apiKey) {
+  const remove = apiKey === null;
+  try {
+    const res = await fetch("/api/settings/websearch", {
+      method: remove ? "DELETE" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: remove ? undefined : JSON.stringify({ apiKey }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Could not update web search (${res.status})`);
+    webSearchAvailable = Boolean(data.webSearch);
+    updateWebSearchStatus();
+    const input = document.getElementById("tavilyKeyInput");
+    if (input) input.value = "";
+    showToast(remove ? "Web search turned off." : "Web search is on.", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ── MCP servers (Settings) ────────────────────────────────────────────────
+
+let mcpPollTimer = null;
+
+/** Refresh every integration section in Settings. */
+async function loadIntegrations() {
+  await Promise.all([loadMCPSettings(), typeof loadSkillsSettings === "function" ? loadSkillsSettings() : null]);
+}
+
+async function mcpRequest(method, body, query = "") {
+  const res = await fetch(`/api/mcp${query}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `MCP request failed (${res.status})`);
+  return data;
+}
+
+async function loadMCPSettings(data) {
+  const list = document.getElementById("mcpList");
+  if (!list) return;
+  try {
+    data = data || (await mcpRequest("GET"));
+  } catch (err) {
+    list.replaceChildren(settingsHint(err.message));
+    return;
+  }
+  renderMCPList(list, data);
+  // Servers start in the background; keep the list current while any starts.
+  clearTimeout(mcpPollTimer);
+  const starting = (data.servers || []).some((s) => s.state === "starting");
+  if (starting && els.settingsDialog?.open) {
+    mcpPollTimer = setTimeout(() => void loadMCPSettings(), 1500);
+  }
+}
+
+function settingsHint(text) {
+  const el = document.createElement("span");
+  el.className = "settings-hint";
+  el.textContent = text;
+  return el;
+}
+
+function renderMCPList(list, data) {
+  const servers = data.servers || [];
+  const rows = [];
+  if (data.error) rows.push(settingsHint(data.error));
+  if (!servers.length) rows.push(settingsHint("No servers yet. Add one below — GitHub, databases, browsers and more."));
+  for (const server of servers) {
+    const row = document.createElement("div");
+    row.className = `integration-row state-${server.state}`;
+
+    const dot = document.createElement("span");
+    dot.className = "integration-dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    const main = document.createElement("div");
+    main.className = "integration-main";
+    const name = document.createElement("span");
+    name.className = "integration-name";
+    name.textContent = server.name;
+    const meta = document.createElement("span");
+    meta.className = "integration-meta";
+    const stateText = {
+      ready: `${server.tools.length} tool${server.tools.length === 1 ? "" : "s"}`,
+      starting: "starting…",
+      off: "off",
+      error: "error",
+    }[server.state] || server.state;
+    meta.textContent = `${stateText} · ${server.transport} · ${server.target}`;
+    main.append(name, meta);
+    if (server.error) {
+      const err = document.createElement("span");
+      err.className = "integration-error";
+      err.textContent = server.error;
+      main.append(err);
+    }
+    if (server.tools.length) main.title = server.tools.join(", ");
+
+    const toggle = (label, checked, onChange) => {
+      const wrap = document.createElement("label");
+      wrap.className = "integration-toggle";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = checked;
+      box.addEventListener("change", () => onChange(box.checked));
+      wrap.append(box, document.createTextNode(label));
+      return wrap;
+    };
+    const update = async (patch) => {
+      try {
+        await loadMCPSettings(await mcpRequest("PUT", { name: server.name, ...patch }));
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    };
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "integration-remove codicon codicon-trash";
+    remove.title = `Remove ${server.name}`;
+    remove.setAttribute("aria-label", `Remove ${server.name}`);
+    remove.addEventListener("click", async () => {
+      const ok = await showConfirmDialog({
+        title: `Remove ${server.name}?`,
+        lines: ["The agent will no longer be able to use its tools."],
+        confirmLabel: "Remove",
+      });
+      if (!ok) return;
+      try {
+        await loadMCPSettings(await mcpRequest("DELETE", null, `?name=${encodeURIComponent(server.name)}`));
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    row.append(
+      dot,
+      main,
+      toggle("Trusted", server.trusted, (v) => update({ trusted: v })),
+      toggle("On", server.enabled, (v) => update({ enabled: v })),
+      remove,
+    );
+    rows.push(row);
+  }
+  list.replaceChildren(...rows);
+}
+
+function bindMCPSettings() {
+  document.getElementById("mcpAddButton")?.addEventListener("click", async () => {
+    const json = document.getElementById("mcpJsonInput");
+    const name = document.getElementById("mcpNameInput");
+    if (!json?.value.trim()) {
+      json?.focus();
+      return;
+    }
+    try {
+      const data = await mcpRequest("POST", { json: json.value, name: name?.value.trim() || "" });
+      json.value = "";
+      if (name) name.value = "";
+      document.getElementById("mcpAdd")?.removeAttribute("open");
+      showToast("MCP server added — connecting…", "success");
+      await loadMCPSettings(data);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+}
+
+// ── Skills (Settings) ─────────────────────────────────────────────────────
+
+async function skillsRequest(method, body, query = "") {
+  const scope = new URLSearchParams({ session: currentSessionId, project: currentProject || "" });
+  const res = await fetch(`/api/skills?${scope}${query}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Skills request failed (${res.status})`);
+  return data;
+}
+
+async function loadSkillsSettings(data) {
+  const list = document.getElementById("skillsList");
+  if (!list) return;
+  try {
+    data = data || (await skillsRequest("GET"));
+  } catch (err) {
+    list.replaceChildren(settingsHint(err.message));
+    return;
+  }
+  const skills = data.skills || [];
+  if (!skills.length) {
+    list.replaceChildren(settingsHint("No skills yet. Install one from a folder or a git URL below."));
+    return;
+  }
+  list.replaceChildren(
+    ...skills.map((skill) => {
+      const row = document.createElement("div");
+      row.className = "integration-row integration-row-skill state-ready";
+      const dot = document.createElement("span");
+      dot.className = "integration-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const main = document.createElement("div");
+      main.className = "integration-main";
+      const name = document.createElement("span");
+      name.className = "integration-name";
+      name.textContent = skill.name;
+      const meta = document.createElement("span");
+      meta.className = "integration-meta";
+      meta.textContent = skill.description;
+      meta.title = skill.description;
+      main.append(name, meta);
+      const scope = document.createElement("span");
+      scope.className = "integration-toggle";
+      scope.textContent = skill.scope === "project" ? "This project" : "All projects";
+      row.append(dot, main, scope);
+      if (skill.scope === "global") {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "integration-remove codicon codicon-trash";
+        remove.title = `Remove ${skill.name}`;
+        remove.setAttribute("aria-label", `Remove ${skill.name}`);
+        remove.addEventListener("click", async () => {
+          const ok = await showConfirmDialog({ title: `Remove ${skill.name}?`, lines: ["The skill's folder is deleted."], confirmLabel: "Remove" });
+          if (!ok) return;
+          try {
+            await loadSkillsSettings(await skillsRequest("DELETE", null, `&name=${encodeURIComponent(skill.name)}`));
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+        row.append(remove);
+      } else {
+        row.append(document.createElement("span"));
+      }
+      return row;
+    }),
+  );
+}
+
+function bindSkillsSettings() {
+  const input = document.getElementById("skillSourceInput");
+  const install = async () => {
+    const source = (input?.value || "").trim();
+    if (!source) {
+      input?.focus();
+      return;
+    }
+    try {
+      const data = await skillsRequest("POST", { source });
+      if (input) input.value = "";
+      showToast("Skill installed.", "success");
+      await loadSkillsSettings(data);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+  document.getElementById("skillInstallButton")?.addEventListener("click", () => void install());
+  input?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void install();
+    }
+  });
+}
+
+function bindWebSearchSettings() {
+  const input = document.getElementById("tavilyKeyInput");
+  document.getElementById("tavilySaveButton")?.addEventListener("click", () => {
+    const key = (input?.value || "").trim();
+    if (!key) {
+      input?.focus();
+      return;
+    }
+    void setWebSearchKey(key);
+  });
+  input?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      document.getElementById("tavilySaveButton")?.click();
+    }
+  });
+  document.getElementById("tavilyRemoveButton")?.addEventListener("click", () => void setWebSearchKey(null));
 }
 
 function markServerUnreachable() {
@@ -4405,6 +4701,7 @@ function bindEvents() {
   els.settingsButton?.addEventListener("click", () => {
     syncSettingsForm();
     els.settingsDialog.showModal();
+    void loadIntegrations();
   });
 
   els.providerSelect.addEventListener("change", () => {
@@ -5261,6 +5558,21 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     }
+    case "continue": {
+      // The agent nudged itself on after a cut-off or stalled reply: a quiet
+      // status row, not text inside the answer.
+      const feed = getActivityFeed();
+      if (feed) {
+        const item = document.createElement("div");
+        item.className = "activity-item sui-continue-item";
+        item.innerHTML = `
+          <span class="codicon codicon-debug-continue"></span>
+          <span class="activity-label">${escapeHTML(String(event.content || "Continuing"))}</span>
+        `;
+        feed.appendChild(item);
+      }
+      break;
+    }
     case "budget": {
       const feed = getActivityFeed();
       if (feed) {
@@ -5302,6 +5614,10 @@ function handleEvent(event, assistantBody, appendToken) {
         if (el.textContent?.includes("command approval")) el.remove();
       });
       addCommandApprovalCard(event.approvalId, event.command || extractCommand(event.args), event.name || extractCwd(event.args));
+      break;
+    case "tool_approval":
+      if (!event.approvalId) break;
+      addToolApprovalCard(event.approvalId, event.content, event.name, event.args);
       break;
     case "user_question":
       if (!event.approvalId) break;
@@ -6740,6 +7056,55 @@ function addCommandApprovalCard(approvalId, command, cwd = "") {
   input.addEventListener("input", () => configureCommandInput(input));
   card.querySelector(".cmd-inline.run").addEventListener("click", () => resolve(true));
   card.querySelector(".cmd-inline.cancel").addEventListener("click", () => resolve(false));
+  feed.appendChild(card);
+}
+
+/**
+ * Approval card for an MCP tool call from a server the user has not marked
+ * trusted. The arguments are shown read-only; there is nothing to edit.
+ */
+function addToolApprovalCard(approvalId, server, tool, args, { historical = false } = {}) {
+  const feed = getActivityFeed();
+  if (!feed) return;
+  let pretty = String(args || "").trim();
+  try {
+    pretty = JSON.stringify(JSON.parse(pretty || "{}"), null, 2);
+  } catch {
+    /* show the raw arguments */
+  }
+  const card = document.createElement("div");
+  card.className = "command-card tool-approval-card state-pending";
+  card.innerHTML = `
+    <div class="command-card-head">
+      <span class="codicon codicon-plug command-card-icon"></span>
+      <div class="command-card-meta">
+        <span class="command-card-title">${escapeHTML(tool || "MCP tool")}</span>
+        <span class="change-badge badge-modified">${historical ? "Asked for approval" : "Awaiting approval"}</span>
+      </div>
+      <div class="command-card-actions"${historical ? " hidden" : ""}>
+        <button class="cmd-inline cancel" type="button">Deny</button>
+        <button class="cmd-inline run" type="button">Allow</button>
+      </div>
+    </div>
+    <div class="command-card-cwd">from the <code>${escapeHTML(server || "?")}</code> MCP server</div>
+    <pre class="tool-approval-args">${escapeHTML(pretty)}</pre>
+  `;
+  if (!historical) {
+    const resolve = async (approved) => {
+      card.classList.remove("state-pending");
+      card.classList.add(approved ? "state-running" : "state-cancelled");
+      const badge = card.querySelector(".change-badge");
+      if (badge) badge.textContent = approved ? "Allowed" : "Denied";
+      card.querySelector(".command-card-actions")?.setAttribute("hidden", "");
+      await fetch("/api/command/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: currentSessionId, approvalId, approved, command: "" }),
+      });
+    };
+    card.querySelector(".cmd-inline.run").addEventListener("click", () => resolve(true));
+    card.querySelector(".cmd-inline.cancel").addEventListener("click", () => resolve(false));
+  }
   feed.appendChild(card);
 }
 
@@ -9793,6 +10158,9 @@ function renderPastEvents(feed, events, assistantBody = null) {
         break;
       case "command_approval":
         addCommandApprovalCard(event.approvalId, event.command || extractCommand(event.args), event.name || extractCwd(event.args));
+        break;
+      case "tool_approval":
+        addToolApprovalCard(event.approvalId, event.content, event.name, event.args, { historical: true });
         break;
       case "user_question":
         // Historical: answers already flowed through as tool_result; skip interactive card.

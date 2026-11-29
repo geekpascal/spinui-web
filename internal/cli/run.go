@@ -12,6 +12,7 @@ import (
 
 	"spinui/internal/agent"
 	"spinui/internal/localrun"
+	"spinui/internal/tools"
 )
 
 // cmdRun runs one task non-interactively and prints the result.
@@ -63,19 +64,31 @@ func runOnce(dir, task string, autoApprove bool) int {
 		case "manage_plan":
 			// Asking for the task on the command line is the go-ahead.
 			return true, args, nil
-		default: // ask_user: no one to ask, carry on with defaults
+		case "ask_user": // no one to ask: carry on with defaults
 			return false, args, nil
 		}
+		if tools.ExternalNeedsApproval(toolName) {
+			server, tool := tools.DescribeExternal(toolName)
+			if autoApprove {
+				return true, args, nil
+			}
+			if !interactive {
+				fmt.Fprintf(os.Stderr, "%s skipped %s from %s %s\n", warnStyle.Render("!"), tool, server, mutedStyle.Render("(pass --yes to allow MCP tools)"))
+				return false, args, nil
+			}
+			return askYesNo(fmt.Sprintf("Use %s from the %s MCP server?", cmdStyle.Render(tool), server)), args, nil
+		}
+		return true, args, nil
 	}
 
 	streamed := false
 	onEvent := func(e agent.Event) bool {
 		switch e.Type {
 		case "token":
-			if !strings.HasPrefix(e.Content, "\n\n*[Auto-continue") {
-				fmt.Print(e.Content)
-				streamed = true
-			}
+			fmt.Print(e.Content)
+			streamed = true
+		case "continue":
+			fmt.Fprintf(os.Stderr, "%s %s\n", mutedStyle.Render("↻"), mutedStyle.Render(e.Content))
 		case "tool_call":
 			if streamed {
 				fmt.Println()
