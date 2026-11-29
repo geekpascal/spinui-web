@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"spinui/internal/llm"
 	"spinui/internal/tools"
 	"strconv"
@@ -75,6 +76,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	enrichedPrompt := BuildSystemPromptForModel(task, a.llm.Model())
 	if a.tools != nil {
 		if digest := a.tools.MemoryDigest(task, 8); digest != "" {
+			enrichedPrompt += "\n\n" + digest
+		}
+		if digest, _ := a.tools.SkillsDigest(); digest != "" {
 			enrichedPrompt += "\n\n" + digest
 		}
 	}
@@ -166,6 +170,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 	anyMutations := false
 	sawToolsThisRun := false
+	var skillsUsed []string // skills loaded this turn, for the reply's badges
 	guard := &loopGuard{}
 	scriptCleanup := newScriptCleanupTracker()
 	var trunc truncRecovery
@@ -522,6 +527,14 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 			if result.Error != "" {
 				learnFromFailure(a.tools, toolName, execArgs, result.Error)
+			} else if toolName == "use_skill" {
+				var sk struct {
+					Name string `json:"name"`
+				}
+				if json.Unmarshal([]byte(execArgs), &sk) == nil && sk.Name != "" && !slices.Contains(skillsUsed, sk.Name) {
+					skillsUsed = append(skillsUsed, sk.Name)
+					emit(Event{Type: "skills", Content: strings.Join(skillsUsed, ",")})
+				}
 			}
 
 			if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {

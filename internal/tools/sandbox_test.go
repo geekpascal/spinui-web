@@ -259,3 +259,48 @@ func strconvQuote(s string) string {
 	raw, _ := json.Marshal(s)
 	return string(raw)
 }
+
+func TestUseSkillTool(t *testing.T) {
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	reg, root := newSandboxRegistry(t)
+	reg.SetActiveProject("app")
+
+	offered := func() bool {
+		for _, d := range reg.Definitions() {
+			if d["function"].(map[string]any)["name"] == "use_skill" {
+				return true
+			}
+		}
+		return false
+	}
+	if offered() {
+		t.Fatal("use_skill offered with no skills installed")
+	}
+	if digest, _ := reg.SkillsDigest(); digest != "" {
+		t.Fatal("skills digest without skills")
+	}
+
+	dir := filepath.Join(root, "app", ".spinui", "skills", "changelog")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	md := "---\nname: changelog\ndescription: Keep CHANGELOG.md in Keep a Changelog format.\n---\nAdd entries under Unreleased."
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if !offered() {
+		t.Fatal("use_skill not offered once a skill exists")
+	}
+	digest, names := reg.SkillsDigest()
+	if !strings.Contains(digest, "changelog: Keep CHANGELOG.md") || len(names) != 1 {
+		t.Fatalf("digest = %q", digest)
+	}
+	res := runTool(t, reg, "use_skill", map[string]any{"name": "changelog"})
+	if res.Error != "" || !strings.Contains(res.Output, "Add entries under Unreleased.") {
+		t.Fatalf("use_skill = %+v", res)
+	}
+	if res := runTool(t, reg, "use_skill", map[string]any{"name": "nope"}); !strings.Contains(res.Error, "available: changelog") {
+		t.Fatalf("unknown skill = %+v", res)
+	}
+}

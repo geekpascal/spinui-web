@@ -665,6 +665,7 @@ async function init() {
   initUnsavedDialog();
   bindWebSearchSettings();
   bindMCPSettings();
+  bindSkillsSettings();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -945,6 +946,105 @@ function bindMCPSettings() {
       await loadMCPSettings(data);
     } catch (err) {
       showToast(err.message, "error");
+    }
+  });
+}
+
+// ── Skills (Settings) ─────────────────────────────────────────────────────
+
+async function skillsRequest(method, body, query = "") {
+  const scope = new URLSearchParams({ session: currentSessionId, project: currentProject || "" });
+  const res = await fetch(`/api/skills?${scope}${query}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Skills request failed (${res.status})`);
+  return data;
+}
+
+async function loadSkillsSettings(data) {
+  const list = document.getElementById("skillsList");
+  if (!list) return;
+  try {
+    data = data || (await skillsRequest("GET"));
+  } catch (err) {
+    list.replaceChildren(settingsHint(err.message));
+    return;
+  }
+  const skills = data.skills || [];
+  if (!skills.length) {
+    list.replaceChildren(settingsHint("No skills yet. Install one from a folder or a git URL below."));
+    return;
+  }
+  list.replaceChildren(
+    ...skills.map((skill) => {
+      const row = document.createElement("div");
+      row.className = "integration-row integration-row-skill state-ready";
+      const dot = document.createElement("span");
+      dot.className = "integration-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const main = document.createElement("div");
+      main.className = "integration-main";
+      const name = document.createElement("span");
+      name.className = "integration-name";
+      name.textContent = skill.name;
+      const meta = document.createElement("span");
+      meta.className = "integration-meta";
+      meta.textContent = skill.description;
+      meta.title = skill.description;
+      main.append(name, meta);
+      const scope = document.createElement("span");
+      scope.className = "integration-toggle";
+      scope.textContent = skill.scope === "project" ? "This project" : "All projects";
+      row.append(dot, main, scope);
+      if (skill.scope === "global") {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "integration-remove codicon codicon-trash";
+        remove.title = `Remove ${skill.name}`;
+        remove.setAttribute("aria-label", `Remove ${skill.name}`);
+        remove.addEventListener("click", async () => {
+          const ok = await showConfirmDialog({ title: `Remove ${skill.name}?`, lines: ["The skill's folder is deleted."], confirmLabel: "Remove" });
+          if (!ok) return;
+          try {
+            await loadSkillsSettings(await skillsRequest("DELETE", null, `&name=${encodeURIComponent(skill.name)}`));
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+        row.append(remove);
+      } else {
+        row.append(document.createElement("span"));
+      }
+      return row;
+    }),
+  );
+}
+
+function bindSkillsSettings() {
+  const input = document.getElementById("skillSourceInput");
+  const install = async () => {
+    const source = (input?.value || "").trim();
+    if (!source) {
+      input?.focus();
+      return;
+    }
+    try {
+      const data = await skillsRequest("POST", { source });
+      if (input) input.value = "";
+      showToast("Skill installed.", "success");
+      await loadSkillsSettings(data);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+  document.getElementById("skillInstallButton")?.addEventListener("click", () => void install());
+  input?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void install();
     }
   });
 }

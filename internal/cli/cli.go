@@ -92,6 +92,8 @@ func Run(args []string) int {
 		return cmdSetup(args[1:])
 	case "mcp":
 		return cmdMCP(args[1:])
+	case "skills":
+		return cmdSkills(args[1:])
 	}
 
 	if strings.HasPrefix(args[0], "-") {
@@ -134,6 +136,8 @@ func printHelp(w io.Writer) {
 	b.WriteString(row("spinui web", "Start the browser IDE"))
 	b.WriteString(row(`spinui run "<task>"`, "Run one task in this folder, then exit"))
 	b.WriteString(row("spinui setup", "Add or change API keys"))
+	b.WriteString(row("spinui mcp", "Add or list MCP servers (tools for the agent)"))
+	b.WriteString(row("spinui skills", "Add or list skills (instructions for the agent)"))
 	b.WriteString(row("spinui version", "Print the version"))
 	b.WriteString("\n  " + boldStyle.Render("Options") + "\n")
 	b.WriteString(row("web --port N", "Listen on port N (default $PORT or 8080)"))

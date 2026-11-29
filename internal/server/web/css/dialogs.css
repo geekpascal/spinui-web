@@ -1862,3 +1862,7 @@
   margin-top: 6px;
   font: 12px/1.45 var(--font-mono, ui-monospace, Menlo, monospace);
 }
+
+.integration-row-skill {
+  grid-template-columns: auto 1fr auto auto;
+}

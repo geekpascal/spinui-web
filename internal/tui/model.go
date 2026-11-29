@@ -22,6 +22,7 @@ import (
 	"spinui/internal/agent"
 	"spinui/internal/localrun"
 	"spinui/internal/mcp"
+	"spinui/internal/skills"
 	"spinui/internal/tools"
 )
 
@@ -826,6 +827,8 @@ func (m *model) command(line string) tea.Cmd {
 		}
 	case "/mcp":
 		m.push(&block{kind: kindAssistant, text: mcpSummary()})
+	case "/skills":
+		m.push(&block{kind: kindAssistant, text: skillsSummary(m.sess.Dir)})
 	case "/cost", "/usage":
 		m.push(&block{kind: kindNotice, text: fmt.Sprintf("This session: %s tokens · $%.4f", formatTokens(m.tokens), m.cost)})
 	case "/quit", "/exit", "/q":
@@ -878,6 +881,7 @@ const helpText = `**Commands**
 |---|---|
 | ` + "`/model [provider] [model]`" + ` | show or switch the model |
 | ` + "`/mcp`" + ` | MCP servers and their tools |
+| ` + "`/skills`" + ` | installed skills |
 | ` + "`/auto`" + ` | toggle running shell commands without asking |
 | ` + "`/open`" + ` | open this folder in the browser IDE |
 | ` + "`/cost`" + ` | tokens and spend so far |
@@ -1248,6 +1252,24 @@ func mcpSummary() string {
 		}
 	}
 	b.WriteString("\nUntrusted servers ask before each tool call. Manage them with `spinui mcp`.")
+	return b.String()
+}
+
+// skillsSummary lists the skills available in this folder as markdown.
+func skillsSummary(dir string) string {
+	list := skills.Discover(dir)
+	if len(list) == 0 {
+		return "**No skills yet.** Install one with `spinui skills add <folder | git URL>`, or put a folder with a `SKILL.md` in `.spinui/skills/` here."
+	}
+	var b strings.Builder
+	b.WriteString("**Skills** — the agent loads one when a task matches its description.\n\n")
+	for _, sk := range list {
+		scope := ""
+		if sk.Scope == "project" {
+			scope = " · this project"
+		}
+		fmt.Fprintf(&b, "- **%s**%s — %s\n", sk.Name, scope, sk.Description)
+	}
 	return b.String()
 }
 

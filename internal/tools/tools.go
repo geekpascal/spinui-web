@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"spinui/internal/skills"
 )
 
 // Result is returned after running a tool.
@@ -110,6 +112,7 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	// Always registered; Definitions offers it only while a Tavily key is set,
 	// so adding the key in Settings turns web search on without a restart.
 	r.register(r.webSearchTool())
+	r.register(r.useSkillTool())
 
 	r.register(r.fetchURLTool())
 	r.register(r.lintCodeTool())
@@ -205,6 +208,9 @@ func (r *Registry) Definitions() []map[string]any {
 			continue
 		}
 		if t.Name == "web_search" && !WebSearchConfigured() {
+			continue
+		}
+		if t.Name == "use_skill" && len(skills.Discover(r.activeProjectAbs())) == 0 {
 			continue
 		}
 		desc := t.Description

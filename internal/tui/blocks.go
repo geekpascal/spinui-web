@@ -254,6 +254,8 @@ func toolLabel(name string) string {
 		return "Memory"
 	case "design_tool":
 		return "Design"
+	case "use_skill":
+		return "Skill"
 	case "lint_code":
 		return "Lint"
 	case "undo":
@@ -295,6 +297,11 @@ func toolDetail(name, args string) string {
 		return get("url")
 	case "manage_plan":
 		return get("action")
+	case "use_skill":
+		if f := get("file"); f != "" {
+			return get("name") + " · " + f
+		}
+		return get("name")
 	case "rename_project":
 		return get("from") + " → " + get("to")
 	}

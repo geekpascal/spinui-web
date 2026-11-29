@@ -662,6 +662,16 @@
             </details>
             <span class="settings-hint">The agent asks before using a server's tools unless you mark it trusted. Also: <code>spinui mcp</code>.</span>
           </div>
+
+          <div class="settings-field settings-status-field" id="skillsSettings">
+            <span class="settings-label">Skills</span>
+            <div class="integration-list" id="skillsList"><span class="settings-hint">Loading&hellip;</span></div>
+            <div class="settings-inline-row">
+              <input id="skillSourceInput" type="text" autocomplete="off" spellcheck="false" placeholder="Folder with a SKILL.md, or a git URL" aria-label="Skill folder or git URL" />
+              <button class="material-button tonal" id="skillInstallButton" type="button">Install</button>
+            </div>
+            <span class="settings-hint">A skill is a folder with a SKILL.md: when to use it, then instructions. The agent loads one only when a task matches. Project skills live in <code>.spinui/skills/</code>.</span>
+          </div>
         </div>
       </div>
 
