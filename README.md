@@ -31,9 +31,10 @@ It runs entirely on your machine against whichever LLM provider you configure (D
 curl -fsSL https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.sh | sh
 ```
 
-You need Go and git. This builds `spinui` into `~/.local/bin` (set `PREFIX` to change it) and tells you if that folder still needs to go on your `PATH`.
+This downloads the latest release for your Mac or Linux machine (Intel or ARM), checks it against the SHA-256 published with the release, and puts `spinui` in `~/.local/bin`. Set `PREFIX` to install somewhere else. It tells you if that folder still needs to go on your `PATH`. Nothing else needs to be installed.
 
-Already have a checkout? Run `make install` in it.
+- **Building from source:** with no release for your platform, the installer builds from source instead, which needs Go and git. Set `SPINUI_FROM_SOURCE=1` to always build from source, or run `make install` in a checkout.
+- **Windows:** download `spinui_windows_amd64.zip` from [Releases](https://github.com/geekpascal/spinui-web/releases).
 
 ### 2. Add a model provider
 
@@ -122,7 +123,16 @@ cp .env.example .env    # keys for local development
 go run . web            # browser IDE
 go run .                # terminal UI on this repo
 make check              # gofmt, vet, tests
+make dist               # release archives for every platform, into dist/
 ```
+
+To publish a release, push a version tag:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The Release workflow then runs the tests, builds macOS, Linux and Windows archives with `scripts/build-release.sh`, and attaches them with a `checksums.txt` to a GitHub release. `install.sh` downloads from the latest release. Pull requests that change the installer or the release files run the same build without publishing.
 
 ---
 

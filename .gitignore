@@ -21,3 +21,6 @@ coverage.out
 coverage.html
 .spinui
 bin/
+
+# Release archives (scripts/build-release.sh)
+/dist/

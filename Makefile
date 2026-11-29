@@ -2,7 +2,7 @@ PREFIX  ?= $(HOME)/.local
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X spinui/internal/cli.Version=$(VERSION)
 
-.PHONY: build install uninstall run web test check fmt
+.PHONY: build install uninstall run web test check fmt dist
 
 ## build: compile ./bin/spinui
 build:
@@ -17,6 +17,10 @@ install: build
 ## uninstall: remove the installed binary (settings in ~/.config/spinui stay)
 uninstall:
 	rm -f "$(PREFIX)/bin/spinui"
+
+## dist: release archives for every platform into dist/ (what install.sh downloads)
+dist:
+	scripts/build-release.sh $(VERSION)
 
 ## run: terminal UI for this folder
 run:
