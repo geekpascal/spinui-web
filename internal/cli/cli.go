@@ -16,6 +16,7 @@ import (
 	"golang.org/x/term"
 
 	"spinui/internal/mcp"
+	"spinui/internal/server"
 	"spinui/internal/tools"
 	"spinui/internal/tui"
 )
@@ -54,9 +55,10 @@ func startIntegrations() func() {
 // Run executes the spinui command line and returns the process exit code.
 func Run(args []string) int {
 	configureLogging(args)
+	server.Version = Version
 	if len(args) == 0 || !map[string]bool{
 		"help": true, "-h": true, "--help": true, "version": true, "-v": true, "--version": true,
-		"setup": true, "config": true, "mcp": true, "skills": true,
+		"setup": true, "config": true, "mcp": true, "skills": true, "update": true,
 	}[args[0]] {
 		defer startIntegrations()()
 	}
@@ -94,6 +96,8 @@ func Run(args []string) int {
 		return cmdMCP(args[1:])
 	case "skills":
 		return cmdSkills(args[1:])
+	case "update", "upgrade":
+		return cmdUpdate(args[1:])
 	}
 
 	if strings.HasPrefix(args[0], "-") {
@@ -106,6 +110,14 @@ func Run(args []string) int {
 		if info, err := os.Stat(args[0]); err == nil && info.IsDir() {
 			return cmdTUI(args)
 		}
+	}
+	// A bare word that is neither a command nor a folder is far more likely a
+	// typo, or a command from a newer SpinUI, than a task. Running it would
+	// start the agent and spend money, so point to `spinui run` instead.
+	if !strings.ContainsAny(args[0], " \t\n") {
+		fmt.Fprintf(os.Stderr, "%s unknown command %q. See %s.\n  To give the agent a task: %s\n",
+			errStyle.Render("✗"), args[0], cmdStyle.Render("spinui help"), cmdStyle.Render(fmt.Sprintf("spinui run %q", strings.Join(args, " "))))
+		return 2
 	}
 	// Back-compat: `spinui "add a health check endpoint"` runs one task.
 	return cmdRun(args)
@@ -138,6 +150,7 @@ func printHelp(w io.Writer) {
 	b.WriteString(row("spinui setup", "Add or change API keys"))
 	b.WriteString(row("spinui mcp", "Add or list MCP servers (tools for the agent)"))
 	b.WriteString(row("spinui skills", "Add or list skills (instructions for the agent)"))
+	b.WriteString(row("spinui update", "Install the latest SpinUI release (asks first)"))
 	b.WriteString(row("spinui version", "Print the version"))
 	b.WriteString("\n  " + boldStyle.Render("Options") + "\n")
 	b.WriteString(row("web --port N", "Listen on port N (default $PORT or 8080)"))

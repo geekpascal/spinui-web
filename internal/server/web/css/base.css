@@ -155,3 +155,73 @@ body.has-offline-banner .shell {
 /* ── shell.css                                Shell layout, top app bar, brand ── */
   flex: 1;
 }
+
+/* ── Update card: a newer SpinUI release, installed only on request ── */
+.update-card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1500; /* above the start screen (1000), below menus (2000) and toasts */
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 360px;
+  padding: 12px 12px 12px 14px;
+  color: var(--text, #1f1f1f);
+  background: var(--surface-2, #fff);
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.12));
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.update-card.hidden {
+  display: none;
+}
+
+.update-card > .codicon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent, #007acc);
+  font-size: 18px !important;
+}
+
+.update-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.update-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.update-card-link {
+  color: var(--accent-text, var(--accent, #007acc));
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.update-card-link:hover {
+  text-decoration: underline;
+}
+
+.update-card-close {
+  flex-shrink: 0;
+  padding: 2px;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.update-card-close:hover {
+  opacity: 1;
+}

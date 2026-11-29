@@ -1,0 +1,212 @@
+package update
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// releaseArchive builds a release archive whose spinui is a script that
+// reports the given version.
+func releaseArchive(t *testing.T, version string) []byte {
+	t.Helper()
+	script := []byte("#!/bin/sh\necho spinui " + version + "\n")
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, body := range map[string][]byte{"spinui": script, "README.md": []byte("readme")} {
+		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		_, _ = tw.Write(body)
+	}
+	_ = tw.Close()
+	_ = gz.Close()
+	return buf.Bytes()
+}
+
+type fakeGitHub struct {
+	srv      *httptest.Server
+	apiCalls atomic.Int32
+	tag      string
+	archive  []byte
+	sums     string
+}
+
+func newFakeGitHub(t *testing.T, tag string) *fakeGitHub {
+	t.Helper()
+	f := &fakeGitHub{tag: tag, archive: releaseArchive(t, tag)}
+	sum := sha256.Sum256(f.archive)
+	f.sums = hex.EncodeToString(sum[:]) + "  " + AssetName() + "\n"
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/" + Repo + "/releases/latest":
+			f.apiCalls.Add(1)
+			if ua := r.Header.Get("User-Agent"); !strings.HasPrefix(ua, "spinui/") {
+				t.Errorf("User-Agent = %q", ua)
+			}
+			_ = json.NewEncoder(w).Encode(Release{Tag: f.tag, URL: "https://example.invalid/notes", Assets: []Asset{
+				{Name: AssetName(), URL: f.srv.URL + "/dl/" + AssetName()},
+				{Name: "checksums.txt", URL: f.srv.URL + "/dl/checksums.txt"},
+			}})
+		case "/dl/" + AssetName():
+			_, _ = w.Write(f.archive)
+		case "/dl/checksums.txt":
+			fmt.Fprint(w, f.sums)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	old := apiBase
+	apiBase = f.srv.URL
+	t.Cleanup(func() { apiBase = old })
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	t.Setenv("SPINUI_NO_UPDATE_CHECK", "")
+	return f
+}
+
+func TestVersions(t *testing.T) {
+	for _, c := range []struct {
+		a, b  string
+		newer bool
+	}{
+		{"v0.2.0", "v0.1.0", true},
+		{"v0.10.0", "v0.9.9", true},
+		{"v1.0.0", "v1.0.0", false},
+		{"v0.1.0", "v0.2.0", false},
+		{"v0.2.0", "5ca97f4", true}, // a release beats a source build
+		{"5ca97f4", "v0.1.0", false},
+	} {
+		if got := Newer(c.a, c.b); got != c.newer {
+			t.Errorf("Newer(%s, %s) = %v", c.a, c.b, got)
+		}
+	}
+	for v, want := range map[string]bool{"v0.1.0": true, "5ca97f4": false, "v0.1.0-3-gabc123": false, "dev": false, "v0.1.0-dirty": false} {
+		if IsRelease(v) != want {
+			t.Errorf("IsRelease(%q) != %v", v, want)
+		}
+	}
+}
+
+func TestCheckCachesForADay(t *testing.T) {
+	f := newFakeGitHub(t, "v0.2.0")
+	ctx := context.Background()
+
+	st, err := Check(ctx, "v0.1.0", false)
+	if err != nil || !st.Available || !st.Notify || st.Latest != "v0.2.0" || st.URL == "" {
+		t.Fatalf("status = %+v, err = %v", st, err)
+	}
+	if _, err := Check(ctx, "v0.1.0", false); err != nil || f.apiCalls.Load() != 1 {
+		t.Fatalf("second check within a day should use the saved answer (API calls: %d)", f.apiCalls.Load())
+	}
+	if _, err := Check(ctx, "v0.1.0", true); err != nil || f.apiCalls.Load() != 2 {
+		t.Fatalf("forced check should ask GitHub (API calls: %d)", f.apiCalls.Load())
+	}
+
+	// Up to date, and a source build: no unprompted notice.
+	if st, _ := Check(ctx, "v0.2.0", false); st.Available || st.Notify {
+		t.Fatalf("up to date: %+v", st)
+	}
+	if st, _ := Check(ctx, "5ca97f4", false); !st.Available || st.Notify {
+		t.Fatalf("source build should be offered the release but not nagged: %+v", st)
+	}
+}
+
+func TestCheckOffNeverContactsGitHub(t *testing.T) {
+	f := newFakeGitHub(t, "v0.2.0")
+	t.Setenv("SPINUI_NO_UPDATE_CHECK", "1")
+	st, err := Check(context.Background(), "v0.1.0", false)
+	if err != nil || st.Enabled || st.Notify || f.apiCalls.Load() != 0 {
+		t.Fatalf("status = %+v, err = %v, API calls = %d", st, err, f.apiCalls.Load())
+	}
+	// `spinui update` (force) still works.
+	if st, _ := Check(context.Background(), "v0.1.0", true); !st.Available || st.Notify {
+		t.Fatalf("forced check with notices off: %+v", st)
+	}
+}
+
+func installFixture(t *testing.T) (string, Release) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("install is not supported on Windows")
+	}
+	rel, err := Latest(context.Background(), "v0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "spinui")
+	if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return target, rel
+}
+
+func TestInstallReplacesTheBinary(t *testing.T) {
+	newFakeGitHub(t, "v0.2.0")
+	target, rel := installFixture(t)
+	version, err := Install(context.Background(), rel, target, "v0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != "v0.2.0" {
+		t.Fatalf("version = %q", version)
+	}
+	data, _ := os.ReadFile(target)
+	if !strings.Contains(string(data), "echo spinui v0.2.0") {
+		t.Fatalf("target not replaced: %q", data)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(target)); len(entries) != 1 {
+		t.Fatalf("temporary files left behind: %v", entries)
+	}
+}
+
+func TestInstallRefusesATamperedDownload(t *testing.T) {
+	f := newFakeGitHub(t, "v0.2.0")
+	target, rel := installFixture(t)
+	f.archive = append(f.archive, 'x')
+	_, err := Install(context.Background(), rel, target, "v0.1.0")
+	if err == nil || !strings.Contains(err.Error(), "does not match the SHA-256") {
+		t.Fatalf("err = %v", err)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "old binary" {
+		t.Fatalf("target changed after a failed install: %q", data)
+	}
+}
+
+func TestInstallExplainsAnUnwritableFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	newFakeGitHub(t, "v0.2.0")
+	target, rel := installFixture(t)
+	dir := filepath.Dir(target)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	_, err := Install(context.Background(), rel, target, "v0.1.0")
+	if err == nil || !strings.Contains(err.Error(), "can't write to") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInstallNeedsChecksums(t *testing.T) {
+	newFakeGitHub(t, "v0.2.0")
+	target, rel := installFixture(t)
+	rel.Assets = rel.Assets[:1] // archive only
+	if _, err := Install(context.Background(), rel, target, "v0.1.0"); err == nil || !strings.Contains(err.Error(), "can't be verified") {
+		t.Fatalf("err = %v", err)
+	}
+}

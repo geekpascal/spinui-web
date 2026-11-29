@@ -140,6 +140,13 @@ const els = {
   toggleAgentPanel: document.getElementById("toggleAgentPanel"),
   expandAgentPanel: document.getElementById("expandAgentPanel"),
   serverOfflineBanner: document.getElementById("serverOfflineBanner"),
+  updateCard: document.getElementById("updateCard"),
+  updateCardText: document.getElementById("updateCardText"),
+  updateCardInstall: document.getElementById("updateCardInstall"),
+  updateCardNotes: document.getElementById("updateCardNotes"),
+  updateCardDismiss: document.getElementById("updateCardDismiss"),
+  updateCheckInput: document.getElementById("updateCheckInput"),
+  updateCheckHint: document.getElementById("updateCheckHint"),
   offlineRetryButton: document.getElementById("offlineRetryButton"),
   previewError: document.getElementById("previewError"),
   previewErrorMessage: document.getElementById("previewErrorMessage"),
@@ -666,6 +673,7 @@ async function init() {
   bindWebSearchSettings();
   bindMCPSettings();
   bindSkillsSettings();
+  bindUpdates();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -708,6 +716,7 @@ async function init() {
     await restoreCurrentAgent();
 
     await window.Start?.init?.();
+    loadUpdateStatus(); // not awaited: the check never holds up startup
   } catch (error) {
     console.error("Startup failed:", error);
     addSystemNotice("Some features failed to load. Refresh the page or check the server.", "error");
@@ -752,6 +761,112 @@ async function checkServerHealth() {
     setServerOnline(false);
     return false;
   }
+}
+
+// ── SpinUI updates ──────────────────────────────────────────────────────────
+// The server checks GitHub at most once a day (when the setting is on) and
+// installs a release only when the user clicks Update and confirms.
+
+let updateState = null;
+const updateDismissedKey = "spinui.updateDismissed";
+
+async function loadUpdateStatus() {
+  try {
+    const res = await fetch("/api/update");
+    if (!res.ok) return;
+    updateState = await res.json();
+    renderUpdates();
+  } catch {
+    // Offline or blocked: say nothing.
+  }
+}
+
+function renderUpdates() {
+  const s = updateState;
+  if (!s) return;
+  if (els.updateCheckInput) els.updateCheckInput.checked = Boolean(s.enabled);
+  if (els.updateCheckHint) {
+    els.updateCheckHint.textContent = s.sourceBuild
+      ? `You have ${s.current}, built from source, so there are no automatic notices. Run "spinui update" to install the latest release.`
+      : s.latest
+        ? `You have ${s.current}. Latest release: ${s.latest}. Updates are only installed when you click Update.`
+        : `You have ${s.current}. Updates are only installed when you click Update.`;
+  }
+  const card = els.updateCard;
+  if (!card) return;
+  let text = "";
+  let canInstall = false;
+  if (s.restartNeeded) {
+    text = `SpinUI ${s.restartNeeded} is installed. Restart SpinUI to use it: stop it in its terminal (Ctrl+C), then start it again.`;
+  } else if (s.notify && localStorage.getItem(updateDismissedKey) !== s.latest) {
+    text = `SpinUI ${s.latest} is available. You have ${s.current}.`;
+    canInstall = true;
+  }
+  card.classList.toggle("hidden", !text);
+  if (els.updateCardText) els.updateCardText.textContent = text;
+  if (els.updateCardInstall) {
+    els.updateCardInstall.hidden = !canInstall;
+    els.updateCardInstall.disabled = false;
+    els.updateCardInstall.textContent = "Update";
+  }
+  if (els.updateCardNotes) {
+    els.updateCardNotes.hidden = !s.url || !canInstall;
+    if (s.url) els.updateCardNotes.href = s.url;
+  }
+}
+
+async function installSpinUIUpdate() {
+  const s = updateState;
+  if (!s?.latest) return;
+  const ok = window.confirm(
+    `Download SpinUI ${s.latest} from GitHub, check it against its published checksum, and replace the spinui program on this computer?\n\nYou'll restart SpinUI afterwards to use it.`
+  );
+  if (!ok) return;
+  const button = els.updateCardInstall;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Updating…";
+  }
+  try {
+    const res = await fetch("/api/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: s.latest }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Update failed (${res.status})`);
+    updateState = data;
+    showToast(`SpinUI ${data.restartNeeded} installed. Restart SpinUI to use it.`, "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+  renderUpdates();
+}
+
+function bindUpdates() {
+  els.updateCardInstall?.addEventListener("click", installSpinUIUpdate);
+  els.updateCardDismiss?.addEventListener("click", () => {
+    if (updateState?.latest) localStorage.setItem(updateDismissedKey, updateState.latest);
+    els.updateCard?.classList.add("hidden");
+  });
+  els.updateCheckInput?.addEventListener("change", async () => {
+    const enabled = els.updateCheckInput.checked;
+    try {
+      const res = await fetch("/api/update/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Could not save (${res.status})`);
+      updateState = data;
+      renderUpdates();
+      showToast(enabled ? "SpinUI will check for updates once a day." : "Automatic update checks are off.", "success");
+    } catch (err) {
+      els.updateCheckInput.checked = !enabled;
+      showToast(err.message, "error");
+    }
+  });
 }
 
 /**
