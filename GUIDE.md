@@ -37,7 +37,7 @@ A **Go backend** handles orchestration, tool execution, and file serving. A **va
 
 ### Workspace isolation
 
-Each session gets its own folder. By default these live under your OS config directory; set `SPINUI_DATA_DIR=./generated` in `.env` to keep them in the project during development. Session folders older than 7 days are pruned at startup.
+Each session gets its own folder. By default these live under your OS config directory; set `SPINUI_DATA_DIR=./generated` in `.env` to keep them in the project during development. Nothing is deleted automatically; set `SPINUI_RETENTION_DAYS` to prune session folders nobody has touched for that many days.
 
 ### Git version control
 

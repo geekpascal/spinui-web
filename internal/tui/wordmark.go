@@ -1,0 +1,229 @@
+package tui
+
+import (
+	"math"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/lucasb-eyer/go-colorful"
+	"github.com/muesli/termenv"
+)
+
+// The SpinUI wordmark.
+//
+// Terminals draw text in the user's own font, so the name is lettered by hand
+// on the terminal grid, the way the most polished CLIs do it (Charm's Crush,
+// opencode): half-block pixels — one column wide, half a row tall, so square —
+// with one-pixel strokes. Stems are a column of █, bars are ▀/▄, so both carry
+// the same weight, and corners are rounded with a diagonal step (▄▀▀).
+// Only block elements are used: every modern terminal draws them itself and
+// SF Mono / Menlo carry them, unlike sextants or octants.
+//
+// Colour is a horizontal CIELAB blend from violet to cyan, one colour per
+// column so every row lines up; perceptual blending keeps the middle clean.
+// Without true colour the blend would band, so it falls back to two solid
+// tones. SpinUI's signature: the S's three strokes run out to the left as
+// solid, staggered speed lines that fade into the background, and the dot of
+// the i is a single bright pixel.
+
+// glyphs are 8 pixel rows: caps on rows 0–6, x-height 2–6, descender row 7.
+var glyphs = map[rune][8]string{
+	'S': {".#####", "#.....", "#.....", ".####.", ".....#", ".....#", "#####.", "......"},
+	'p': {".....", ".....", "####.", "#...#", "#...#", "#...#", "####.", "#...."},
+	'i': {".", ".", "#", "#", "#", "#", "#", "."},
+	'n': {".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#", "....."},
+	'U': {"#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", "....."},
+	'I': {"###", ".#.", ".#.", ".#.", ".#.", ".#.", "###", "..."},
+}
+
+const (
+	markWord   = "SpinUI"
+	markPixels = 8  // pixel rows → 4 text rows
+	trailWidth = 12 // columns of speed lines before the S
+)
+
+// trailSpans are the speed lines, one solid run per S stroke — top (row 0),
+// middle (row 3) and bottom (row 6) — as [from, to) columns of the trail.
+// They end at the S, so each stroke runs straight into its line.
+var trailSpans = map[int][2]int{
+	0: {2, trailWidth},
+	3: {5, trailWidth},
+	6: {0, trailWidth},
+}
+
+// Gradient stops, and the backgrounds the speed lines fade into. Terminals do
+// not report their background reliably; the fade reads correctly on any dark
+// (or any light) theme.
+var (
+	markFrom   = lipgloss.AdaptiveColor{Light: "#6D28D9", Dark: "#C4B5FD"}
+	markTo     = lipgloss.AdaptiveColor{Light: "#0E7490", Dark: "#67E8F9"}
+	markTittle = lipgloss.AdaptiveColor{Light: "#1F2330", Dark: "#FFFFFF"}
+	fadeInto   = lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#101220"}
+)
+
+type markSize int
+
+const (
+	markLine     markSize = iota // one line of bold text
+	markLettered                 // the hand-drawn lettering
+	markFull                     // lettering with its speed lines
+)
+
+// letterPixels lays out the word: pixel rows, the column of the i's dot, and
+// which columns belong to "UI" (for the two-tone fallback).
+func letterPixels() (rows [markPixels]string, tittle int, ui []bool) {
+	tittle = -1
+	for k, ch := range markWord {
+		g := glyphs[ch]
+		if k > 0 {
+			for r := range rows {
+				rows[r] += "."
+			}
+			ui = append(ui, false)
+		}
+		if ch == 'i' {
+			tittle = len(rows[0])
+		}
+		for r := range rows {
+			rows[r] += g[r]
+		}
+		for range g[0] {
+			ui = append(ui, ch == 'U' || ch == 'I')
+		}
+	}
+	return rows, tittle, ui
+}
+
+func markWidth(size markSize) int {
+	rows, _, _ := letterPixels()
+	switch size {
+	case markFull:
+		return trailWidth + len(rows[0])
+	case markLettered:
+		return len(rows[0])
+	}
+	return len(markWord)
+}
+
+// pickMarkSize chooses the largest mark that fits in width columns.
+func pickMarkSize(width int) markSize {
+	switch {
+	case width >= markWidth(markFull):
+		return markFull
+	case width >= markWidth(markLettered):
+		return markLettered
+	}
+	return markLine
+}
+
+// Wordmark renders the largest mark that fits in width columns.
+func Wordmark(width int) string {
+	return renderMark(pickMarkSize(width), lipgloss.ColorProfile() == termenv.TrueColor)
+}
+
+func renderMark(size markSize, trueColor bool) string {
+	rows, tittle, ui := letterPixels()
+	width := len(rows[0])
+
+	ink := make([]lipgloss.TerminalColor, width)
+	for x := range ink {
+		switch {
+		case trueColor:
+			t := float64(x) / float64(width-1)
+			ink[x] = lipgloss.AdaptiveColor{
+				Light: blendLab(markFrom.Light, markTo.Light, t),
+				Dark:  blendLab(markFrom.Dark, markTo.Dark, t),
+			}
+		case ui[x]:
+			ink[x] = cAccent
+		default:
+			ink[x] = cText
+		}
+	}
+
+	if size == markLine {
+		var b strings.Builder
+		for i, ch := range markWord {
+			color := ink[i*(width-1)/(len(markWord)-1)]
+			b.WriteString(lipgloss.NewStyle().Foreground(color).Bold(true).Render(string(ch)))
+		}
+		return b.String()
+	}
+
+	// The speed lines need a smooth fade, so they only appear in true colour.
+	lead := 0
+	if size == markFull && trueColor {
+		lead = trailWidth
+	}
+
+	// px[y][x] is the colour of each pixel, nil where empty.
+	px := make([][]lipgloss.TerminalColor, markPixels)
+	for y := range px {
+		px[y] = make([]lipgloss.TerminalColor, lead+width)
+		for x := 0; x < width; x++ {
+			if rows[y][x] == '#' {
+				px[y][lead+x] = ink[x]
+			}
+		}
+	}
+	if tittle >= 0 {
+		px[0][lead+tittle] = markTittle
+	}
+	if lead > 0 {
+		for y, span := range trailSpans {
+			for x := span[0]; x < span[1]; x++ {
+				a := 0.08 + 0.92*math.Pow(float64(x)/float64(trailWidth-1), 2.2)
+				px[y][x] = lipgloss.AdaptiveColor{
+					Light: blendRGB(fadeInto.Light, markFrom.Light, a),
+					Dark:  blendRGB(fadeInto.Dark, markFrom.Dark, a),
+				}
+			}
+		}
+	}
+
+	lines := make([]string, 0, markPixels/2)
+	for y := 0; y < markPixels; y += 2 {
+		var b strings.Builder
+		for x := range px[y] {
+			b.WriteString(halfCell(px[y][x], px[y+1][x]))
+		}
+		lines = append(lines, b.String())
+	}
+	return strings.Join(lines, "\n")
+}
+
+// halfCell draws two stacked pixels in one cell.
+func halfCell(top, bottom lipgloss.TerminalColor) string {
+	switch {
+	case top != nil && bottom != nil && top == bottom:
+		return lipgloss.NewStyle().Foreground(top).Render("█")
+	case top != nil && bottom != nil:
+		return lipgloss.NewStyle().Foreground(top).Background(bottom).Render("▀")
+	case top != nil:
+		return lipgloss.NewStyle().Foreground(top).Render("▀")
+	case bottom != nil:
+		return lipgloss.NewStyle().Foreground(bottom).Render("▄")
+	}
+	return " "
+}
+
+// blendLab mixes two hex colours in CIELAB, which keeps a gradient's middle
+// from going muddy the way an RGB blend does.
+func blendLab(a, b string, t float64) string {
+	ca, err1 := colorful.Hex(a)
+	cb, err2 := colorful.Hex(b)
+	if err1 != nil || err2 != nil {
+		return a
+	}
+	return ca.BlendLab(cb, t).Clamped().Hex()
+}
+
+// blendRGB fades between two hex colours (used toward the background).
+func blendRGB(a, b string, t float64) string {
+	ca, err1 := colorful.Hex(a)
+	cb, err2 := colorful.Hex(b)
+	if err1 != nil || err2 != nil {
+		return b
+	}
+	return ca.BlendRgb(cb, t).Clamped().Hex()
+}

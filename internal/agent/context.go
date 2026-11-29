@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"runtime"
@@ -264,4 +265,12 @@ func taskForClassification(history []llm.Message) string {
 func smartContextEnabled() bool {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("SMART_CONTEXT")))
 	return v != "0" && v != "false" && v != "off"
+}
+
+// WorkspaceContextPrefix is the opening of the "[Workspace context: …]" header
+// prepended to a user turn when a project is open. workspaceContextRE above
+// parses it back out, so every front end (web, TUI, one-shot CLI) must build
+// it here. Callers append any project memory and then "]\n\n".
+func WorkspaceContextPrefix(project string) string {
+	return fmt.Sprintf("[Workspace context: the user has project %q open. Work ONLY inside that project — do not list the workspace root, do not list other projects, and do not read or write files outside %q. Modify in-place unless they explicitly ask for a new app.", project, project)
 }

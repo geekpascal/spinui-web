@@ -69,8 +69,40 @@ var (
 		regexp.MustCompile(`\$\(`),
 		regexp.MustCompile(`(?i)>\s*\.\.`),
 		regexp.MustCompile(`(?i)>>\s*\.\.`),
-		regexp.MustCompile(`(?i)\brm\s+-rf?\s+(?:\.|\.\.|\*)\b`), // allow 'rm -rf' but block destructive wildcards
+		// rm/rmdir/del with any flags aimed at ., .., *, / or ~ — the whole
+		// project, its parent, or the machine. (\b cannot follow "." or "*",
+		// so the old pattern never matched.) Targeted deletes stay allowed.
+		regexp.MustCompile(`(?i)(?:^|[\s;&|(])(?:rm|rmdir|del|erase|rd)\s+(?:[-/][a-z-]+\s+)*['"]?(?:\.{1,2}[/\\]?|\*|/|~[/\\]?|\$home[/\\]?|\$\{home\}[/\\]?)['"]?(?:\s|;|&|\||$)`),
 	}
+
+	// readOnlyArgPrograms only read what they are given, so an argument that
+	// looks like a path outside the workspace is tolerated (the first operand
+	// is a search pattern or an expression, not a file).
+	patternFirstPrograms = map[string]bool{
+		"grep": true, "rg": true, "findstr": true, "sed": true, "awk": true, "jq": true,
+	}
+
+	// inlineCodeFlags lets a runtime execute code given on the command line,
+	// which nothing here can inspect.
+	inlineCodeFlags = map[string][]string{
+		"node":    {"-e", "--eval", "-p", "--print"},
+		"deno":    {"eval"},
+		"bun":     {"-e", "--eval", "-p", "--print"},
+		"python":  {"-c"},
+		"python3": {"-c"},
+		"py":      {"-c"},
+		"ruby":    {"-e"},
+		"php":     {"-r"},
+	}
+
+	shellInterpreters = map[string]bool{
+		"sh": true, "bash": true, "zsh": true, "dash": true, "fish": true, "ksh": true,
+		"cmd": true, "powershell": true, "pwsh": true,
+	}
+
+	// gitConfigExecKeys are git settings whose value is a command git will run
+	// later — from SpinUI's own git calls, outside any approval.
+	gitConfigExecKey = regexp.MustCompile(`(?i)(fsmonitor|hookspath|sshcommand|askpass|editor|pager|helper|alias\.|external|textconv|filter\.|gpg\.program|core\.gitproxy|uploadpack|receivepack)`)
 )
 
 // validateShellCommand checks that a command stays inside the workspace sandbox.
@@ -131,6 +163,12 @@ func validateCommandStage(ws *Workspace, stage string, cwdAbs *string, isPipeSta
 	}
 	if name == "" {
 		return fmt.Errorf("command not allowed for safety")
+	}
+	if err := validateProgramUse(name, fields); err != nil {
+		return err
+	}
+	if err := validateStageArguments(ws, name, fields, *cwdAbs); err != nil {
+		return err
 	}
 
 	if name == "cd" {
@@ -272,7 +310,7 @@ func validateRedirections(ws *Workspace, stage, cwdAbs string) error {
 		if target == "" || target == "&1" || strings.EqualFold(target, "nul") || target == "/dev/null" {
 			continue
 		}
-		if strings.Contains(target, "..") {
+		if strings.Contains(target, "..") || isGitInternal(target) {
 			return fmt.Errorf("command not allowed for safety")
 		}
 		if _, err := resolvePathWithinCwd(ws, target, cwdAbs); err != nil {
@@ -330,22 +368,215 @@ func commandProgram(stage string) (string, []string, error) {
 	return name, fields, nil
 }
 
+// splitCommandChain splits a command line into the commands a shell would run
+// one after another: on &&, ||, ;, newlines, and a lone & (run in background).
+// A & that belongs to a redirection (2>&1, >&2, &>file) is not a separator.
+// Quotes are respected; pipes are left for the caller.
 func splitCommandChain(command string) []string {
-	for _, sep := range []string{"&&", "||", ";"} {
-		if !strings.Contains(command, sep) {
-			continue
-		}
-		chunks := splitOutsideQuotes(command, sep)
-		if len(chunks) <= 1 {
-			continue
-		}
-		var parts []string
-		for _, chunk := range chunks {
-			parts = append(parts, splitCommandChain(chunk)...)
-		}
-		return parts
+	var parts []string
+	var b strings.Builder
+	inSingle, inDouble := false, false
+	flush := func() {
+		parts = append(parts, b.String())
+		b.Reset()
 	}
-	return []string{command}
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+			}
+			b.WriteByte(c)
+			continue
+		}
+		if inDouble {
+			if c == '"' && (i == 0 || command[i-1] != '\\') {
+				inDouble = false
+			}
+			b.WriteByte(c)
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case '\n', '\r', ';':
+			flush()
+			continue
+		case '&':
+			if i+1 < len(command) && command[i+1] == '&' {
+				flush()
+				i++
+				continue
+			}
+			prev := byte(0)
+			if i > 0 {
+				prev = command[i-1]
+			}
+			next := byte(0)
+			if i+1 < len(command) {
+				next = command[i+1]
+			}
+			if prev == '>' || prev == '<' || next == '>' {
+				break // redirection, e.g. 2>&1 or &>out.log
+			}
+			flush()
+			continue
+		case '|':
+			if i+1 < len(command) && command[i+1] == '|' {
+				flush()
+				i++
+				continue
+			}
+		}
+		b.WriteByte(c)
+	}
+	flush()
+	return parts
+}
+
+// validateProgramUse blocks the ways an allowed program can run code the
+// validator never sees: inline code (node -e, python -c), handing a command
+// string to a shell (xargs sh, find -exec bash), and git settings that make
+// git run a command later.
+func validateProgramUse(name string, fields []string) error {
+	args := make([]string, 0, len(fields))
+	for _, f := range fields[1:] {
+		args = append(args, strings.Trim(f, `"'`))
+	}
+
+	for _, flag := range inlineCodeFlags[name] {
+		for _, a := range args {
+			if a == flag || strings.HasPrefix(a, flag+"=") {
+				return fmt.Errorf("command not allowed for safety: %s %s runs inline code; write a script file and run that instead", name, flag)
+			}
+		}
+	}
+
+	switch name {
+	case "powershell", "pwsh":
+		for _, a := range args {
+			if strings.EqualFold(a, "-file") || strings.EqualFold(a, "-f") {
+				return nil
+			}
+		}
+		return fmt.Errorf("command not allowed for safety: %s may only run a script file (-File script.ps1)", name)
+	case "xargs":
+		for _, a := range args {
+			if shellInterpreters[strings.ToLower(filepath.Base(a))] {
+				return fmt.Errorf("command not allowed for safety: xargs may not start a shell")
+			}
+		}
+	case "find":
+		for i, a := range args {
+			if (a == "-exec" || a == "-execdir" || a == "-ok" || a == "-okdir") && i+1 < len(args) {
+				prog := strings.ToLower(filepath.Base(args[i+1]))
+				if shellInterpreters[prog] || !allowedPrograms[prog] || prog == "rm" {
+					return fmt.Errorf("command not allowed for safety: find %s %s", a, args[i+1])
+				}
+			}
+		}
+	case "git":
+		for i, a := range args {
+			if a == "-c" || strings.HasPrefix(a, "--config-env") {
+				return fmt.Errorf("command not allowed for safety: git -c / --config-env")
+			}
+			if a == "config" {
+				rest := strings.Join(args[i+1:], " ")
+				if strings.Contains(rest, "--global") || strings.Contains(rest, "--system") {
+					return fmt.Errorf("command not allowed for safety: git config outside this repository")
+				}
+				if gitConfigExecKey.MatchString(rest) {
+					return fmt.Errorf("command not allowed for safety: that git setting runs a command")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// validateStageArguments checks every argument that looks like a path — not
+// just those of mkdir/cp/mv — so `cat /etc/passwd`, `ls ~` or
+// `tar -czf x.tgz ../../secrets` are refused like `cd /` already was.
+func validateStageArguments(ws *Workspace, name string, fields []string, cwdAbs string) error {
+	if name == "echo" || name == "cd" {
+		return nil // echo reads nothing; cd has its own check
+	}
+	skipFirstOperand := patternFirstPrograms[name]
+	for i := 1; i < len(fields); i++ {
+		arg := strings.Trim(fields[i], `"'`)
+		if arg == "" {
+			continue
+		}
+		if skipFirstOperand && !strings.HasPrefix(arg, "-") {
+			skipFirstOperand = false
+			continue
+		}
+		if skipFirstOperand && (arg == "-e" || arg == "--regexp" || arg == "-f") {
+			i++ // the flag's value is the pattern
+			skipFirstOperand = false
+			continue
+		}
+		// --out=/abs/path, -I/usr/include
+		value := arg
+		if eq := strings.Index(arg, "="); eq > 0 && strings.HasPrefix(arg, "-") {
+			value = arg[eq+1:]
+		}
+		if err := checkPathLikeArg(ws, value, cwdAbs); err != nil {
+			return fmt.Errorf("command not allowed for safety: %s (%v)", arg, err)
+		}
+		if isGitInternal(value) && !readOnlyPrograms[name] && name != "git" {
+			return fmt.Errorf("command not allowed for safety: %s changes files inside .git", name)
+		}
+	}
+	return nil
+}
+
+var readOnlyPrograms = map[string]bool{
+	"cat": true, "type": true, "more": true, "head": true, "tail": true, "ls": true, "dir": true,
+	"grep": true, "rg": true, "findstr": true, "wc": true, "stat": true, "file": true, "tree": true,
+	"sort": true, "uniq": true, "jq": true, "which": true, "where": true,
+}
+
+// checkPathLikeArg refuses arguments that name a place outside the workspace:
+// absolute paths, home-relative paths, and .. that climbs out of it.
+func checkPathLikeArg(ws *Workspace, arg, cwdAbs string) error {
+	if arg == "" || strings.Contains(arg, "://") {
+		return nil // URLs are not paths
+	}
+	lower := strings.ToLower(arg)
+	if arg == "~" || strings.HasPrefix(arg, "~/") || strings.HasPrefix(arg, `~\`) ||
+		strings.Contains(lower, "$home") || strings.Contains(lower, "${home}") ||
+		strings.Contains(lower, "%userprofile%") || strings.Contains(lower, "%homepath%") ||
+		strings.Contains(lower, "%appdata%") || strings.Contains(lower, "$env:") {
+		return fmt.Errorf("home directory is outside the workspace")
+	}
+
+	isAbs := false
+	if runtime.GOOS == "windows" {
+		isAbs = filepath.IsAbs(arg) || strings.HasPrefix(arg, `\\`)
+	} else {
+		isAbs = strings.HasPrefix(arg, "/") && arg != "/dev/null"
+	}
+	if isAbs {
+		if ws.pathWithinAllowedRoots(filepath.Clean(arg)) {
+			return nil
+		}
+		return fmt.Errorf("absolute paths outside the workspace are not allowed")
+	}
+
+	if !strings.Contains(arg, "..") {
+		return nil
+	}
+	clean := strings.TrimRight(strings.TrimRight(arg, "*"), `/\`)
+	if clean == "" {
+		return nil
+	}
+	if _, err := resolvePathWithinCwd(ws, clean, cwdAbs); err != nil {
+		return err
+	}
+	return nil
 }
 
 func splitOutsideQuotes(s, sep string) []string {
@@ -465,11 +696,57 @@ func colorEnv() []string {
 	)
 }
 
+// secretEnvSuffixes mark variables that hold credentials. SpinUI loads the
+// user's provider keys and GitHub token into its own environment; the commands
+// and dev servers it starts run code the model wrote or a cloned repo shipped,
+// so they must not inherit them ("echo $ANTHROPIC_API_KEY" would otherwise be
+// one tool call away).
+var secretEnvSuffixes = []string{
+	"_API_KEY", "_APIKEY", "_TOKEN", "_SECRET", "_SECRET_KEY",
+	"_SECRET_ACCESS_KEY", "_PASSWORD", "_PASSWD", "_CREDENTIALS", "_PRIVATE_KEY",
+}
+
+// IsSecretEnvName reports whether an environment variable name looks like it
+// carries a credential.
+func IsSecretEnvName(name string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(name))
+	if upper == "" {
+		return false
+	}
+	switch upper {
+	case "GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "NPM_TOKEN", "HF_TOKEN":
+		return true
+	}
+	for _, suffix := range secretEnvSuffixes {
+		if strings.HasSuffix(upper, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// SanitizedEnv is os.Environ() minus anything IsSecretEnvName flags.
+func SanitizedEnv() []string {
+	src := os.Environ()
+	out := make([]string, 0, len(src))
+	for _, kv := range src {
+		name := kv
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			name = kv[:i]
+		}
+		if IsSecretEnvName(name) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 // shellBaseEnv is the environment for every sandboxed shell command.
 // On Windows it forces UTF-8 Python I/O so emoji/print banners do not crash
 // with UnicodeEncodeError under the legacy cp1252 console codec.
 func shellBaseEnv() []string {
-	env := os.Environ()
+	env := SanitizedEnv()
 	if runtime.GOOS == "windows" {
 		env = append(env,
 			"PYTHONUTF8=1",

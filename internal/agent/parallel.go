@@ -204,6 +204,12 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 	}
 
 	results := runToolsParallel(a.tools, calls)
+	for _, call := range calls {
+		if changesFiles(call.Function.Name) {
+			invalidateToolCache(a.tools)
+			break
+		}
+	}
 	for i, call := range calls {
 		toolName := call.Function.Name
 		args := call.Function.Arguments
@@ -227,7 +233,7 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 		// construct a correct old_str without another round-trip.
 		if result.Error != "" && toolName == "edit_file" {
 			if path, oldStr := editArgsFromJSON(args); path != "" {
-				readResult, _ := runToolCached(a.tools, "read_file", `{"path":"`+path+`"}`)
+				readResult, _ := runToolCached(a.tools, "read_file", readFileArgs(path))
 				if readResult.Error == "" {
 					toolMessage += "\n\n[Edit retry anchor:\n\n" +
 						suggestEditAnchor(path, readResult.Output, oldStr) +
@@ -240,7 +246,7 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 			toolMessage += note
 		}
 		if result.Error != "" {
-			learnFromFailure(toolName, args, result.Error)
+			learnFromFailure(a.tools, toolName, args, result.Error)
 		}
 		if !emit(toolResultEvent(step, toolName, args, result, fileChange)) {
 			return messages, ctx.Err()

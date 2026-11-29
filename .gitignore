@@ -20,3 +20,4 @@ playwright/.cache/
 coverage.out
 coverage.html
 .spinui
+bin/

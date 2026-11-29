@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,15 @@ func testWorkspace(t *testing.T) *Workspace {
 		t.Fatal(err)
 	}
 	return &Workspace{Root: root, rootAbs: abs}
+}
+
+// requireWindows skips tests written against cmd.exe semantics: backslash
+// paths and /flag switches mean something else to a Unix shell.
+func requireWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows command syntax")
+	}
 }
 
 func TestValidateShellCommandAllowsCompoundGoBuild(t *testing.T) {
@@ -73,6 +83,7 @@ func TestValidateShellCommandAllowsMkdir(t *testing.T) {
 }
 
 func TestValidateShellCommandBlocksMkdirOutsideWorkspace(t *testing.T) {
+	requireWindows(t)
 	ws := testWorkspace(t)
 	_, err := validateShellCommand(ws, `mkdir ..\..\outside`, "go-project")
 	if err == nil {
@@ -81,6 +92,7 @@ func TestValidateShellCommandBlocksMkdirOutsideWorkspace(t *testing.T) {
 }
 
 func TestValidateShellCommandAllowsXcopy(t *testing.T) {
+	requireWindows(t)
 	ws := testWorkspace(t)
 	_, err := validateShellCommand(ws, `xcopy /E /Y anwo\static\img\* anwo\public\img\`, "go-project")
 	if err != nil {
@@ -89,6 +101,7 @@ func TestValidateShellCommandAllowsXcopy(t *testing.T) {
 }
 
 func TestValidateShellCommandBlocksXcopyOutsideWorkspace(t *testing.T) {
+	requireWindows(t)
 	ws := testWorkspace(t)
 	_, err := validateShellCommand(ws, `xcopy /E /Y ..\..\outside\* dest\`, "go-project")
 	if err == nil {

@@ -15,44 +15,64 @@ It runs entirely on your machine against whichever LLM provider you configure (D
 - **Self-healing loop** — linters and compilers run on generated code and feed their errors back to the agent automatically.
 - **Git-tracked changes** — every agent edit is committed to a local repo. Undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier point on their own.
 - **Approval gates** — file reads and writes run automatically; shell commands wait for your explicit approval.
+- **Terminal UI** — the same agent in a full-screen terminal app: `spinui` in any folder.
 - **Vision input** — paste screenshots and mockups into the chat for the agent to work from.
 
 ---
 
 ## Quick start
 
-### 1. Configure a provider
+### 1. Install
 
 ```bash
-cp .env.example .env
+git clone https://github.com/geekpascal/spinui-web.git
+cd spinui-web
+./install.sh            # or: make install
 ```
 
-Add at least one API key to `.env` (`DEEPSEEK_API_KEY` is the default provider).
+This builds `spinui` into `~/.local/bin` (set `PREFIX` to change it) and tells you if that folder still needs to go on your `PATH`. You need Go and git.
 
-### 2. Run it
+### 2. Add a model provider
 
 ```bash
-go run .
+spinui setup
 ```
 
-Open **http://localhost:8080**.
+Pick a provider and paste its API key. Keys are saved to `~/.config/spinui/.env` (readable only by you). DeepSeek, Anthropic, OpenAI, Gemini, Kimi, Groq and OpenRouter all work.
 
-### 3. Start a project
+### 3. Use it
 
-The start screen gives you three ways in:
+| Command | What it does |
+| --- | --- |
+| `spinui` | Chat with the agent about the **current folder** in a full-screen terminal UI |
+| `spinui ~/code/app` | The same, for another folder |
+| `spinui open .` | Open the current folder in the **browser IDE** (starts it if needed) |
+| `spinui web` | Start the browser IDE at http://localhost:8080 |
+| `spinui run "add a health check endpoint"` | Run one task here and exit (`--yes` lets it run shell commands) |
+| `spinui help` | Everything else |
 
-- **New project** — creates an empty folder in your workspace.
-- **Open folder** — points SpinUI at code that already exists on your machine, by full path. Files are edited in place, not copied.
-- **Just describe it** — type what you want built and SpinUI names the project, creates it, and hands the task to the agent.
+### The terminal UI
 
-Switch between projects any time from the project menu in the top bar.
+`spinui` streams the agent's replies as rendered markdown, shows each tool call as it happens (files read and edited with `+/−` line counts, commands and their output, commits), and keeps a running token and cost count in the status bar.
 
-### CLI
+- Shell commands wait for you: **y** run, **e** edit first, **a** allow for the rest of the session, **n** skip.
+- Plans wait for **y** (build it) or **n** (tell the agent what to change).
+- Questions from the agent are answered inline — type an option's number or your own answer.
+- Messages sent while the agent is busy are queued.
+- `/model` switches provider or model, `/open` shows the folder in the browser IDE, `/auto` toggles running commands without asking, `/cost`, `/clear`, `/help`.
+- Enter sends, Alt+Enter adds a line, ↑/↓ recall earlier prompts, Ctrl+C stops the task (again to quit).
 
-For a one-shot run without the web UI:
+### The browser IDE
+
+`spinui open <folder>` (or **Open folder** on the start screen) works on code in place. **New project** creates an empty folder in SpinUI's workspace, and **Just describe it** names a project and hands the task straight to the agent.
+
+### Developing SpinUI
 
 ```bash
-go run . "add a health check endpoint to the server"
+cp .env.example .env    # keys for local development
+go run . web            # browser IDE
+go run .                # terminal UI on this repo
+make check              # gofmt, vet, tests
 ```
 
 ---
@@ -105,9 +125,13 @@ Opened folders are the exception to isolation: they live wherever you pointed Sp
 
 ## Security and safety
 
-- **Local execution** — files and commands run on your machine, inside the workspace or an explicitly opened folder.
-- **Consent-gated commands** — reads and writes are automatic; terminal commands, installs, and anything destructive require your approval in the UI.
-- **Scoped file access** — the agent cannot reach paths outside the session workspace and the folders you have opened.
+SpinUI runs code on your machine, so its defaults are conservative:
+
+- **Local only.** The server listens on `127.0.0.1`/`[::1]` and only answers requests whose `Host` is localhost. Browser requests to its API must come from SpinUI's own page, so other websites — and the apps you preview, which run on their own ports — cannot drive it. Set `SPINUI_HOST` only if you understand that SpinUI has no login.
+- **Commands ask first.** Shell commands wait for your approval in both the browser and the terminal unless you turn on auto-approve. Reads and edits inside the open project run automatically.
+- **Scoped file access.** File tools stay inside the open project (symbolic links included), cannot write inside `.git`, and cannot delete the project itself or a folder you opened. Your home folder, anything above it, and the disk root cannot be opened at all.
+- **Secrets stay out of child processes.** Commands, dev servers and the terminal run without your API keys and tokens (`*_API_KEY`, `*_TOKEN`, `*_SECRET`, …) in their environment.
+- **Command checks are a safety net, not a sandbox.** SpinUI refuses obvious escapes (paths outside the workspace, `rm -rf .`, inline `node -e`/`python -c`, git settings that run programs), but an approved command can still do anything your user can. Read commands before approving them.
 
 ### Opening a folder
 
@@ -118,9 +142,9 @@ Opening a folder points the agent at code that lives outside the workspace, and 
 
 Undo is still destructive by design: it runs `git reset --hard` and `git clean -fd`, so uncommitted edits made *after* you opened the folder are discarded along with the agent's work. Point it at something you have backed up or under version control.
 
-### Auto-test and auto-rollback
+### Tests, rollback and clean-up are opt-in
 
-After the agent changes files, SpinUI detects and runs that project's test suite. **If the tests fail, the project is reset to its last commit** (`git reset --hard` + `git clean -fd`) so the model retries from a known-green state — the chat shows a card when this happens. Both behaviors are on by default; set `SPINUI_AUTO_ROLLBACK=0` (or `SPINUI_AUTO_TEST=0`) in `.env` to turn them off.
+After the agent changes files, SpinUI runs the project's test suite and shows the agent any failures. It does **not** reset your project when tests fail unless you set `SPINUI_AUTO_ROLLBACK=1` (and never in a folder you opened), and it does not delete old session workspaces unless you set `SPINUI_RETENTION_DAYS`.
 
 ---
 

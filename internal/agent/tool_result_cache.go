@@ -16,6 +16,7 @@ import (
 type toolCache struct {
 	mu    sync.Mutex
 	store map[string]cacheEntry
+	gen   uint64 // bumped by clear(); results computed before it are dropped
 }
 
 type cacheEntry struct {
@@ -53,6 +54,23 @@ func (c *toolCache) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.store = make(map[string]cacheEntry)
+	c.gen++
+}
+
+func (c *toolCache) generation() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gen
+}
+
+// setAt stores result only if nothing invalidated the cache since gen was read.
+func (c *toolCache) setAt(gen uint64, name, argsJSON string, result any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
+	c.store[toolCacheKey(name, argsJSON)] = cacheEntry{result: result}
 }
 
 func (c *toolCache) stats() (entries, hits int) {

@@ -141,10 +141,11 @@ func SanitizeSessionID(id string) string {
 }
 
 // RetentionDays is how long an untouched session workspace is kept, read from
-// SPINUI_RETENTION_DAYS. 0 or a negative value disables pruning entirely, for
-// anyone who would rather clean up by hand than have generated code deleted.
+// SPINUI_RETENTION_DAYS. Pruning deletes generated code for good, so it is off
+// unless the user asks for it: unset, 0, negative or unparseable all mean
+// "never delete".
 func RetentionDays() int {
-	const defaultDays = 7
+	const defaultDays = 0
 	raw := strings.TrimSpace(os.Getenv("SPINUI_RETENTION_DAYS"))
 	if raw == "" {
 		return defaultDays
