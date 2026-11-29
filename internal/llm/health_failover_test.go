@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -96,13 +97,13 @@ func TestFailoverHopsToNextCandidate(t *testing.T) {
 
 	var from, to RouteDecision
 	fired := false
-	orchestrator.OnFailover = func(f, tt RouteDecision) {
+	orchestrator.OnFailover = func(f, tt RouteDecision, _ error) {
 		fired = true
 		from, to = f, tt
 	}
 
 	var calls []string
-	got, err := failover(orchestrator, func(sub *Client) (Message, error) {
+	got, err := failover(context.Background(), orchestrator, func(sub *Client) (Message, error) {
 		calls = append(calls, sub.cfg.Provider)
 		if sub.cfg.Provider == "p1" {
 			return Message{}, errors.New("429 too many requests")
@@ -137,10 +138,10 @@ func TestFailoverFatalDoesNotHop(t *testing.T) {
 	orchestrator.failover = []*Client{sub1, sub2}
 
 	hop := false
-	orchestrator.OnFailover = func(f, tt RouteDecision) { hop = true }
+	orchestrator.OnFailover = func(f, tt RouteDecision, _ error) { hop = true }
 
 	var calls []string
-	_, err := failover(orchestrator, func(sub *Client) (Message, error) {
+	_, err := failover(context.Background(), orchestrator, func(sub *Client) (Message, error) {
 		calls = append(calls, sub.cfg.Provider)
 		return Message{}, errors.New("400 invalid request body")
 	})

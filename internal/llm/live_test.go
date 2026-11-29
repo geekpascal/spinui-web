@@ -129,3 +129,38 @@ func TestLiveVision(t *testing.T) {
 		})
 	}
 }
+
+// TestLiveQuickComplete asks each model for a commit message, the short side
+// task SpinUI runs after every agent commit. It must answer within the 20s
+// the commit summarizer allows (DeepSeek runs it with thinking switched off).
+func TestLiveQuickComplete(t *testing.T) {
+	only := os.Getenv("SPINUI_LIVE_MODELS")
+	diff := "diff --git a/styles.css b/styles.css\n@@ -1,3 +1,4 @@\n :root {\n+  --accent: #e8a33d;\n   --bg: #14110f;\n }\n"
+	for _, target := range liveTargets {
+		target := target
+		name := target.provider + "/" + target.model
+		t.Run(name, func(t *testing.T) {
+			if only != "" && !selected(name, only) {
+				t.Skip("not selected")
+			}
+			if strings.TrimSpace(os.Getenv(target.envKey)) == "" {
+				t.Skip(target.envKey + " not set")
+			}
+			cfg, err := ResolveConfig(Config{Provider: target.provider, Model: target.model})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			start := time.Now()
+			text, err := NewClientFromConfig(cfg).QuickComplete(ctx, "Write a one-line conventional commit message for this diff. Reply with the message only.", diff, 512)
+			if err != nil {
+				t.Fatalf("after %v: %v", time.Since(start).Round(time.Millisecond), err)
+			}
+			if strings.TrimSpace(text) == "" {
+				t.Fatal("empty commit message")
+			}
+			t.Logf("%v: %q", time.Since(start).Round(time.Millisecond), text)
+		})
+	}
+}

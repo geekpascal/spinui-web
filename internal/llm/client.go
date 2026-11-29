@@ -295,8 +295,9 @@ type Client struct {
 	failover  []*Client      // ordered fallback candidates (orchestrator only)
 	health    *healthScoreboard
 	failFast  bool // pool member: give up fast on provider-down so the router can hop
-	// OnFailover is invoked before hopping from one sub-model to another.
-	OnFailover func(RouteDecision, RouteDecision)
+	// OnFailover is invoked before hopping from one sub-model to another,
+	// with the error that made the first one fail.
+	OnFailover func(from, to RouteDecision, reason error)
 }
 
 // NewClient reads provider config from environment variables.
@@ -385,11 +386,13 @@ type chatRequest struct {
 	MaxTokens           int              `json:"max_tokens,omitempty"`
 	MaxCompletionTokens int              `json:"max_completion_tokens,omitempty"`
 	ReasoningEffort     string           `json:"reasoning_effort,omitempty"`
-	// Thinking enables Preserved Thinking for Kimi K2.7 Code (not used by K3).
+	// Thinking enables Preserved Thinking for Kimi K2.7 Code (not used by
+	// K3), and switches DeepSeek's thinking off for quick tasks.
 	Thinking *thinkingConfig `json:"thinking,omitempty"`
 }
 
-// thinkingConfig is Moonshot's K2.x thinking block (type + keep).
+// thinkingConfig is the top-level "thinking" field: Moonshot's K2.x block
+// (type + keep) and DeepSeek's switch ({"type": "enabled" | "disabled"}).
 type thinkingConfig struct {
 	Type string `json:"type,omitempty"`
 	Keep string `json:"keep,omitempty"`
@@ -436,6 +439,12 @@ func (c *Client) buildChatRequest(messages []Message, tools []ToolDefinition, st
 }
 
 func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinition, stream bool, maxTokens int) ([]byte, error) {
+	return c.buildChatRequestFor(messages, tools, stream, maxTokens, false)
+}
+
+// buildChatRequestFor builds a Chat Completions body. quick marks short side
+// tasks (commit messages, titles) that need an answer, not deliberation.
+func (c *Client) buildChatRequestFor(messages []Message, tools []ToolDefinition, stream bool, maxTokens int, quick bool) ([]byte, error) {
 	req := chatRequest{
 		Model:    c.cfg.Model,
 		Messages: c.normalizeMessagesForAPI(TrimMessages(messages)),
@@ -453,6 +462,12 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 		c.applyKimiRequestOptions(&req, maxTokens)
 	} else {
 		req.MaxTokens = maxTokens
+	}
+	if quick && c.cfg.Provider == "deepseek" {
+		// DeepSeek's V4 models think by default. On a commit message that
+		// reasoning can outlast the caller's deadline or use up the small
+		// token budget before any answer, so switch it off for quick tasks.
+		req.Thinking = &thinkingConfig{Type: "disabled"}
 	}
 	return json.Marshal(req)
 }
@@ -513,7 +528,7 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 		if _, err := c.orchestratorTarget(messages); err != nil {
 			return Message{}, err
 		}
-		return failover(c, func(sub *Client) (Message, error) {
+		return failover(ctx, c, func(sub *Client) (Message, error) {
 			return sub.ChatWithRetry(ctx, messages, tools, onRetry)
 		})
 	}
@@ -541,7 +556,9 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 			return msg, nil
 		}
 		lastErr = err
-		if failoverEligible(err) {
+		// A failure caused by the caller's own deadline or cancel is not the
+		// provider's fault, so it doesn't count against its health.
+		if failoverEligible(err) && ctx.Err() == nil {
 			c.recordHealthFailure(err)
 		}
 		if c.failFast && providerDownError(err) {
@@ -608,7 +625,7 @@ func (c *Client) QuickComplete(ctx context.Context, system, user string, maxToke
 		if _, err := c.orchestratorTarget([]Message{{Role: "user", Content: user}}); err != nil {
 			return "", err
 		}
-		return failover(c, func(sub *Client) (string, error) {
+		return failover(ctx, c, func(sub *Client) (string, error) {
 			return sub.QuickComplete(ctx, system, user, maxTokens)
 		})
 	}
@@ -636,7 +653,9 @@ func (c *Client) QuickComplete(ctx context.Context, system, user string, maxToke
 			return text, nil
 		}
 		lastErr = err
-		if failoverEligible(err) {
+		// A failure caused by the caller's own deadline or cancel is not the
+		// provider's fault, so it doesn't count against its health.
+		if failoverEligible(err) && ctx.Err() == nil {
 			c.recordHealthFailure(err)
 		}
 		if c.failFast && providerDownError(err) {
@@ -657,7 +676,7 @@ func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, max
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
 	}
-	body, err := c.buildChatRequestWithMax(msgs, nil, false, maxTokens)
+	body, err := c.buildChatRequestFor(msgs, nil, false, maxTokens, true)
 	if err != nil {
 		return "", err
 	}
@@ -701,7 +720,7 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 		if _, err := c.orchestratorTarget(messages); err != nil {
 			return Message{}, err
 		}
-		return failover(c, func(sub *Client) (Message, error) {
+		return failover(ctx, c, func(sub *Client) (Message, error) {
 			return sub.StreamChat(ctx, messages, tools, onChunk, onRetry)
 		})
 	}
@@ -739,7 +758,9 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 			return msg, nil
 		}
 		lastErr = err
-		if failoverEligible(err) {
+		// A failure caused by the caller's own deadline or cancel is not the
+		// provider's fault, so it doesn't count against its health.
+		if failoverEligible(err) && ctx.Err() == nil {
 			c.recordHealthFailure(err)
 		}
 		// Skip re-stream: if we already delivered significant output, keep
