@@ -400,81 +400,79 @@ func (g *GitService) Checkpoint(projectPath, label string) error {
 	return nil
 }
 
-// Rollback moves HEAD to ref and resets the working tree to match that commit.
+// Rollback moves HEAD to ref and resets the working tree to match that commit,
+// after saving the current state the way Restore does.
 func (g *GitService) Rollback(projectPath, ref string) (string, error) {
+	head, _, err := g.Restore(projectPath, ref)
+	return head, err
+}
+
+// Restore is File history's "restore this version": it moves HEAD to ref and
+// resets the working tree to match. First it saves the current state, which is
+// the branch tip plus any uncommitted work, under refs/spinui/safety/. That is
+// never a commit on the user's branch, so `git log` gains nothing, yet the
+// restore can be undone: the snapshot's parent is the old branch tip, and
+// `git checkout <snapshot> -- <file>` brings a file back.
+//
+// It returns the new HEAD and the snapshot's hash.
+func (g *GitService) Restore(projectPath, ref string) (head, saved string, err error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return "", fmt.Errorf("commit ref is required")
+		return "", "", fmt.Errorf("commit ref is required")
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		return "", fmt.Errorf("git is not installed")
+		return "", "", fmt.Errorf("git is not installed")
 	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	if err := g.ensureRepoLocked(projectPath); err != nil {
-		return "", err
+		return "", "", err
+	}
+	target := gitQuiet(projectPath, "rev-parse", "--verify", "-q", ref+"^{commit}")
+	if target == "" {
+		return "", "", fmt.Errorf("unknown commit %q", ref)
 	}
 
-	verify := exec.Command("git", "rev-parse", "--verify", ref)
-	verify.Dir = projectPath
-	fullRef, err := verify.Output()
+	saved, err = g.saveStateLocked(projectPath, "before restore")
 	if err != nil {
-		return "", fmt.Errorf("unknown commit %q", ref)
+		return "", "", fmt.Errorf("could not save the current state before restoring: %w", err)
 	}
-	target := strings.TrimSpace(string(fullRef))
+	delete(g.turnBase, filepath.Clean(projectPath))
 
-	reset := exec.Command("git", "reset", "--hard", target)
-	reset.Dir = projectPath
-	if out, err := reset.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("rollback failed: %v — %s", err, string(out))
+	if _, err := gitExec(projectPath, nil, "reset", "--hard", target); err != nil {
+		return "", saved, fmt.Errorf("restore failed: %w", err)
 	}
-
-	clean := exec.Command("git", "clean", "-fd")
-	clean.Dir = projectPath
-	if out, err := clean.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("cleanup failed: %v — %s", err, string(out))
+	if _, err := gitExec(projectPath, nil, "clean", "-fd"); err != nil {
+		return "", saved, fmt.Errorf("cleanup failed: %w", err)
 	}
-
-	head := exec.Command("git", "rev-parse", "HEAD")
-	head.Dir = projectPath
-	headOut, err := head.Output()
-	if err != nil {
-		return target, nil
+	head = gitQuiet(projectPath, "rev-parse", "HEAD")
+	if head == "" {
+		head = target
 	}
-	return strings.TrimSpace(string(headOut)), nil
+	return head, saved, nil
 }
 
-// EnsureBaseline records the project's current contents as a commit before the
-// agent is allowed to touch it.
-//
-// This matters for folders opened from the user's machine. The agent's commits
-// stage everything (`git add -A`), so without a baseline the user's own
-// uncommitted edits get absorbed into an agent commit — and a later revert,
-// which resets to the state before that commit, would destroy them. Committing
-// first gives revert a floor it cannot cross.
-//
-// Returns the baseline commit hash, or "" when nothing needed committing
-// (a clean repo is already its own baseline).
-func (g *GitService) EnsureBaseline(projectPath string) (string, error) {
-	if _, err := exec.LookPath("git"); err != nil {
+// saveStateLocked records what a reset is about to throw away under
+// refs/spinui/safety/: a snapshot of the working tree when it differs from
+// HEAD, or else HEAD itself, so commits the reset drops stay reachable.
+// Returns "" only for a repository with no commits and nothing to save.
+// Caller holds g.mu.
+func (g *GitService) saveStateLocked(projectPath, label string) (string, error) {
+	snap, err := g.snapshotLocked(projectPath, safetyRefPrefix, label)
+	if err != nil || snap != "" {
+		return snap, err
+	}
+	head := gitQuiet(projectPath, "rev-parse", "--verify", "-q", "HEAD")
+	if head == "" {
 		return "", nil
 	}
-	if err := g.EnsureInit(projectPath); err != nil {
+	ref := safetyRefPrefix + time.Now().UTC().Format("20060102-150405.000000000")
+	if _, err := gitExec(projectPath, nil, "update-ref", ref, head); err != nil {
 		return "", err
 	}
-
-	g.mu.Lock()
-	defer g.mu.Unlock()
-
-	add := exec.Command("git", "add", "-A")
-	add.Dir = projectPath
-	if out, err := add.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("git add failed: %v — %s", err, string(out))
-	}
-
-	return g.commitStagedLocked(projectPath, "SpinUI: baseline before first agent change")
+	return head, nil
 }
 
 // RollbackBefore restores a project to the state it had immediately before

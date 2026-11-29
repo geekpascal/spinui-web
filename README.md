@@ -237,6 +237,7 @@ Opening a folder points the agent at code that lives outside the workspace, and 
 - **Your uncommitted work is snapshotted, not committed.** At the start of each agent turn SpinUI saves your working tree (edits, new files, deletions) under a hidden ref, `refs/spinui/baseline/…`. The agent's commits leave those changes out unless the agent edits the same file, so they stay yours and uncommitted.
 - **Agent commits land on your current branch.** They are ordinary commits — inspect them with `git log`, keep them, or drop them. (A folder that isn't a git repo becomes one at the agent's first turn.)
 - **Undoing a chat turn** resets to the commit before the agent's first change and puts your uncommitted work from the start of that turn back, exactly as it was. Anything on disk right before the undo is saved under `refs/spinui/safety/…` first, so an undo is recoverable too (`git for-each-ref refs/spinui` lists them; `git checkout <snapshot> -- <file>` brings a file back).
+- **Restoring from File history** works the same way. What's on disk, including uncommitted work, and the commits the restore drops are saved under `refs/spinui/safety/…` first. Nothing is committed on your branch.
 
 ### Tests, rollback and clean-up are opt-in
 

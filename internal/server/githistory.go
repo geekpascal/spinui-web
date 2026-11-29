@@ -108,15 +108,11 @@ func (s *Server) handleGitRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Uncommitted edits would be discarded by the reset without ever having been
-	// recorded. Commit them first so this rollback is itself reversible.
-	stash, err := gitSvc.EnsureBaseline(absPath)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-
-	head, err := gitSvc.Rollback(absPath, commit)
+	// Restore saves what the reset would discard (the branch tip and any
+	// uncommitted edits) under refs/spinui/safety/ first. It never commits on
+	// the user's branch, so a restore, even a failed one, leaves `git log` as
+	// it was.
+	head, saved, err := gitSvc.Restore(absPath, commit)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -127,7 +123,7 @@ func (s *Server) handleGitRollback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"head":   head,
-		"stash":  stash,
+		"saved":  saved,
 		"commit": commit,
 	})
 }

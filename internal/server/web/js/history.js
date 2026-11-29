@@ -367,7 +367,7 @@ const FileHistory = {
       subtitle: `${project} · ${commit.shortHash}`,
       lines: [
         `Restore "${label}"?`,
-        "Files will be reset to that point. Anything uncommitted is saved as a new entry first, so you can come back.",
+        "Files will be reset to that point. Your current files, including anything uncommitted, are saved first as a SpinUI snapshot, so nothing is lost and no commit is added to your branch.",
       ],
       confirmLabel: "Restore files",
       tone: "warning",
@@ -389,7 +389,12 @@ const FileHistory = {
       if (!res.ok) throw new Error(data.error || "Restore failed");
       if (currentProject !== project) return;
 
-      showToast(`Restored to ${commit.shortHash}`, "success");
+      showToast(
+        data.saved
+          ? `Restored to ${commit.shortHash}. Your previous files are saved as snapshot ${String(data.saved).slice(0, 7)}.`
+          : `Restored to ${commit.shortHash}`,
+        "success"
+      );
       await this.load(project);
       await refreshProjectTreeInExplorer(project, { preserveScroll: true });
       window.StudioEditor?.setView?.("editor");
