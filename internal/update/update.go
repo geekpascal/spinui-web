@@ -11,6 +11,7 @@ package update
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -225,7 +226,14 @@ func Latest(ctx context.Context, current string) (Release, error) {
 }
 
 // AssetName is the archive this platform downloads.
-func AssetName() string { return "spinui_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz" }
+func AssetName() string { return assetName(runtime.GOOS, runtime.GOARCH) }
+
+func assetName(goos, goarch string) string {
+	if goos == "windows" {
+		return "spinui_windows_" + goarch + ".zip"
+	}
+	return "spinui_" + goos + "_" + goarch + ".tar.gz"
+}
 
 // Target is the binary an install replaces: the running spinui, with
 // symlinks resolved.
@@ -240,28 +248,31 @@ func Target() (string, error) {
 // Install downloads rel for this platform, verifies it, and replaces target
 // with it. It returns the version the new binary reports.
 func Install(ctx context.Context, rel Release, target, current string) (string, error) {
-	if runtime.GOOS == "windows" {
-		return "", fmt.Errorf("on Windows, download spinui_windows_amd64.zip from %s", rel.URL)
-	}
+	return install(ctx, rel, target, current, runtime.GOOS)
+}
+
+func install(ctx context.Context, rel Release, target, current, goos string) (string, error) {
+	windows := goos == "windows"
 	var archive, sums *Asset
 	for i := range rel.Assets {
 		switch rel.Assets[i].Name {
-		case AssetName():
+		case assetName(goos, runtime.GOARCH):
 			archive = &rel.Assets[i]
 		case "checksums.txt":
 			sums = &rel.Assets[i]
 		}
 	}
 	if archive == nil {
-		return "", fmt.Errorf("release %s has no build for %s/%s", rel.Tag, runtime.GOOS, runtime.GOARCH)
+		return "", fmt.Errorf("release %s has no build for %s/%s", rel.Tag, goos, runtime.GOARCH)
 	}
 	if sums == nil {
 		return "", fmt.Errorf("release %s has no checksums.txt, so its download can't be verified", rel.Tag)
 	}
 
-	// Fail before downloading if the binary's folder can't be written.
+	// Fail before downloading if the binary's folder can't be written. The
+	// .exe suffix lets Windows run the new binary for its version check.
 	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".spinui-update-*")
+	tmp, err := os.CreateTemp(dir, ".spinui-update-*.exe")
 	if err != nil {
 		return "", fmt.Errorf("can't write to %s (%v). Reinstall with the installer, or run spinui update with permission to write there", dir, err)
 	}
@@ -281,7 +292,12 @@ func Install(ctx context.Context, rel Release, target, current string) (string, 
 	if hex.EncodeToString(got[:]) != want {
 		return "", fmt.Errorf("%s does not match the SHA-256 published with %s, so it was not installed", archive.Name, rel.Tag)
 	}
-	bin, err := extractBinary(data)
+	var bin []byte
+	if strings.HasSuffix(archive.Name, ".zip") {
+		bin, err = extractFromZip(data, "spinui.exe")
+	} else {
+		bin, err = extractBinary(data)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -299,12 +315,70 @@ func Install(ctx context.Context, rel Release, target, current string) (string, 
 		return "", fmt.Errorf("the downloaded spinui does not run on this machine: %v", err)
 	}
 	version := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "spinui"))
-	// Rename, not overwrite: a running spinui keeps its old file, and macOS
-	// kills a binary whose file changes under it.
-	if err := os.Rename(tmpPath, target); err != nil {
+	if err := replaceBinary(tmpPath, target, windows); err != nil {
 		return "", err
 	}
 	return version, nil
+}
+
+// replaceBinary moves the new binary into place. Elsewhere a rename over the
+// old file is enough: a running spinui keeps its old file, and macOS kills a
+// binary whose file changes under it. Windows won't replace a running .exe
+// but lets it be renamed, so the old one is moved aside first and deleted by
+// CleanupOld the next time SpinUI starts.
+func replaceBinary(tmpPath, target string, windows bool) error {
+	if !windows {
+		return os.Rename(tmpPath, target)
+	}
+	aside := ""
+	if _, err := os.Stat(target); err == nil {
+		aside = fmt.Sprintf("%s.old-%d", target, time.Now().UnixNano())
+		if err := os.Rename(target, aside); err != nil {
+			return fmt.Errorf("can't move the old %s aside: %w", filepath.Base(target), err)
+		}
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		if aside != "" {
+			_ = os.Rename(aside, target) // put the old one back
+		}
+		return err
+	}
+	return nil
+}
+
+// CleanupOld deletes binaries a Windows update moved aside. Ones still
+// running can't be deleted yet and are left for next time.
+func CleanupOld() {
+	if target, err := Target(); err == nil {
+		cleanupOld(target)
+	}
+}
+
+func cleanupOld(target string) {
+	old, _ := filepath.Glob(target + ".old-*")
+	for _, f := range old {
+		_ = os.Remove(f)
+	}
+}
+
+// extractFromZip returns the named file at the top of a zip archive.
+func extractFromZip(archive []byte, name string) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, fmt.Errorf("release archive is not a zip: %w", err)
+	}
+	for _, f := range zr.File {
+		if filepath.Clean(f.Name) != name || f.FileInfo().IsDir() {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, fmt.Errorf("release archive is damaged: %w", err)
+		}
+		defer rc.Close()
+		return io.ReadAll(io.LimitReader(rc, maxDownload))
+	}
+	return nil, fmt.Errorf("release archive has no %s", name)
 }
 
 func download(ctx context.Context, url, current string) ([]byte, error) {

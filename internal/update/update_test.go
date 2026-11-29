@@ -2,6 +2,7 @@ package update
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -208,5 +209,66 @@ func TestInstallNeedsChecksums(t *testing.T) {
 	rel.Assets = rel.Assets[:1] // archive only
 	if _, err := Install(context.Background(), rel, target, "v0.1.0"); err == nil || !strings.Contains(err.Error(), "can't be verified") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func zipArchive(t *testing.T, version string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.CreateHeader(&zip.FileHeader{Name: "spinui.exe", Method: zip.Deflate})
+	_, _ = w.Write([]byte("#!/bin/sh\necho spinui " + version + "\n"))
+	r, _ := zw.Create("README.md")
+	_, _ = r.Write([]byte("readme"))
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+// The Windows path, exercised here with a script standing in for spinui.exe:
+// the running binary is moved aside rather than overwritten, and the next
+// start deletes it.
+func TestWindowsInstallMovesTheRunningBinaryAside(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("covered by the real Windows check in CI")
+	}
+	archive := zipArchive(t, "v0.3.0")
+	sum := sha256.Sum256(archive)
+	name := assetName("windows", runtime.GOARCH)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/" + name:
+			_, _ = w.Write(archive)
+		case "/checksums.txt":
+			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), name)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	rel := Release{Tag: "v0.3.0", Assets: []Asset{{Name: name, URL: srv.URL + "/" + name}, {Name: "checksums.txt", URL: srv.URL + "/checksums.txt"}}}
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "spinui.exe")
+	if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	version, err := install(context.Background(), rel, target, "v0.2.0", "windows")
+	if err != nil || version != "v0.3.0" {
+		t.Fatalf("install = %q, %v", version, err)
+	}
+	if data, _ := os.ReadFile(target); !strings.Contains(string(data), "echo spinui v0.3.0") {
+		t.Fatalf("target not replaced: %q", data)
+	}
+	old, _ := filepath.Glob(target + ".old-*")
+	if len(old) != 1 {
+		t.Fatalf("old binary should be moved aside once, found %v", old)
+	}
+	if data, _ := os.ReadFile(old[0]); string(data) != "old binary" {
+		t.Fatalf("moved-aside file = %q", data)
+	}
+	cleanupOld(target)
+	if left, _ := filepath.Glob(target + ".old-*"); len(left) != 0 {
+		t.Fatalf("cleanup left %v", left)
+	}
+	if assetName("windows", "arm64") != "spinui_windows_arm64.zip" || assetName("linux", "amd64") != "spinui_linux_amd64.tar.gz" {
+		t.Fatal("asset names changed")
 	}
 }
