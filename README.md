@@ -1,40 +1,96 @@
-# SpinUI — an agentic harness for building things
+<p align="center">
+  <img src="internal/server/web/images/spinui_logo.svg" width="84" alt="">
+</p>
 
-SpinUI is a local, self-hosted coding agent with an IDE around it. You describe what you want, the agent writes and runs the code in a sandboxed workspace, and you watch it happen in a file explorer, editor, terminal, and live preview — then keep working on the result yourself.
+<h1 align="center">SpinUI</h1>
 
-It runs entirely on your machine against whichever LLM provider you configure (DeepSeek, OpenAI, Anthropic, Gemini, Groq, or OpenRouter).
+<p align="center">
+  <b>The open-source coding agent for your terminal and your browser.</b><br>
+  Describe what you want. SpinUI plans it, writes the code, runs it and shows you the result.<br>
+  Use Claude, GPT, Gemini, DeepSeek or Kimi, or a free model running on your own computer.
+</p>
 
----
+<p align="center">
+  <a href="https://github.com/geekpascal/spinui-web/releases/latest"><img src="https://img.shields.io/github/v/release/geekpascal/spinui-web?label=release&color=7c6cff" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT licence"></a>
+  <img src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555" alt="Runs on macOS, Linux and Windows">
+  <img src="https://img.shields.io/badge/built%20with-Go-00ADD8" alt="Built with Go">
+</p>
 
-## Key features
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#why-spinui">Why SpinUI</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#supported-providers">Models</a> ·
+  <a href="#security-and-safety">Security</a>
+</p>
 
-- **Bring your own model** — switch between DeepSeek, OpenAI, Anthropic Claude, Gemini, Groq, and OpenRouter without changing anything else.
-- **Real workspace, real tools** — the agent reads and writes files, greps, runs shell commands, fetches URLs, and searches the web.
-- **Live preview and dev server** — SpinUI detects the project type and serves it, so you see the app as the agent builds it.
-- **Plan before code** — the agent drafts an implementation plan you can edit, approve, or send back for revision.
-- **Self-healing loop** — linters and compilers run on generated code and feed their errors back to the agent automatically.
-- **Git-tracked changes** — every agent edit is committed to a local repo. Undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier point on their own.
-- **Approval gates** — file reads and writes run automatically; shell commands wait for your explicit approval.
-- **Terminal UI** — the same agent in a full-screen terminal app: `spinui` in any folder.
-- **MCP servers** — plug in GitHub, databases, browsers and hundreds more tools over the Model Context Protocol.
-- **Skills** — teach the agent your team's way of doing things with `SKILL.md` folders it loads when a task matches.
-- **Web search** — add a Tavily key in Settings and the agent can search the web.
-- **Vision input** — paste screenshots and mockups into the chat for the agent to work from.
+<p align="center">
+  <img src="docs/images/ide.jpg" width="100%" alt="The SpinUI browser IDE: the agent's conversation, the project's files, the code it wrote and a live preview of the site">
+</p>
 
----
+## Install
 
-## Quick start
-
-### 1. Install
+**macOS and Linux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.sh | sh
 ```
 
-This downloads the latest release for your Mac or Linux machine (Intel or ARM), checks it against the SHA-256 published with the release, and puts `spinui` in `~/.local/bin`. Set `PREFIX` to install somewhere else. It tells you if that folder still needs to go on your `PATH`. Nothing else needs to be installed.
+**Windows** (PowerShell)
 
-- **Building from source:** with no release for your platform, the installer builds from source instead, which needs Go and git. Set `SPINUI_FROM_SOURCE=1` to always build from source, or run `make install` in a checkout.
-- **Windows:** download `spinui_windows_amd64.zip` from [Releases](https://github.com/geekpascal/spinui-web/releases).
+```powershell
+irm https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.ps1 | iex
+```
+
+Either line downloads one small program, checks it against the SHA-256 published with the release, and puts it on your `PATH`. You don't need Go, Node or Docker. Then:
+
+```bash
+spinui setup      # add an API key, or pick a local model
+spinui            # chat with the agent about the folder you're in
+spinui open .     # or work on it in the browser IDE
+```
+
+## Why SpinUI
+
+- **Use the model you want.** Pick Claude, GPT, Gemini, DeepSeek, Kimi, Groq or OpenRouter, or run a model on your own computer with Ollama or LM Studio, free and private. Switch whenever you like.
+- **Terminal or browser, same agent.** Stay in a full-screen terminal app, or open the browser IDE with a file explorer, editor, terminal and live preview of what the agent builds.
+- **You stay in control.** Shell commands wait for your OK, every change is a git commit you can undo, and your API keys stay on your machine and out of the commands the agent runs.
+- **It checks its own work.** Linters, compilers and your tests run after each change, and the agent fixes what they report.
+- **Make it yours.** Add tools from any MCP server, teach it your team's conventions with skills, and let it search the web.
+- **Open source, one program.** SpinUI is MIT-licensed, ships as a single binary, runs entirely on your machine, and tells you when an update is out.
+
+<p align="center">
+  <img src="docs/images/terminal.png" width="88%" alt="SpinUI's terminal UI: the agent reads and edits files, runs a command, commits, and summarises what it changed">
+</p>
+
+## Features
+
+- **Bring your own model**: DeepSeek, Anthropic Claude, OpenAI, Gemini, Kimi, Groq, OpenRouter, or local models through Ollama, LM Studio or any OpenAI-compatible server.
+- **Real workspace, real tools**: the agent reads and writes files, greps, runs shell commands, fetches URLs, and searches the web.
+- **Live preview and dev server**: SpinUI detects the project type and serves it, so you see the app as the agent builds it.
+- **Plan before code**: the agent drafts an implementation plan you can edit, approve, or send back for revision.
+- **Self-healing loop**: linters and compilers run on generated code and feed their errors back to the agent automatically.
+- **Git-tracked changes**: every agent edit is committed to a local repo. Undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier point on their own.
+- **Approval gates**: file reads and writes run automatically; shell commands wait for your explicit approval.
+- **Terminal UI**: the same agent in a full-screen terminal app, with `spinui` in any folder.
+- **MCP servers**: plug in GitHub, databases, browsers and hundreds more tools over the Model Context Protocol.
+- **Skills**: teach the agent your team's way of doing things with `SKILL.md` folders it loads when a task matches.
+- **Web search**: add a Tavily key in Settings and the agent can search the web.
+- **Vision input**: paste screenshots and mockups into the chat for the agent to work from.
+- **Updates**: SpinUI mentions new releases and installs one only when you ask.
+
+---
+
+## Getting started
+
+### 1. Install
+
+The [install lines above](#install) fetch the latest release for your machine: macOS or Linux (Intel or ARM), or Windows (x64 or ARM).
+
+- **macOS and Linux:** `spinui` goes in `~/.local/bin`; set `PREFIX` to install somewhere else. The installer tells you if that folder still needs to go on your `PATH`.
+- **Windows:** `spinui.exe` goes in `%LOCALAPPDATA%\Programs\SpinUI`, which is added to your user `PATH`, with no admin rights needed. Set `SPINUI_INSTALL_DIR` to install somewhere else, and open a new terminal afterwards.
+- **Building from source:** where there's no release for your platform, `install.sh` builds from source instead, which needs Go and git. Set `SPINUI_FROM_SOURCE=1` to always build from source, or run `make install` in a checkout.
 
 ### 2. Add a model provider
 
@@ -42,7 +98,7 @@ This downloads the latest release for your Mac or Linux machine (Intel or ARM), 
 spinui setup
 ```
 
-Pick a provider and paste its API key. Keys are saved to `~/.config/spinui/.env` (readable only by you). DeepSeek, Anthropic, OpenAI, Gemini, Kimi, Groq and OpenRouter all work.
+Pick a provider and paste its API key, or choose **Local models** to use one running on your computer. Keys are saved to `~/.config/spinui/.env`, readable only by you. DeepSeek, Anthropic, OpenAI, Gemini, Kimi, Groq and OpenRouter all work.
 
 ### 3. Use it
 
@@ -70,6 +126,7 @@ Pick a provider and paste its API key. Keys are saved to `~/.config/spinui/.env`
   Each one downloads the release for your machine, checks it against the release's published SHA-256, runs it once, and swaps it in. Restart SpinUI afterwards.
 - **Turning it off:** set `SPINUI_NO_UPDATE_CHECK=1`, or switch it off in Settings. `spinui update` still works when you ask.
 - **Source builds:** a `spinui` built from source doesn't get notices, since its version isn't a release number. `spinui update` can still replace it with the latest release.
+- **Windows:** a running `spinui.exe` can't be overwritten, so the update moves it aside and SpinUI deletes it the next time it starts.
 - **On v0.1.0?** It predates `spinui update`, so run the install line once to get it.
 
 ### The terminal UI
@@ -147,7 +204,14 @@ To publish a release, push a version tag:
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The Release workflow then runs the tests, builds macOS, Linux and Windows archives with `scripts/build-release.sh`, and attaches them with a `checksums.txt` to a GitHub release. `install.sh` downloads from the latest release. Pull requests that change the installer or the release files run the same build without publishing.
+The Release workflow then:
+
+1. runs the tests
+2. builds macOS, Linux and Windows archives with `scripts/build-release.sh`
+3. on a Windows runner, installs them with `install.ps1`, starts `spinui.exe`, reinstalls over a running copy, and checks that a tampered archive is refused
+4. attaches the archives and a `checksums.txt` to a GitHub release
+
+`install.sh` and `install.ps1` download from the latest release. Pull requests that change the installers, the updater or the release files run the same checks without publishing.
 
 ---
 

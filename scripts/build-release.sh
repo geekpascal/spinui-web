@@ -11,7 +11,7 @@
 set -eu
 
 VERSION="${1:?usage: scripts/build-release.sh <version, e.g. v0.2.0>}"
-TARGETS="${TARGETS:-darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64}"
+TARGETS="${TARGETS:-darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64}"
 
 cd "$(dirname "$0")/.."
 DIST="${DIST:-dist}"

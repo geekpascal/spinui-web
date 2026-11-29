@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"spinui/internal/server"
 	"spinui/internal/tools"
 	"spinui/internal/tui"
+	"spinui/internal/update"
 )
 
 // Version is set at build time: -ldflags "-X spinui/internal/cli.Version=v1.2.3".
@@ -56,6 +58,9 @@ func startIntegrations() func() {
 func Run(args []string) int {
 	configureLogging(args)
 	server.Version = Version
+	if runtime.GOOS == "windows" {
+		update.CleanupOld() // binaries a Windows update moved aside
+	}
 	if len(args) == 0 || !map[string]bool{
 		"help": true, "-h": true, "--help": true, "version": true, "-v": true, "--version": true,
 		"setup": true, "config": true, "mcp": true, "skills": true, "update": true,
