@@ -172,7 +172,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return textarea.Blink
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version))
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -196,6 +196,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
 		return m, cmd
+
+	case updateStatusMsg:
+		m.showUpdateStatus(msg)
+		m.refresh()
+		return m, nil
+
+	case updateInstalledMsg:
+		m.showUpdateInstalled(msg)
+		m.refresh()
+		return m, nil
 
 	case spinner.TickMsg:
 		if !m.running {
@@ -833,6 +843,10 @@ func (m *model) command(line string) tea.Cmd {
 		m.push(&block{kind: kindAssistant, text: mcpSummary()})
 	case "/skills":
 		m.push(&block{kind: kindAssistant, text: skillsSummary(m.sess.Dir)})
+	case "/update", "/upgrade":
+		cmd := m.updateCommand(args)
+		m.refresh()
+		return cmd
 	case "/cost", "/usage":
 		m.push(&block{kind: kindNotice, text: fmt.Sprintf("This session: %s tokens · $%.4f", formatTokens(m.tokens), m.cost)})
 	case "/quit", "/exit", "/q":
@@ -904,6 +918,7 @@ const helpText = `**Commands**
 | ` + "`/auto`" + ` | toggle running shell commands without asking |
 | ` + "`/open`" + ` | open this folder in the browser IDE |
 | ` + "`/cost`" + ` | tokens and spend so far |
+| ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |
 | ` + "`/clear`" + ` | start a fresh conversation |
 | ` + "`/quit`" + ` | leave |
 

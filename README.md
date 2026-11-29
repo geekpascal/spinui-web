@@ -55,7 +55,22 @@ Pick a provider and paste its API key. Keys are saved to `~/.config/spinui/.env`
 | `spinui run "add a health check endpoint"` | Run one task here and exit (`--yes` lets it run shell commands) |
 | `spinui mcp …` | Add, list or remove MCP servers |
 | `spinui skills …` | Add, list or remove skills |
+| `spinui update` | Install the latest release (asks first) |
 | `spinui help` | Everything else |
+
+### Updates
+
+- **Checking:** once a day, SpinUI asks GitHub whether a newer release exists. It remembers the answer and sends nothing about you.
+- **Notices:** a new version shows up as a one-line notice in the terminal UI and as a small card in the browser IDE.
+- **Nothing installs by itself.** To update:
+  - run `spinui update`, which shows the new version and asks y/N
+  - type `/update install` in the terminal UI
+  - click **Update** in the IDE and confirm
+
+  Each one downloads the release for your machine, checks it against the release's published SHA-256, runs it once, and swaps it in. Restart SpinUI afterwards.
+- **Turning it off:** set `SPINUI_NO_UPDATE_CHECK=1`, or switch it off in Settings. `spinui update` still works when you ask.
+- **Source builds:** a `spinui` built from source doesn't get notices, since its version isn't a release number. `spinui update` can still replace it with the latest release.
+- **On v0.1.0?** It predates `spinui update`, so run the install line once to get it.
 
 ### The terminal UI
 

@@ -84,6 +84,18 @@
     <button class="offline-retry-btn" id="offlineRetryButton" type="button">Retry</button>
   </div>
 
+  <div class="update-card hidden" id="updateCard" role="status" aria-live="polite">
+    <span class="codicon codicon-arrow-circle-up" aria-hidden="true"></span>
+    <div class="update-card-body">
+      <span class="update-card-text" id="updateCardText"></span>
+      <div class="update-card-actions">
+        <button class="material-button tonal" id="updateCardInstall" type="button">Update</button>
+        <a class="update-card-link" id="updateCardNotes" href="#" target="_blank" rel="noopener noreferrer">What's new</a>
+      </div>
+    </div>
+    <button class="update-card-close" id="updateCardDismiss" type="button" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+  </div>
+
   <div class="shell">
     <header class="top-app-bar">
       <div class="app-header-left">
@@ -632,6 +644,14 @@
               <input id="autoApproveInput" type="checkbox" style="width: 16px; height: 16px; margin: 0; cursor: pointer;" />
               <span class="settings-label" style="text-transform: none; font-size: 11px; cursor: pointer;">YOLO Mode (auto-approve terminal commands and MCP tools)</span>
             </div>
+          </label>
+
+          <label class="settings-field settings-checkbox-field">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <input id="updateCheckInput" type="checkbox" style="width: 16px; height: 16px; margin: 0; cursor: pointer;" />
+              <span class="settings-label" style="text-transform: none; font-size: 11px; cursor: pointer;">Check GitHub once a day for new SpinUI versions</span>
+            </div>
+            <span class="settings-hint" id="updateCheckHint">Updates are only installed when you click Update.</span>
           </label>
 
           <div class="settings-field settings-status-field">

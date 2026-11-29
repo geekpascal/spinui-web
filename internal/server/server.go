@@ -204,6 +204,8 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/open", s.handleProjectOpen)
 	mux.HandleFunc("/api/launch", s.handleLaunch)
 	mux.HandleFunc("/api/settings/websearch", s.handleWebSearchKey)
+	mux.HandleFunc("/api/update", s.handleUpdate)
+	mux.HandleFunc("/api/update/settings", s.handleUpdateSettings)
 	mux.HandleFunc("/api/mcp", s.handleMCP)
 	mux.HandleFunc("/api/skills", s.handleSkills)
 	mux.HandleFunc("/api/fs/list", s.handleFSList)
