@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"spinui/internal/agent"
+	"spinui/internal/llm"
 	"spinui/internal/localrun"
 	"spinui/internal/mcp"
 	"spinui/internal/skills"
@@ -854,9 +855,24 @@ func (m *model) modelCommand(args []string) {
 		fmt.Fprintf(&b, "**Model:** `%s` · `%s`\n\n", cfg.Provider, cfg.Model)
 		b.WriteString("Configured providers:\n\n")
 		for _, p := range localrun.ConfiguredProviders() {
+			if p.ID == llm.LocalProviderID {
+				continue
+			}
 			fmt.Fprintf(&b, "- `%s` — %s (default `%s`)\n", p.ID, p.Name, p.DefaultModel)
 		}
-		b.WriteString("\nSwitch with `/model <provider> [model]`, e.g. `/model anthropic claude-opus-5-5`.")
+		if local := llm.LocalModels(context.Background()); len(local) > 0 {
+			b.WriteString("\nLocal models (no key needed):\n\n")
+			for _, lm := range local {
+				note := ""
+				if !lm.CanUseTools() {
+					note = " — can't use tools"
+				}
+				fmt.Fprintf(&b, "- `local/%s` (%s)%s\n", lm.ID, lm.Server, note)
+			}
+		} else {
+			b.WriteString("\nNo local models found. Start Ollama or LM Studio with a model, or set `LOCAL_BASE_URL`.\n")
+		}
+		b.WriteString("\nSwitch with `/model <provider> [model]`, e.g. `/model anthropic claude-opus-5-5` or `/model local/<model>`.")
 		m.push(&block{kind: kindAssistant, text: b.String()})
 		return
 	}

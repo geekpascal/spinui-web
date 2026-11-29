@@ -180,10 +180,27 @@ Opened folders are the exception to isolation: they live wherever you pointed Sp
 | **Kimi (Moonshot)** | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | `MOONSHOT_API_KEY` |
 | **Groq** | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | `GROQ_API_KEY` |
 | **OpenRouter** | `deepseek/deepseek-v4.1-flash` and other current slugs | `OPENROUTER_API_KEY` |
+| **Local models** | whatever your Ollama or LM Studio has installed | none (see below) |
 
 Any other model ID a provider serves still works when you set it yourself. A saved model that its provider has shut down, such as `deepseek-chat` or `gpt-4o`, moves to its replacement automatically.
 
 OpenAI's GPT-6.1 and GPT-6.2 models aren't listed: they can't call tools through the Chat Completions API that SpinUI uses.
+
+### Local models
+
+SpinUI can run on models installed on your own computer, with no key and no cost.
+
+- **Ollama** (`127.0.0.1:11434`) and **LM Studio** (`127.0.0.1:1234`) are found automatically, along with the models they have installed.
+- For another OpenAI-compatible server, such as llama.cpp's server or vLLM, set `LOCAL_BASE_URL` to its `/v1` URL. Add `LOCAL_API_KEY` if that server needs a key.
+
+To use one, pick **Local models** in `spinui setup`, choose it in the IDE's model menu, or run `/model local/<model>` in the terminal UI. With no API key set at all, `spinui` uses a running local model automatically.
+
+What to expect:
+
+- **Tools:** SpinUI's agent works by calling tools, so pick a model that supports them. Ollama and LM Studio report this, and models that can't are marked.
+- **Context:** give the model at least 32K of context, because SpinUI's instructions and tool list are long. In Ollama, start it with `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. In LM Studio, set the context length when you load the model.
+- **Speed and quality:** these depend on your hardware and the model. Small models often struggle with long multi-step tasks.
+- **Privacy:** SpinUI only sends requests to a local server on this computer, unless you set `LOCAL_BASE_URL` yourself.
 
 ---
 

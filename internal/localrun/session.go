@@ -99,7 +99,7 @@ func DefaultConfig() (llm.Config, error) {
 		}
 	}
 	if provider == "" {
-		return llm.Config{}, fmt.Errorf("no model provider is configured — run `spinui setup` to add an API key")
+		return llm.Config{}, fmt.Errorf("no model provider is configured — run `spinui setup` to add an API key or pick a local model")
 	}
 	if provider == "deepseek" && model == "" {
 		model = strings.TrimSpace(os.Getenv("DEEPSEEK_MODEL"))
@@ -107,10 +107,17 @@ func DefaultConfig() (llm.Config, error) {
 	return llm.ResolveConfig(llm.Config{Provider: provider, Model: model})
 }
 
-// ConfiguredProviders lists providers with a usable key in the environment.
+// ConfiguredProviders lists providers with a usable key in the environment,
+// then local models when a local server with a tool-capable model is running.
 func ConfiguredProviders() []llm.Provider {
 	var out []llm.Provider
 	for _, p := range llm.Providers() {
+		if p.ID == llm.LocalProviderID {
+			if local := llm.LocalProvider(context.Background()); local.Configured {
+				out = append(out, local)
+			}
+			continue
+		}
 		if p.EnvKey == "" {
 			continue
 		}

@@ -199,6 +199,9 @@ func (m *costMeter) budgetExceeded() bool {
 // priceForModel returns (input, output) USD-per-1M-token prices for a
 // provider/model, defaulting to the cheap tier when the model is unknown.
 func priceForModel(provider, model string) (float64, float64) {
+	if provider == LocalProviderID {
+		return 0, 0 // runs on this computer
+	}
 	for _, spec := range modelCatalog {
 		if spec.Provider == provider && spec.Model == model {
 			return spec.priceUSD()
