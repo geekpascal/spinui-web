@@ -31,8 +31,8 @@ func TestProvidersIncludeAnthropicAndExcludeOllama(t *testing.T) {
 	if anthropic.EnvKey != "ANTHROPIC_API_KEY" || anthropic.DefaultModel == "" || len(anthropic.Models) == 0 {
 		t.Fatalf("anthropic provider is incomplete: %#v", anthropic)
 	}
-	if openai == nil || openai.DefaultModel != "gpt-5" {
-		t.Fatalf("OpenAI provider should default to GPT-5: %#v", openai)
+	if openai == nil || openai.DefaultModel != "gpt-6-sol" {
+		t.Fatalf("OpenAI provider should default to GPT-6 Sol: %#v", openai)
 	}
 }
 
@@ -43,7 +43,7 @@ func TestResolveConfigRejectsRemovedProvider(t *testing.T) {
 }
 
 func TestBuildAnthropicRequestConvertsToolsResultsAndImages(t *testing.T) {
-	client := NewClientFromConfig(Config{Provider: "anthropic", Model: "claude-sonnet-5"})
+	client := NewClientFromConfig(Config{Provider: "anthropic", Model: "claude-sonnet-4-6"}) // thinks only when asked
 	body, err := client.buildAnthropicRequest([]Message{
 		{Role: "system", Content: "You are a coding agent."},
 		BuildVisionMessage("Inspect this", []StoredImage{{DataURL: "data:image/png;base64,aGVsbG8=", MimeType: "image/png"}}),

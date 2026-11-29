@@ -14,12 +14,31 @@ import (
 const anthropicAPIVersion = "2023-06-01"
 
 type anthropicRequest struct {
-	Model     string             `json:"model"`
-	MaxTokens int                `json:"max_tokens"`
-	System    string             `json:"system,omitempty"`
-	Messages  []anthropicMessage `json:"messages"`
-	Tools     []anthropicTool    `json:"tools,omitempty"`
-	Stream    bool               `json:"stream,omitempty"`
+	Model        string                 `json:"model"`
+	MaxTokens    int                    `json:"max_tokens"`
+	System       string                 `json:"system,omitempty"`
+	Messages     []anthropicMessage     `json:"messages"`
+	Tools        []anthropicTool        `json:"tools,omitempty"`
+	Stream       bool                   `json:"stream,omitempty"`
+	Thinking     *anthropicThinking     `json:"thinking,omitempty"`
+	OutputConfig *anthropicOutputConfig `json:"output_config,omitempty"`
+	// Fallbacks "default" lets Anthropic re-run a request its safety
+	// classifiers decline on a model it picks for that refusal category.
+	Fallbacks string `json:"fallbacks,omitempty"`
+}
+
+type anthropicThinking struct {
+	Type         string                 `json:"type"`
+	Display      string                 `json:"display,omitempty"`
+	BlockBinding *anthropicBlockBinding `json:"block_binding,omitempty"`
+}
+
+type anthropicBlockBinding struct {
+	PrefixMismatchBehavior string `json:"prefix_mismatch_behavior"`
+}
+
+type anthropicOutputConfig struct {
+	Effort string `json:"effort,omitempty"`
 }
 
 type anthropicMessage struct {
@@ -36,6 +55,30 @@ type anthropicContentBlock struct {
 	Input     json.RawMessage       `json:"input,omitempty"`
 	ToolUseID string                `json:"tool_use_id,omitempty"`
 	Content   string                `json:"content,omitempty"`
+
+	// raw is the block exactly as the API sent it. Blocks SpinUI does not
+	// build itself (thinking, redacted_thinking, fallback) are sent back
+	// from raw, unchanged, as the API requires.
+	raw json.RawMessage
+}
+
+func (b anthropicContentBlock) MarshalJSON() ([]byte, error) {
+	if len(b.raw) > 0 {
+		return b.raw, nil
+	}
+	type plain anthropicContentBlock
+	return json.Marshal(plain(b))
+}
+
+func (b *anthropicContentBlock) UnmarshalJSON(data []byte) error {
+	type plain anthropicContentBlock
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*b = anthropicContentBlock(p)
+	b.raw = append(json.RawMessage(nil), data...)
+	return nil
 }
 
 type anthropicImageSource struct {
@@ -62,10 +105,15 @@ type anthropicError struct {
 }
 
 type anthropicResponse struct {
-	Content    []anthropicContentBlock `json:"content"`
-	StopReason string                  `json:"stop_reason"`
-	Usage      anthropicUsage          `json:"usage"`
-	Error      *anthropicError         `json:"error,omitempty"`
+	Content     []anthropicContentBlock `json:"content"`
+	StopReason  string                  `json:"stop_reason"`
+	StopDetails *anthropicStopDetails   `json:"stop_details,omitempty"`
+	Usage       anthropicUsage          `json:"usage"`
+	Error       *anthropicError         `json:"error,omitempty"`
+}
+
+type anthropicStopDetails struct {
+	Category string `json:"category"`
 }
 
 type anthropicStreamEvent struct {
@@ -74,24 +122,37 @@ type anthropicStreamEvent struct {
 	Message      *anthropicResponse    `json:"message,omitempty"`
 	ContentBlock anthropicContentBlock `json:"content_block"`
 	Delta        struct {
-		Type        string `json:"type"`
-		Text        string `json:"text,omitempty"`
-		PartialJSON string `json:"partial_json,omitempty"`
-		StopReason  string `json:"stop_reason,omitempty"`
+		Type        string                `json:"type"`
+		Text        string                `json:"text,omitempty"`
+		Thinking    string                `json:"thinking,omitempty"`
+		Signature   string                `json:"signature,omitempty"`
+		PartialJSON string                `json:"partial_json,omitempty"`
+		StopReason  string                `json:"stop_reason,omitempty"`
+		StopDetails *anthropicStopDetails `json:"stop_details,omitempty"`
 	} `json:"delta"`
 	Usage anthropicUsage  `json:"usage"`
 	Error *anthropicError `json:"error,omitempty"`
 }
 
 func (c *Client) buildAnthropicRequest(messages []Message, tools []ToolDefinition, stream bool, maxTokens int) ([]byte, error) {
+	body, _, err := c.buildAnthropicRequestWith(messages, tools, stream, maxTokens, false)
+	return body, err
+}
+
+// buildAnthropicRequestWith returns the request body and the beta values the
+// request relies on (sent as the anthropic-beta header). quick marks short
+// side tasks (titles, commit messages), which run at low effort.
+func (c *Client) buildAnthropicRequestWith(messages []Message, tools []ToolDefinition, stream bool, maxTokens int, quick bool) ([]byte, []string, error) {
 	if maxTokens <= 0 {
 		maxTokens = c.maxOutputTokens()
 	}
+	profile := claudeProfileFor(c.cfg.Model)
 	req := anthropicRequest{
 		Model:     c.cfg.Model,
-		MaxTokens: maxTokens,
+		MaxTokens: profile.maxTokens(maxTokens, stream),
 		Stream:    stream,
 	}
+	betas := c.applyClaudeProfile(&req, profile, quick)
 
 	var system []string
 	for _, message := range TrimMessages(messages) {
@@ -122,7 +183,8 @@ func (c *Client) buildAnthropicRequest(messages []Message, tools []ToolDefinitio
 		})
 	}
 
-	return json.Marshal(req)
+	body, err := json.Marshal(req)
+	return body, betas, err
 }
 
 func anthropicBlocksForMessage(message Message) (string, []anthropicContentBlock) {
@@ -138,6 +200,9 @@ func anthropicBlocksForMessage(message Message) (string, []anthropicContentBlock
 			Content:   content,
 		}}
 	case "assistant":
+		if saved := savedAnthropicBlocks(message); saved != nil {
+			return "assistant", saved
+		}
 		blocks := anthropicContentBlocks(message.Content)
 		for _, call := range message.ToolCalls {
 			input := json.RawMessage(call.Function.Arguments)
@@ -216,7 +281,7 @@ func appendAnthropicMessage(messages *[]anthropicMessage, role string, blocks []
 	*messages = append(*messages, anthropicMessage{Role: role, Content: blocks})
 }
 
-func (c *Client) newAnthropicRequest(ctx context.Context, body []byte) (*http.Request, error) {
+func (c *Client) newAnthropicRequest(ctx context.Context, body []byte, betas []string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL+"/messages", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -224,6 +289,9 @@ func (c *Client) newAnthropicRequest(ctx context.Context, body []byte) (*http.Re
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-api-key", c.cfg.APIKey)
 	req.Header.Set("anthropic-version", anthropicAPIVersion)
+	if len(betas) > 0 {
+		req.Header.Set("anthropic-beta", strings.Join(betas, ","))
+	}
 	return req, nil
 }
 
@@ -232,11 +300,15 @@ func (c *Client) anthropicChatOnce(ctx context.Context, messages []Message, tool
 }
 
 func (c *Client) anthropicChatOnceWithMax(ctx context.Context, messages []Message, tools []ToolDefinition, maxTokens int) (Message, error) {
-	body, err := c.buildAnthropicRequest(messages, tools, false, maxTokens)
+	return c.anthropicChatOnceWith(ctx, messages, tools, maxTokens, false)
+}
+
+func (c *Client) anthropicChatOnceWith(ctx context.Context, messages []Message, tools []ToolDefinition, maxTokens int, quick bool) (Message, error) {
+	body, betas, err := c.buildAnthropicRequestWith(messages, tools, false, maxTokens, quick)
 	if err != nil {
 		return Message{}, err
 	}
-	req, err := c.newAnthropicRequest(ctx, body)
+	req, err := c.newAnthropicRequest(ctx, body, betas)
 	if err != nil {
 		return Message{}, err
 	}
@@ -266,7 +338,11 @@ func (c *Client) anthropicChatOnceWithMax(ctx context.Context, messages []Messag
 func messageFromAnthropicResponse(response anthropicResponse, prompt []Message) Message {
 	message := Message{Role: "assistant", FinishReason: normalizeAnthropicStopReason(response.StopReason)}
 	var text strings.Builder
-	for _, block := range response.Content {
+	lastFallback := lastFallbackIndex(response.Content)
+	for i, block := range response.Content {
+		if i < lastFallback && block.Type != "text" {
+			continue // superseded by the fallback model's reply
+		}
 		switch block.Type {
 		case "text":
 			text.WriteString(block.Text)
@@ -287,6 +363,10 @@ func messageFromAnthropicResponse(response anthropicResponse, prompt []Message) 
 		}
 	}
 	message.Content = text.String()
+	message.claudeBlocks = echoableAnthropicBlocks(response.Content)
+	if response.StopReason == "refusal" {
+		applyAnthropicRefusal(&message, response.StopDetails)
+	}
 	if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
 		message.Usage = usageFromAnthropic(response.Usage)
 	} else {
@@ -296,10 +376,10 @@ func messageFromAnthropicResponse(response anthropicResponse, prompt []Message) 
 }
 
 func (c *Client) anthropicQuickCompleteOnce(ctx context.Context, system, user string, maxTokens int) (string, error) {
-	message, err := c.anthropicChatOnceWithMax(ctx, []Message{
+	message, err := c.anthropicChatOnceWith(ctx, []Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
-	}, nil, maxTokens)
+	}, nil, maxTokens, true)
 	if err != nil {
 		return "", err
 	}
@@ -307,11 +387,11 @@ func (c *Client) anthropicQuickCompleteOnce(ctx context.Context, system, user st
 }
 
 func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
-	body, err := c.buildAnthropicRequest(messages, tools, true, c.maxOutputTokens())
+	body, betas, err := c.buildAnthropicRequestWith(messages, tools, true, c.maxOutputTokens(), false)
 	if err != nil {
 		return Message{}, err
 	}
-	req, err := c.newAnthropicRequest(ctx, body)
+	req, err := c.newAnthropicRequest(ctx, body, betas)
 	if err != nil {
 		return Message{}, err
 	}
@@ -326,8 +406,12 @@ func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message
 	}
 
 	full := Message{Role: "assistant"}
-	toolIndexes := make(map[int]int)
+	var text strings.Builder
+	var blocks []*streamedBlock
+	byIndex := make(map[int]*streamedBlock)
 	usage := anthropicUsage{}
+	stopReason := ""
+	var stopDetails *anthropicStopDetails
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 256*1024), 8*1024*1024)
 	for scanner.Scan() {
@@ -345,30 +429,48 @@ func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message
 				usage.InputTokens = event.Message.Usage.InputTokens
 			}
 		case "content_block_start":
-			if event.ContentBlock.Type == "tool_use" {
-				toolIndex := len(full.ToolCalls)
-				toolIndexes[event.Index] = toolIndex
-				full.ToolCalls = append(full.ToolCalls, ToolCall{
-					Index:    toolIndex,
-					ID:       event.ContentBlock.ID,
-					Type:     "function",
-					Function: FunctionCall{Name: event.ContentBlock.Name},
-				})
+			block := &streamedBlock{kind: event.ContentBlock.Type, start: event.ContentBlock}
+			blocks = append(blocks, block)
+			byIndex[event.Index] = block
+			if block.kind == "fallback" {
+				// Anthropic switched models mid-reply. The new model continues
+				// from the text so far; tool calls before this point were never
+				// made and must not run.
+				for _, earlier := range blocks {
+					earlier.superseded = earlier.kind != "text" && earlier.kind != "fallback"
+				}
 			}
 		case "content_block_delta":
+			block := byIndex[event.Index]
+			if block == nil {
+				continue
+			}
 			switch event.Delta.Type {
 			case "text_delta":
-				full.Content = msgContentString(full.Content) + event.Delta.Text
+				block.text.WriteString(event.Delta.Text)
+				text.WriteString(event.Delta.Text)
 				if onChunk != nil && event.Delta.Text != "" {
 					onChunk(Message{Role: "assistant", Content: event.Delta.Text})
 				}
-			case "input_json_delta":
-				if toolIndex, ok := toolIndexes[event.Index]; ok {
-					full.ToolCalls[toolIndex].Function.Arguments += event.Delta.PartialJSON
+			case "thinking_delta":
+				block.text.WriteString(event.Delta.Thinking)
+				// With display "updates", non-empty thinking text is a short
+				// progress note between tool calls: show it as reasoning.
+				if onChunk != nil && event.Delta.Thinking != "" {
+					onChunk(Message{Role: "assistant", ReasoningContent: event.Delta.Thinking})
 				}
+			case "signature_delta":
+				block.signature += event.Delta.Signature
+			case "input_json_delta":
+				block.text.WriteString(event.Delta.PartialJSON)
 			}
 		case "message_delta":
-			full.FinishReason = normalizeAnthropicStopReason(event.Delta.StopReason)
+			if event.Delta.StopReason != "" {
+				stopReason = event.Delta.StopReason
+			}
+			if event.Delta.StopDetails != nil {
+				stopDetails = event.Delta.StopDetails
+			}
 			usage.OutputTokens = event.Usage.OutputTokens
 		case "error":
 			if event.Error != nil {
@@ -380,10 +482,25 @@ func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message
 	if err := scanner.Err(); err != nil {
 		return full, err
 	}
-	for i := range full.ToolCalls {
-		if full.ToolCalls[i].Function.Arguments == "" {
-			full.ToolCalls[i].Function.Arguments = `{}`
+
+	full.Content = text.String()
+	full.FinishReason = normalizeAnthropicStopReason(stopReason)
+	finished := make([]anthropicContentBlock, 0, len(blocks))
+	for _, block := range blocks {
+		done := block.finish()
+		if block.kind == "tool_use" && !block.superseded {
+			full.ToolCalls = append(full.ToolCalls, ToolCall{
+				Index:    len(full.ToolCalls),
+				ID:       done.ID,
+				Type:     "function",
+				Function: FunctionCall{Name: done.Name, Arguments: string(done.Input)},
+			})
 		}
+		finished = append(finished, done)
+	}
+	full.claudeBlocks = echoableAnthropicBlocks(finished)
+	if stopReason == "refusal" {
+		applyAnthropicRefusal(&full, stopDetails)
 	}
 	if usage.InputTokens > 0 || usage.OutputTokens > 0 {
 		full.Usage = usageFromAnthropic(usage)
@@ -391,6 +508,39 @@ func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message
 		full.Usage = EstimateUsage(messages, full)
 	}
 	return full, nil
+}
+
+// streamedBlock collects one content block from the stream.
+type streamedBlock struct {
+	kind       string
+	start      anthropicContentBlock // the content_block_start payload
+	text       strings.Builder       // text, thinking text, or tool input JSON
+	signature  string
+	superseded bool // before a fallback boundary: not part of the reply
+}
+
+// finish rebuilds the complete block as the non-streaming API would return it.
+func (b *streamedBlock) finish() anthropicContentBlock {
+	var raw []byte
+	switch b.kind {
+	case "text":
+		raw, _ = json.Marshal(map[string]any{"type": "text", "text": b.text.String()})
+	case "thinking":
+		raw, _ = json.Marshal(map[string]any{"type": "thinking", "thinking": b.text.String(), "signature": b.signature})
+	case "tool_use":
+		input := json.RawMessage(b.text.String())
+		if len(input) == 0 || !json.Valid(input) {
+			input = json.RawMessage(`{}`)
+		}
+		raw, _ = json.Marshal(map[string]any{"type": "tool_use", "id": b.start.ID, "name": b.start.Name, "input": input})
+	default:
+		// redacted_thinking, fallback and other blocks arrive whole in
+		// content_block_start.
+		return b.start
+	}
+	var block anthropicContentBlock
+	_ = json.Unmarshal(raw, &block)
+	return block
 }
 
 func usageFromAnthropic(usage anthropicUsage) *Usage {

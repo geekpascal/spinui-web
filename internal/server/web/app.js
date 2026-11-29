@@ -597,7 +597,7 @@ function loadConfig() {
     }
     // Auto-migrate Gemini 2.x (blocked for new API keys) onto current models.
     if (config.provider === "gemini" && config.model && /^(gemini-1\.|gemini-2\.|gemini-pro|gemini-flash)/.test(config.model)) {
-      config.model = config.model.includes("pro") ? "gemini-3.1-pro-preview" : "gemini-3.1-flash-lite";
+      config.model = config.model.includes("pro") ? "gemini-4-neon" : "gemini-4-hydrogen";
     }
     if (config.autoApprove === undefined || localStorage.getItem(storage.approvalDefaultMigrated) !== "1") {
       // Shell commands wait for approval unless the user turns it off in
@@ -1351,7 +1351,7 @@ async function loadProviders() {
       currentConfig = {
         provider: fallbackProvider?.id || "deepseek",
         baseUrl: fallbackProvider?.baseUrl || serverDefaultConfig?.baseUrl || "https://api.deepseek.com",
-        model: normalizeModelName(fallbackProvider?.defaultModel || serverDefaultConfig?.model || "deepseek-chat"),
+        model: normalizeModelName(fallbackProvider?.defaultModel || serverDefaultConfig?.model || "deepseek-flash"),
         apiKey: "",
         autoApprove: serverDefaultConfig?.autoApprove === true,
       };
@@ -1362,10 +1362,11 @@ async function loadProviders() {
         currentConfig.model = normalized;
         configChanged = true;
       }
-      const retiredOpenAIModels = new Set(["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "o3-mini"]);
-      if (currentConfig.provider === "openai" && retiredOpenAIModels.has(normalized)) {
-        currentConfig.model = selectedProvider.defaultModel;
-        currentConfig.baseUrl = selectedProvider.baseUrl;
+      // The server lists each provider's shut-down models and their
+      // replacements; move a saved choice forward instead of failing.
+      const replacement = selectedProvider?.retired?.[normalized];
+      if (replacement) {
+        currentConfig.model = replacement;
         configChanged = true;
       }
     }
@@ -8404,15 +8405,12 @@ function providerSupportsVision(config = currentConfig) {
     "gpt-4-turbo",
     "gpt-4-vision",
     "gpt-5",
+    "gpt-6",
     "gemini",
-    "claude-3",
-    "claude-sonnet-4",
-    "claude-opus-4",
-    "claude-fable-5",
-    "claude-sonnet-5",
-    "claude-opus-5",
-    "claude-haiku-4-5",
+    "claude-", // every current Claude model reads images
     "kimi-k3",
+    "deepseek-flash",
+    "deepseek-v4.1-flash",
     "vision",
     "llava",
     "bakllava",
@@ -8426,6 +8424,8 @@ function providerSupportsVision(config = currentConfig) {
     "deepseek-chat",
     "deepseek-reasoner",
     "deepseek-coder",
+    "deepseek-v4-pro",
+    "gpt-oss",
     "llama-3.3",
     "llama3.3",
     "qwen2.5-coder",

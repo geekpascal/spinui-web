@@ -856,7 +856,7 @@ func (m *model) modelCommand(args []string) {
 		for _, p := range localrun.ConfiguredProviders() {
 			fmt.Fprintf(&b, "- `%s` — %s (default `%s`)\n", p.ID, p.Name, p.DefaultModel)
 		}
-		b.WriteString("\nSwitch with `/model <provider> [model]`, e.g. `/model anthropic claude-sonnet-5`.")
+		b.WriteString("\nSwitch with `/model <provider> [model]`, e.g. `/model anthropic claude-opus-5-5`.")
 		m.push(&block{kind: kindAssistant, text: b.String()})
 		return
 	}

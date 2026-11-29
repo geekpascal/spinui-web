@@ -47,7 +47,7 @@ func VisionUnsupportedMessage(cfg Config) string {
 		name = fmt.Sprintf("%s (%s)", name, model)
 	}
 	return fmt.Sprintf(
-		"%s does not support image attachments. Switch to Kimi K3, Gemini, OpenAI, or Anthropic Claude in Settings, or remove the attached image(s).",
+		"%s does not support image attachments. Switch to Kimi K3.1, Gemini, OpenAI, Anthropic Claude or DeepSeek Flash in Settings, or remove the attached image(s).",
 		name,
 	)
 }
@@ -58,13 +58,12 @@ func hasVisionModelHint(model string) bool {
 		"gpt-4-turbo",
 		"gpt-4-vision",
 		"gpt-5",
+		"gpt-6",
 		"gemini",
-		"claude-3",
-		"claude-sonnet-4",
-		"claude-opus-4",
-		"claude-sonnet-5",
-		"claude-haiku-4-5",
+		"claude-", // every current Claude model reads images
 		"kimi-k3",
+		"deepseek-flash",
+		"deepseek-v4.1-flash",
 		"vision",
 		"llava",
 		"bakllava",
@@ -87,6 +86,8 @@ func hasNonVisionModelHint(model string) bool {
 		"deepseek-chat",
 		"deepseek-reasoner",
 		"deepseek-coder",
+		"deepseek-v4-pro",
+		"gpt-oss",
 		"llama-3.3",
 		"llama3.3",
 		"qwen2.5-coder",
