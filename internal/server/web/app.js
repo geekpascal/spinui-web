@@ -1839,6 +1839,9 @@ function applyDefaultFolderCollapse(projectName, tree) {
 
 async function ensureProjectTree(projectName, { force = false } = {}) {
   if (!force && projectTreeCache[projectName]) {
+    // Switching projects clears the folder state but keeps this cache, so
+    // apply the default here too. Without it every folder rendered expanded.
+    applyDefaultFolderCollapse(projectName, projectTreeCache[projectName]);
     return projectTreeCache[projectName];
   }
   const res = await fetch(
@@ -1866,7 +1869,10 @@ function expandExplorerPath(project, filePath) {
   expandedProjects.add(project);
   const parts = filePath.split("/");
   for (let i = 1; i < parts.length; i++) {
-    collapsedFolders.delete(`${project}:${parts.slice(0, i).join("/")}`);
+    const folderKey = `${project}:${parts.slice(0, i).join("/")}`;
+    collapsedFolders.delete(folderKey);
+    // Seen, so the default collapse doesn't close a folder revealed just now.
+    seenFolders.add(folderKey);
   }
 }
 
@@ -4594,6 +4600,7 @@ function updateLineNumbers() {
 }
 
 function bindEvents() {
+  document.getElementById("collapseAllButton")?.addEventListener("click", () => collapseExplorerFolders());
   initChatScrollBehavior();
   els.composer.addEventListener("submit", (event) => {
     event.preventDefault();

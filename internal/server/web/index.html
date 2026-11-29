@@ -157,10 +157,14 @@
 
     <div class="workspace" id="workspace">
       <aside class="sidebar-panel" id="sidebarPanel">
+        <div class="pane-resizer pane-resizer-sidebar" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Resize the explorer" title="Drag to resize. Double-click to reset." tabindex="0"></div>
         <div class="sidebar-view" id="explorerView">
           <div class="sidebar-header">
             <span class="sidebar-title">Explorer</span>
             <div class="sidebar-actions">
+              <button class="sidebar-action" id="collapseAllButton" type="button" title="Collapse all folders">
+                <span class="codicon codicon-collapse-all"></span>
+              </button>
               <button class="sidebar-action" id="historyButton" type="button" title="File history">
                 <span class="codicon codicon-history"></span>
               </button>
@@ -460,6 +464,7 @@
       </main>
 
       <aside class="agent-panel" id="agentPanel">
+        <div class="pane-resizer pane-resizer-agent" id="agentResizer" role="separator" aria-orientation="vertical" aria-label="Resize the agent panel" title="Drag to resize. Double-click to reset." tabindex="0"></div>
         <button class="agent-toggle" id="toggleAgentPanel" type="button" title="Collapse agent panel" aria-expanded="true">
           <span class="codicon codicon-chevron-right"></span>
         </button>
@@ -962,6 +967,7 @@
   <script src="/js/history.js"></script>
   <script src="/js/github.js"></script>
   <script src="/js/clone.js"></script>
+  <script src="/js/panes.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

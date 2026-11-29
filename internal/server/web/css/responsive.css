@@ -7,6 +7,10 @@
     grid-template-columns: 0 1fr !important;
   }
 
+  .pane-resizer {
+    display: none;
+  }
+
   .workspace.show-sidebar {
     grid-template-columns: 260px 1fr !important;
   }
