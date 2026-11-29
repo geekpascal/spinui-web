@@ -728,12 +728,14 @@
 }
 
 [data-theme="dark"] .settings-field input,
+[data-theme="dark"] .settings-field textarea,
 [data-theme="dark"] .settings-field select {
   background-color: var(--input-bg);
   border-color: var(--outline);
 }
 
 [data-theme="dark"] .settings-field input:focus,
+[data-theme="dark"] .settings-field textarea:focus,
 [data-theme="dark"] .settings-field select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.35);

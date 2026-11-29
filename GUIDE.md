@@ -153,6 +153,8 @@ Selected endpoints (all JSON):
 
 ## Extending SpinUI
 
+**Tools without code: MCP and skills.** Most new capabilities don't need a Go change. An MCP server's tools reach the agent through `internal/mcp` (the `tools.ExternalTools` hook in `internal/tools/external.go`), with approval for untrusted servers. A skill (`internal/skills`) is a `SKILL.md` folder the agent loads through the `use_skill` tool when a task matches its description.
+
 **Adding a tool.** Implement the `Tool` interface in `internal/tools/`, register it in `NewRegistry` (`tools.go`), and describe it in the system prompt (`internal/agent/prompt.go`) so the model knows when to reach for it.
 
 **Adding a provider.** Add a `ProviderConfig` entry in `internal/llm/client.go`. OpenAI-compatible APIs need only a base URL and model list; anything else needs its own client, as Anthropic has in `anthropic.go`.

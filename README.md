@@ -16,6 +16,9 @@ It runs entirely on your machine against whichever LLM provider you configure (D
 - **Git-tracked changes** — every agent edit is committed to a local repo. Undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier point on their own.
 - **Approval gates** — file reads and writes run automatically; shell commands wait for your explicit approval.
 - **Terminal UI** — the same agent in a full-screen terminal app: `spinui` in any folder.
+- **MCP servers** — plug in GitHub, databases, browsers and hundreds more tools over the Model Context Protocol.
+- **Skills** — teach the agent your team's way of doing things with `SKILL.md` folders it loads when a task matches.
+- **Web search** — add a Tavily key in Settings and the agent can search the web.
 - **Vision input** — paste screenshots and mockups into the chat for the agent to work from.
 
 ---
@@ -49,6 +52,8 @@ Pick a provider and paste its API key. Keys are saved to `~/.config/spinui/.env`
 | `spinui open .` | Open the current folder in the **browser IDE** (starts it if needed) |
 | `spinui web` | Start the browser IDE at http://localhost:8080 |
 | `spinui run "add a health check endpoint"` | Run one task here and exit (`--yes` lets it run shell commands) |
+| `spinui mcp …` | Add, list or remove MCP servers |
+| `spinui skills …` | Add, list or remove skills |
 | `spinui help` | Everything else |
 
 ### The terminal UI
@@ -65,6 +70,50 @@ Pick a provider and paste its API key. Keys are saved to `~/.config/spinui/.env`
 ### The browser IDE
 
 `spinui open <folder>` (or **Open folder** on the start screen) works on code in place. **New project** creates an empty folder in SpinUI's workspace, and **Just describe it** names a project and hands the task straight to the agent.
+
+### Web search
+
+Open **Settings** in the browser IDE, paste a [Tavily](https://tavily.com) key and click **Save key** — the agent can search the web right away, no restart. `spinui setup` offers the same. The key is stored only in `~/.config/spinui/.env` (readable by you alone) and is never sent back to the browser.
+
+### MCP servers
+
+[MCP](https://modelcontextprotocol.io) servers give the agent new tools. SpinUI reads `~/.config/spinui/mcp.json` in the same `{"mcpServers": {...}}` format Claude Desktop and Cursor use, so the snippet from a server's README pastes straight in:
+
+```bash
+spinui mcp add github --env GITHUB_PERSONAL_ACCESS_TOKEN=ghp_… -- npx -y @modelcontextprotocol/server-github
+spinui mcp add docs --url https://example.com/mcp          # a remote (HTTP) server
+spinui mcp add-json '{"mcpServers": {"time": {"command": "uvx", "args": ["mcp-server-time"]}}}'
+spinui mcp list
+```
+
+Or use **Settings → MCP servers** in the browser IDE: paste the JSON, then switch servers on or off, mark them trusted, or remove them. In the terminal UI, `/mcp` shows what is connected.
+
+- Servers start in the background; their tools appear to the agent as `mcp__<server>__<tool>` once they are ready.
+- **The agent asks before every MCP tool call** — a card in the browser, a prompt in the terminal — unless you mark that server *trusted* (or turn on YOLO mode).
+- Local servers run with SpinUI's environment minus your API keys and tokens, plus only the `env` you configure for them.
+
+### Skills
+
+A skill is a folder with a `SKILL.md`: a short front matter saying what it is for, then instructions (and any files they refer to) — the open [Agent Skills](https://agentskills.io) format:
+
+```markdown
+---
+name: release-notes
+description: Write release notes from the git history when asked to prepare a release.
+---
+
+1. Read `git log` since the last tag …
+```
+
+The agent sees only each skill's name and description, and loads the full instructions with its `use_skill` tool when a request matches — so installed skills cost almost nothing until they are used.
+
+```bash
+spinui skills add ~/my-skills/release-notes        # a folder
+spinui skills add https://github.com/anthropics/skills   # every skill in a repository
+spinui skills list
+```
+
+Installed skills (`~/.config/spinui/skills/`) work in every project; a project can keep its own in `.spinui/skills/`, which win on a name clash. **Settings → Skills** and `/skills` in the terminal UI list them. Installing only copies files — nothing in a skill runs until the agent decides to use it, and shell commands still ask first.
 
 ### Developing SpinUI
 
