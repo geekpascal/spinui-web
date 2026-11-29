@@ -37,6 +37,11 @@ type tavilyResponse struct {
 	Error   string         `json:"error,omitempty"`
 }
 
+// WebSearchConfigured reports whether a Tavily key is available right now.
+func WebSearchConfigured() bool {
+	return strings.TrimSpace(os.Getenv("TAVILY_API_KEY")) != ""
+}
+
 func (r *Registry) webSearchTool() Tool {
 	return Tool{
 		Name: "web_search",
@@ -84,7 +89,7 @@ func (r *Registry) webSearchTool() Tool {
 
 			apiKey := strings.TrimSpace(os.Getenv("TAVILY_API_KEY"))
 			if apiKey == "" {
-				return Result{Error: "TAVILY_API_KEY not set. Add it to your .env file (https://tavily.com)"}
+				return Result{Error: "web search is off: add a Tavily key in Settings or run `spinui setup` (https://tavily.com)"}
 			}
 
 			reqBody := tavilyRequest{

@@ -1740,3 +1740,20 @@
 .integration-status.ok .integration-dot {
   background: var(--green);
 }
+
+/* Settings: an input with its own action buttons (Tavily key, MCP, skills). */
+.settings-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-inline-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-inline-row .material-button {
+  flex: none;
+  white-space: nowrap;
+}

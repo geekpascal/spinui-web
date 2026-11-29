@@ -107,9 +107,9 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.grepFilesTool())
 	r.register(r.runCommandTool())
 
-	if os.Getenv("TAVILY_API_KEY") != "" {
-		r.register(r.webSearchTool())
-	}
+	// Always registered; Definitions offers it only while a Tavily key is set,
+	// so adding the key in Settings turns web search on without a restart.
+	r.register(r.webSearchTool())
 
 	r.register(r.fetchURLTool())
 	r.register(r.lintCodeTool())
@@ -202,6 +202,9 @@ func (r *Registry) Definitions() []map[string]any {
 	defs := make([]map[string]any, 0, len(r.tools))
 	for _, t := range r.tools {
 		if t.Name == "list_projects" && active != "" {
+			continue
+		}
+		if t.Name == "web_search" && !WebSearchConfigured() {
 			continue
 		}
 		desc := t.Description

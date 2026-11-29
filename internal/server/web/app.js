@@ -663,6 +663,7 @@ async function init() {
   initRevertDialog();
   initConfirmDialog();
   initUnsavedDialog();
+  bindWebSearchSettings();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -766,10 +767,54 @@ function updateWebSearchStatus() {
   }
   const hint = document.getElementById("webSearchHint");
   if (hint) {
-    hint.innerHTML = webSearchAvailable
-      ? "The agent can search the web (Tavily). This comes from <code>TAVILY_API_KEY</code> in <code>.env</code>."
-      : "Add <code>TAVILY_API_KEY</code> to <code>.env</code> and restart SpinUI to let the agent search the web. Get a key at tavily.com.";
+    hint.textContent = webSearchAvailable
+      ? "The agent can search the web with Tavily. Your key is saved privately in ~/.config/spinui/.env."
+      : "Lets the agent search the web. Get a free key at tavily.com.";
   }
+  const input = document.getElementById("tavilyKeyInput");
+  if (input) input.placeholder = webSearchAvailable ? "Paste a new key to replace it" : "Paste a Tavily API key (tvly-…)";
+  const remove = document.getElementById("tavilyRemoveButton");
+  if (remove) remove.hidden = !webSearchAvailable;
+}
+
+/** Save or remove the Tavily key; web search switches on or off immediately. */
+async function setWebSearchKey(apiKey) {
+  const remove = apiKey === null;
+  try {
+    const res = await fetch("/api/settings/websearch", {
+      method: remove ? "DELETE" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: remove ? undefined : JSON.stringify({ apiKey }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Could not update web search (${res.status})`);
+    webSearchAvailable = Boolean(data.webSearch);
+    updateWebSearchStatus();
+    const input = document.getElementById("tavilyKeyInput");
+    if (input) input.value = "";
+    showToast(remove ? "Web search turned off." : "Web search is on.", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function bindWebSearchSettings() {
+  const input = document.getElementById("tavilyKeyInput");
+  document.getElementById("tavilySaveButton")?.addEventListener("click", () => {
+    const key = (input?.value || "").trim();
+    if (!key) {
+      input?.focus();
+      return;
+    }
+    void setWebSearchKey(key);
+  });
+  input?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      document.getElementById("tavilySaveButton")?.click();
+    }
+  });
+  document.getElementById("tavilyRemoveButton")?.addEventListener("click", () => void setWebSearchKey(null));
 }
 
 function markServerUnreachable() {

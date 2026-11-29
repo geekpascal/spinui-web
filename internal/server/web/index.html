@@ -640,7 +640,12 @@
               <span class="integration-dot" aria-hidden="true"></span>
               <span class="integration-text">Checking&hellip;</span>
             </p>
-            <span class="settings-hint" id="webSearchHint">Set in <code>.env</code> — nothing to click here.</span>
+            <div class="settings-inline-row">
+              <input id="tavilyKeyInput" type="password" autocomplete="off" placeholder="Paste a Tavily API key (tvly-…)" aria-label="Tavily API key" />
+              <button class="material-button tonal" id="tavilySaveButton" type="button">Save key</button>
+              <button class="material-button text" id="tavilyRemoveButton" type="button" hidden>Remove</button>
+            </div>
+            <span class="settings-hint" id="webSearchHint">Lets the agent search the web. Get a free key at tavily.com.</span>
           </div>
         </div>
       </div>
