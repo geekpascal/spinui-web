@@ -2,11 +2,13 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +21,8 @@ import (
 
 	"spinui/internal/agent"
 	"spinui/internal/localrun"
+	"spinui/internal/mcp"
+	"spinui/internal/skills"
 	"spinui/internal/tools"
 )
 
@@ -58,11 +62,14 @@ const (
 	approveCommand approvalKind = iota
 	approvePlan
 	approveQuestion
+	approveTool // an MCP tool from a server the user has not trusted
 )
 
 type approvalRequest struct {
 	kind      approvalKind
 	args      string
+	server    string // approveTool
+	tool      string // approveTool
 	command   string
 	cwd       string
 	plan      string
@@ -120,6 +127,7 @@ type model struct {
 	answers      []tools.AskUserAnswer
 	autoApprove  atomic.Bool
 	approvedPlan atomic.Value // string: the plan the user approved
+	allowedTools sync.Map     // MCP tool name → true: "always" for this session
 
 	marks map[markSize]string // rendered wordmark per size
 
@@ -476,7 +484,7 @@ func (m *model) applyEvent(e agent.Event) {
 		b.duration = time.Since(b.started)
 		b.added, b.removed, b.change = e.LinesAdded, e.LinesRemoved, e.Change
 		switch {
-		case strings.Contains(e.Error, "cancelled by user"), strings.Contains(e.Error, "dismissed"):
+		case strings.Contains(e.Error, "cancelled by user"), strings.Contains(e.Error, "dismissed"), strings.Contains(e.Error, "declined"):
 			b.status = toolSkipped
 		case e.Error != "":
 			b.status = toolFailed
@@ -505,6 +513,9 @@ func (m *model) applyEvent(e agent.Event) {
 		m.push(&block{kind: kindNotice, tone: "warn", text: fmt.Sprintf("Switched from %s to %s", e.Content, e.Args)})
 	case "budget", "notice":
 		m.push(&block{kind: kindNotice, tone: "warn", text: e.Content})
+	case "continue":
+		m.endStreams()
+		m.push(&block{kind: kindNotice, text: "↻ " + e.Content})
 	case "usage":
 		m.tokens += e.TotalTokens
 		m.cost += e.CostUSD
@@ -573,7 +584,32 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 			}
 			req = &approvalRequest{kind: approveQuestion, questions: payload.Questions}
 		default:
-			return true, args, nil
+			if !tools.ExternalNeedsApproval(toolName) {
+				return true, args, nil
+			}
+			if m.autoApprove.Load() {
+				return true, args, nil
+			}
+			if _, ok := m.allowedTools.Load(toolName); ok {
+				return true, args, nil
+			}
+			server, tool := tools.DescribeExternal(toolName)
+			req = &approvalRequest{kind: approveTool, server: server, tool: tool}
+			req.args = args
+			req.resp = make(chan approvalResponse, 1)
+			if m.out == nil {
+				return false, args, nil
+			}
+			m.out.Send(approvalMsg{req: req})
+			select {
+			case r := <-req.resp:
+				if r.approved && r.args == "always" {
+					m.allowedTools.Store(toolName, true)
+				}
+				return r.approved, args, nil
+			case <-ctx.Done():
+				return false, args, ctx.Err()
+			}
 		}
 
 		req.args = args
@@ -603,7 +639,7 @@ func (m *model) beginApproval(req *approvalRequest) {
 	m.mode = modePrompt
 	m.answers = nil
 	switch req.kind {
-	case approveCommand:
+	case approveCommand, approveTool:
 		m.activity = "Waiting for you"
 		m.input.Blur()
 	case approvePlan:
@@ -639,6 +675,16 @@ func (m *model) approvalKey(key string) tea.Cmd {
 			m.input.Placeholder = "Edit the command, Enter to run it"
 			m.fitInput()
 			return m.input.Focus()
+		}
+	case approveTool:
+		switch key {
+		case "y", "enter":
+			m.resolve(true, "")
+		case "a":
+			m.push(&block{kind: kindNotice, tone: "warn", text: fmt.Sprintf("%s from %s will run without asking for the rest of this session.", req.tool, req.server)})
+			m.resolve(true, "always")
+		case "n", "esc":
+			m.resolve(false, "")
 		}
 	case approvePlan:
 		switch key {
@@ -782,6 +828,10 @@ func (m *model) command(line string) tea.Cmd {
 		} else {
 			m.push(&block{kind: kindNotice, tone: "ok", text: "Opened this folder in the browser IDE."})
 		}
+	case "/mcp":
+		m.push(&block{kind: kindAssistant, text: mcpSummary()})
+	case "/skills":
+		m.push(&block{kind: kindAssistant, text: skillsSummary(m.sess.Dir)})
 	case "/cost", "/usage":
 		m.push(&block{kind: kindNotice, text: fmt.Sprintf("This session: %s tokens · $%.4f", formatTokens(m.tokens), m.cost)})
 	case "/quit", "/exit", "/q":
@@ -833,6 +883,8 @@ const helpText = `**Commands**
 | | |
 |---|---|
 | ` + "`/model [provider] [model]`" + ` | show or switch the model |
+| ` + "`/mcp`" + ` | MCP servers and their tools |
+| ` + "`/skills`" + ` | installed skills |
 | ` + "`/auto`" + ` | toggle running shell commands without asking |
 | ` + "`/open`" + ` | open this folder in the browser IDE |
 | ` + "`/cost`" + ` | tokens and spend so far |
@@ -1077,6 +1129,12 @@ func (m *model) panelView() string {
 		} else {
 			body += keys("y", "run", "e", "edit", "a", "always (this session)", "n", "skip")
 		}
+	case approveTool:
+		title := sWarn.Bold(true).Render("Use this tool?")
+		args := prettyArgs(req.args, 6, w-6)
+		body = title + "  " + sFaint.Render("from the "+req.server+" MCP server") + "\n" +
+			sBold.Render(req.tool) + "\n" + sMuted.Render(args) + "\n" +
+			keys("y", "allow", "a", "always (this session)", "n", "deny")
 	case approvePlan:
 		title := sWarn.Bold(true).Render("Build this plan?")
 		if m.mode == modePlanNotes {
@@ -1171,6 +1229,72 @@ func (m *model) statusView() string {
 }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
+
+// mcpSummary describes the configured MCP servers as markdown.
+func mcpSummary() string {
+	servers := mcp.Default().Status()
+	if len(servers) == 0 {
+		return "**No MCP servers yet.** Add one with `spinui mcp add <name> -- <command>` or in the browser IDE's Settings, then restart `spinui`."
+	}
+	var b strings.Builder
+	b.WriteString("**MCP servers**\n\n")
+	for _, st := range servers {
+		line := fmt.Sprintf("- **%s** — %s", st.Name, st.State)
+		if st.State == mcp.StateReady {
+			line = fmt.Sprintf("- **%s** — %d tools", st.Name, len(st.Tools))
+		}
+		if st.Trusted {
+			line += " · trusted"
+		}
+		if st.Error != "" {
+			line += " · " + st.Error
+		}
+		b.WriteString(line + "\n")
+		if len(st.Tools) > 0 {
+			b.WriteString("  `" + strings.Join(st.Tools, "`, `") + "`\n")
+		}
+	}
+	b.WriteString("\nUntrusted servers ask before each tool call. Manage them with `spinui mcp`.")
+	return b.String()
+}
+
+// skillsSummary lists the skills available in this folder as markdown.
+func skillsSummary(dir string) string {
+	list := skills.Discover(dir)
+	if len(list) == 0 {
+		return "**No skills yet.** Install one with `spinui skills add <folder | git URL>`, or put a folder with a `SKILL.md` in `.spinui/skills/` here."
+	}
+	var b strings.Builder
+	b.WriteString("**Skills** — the agent loads one when a task matches its description.\n\n")
+	for _, sk := range list {
+		scope := ""
+		if sk.Scope == "project" {
+			scope = " · this project"
+		}
+		fmt.Fprintf(&b, "- **%s**%s — %s\n", sk.Name, scope, sk.Description)
+	}
+	return b.String()
+}
+
+// prettyArgs shows a tool call's JSON arguments compactly: indented, at most
+// lines lines, each cut to width.
+func prettyArgs(raw string, lines, width int) string {
+	var v any
+	text := strings.TrimSpace(raw)
+	if json.Unmarshal([]byte(text), &v) == nil {
+		if b, err := json.MarshalIndent(v, "", "  "); err == nil {
+			text = string(b)
+		}
+	}
+	rows := strings.Split(text, "\n")
+	if len(rows) > lines {
+		rows = append(rows[:lines], "…")
+	}
+	for i, r := range rows {
+		rows[i] = ansi.Truncate(r, width, "…")
+	}
+	return strings.Join(rows, "\n")
+}
 
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")

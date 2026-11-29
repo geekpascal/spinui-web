@@ -341,3 +341,26 @@ func TestWelcomeUsesWordmarkWhenItFits(t *testing.T) {
 		t.Fatalf("short terminal should fall back to the one-line mark:\n%s", v)
 	}
 }
+
+func TestMCPToolApproval(t *testing.T) {
+	m := newTestModel(t)
+	req := &approvalRequest{kind: approveTool, server: "github", tool: "create_issue", args: `{"title":"Bug","body":"x"}`, resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	v := view(m)
+	for _, want := range []string{"Use this tool?", "github MCP server", "create_issue", `"title": "Bug"`} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("tool approval lacks %q:\n%s", want, v)
+		}
+	}
+	m.Update(key("a"))
+	if r := <-req.resp; !r.approved || r.args != "always" {
+		t.Fatalf("a should allow for the session: %+v", r)
+	}
+
+	req2 := &approvalRequest{kind: approveTool, server: "github", tool: "delete_repo", args: `{}`, resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req2})
+	m.Update(key("n"))
+	if r := <-req2.resp; r.approved {
+		t.Fatal("n should deny")
+	}
+}

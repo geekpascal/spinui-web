@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+
+	"spinui/internal/tools"
 )
 
 type blockKind int
@@ -212,6 +214,11 @@ func drawTool(b *block, width int) string {
 
 // toolLabel gives the agent's tools short, human names.
 func toolLabel(name string) string {
+	if tools.IsExternalTool(name) || strings.HasPrefix(name, "mcp__") {
+		if _, tool := tools.DescribeExternal(name); tool != "" && tool != name {
+			return tool
+		}
+	}
 	switch name {
 	case "write_file":
 		return "Write"
@@ -247,6 +254,8 @@ func toolLabel(name string) string {
 		return "Memory"
 	case "design_tool":
 		return "Design"
+	case "use_skill":
+		return "Skill"
 	case "lint_code":
 		return "Lint"
 	case "undo":
@@ -257,6 +266,9 @@ func toolLabel(name string) string {
 
 // toolDetail picks the most useful argument to show next to a tool name.
 func toolDetail(name, args string) string {
+	if server, tool := tools.DescribeExternal(name); server != "" && tool != name {
+		return "via " + server + " · " + oneLine(args, 60)
+	}
 	var m map[string]any
 	if json.Unmarshal([]byte(args), &m) != nil {
 		return ""
@@ -285,6 +297,11 @@ func toolDetail(name, args string) string {
 		return get("url")
 	case "manage_plan":
 		return get("action")
+	case "use_skill":
+		if f := get("file"); f != "" {
+			return get("name") + " · " + f
+		}
+		return get("name")
 	case "rename_project":
 		return get("from") + " → " + get("to")
 	}
