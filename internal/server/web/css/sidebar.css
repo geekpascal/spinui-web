@@ -1,6 +1,7 @@
 /* ── sidebar.css — Sidebar panel, header, actions ── */
 
 .sidebar-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;

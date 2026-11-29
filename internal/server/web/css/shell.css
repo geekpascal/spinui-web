@@ -106,9 +106,67 @@
 
 .workspace {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) minmax(0, 400px);
+  /* --sidebar-width and --agent-width are set by js/panes.js when dragged. */
+  grid-template-columns: var(--sidebar-width, 280px) minmax(0, 1fr) minmax(0, var(--agent-width, 400px));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
 
+/* ── Pane resizers: the explorer's right edge and the agent panel's left edge ── */
+
+.pane-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 10;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s ease 0.1s;
+}
+
+.pane-resizer:hover::after,
+.pane-resizer:focus-visible::after,
+.pane-resizer.is-active::after {
+  background: var(--accent, #007acc);
+}
+
+.pane-resizer-sidebar {
+  right: -3px; /* straddles the border; the explorer's overflow clips the rest */
+}
+
+.pane-resizer-agent {
+  left: -4px;
+}
+
+.agent-panel.collapsed .pane-resizer {
+  display: none;
+}
+
+/* While dragging: no text selection, no transitions, and previews (iframes)
+   must not swallow the pointer. */
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.is-resizing iframe {
+  pointer-events: none;
+}
+
+body.is-resizing .agent-panel,
+body.is-resizing .workspace {
+  transition: none !important;
+}

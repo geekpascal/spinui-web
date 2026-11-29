@@ -39,7 +39,7 @@
 }
 
 .workspace.agent-collapsed {
-  grid-template-columns: 280px minmax(0, 1fr) 52px;
+  grid-template-columns: var(--sidebar-width, 280px) minmax(0, 1fr) 52px;
 }
 
 .agent-panel.collapsed .agent-body {
