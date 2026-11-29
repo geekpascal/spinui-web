@@ -12,6 +12,7 @@ import (
 
 	"spinui/internal/agent"
 	"spinui/internal/llm"
+	"spinui/internal/paths"
 	"spinui/internal/store"
 )
 
@@ -417,4 +418,28 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 		"revertedText": revertedText,
 		"skipped":      skipped,
 	})
+}
+
+// pruneOldSessions deletes session workspaces untouched for longer than
+// SPINUI_RETENTION_DAYS (off by default), together with their chats in the
+// database so the sidebar does not list conversations whose files are gone.
+// It runs after store.Open and logs every deletion.
+func pruneOldSessions() {
+	days := paths.RetentionDays()
+	if days <= 0 {
+		return
+	}
+	pruned, err := paths.PruneOldSessions(days)
+	if err != nil {
+		slog.Error("Pruning old sessions failed", "error", err)
+		return
+	}
+	for _, id := range pruned {
+		if err := store.DeleteAgentsForSession(id); err != nil {
+			slog.Error("Pruned session left chats behind", "session", id, "error", err)
+		}
+		slog.Warn("Deleted session workspace untouched beyond retention",
+			"session", id, "retentionDays", days,
+			"hint", "set SPINUI_RETENTION_DAYS=0 to keep everything")
+	}
 }

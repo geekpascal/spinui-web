@@ -1,0 +1,343 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"spinui/internal/agent"
+	"spinui/internal/localrun"
+	"spinui/internal/tools"
+)
+
+type fakeSender struct{ msgs chan tea.Msg }
+
+func (f *fakeSender) Send(m tea.Msg) { f.msgs <- m }
+
+func newTestModel(t *testing.T) *model {
+	t.Helper()
+	t.Setenv("SPINUI_DATA_DIR", t.TempDir())
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	t.Setenv("SPINUI_PROVIDER", "")
+	t.Setenv("DEEPSEEK_API_KEY", "sk-test-not-real")
+	sess, err := localrun.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(sess, Options{Version: "test"}, true)
+	m.out = &fakeSender{msgs: make(chan tea.Msg, 16)}
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 34})
+	return m
+}
+
+func view(m *model) string { return ansi.Strip(m.View()) }
+
+func key(s string) tea.KeyMsg {
+	switch s {
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+func event(m *model, e agent.Event) {
+	m.Update(agentEventMsg{run: m.runID, ev: e})
+	m.Update(frameMsg{})
+}
+
+func TestWelcomeShowsFolderAndModel(t *testing.T) {
+	m := newTestModel(t)
+	v := view(m)
+	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", "agentic harness for building things", "ask before each one"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("welcome view lacks %q:\n%s", want, v)
+		}
+	}
+}
+
+func TestStreamingAndToolCards(t *testing.T) {
+	m := newTestModel(t)
+	m.runID, m.running = 1, true
+
+	event(m, agent.Event{Type: "step", Step: 1})
+	event(m, agent.Event{Type: "token", Content: "I'll add the **health** endpoint."})
+	event(m, agent.Event{Type: "tool_call", Name: "write_file", Args: `{"path":"app/health.go","content":"x"}`})
+	event(m, agent.Event{Type: "tool_result", Name: "write_file", Change: "modified", LinesAdded: 12, LinesRemoved: 3})
+	event(m, agent.Event{Type: "tool_call", Name: "run_command", Args: `{"command":"go test ./..."}`})
+	event(m, agent.Event{Type: "tool_result", Name: "run_command", Error: "exit status 1", Output: "--- FAIL: TestHealth"})
+	event(m, agent.Event{Type: "usage", TotalTokens: 1530, CostUSD: 0.0021})
+
+	v := view(m)
+	for _, want := range []string{"health endpoint", "Write", "app/health.go", "+12", "−3", "Run", "$ go test ./...", "exit status 1", "1.5k tok", "$0.0021", "step 1"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view lacks %q:\n%s", want, v)
+		}
+	}
+}
+
+func TestReasoningCollapsesWhenTextArrives(t *testing.T) {
+	m := newTestModel(t)
+	m.runID, m.running = 1, true
+	event(m, agent.Event{Type: "reasoning", Content: "Consider the router first."})
+	if !strings.Contains(view(m), "Thinking…") {
+		t.Fatal("reasoning not shown while it streams")
+	}
+	event(m, agent.Event{Type: "token", Content: "Done."})
+	v := view(m)
+	if strings.Contains(v, "Consider the router") || !strings.Contains(v, "Thought it through") {
+		t.Fatalf("reasoning should collapse once the answer starts:\n%s", v)
+	}
+}
+
+func TestCommandApproval(t *testing.T) {
+	m := newTestModel(t)
+	req := &approvalRequest{kind: approveCommand, command: "npm install", cwd: "app", resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	v := view(m)
+	if !strings.Contains(v, "Run this command?") || !strings.Contains(v, "$ npm install") {
+		t.Fatalf("approval card missing:\n%s", v)
+	}
+	m.Update(key("y"))
+	if r := <-req.resp; !r.approved {
+		t.Fatal("y should approve")
+	}
+	if m.pending != nil {
+		t.Fatal("approval card still showing")
+	}
+}
+
+func TestCommandApprovalEdit(t *testing.T) {
+	m := newTestModel(t)
+	req := &approvalRequest{kind: approveCommand, command: "npm install", cwd: "app", resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	m.Update(key("e"))
+	if m.input.Value() != "npm install" {
+		t.Fatalf("edit box = %q", m.input.Value())
+	}
+	m.input.SetValue("npm ci")
+	m.Update(key("enter"))
+	r := <-req.resp
+	if !r.approved || r.args != localrun.RebuildCommandArgs("npm ci", "app") {
+		t.Fatalf("edited command not sent: %+v", r)
+	}
+}
+
+func TestPlanApprovalAndChangeRequest(t *testing.T) {
+	m := newTestModel(t)
+	plan := "# Add auth\n\n## Todos\n- [ ] Add login route\n- [ ] Add session store"
+
+	req := &approvalRequest{kind: approvePlan, plan: plan, resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	if v := view(m); !strings.Contains(v, "Proposed plan") || !strings.Contains(v, "Build this plan?") {
+		t.Fatalf("plan not shown:\n%s", v)
+	}
+	m.Update(key("n"))
+	m.input.SetValue("use sqlite for sessions")
+	m.Update(key("enter"))
+	r := <-req.resp
+	if r.approved || !strings.Contains(localrun.PlanContent(r.args), "User-requested changes\nuse sqlite for sessions") {
+		t.Fatalf("change request not sent back: %+v", r)
+	}
+
+	req2 := &approvalRequest{kind: approvePlan, plan: plan, resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req2})
+	m.Update(key("y"))
+	if r := <-req2.resp; !r.approved {
+		t.Fatal("y should approve the plan")
+	}
+}
+
+func TestQuestionAnswers(t *testing.T) {
+	m := newTestModel(t)
+	questions := []tools.AskUserQuestion{
+		{ID: "db", Prompt: "Which database?", Options: []tools.AskUserOption{{ID: "pg", Label: "Postgres"}, {ID: "sqlite", Label: "SQLite"}}},
+		{ID: "name", Prompt: "App name?"},
+	}
+	req := &approvalRequest{kind: approveQuestion, questions: questions, resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	if v := view(m); !strings.Contains(v, "Which database?") || !strings.Contains(v, "2 SQLite") {
+		t.Fatalf("question not shown:\n%s", v)
+	}
+	m.input.SetValue("2")
+	m.Update(key("enter"))
+	if v := view(m); !strings.Contains(v, "App name?") {
+		t.Fatalf("second question not shown:\n%s", v)
+	}
+	m.input.SetValue("orbit")
+	m.Update(key("enter"))
+	r := <-req.resp
+	if !r.approved || !strings.Contains(r.args, "sqlite") || !strings.Contains(r.args, "orbit") {
+		t.Fatalf("answers not sent: %+v", r)
+	}
+}
+
+// The handler on the agent goroutine must block until the UI answers, then
+// hand back what the user chose.
+func TestApprovalHandlerRoundTrip(t *testing.T) {
+	m := newTestModel(t)
+	out := m.out.(*fakeSender)
+	handler := m.approvalHandler()
+
+	type result struct {
+		ok   bool
+		args string
+	}
+	done := make(chan result, 1)
+	go func() {
+		ok, args, _ := handler(context.Background(), "run_command", `{"command":"make build"}`)
+		done <- result{ok, args}
+	}()
+
+	select {
+	case msg := <-out.msgs:
+		m.Update(msg)
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never asked the UI")
+	}
+	m.Update(key("n"))
+	select {
+	case r := <-done:
+		if r.ok {
+			t.Fatal("n should skip the command")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never returned")
+	}
+
+	// With auto-approve on, nothing is asked.
+	m.autoApprove.Store(true)
+	ok, _, _ := handler(context.Background(), "run_command", `{"command":"make build"}`)
+	if !ok {
+		t.Fatal("auto-approve should run the command")
+	}
+}
+
+func TestPlanProgressSkipsReview(t *testing.T) {
+	approved := "## Todos\n- [ ] Add route\n- [ ] Add tests"
+	if !isProgressUpdate(approved, "## Todos\n- [x] Add route\n- [ ] Add tests") {
+		t.Fatal("ticking a box is progress")
+	}
+	if isProgressUpdate(approved, "## Todos\n- [x] Add route\n- [ ] Add tests\n- [ ] Deploy") {
+		t.Fatal("a new step needs review")
+	}
+	if isProgressUpdate(approved, "## Todos\n- [ ] Add a different route\n- [ ] Add tests") {
+		t.Fatal("reworded steps need review")
+	}
+}
+
+func TestSlashCommandsAndQueue(t *testing.T) {
+	m := newTestModel(t)
+	for _, tc := range []struct{ cmd, want string }{
+		{"/help", "Commands"},
+		{"/model", "Configured providers"},
+		{"/cost", "tokens"},
+		{"/bogus", "Unknown command /bogus"},
+	} {
+		m.input.SetValue(tc.cmd)
+		m.Update(key("enter"))
+		if v := view(m); !strings.Contains(v, tc.want) {
+			t.Errorf("%s: view lacks %q:\n%s", tc.cmd, tc.want, v)
+		}
+	}
+
+	m.input.SetValue("/clear")
+	m.Update(key("enter"))
+	if len(m.blocks) != 0 || !strings.Contains(view(m), "agentic harness for building things") {
+		t.Fatal("/clear should return to the welcome screen")
+	}
+
+	m.running = true
+	m.input.SetValue("also add a README")
+	m.Update(key("enter"))
+	if len(m.queue) != 1 || !strings.Contains(view(m), "1 queued") {
+		t.Fatalf("message not queued: %v", m.queue)
+	}
+}
+
+func TestWordmarkGlyphs(t *testing.T) {
+	for ch, g := range glyphs {
+		w := len(g[0])
+		for r, row := range g {
+			if len(row) != w {
+				t.Errorf("glyph %q row %d is %d pixels wide, want %d", ch, r, len(row), w)
+			}
+		}
+	}
+	for _, trueColor := range []bool{false, true} {
+		for _, size := range []markSize{markLettered, markFull} {
+			lines := strings.Split(ansi.Strip(renderMark(size, trueColor)), "\n")
+			if len(lines) != markPixels/2 {
+				t.Fatalf("size %d truecolor=%v: %d rows, want %d", size, trueColor, len(lines), markPixels/2)
+			}
+			want := markWidth(size)
+			if size == markFull && !trueColor {
+				want = markWidth(markLettered) // no speed lines without true colour
+			}
+			for i, l := range lines {
+				if w := len([]rune(l)); w != want {
+					t.Errorf("size %d truecolor=%v row %d is %d columns, want %d", size, trueColor, i, w, want)
+				}
+			}
+		}
+	}
+	if got := ansi.Strip(renderMark(markLine, true)); got != "SpinUI" {
+		t.Fatalf("one-line mark = %q", got)
+	}
+}
+
+// Each speed line must run straight into the S stroke on the same pixel row.
+func TestSpeedLinesMeetTheS(t *testing.T) {
+	rows, _, _ := letterPixels()
+	for y, span := range trailSpans {
+		if span[1] != trailWidth {
+			t.Errorf("line on row %d stops at %d, short of the S", y, span[1])
+		}
+		if !strings.Contains(rows[y][:6], "#") {
+			t.Errorf("line on row %d has no S stroke to meet", y)
+		}
+	}
+}
+
+func TestPickMarkSize(t *testing.T) {
+	cases := map[int]markSize{
+		80:                          markFull,
+		markWidth(markFull):         markFull,
+		markWidth(markFull) - 1:     markLettered,
+		markWidth(markLettered):     markLettered,
+		markWidth(markLettered) - 1: markLine,
+		10:                          markLine,
+	}
+	for width, want := range cases {
+		if got := pickMarkSize(width); got != want {
+			t.Errorf("pickMarkSize(%d) = %d, want %d", width, got, want)
+		}
+	}
+}
+
+func TestBlendLabEndpoints(t *testing.T) {
+	if got := blendLab(markFrom.Dark, markTo.Dark, 0); !strings.EqualFold(got, markFrom.Dark) {
+		t.Errorf("t=0 gave %s, want %s", got, markFrom.Dark)
+	}
+	if got := blendLab(markFrom.Dark, markTo.Dark, 1); !strings.EqualFold(got, markTo.Dark) {
+		t.Errorf("t=1 gave %s, want %s", got, markTo.Dark)
+	}
+}
+
+func TestWelcomeUsesWordmarkWhenItFits(t *testing.T) {
+	m := newTestModel(t) // 110×34
+	signature := strings.TrimSpace(strings.Split(ansi.Strip(renderMark(markLettered, false)), "\n")[1])
+	if !strings.Contains(view(m), signature) {
+		t.Fatalf("roomy terminal should show the lettered wordmark:\n%s", view(m))
+	}
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	v := view(m)
+	if strings.Contains(v, signature) || !strings.Contains(v, "SpinUI") {
+		t.Fatalf("short terminal should fall back to the one-line mark:\n%s", v)
+	}
+}

@@ -6,6 +6,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -14,27 +15,43 @@ import (
 	"spinui/internal/tools"
 )
 
-// ── Lazy-init helpers ────────────────────────────────────────────────────────
+// ── Per-session state ───────────────────────────────────────────────────────
+//
+// The tool cache, error learner and progress tracker used to be process-wide
+// singletons. Two sessions running at once then shared one cache keyed only by
+// tool name and arguments, so session B could be handed session A's
+// read_file("app/index.html"). Everything is now keyed by the session's tool
+// registry — one per workspace.
+
+type runState struct {
+	cache    *toolCache
+	learner  *errorLearner
+	progress *progressTracker
+}
 
 var (
-	cacheOnce    sync.Once
-	sharedCache  *toolCache
-	learnerOnce  sync.Once
-	sharedLearner *errorLearner
+	runStatesMu sync.Mutex
+	runStates   = make(map[*tools.Registry]*runState)
 )
 
-func getCache() *toolCache {
-	cacheOnce.Do(func() { sharedCache = newToolCache() })
-	return sharedCache
+func stateFor(reg *tools.Registry) *runState {
+	runStatesMu.Lock()
+	defer runStatesMu.Unlock()
+	st, ok := runStates[reg]
+	if !ok {
+		st = &runState{cache: newToolCache(), learner: newErrorLearner(), progress: newProgressTracker()}
+		runStates[reg] = st
+	}
+	return st
 }
 
-func getLearner() *errorLearner {
-	learnerOnce.Do(func() { sharedLearner = newErrorLearner() })
-	return sharedLearner
-}
+func getCache(reg *tools.Registry) *toolCache { return stateFor(reg).cache }
 
-func resetErrorLearner() {
-	getLearner().reset()
+func getLearner(reg *tools.Registry) *errorLearner { return stateFor(reg).learner }
+
+// resetErrorLearner clears accumulated error patterns at the start of a run.
+func resetErrorLearner(reg *tools.Registry) {
+	getLearner(reg).reset()
 }
 
 // ── Enhanced tool execution ──────────────────────────────────────────────────
@@ -49,7 +66,7 @@ func runToolCached(reg *tools.Registry, toolName, args string) (res tools.Result
 		}
 	}()
 
-	cache := getCache()
+	cache := getCache(reg)
 
 	// Only cache read-only tools
 	if isReadOnlyTool(toolName) {
@@ -61,14 +78,35 @@ func runToolCached(reg *tools.Registry, toolName, args string) (res tools.Result
 		}
 	}
 
+	// A write that lands while this read is running bumps the generation, and
+	// the now-stale result is not cached (prefetch runs concurrently).
+	gen := cache.generation()
 	res = reg.Run(toolName, args)
 
 	// Cache successful read-only results
 	if isReadOnlyTool(toolName) && res.Error == "" {
-		cache.set(toolName, args, res)
+		cache.setAt(gen, toolName, args, res)
 	}
 
 	return res, false
+}
+
+// invalidateToolCache drops cached reads after anything that may have changed
+// files, so a read after a write in the same step sees the new content.
+func invalidateToolCache(reg *tools.Registry) {
+	getCache(reg).clear()
+}
+
+// changesFiles reports whether a tool can change what read-only tools return.
+func changesFiles(toolName string) bool {
+	if isFileMutationTool(toolName) {
+		return true
+	}
+	switch toolName {
+	case "run_command", "rename_project", "undo", "git_rollback", "manage_plan", "remember":
+		return true
+	}
+	return false
 }
 
 func isReadOnlyTool(name string) bool {
@@ -82,44 +120,35 @@ func isReadOnlyTool(name string) bool {
 }
 
 // clearToolCache clears the intra-turn cache (called at start of each turn).
-func clearToolCache() {
-	getCache().clear()
+func clearToolCache(reg *tools.Registry) {
+	getCache(reg).clear()
 }
 
 // ── Error learning integration ───────────────────────────────────────────────
 
 // learnFromFailure records a tool failure pattern for future guidance.
-func learnFromFailure(toolName, args, errMsg string) {
-	getLearner().observe(toolName, args, errMsg)
+func learnFromFailure(reg *tools.Registry, toolName, args, errMsg string) {
+	getLearner(reg).observe(toolName, args, errMsg)
 }
 
 // errorGuidance returns corrective guidance based on accumulated error patterns.
-func errorGuidance() string {
-	return getLearner().guidance()
+func errorGuidance(reg *tools.Registry) string {
+	return getLearner(reg).guidance()
 }
 
 // ── Progress tracking ────────────────────────────────────────────────────────
 
-var (
-	trackerMu sync.Mutex
-	trackers  = make(map[string]*progressTracker) // We'll just use a single global tracker for simplicity if only one agent runs, but ideally keyed.
-)
-
-// trackStep advances the progress tracker and returns guidance if near budget.
-// In practice the agent owns one run at a time, but we'll use a simple singleton to preserve state between steps.
-func trackStep(step int) string {
-	trackerMu.Lock()
-	defer trackerMu.Unlock()
-	
-	// Reset the tracker if we start a new run (step 1)
-	pt, ok := trackers["default"]
-	if !ok || step <= 1 {
-		pt = newProgressTracker()
-		trackers["default"] = pt
+// trackStep advances the session's progress tracker and returns guidance if
+// near budget. Step 1 starts a fresh run.
+func trackStep(reg *tools.Registry, step int) string {
+	st := stateFor(reg)
+	runStatesMu.Lock()
+	defer runStatesMu.Unlock()
+	if step <= 1 || st.progress == nil {
+		st.progress = newProgressTracker()
 	}
-	
-	pt.step = step
-	return pt.advance()
+	st.progress.step = step
+	return st.progress.advance()
 }
 
 // ── Verification injection ───────────────────────────────────────────────────
@@ -224,3 +253,10 @@ var (
 	_ = (*llm.Client)(nil)
 	_ = (*tools.Registry)(nil)
 )
+
+// readFileArgs builds read_file arguments. Paths are JSON-encoded properly: a
+// quote or backslash (any Windows path) broke the old string concatenation.
+func readFileArgs(path string) string {
+	raw, _ := json.Marshal(map[string]string{"path": path})
+	return string(raw)
+}

@@ -3,8 +3,10 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -64,6 +66,12 @@ func (w *Workspace) loadMountsLocked() error {
 			continue
 		}
 		if info, err := os.Stat(clean); err != nil || !info.IsDir() {
+			continue
+		}
+		if err := CheckOpenableFolder(clean); err != nil {
+			// Saved before this rule existed. Ignore it rather than let the
+			// agent loose on the whole home folder; nothing on disk changes.
+			slog.Warn("ignoring an opened folder that is too broad", "project", name, "path", clean, "reason", err.Error())
 			continue
 		}
 		w.mounts[name] = clean
@@ -159,6 +167,9 @@ func (w *Workspace) MountProject(name, absPath string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("path is not a folder")
 	}
+	if err := CheckOpenableFolder(clean); err != nil {
+		return err
+	}
 	if w.ProjectExists(name) && !w.IsMounted(name) {
 		return fmt.Errorf("project %q already exists in this workspace", name)
 	}
@@ -236,14 +247,65 @@ func (w *Workspace) RelForAbs(abs string) (string, error) {
 
 func (w *Workspace) pathWithinAllowedRoots(abs string) bool {
 	if pathWithinRoot(abs, w.rootAbs) {
-		return true
+		return withinRootReal(abs, w.rootAbs)
 	}
 	w.mountsMu.RLock()
 	defer w.mountsMu.RUnlock()
 	for _, mountRoot := range w.mounts {
 		if pathWithinRoot(abs, mountRoot) {
+			return withinRootReal(abs, mountRoot)
+		}
+	}
+	return false
+}
+
+// isProtectedRoot reports whether abs is a directory the agent must never
+// delete wholesale: the session workspace itself, or the root of a folder the
+// user opened from their machine (deleting it would remove their real code).
+func (w *Workspace) isProtectedRoot(abs string) bool {
+	abs = filepath.Clean(abs)
+	if samePath(abs, w.rootAbs) {
+		return true
+	}
+	w.mountsMu.RLock()
+	defer w.mountsMu.RUnlock()
+	for _, mountRoot := range w.mounts {
+		if samePath(abs, mountRoot) {
 			return true
 		}
 	}
 	return false
+}
+
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// CheckOpenableFolder refuses folders that are too broad to hand to the agent:
+// the filesystem root, the home folder, and anything above it. Opening one
+// makes SpinUI `git init` and `git add -A` the whole tree (gigabytes of
+// objects, every dotfile and secret staged), lets the agent edit everything in
+// it, and hangs project listing while it counts the files.
+func CheckOpenableFolder(absPath string) error {
+	clean := filepath.Clean(absPath)
+	if real, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = real
+	}
+	if filepath.Dir(clean) == clean {
+		return fmt.Errorf("refusing to open %s: that is the whole disk — open a project folder instead", clean)
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		h := filepath.Clean(home)
+		if real, err := filepath.EvalSymlinks(h); err == nil {
+			h = real
+		}
+		if samePath(clean, h) || pathWithinRoot(h, clean) {
+			return fmt.Errorf("refusing to open %s: that is your home folder (or above it) — open a project folder inside it instead", absPath)
+		}
+	}
+	return nil
 }

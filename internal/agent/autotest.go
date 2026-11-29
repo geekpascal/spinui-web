@@ -21,10 +21,39 @@ func autoTestEnabled() bool {
 }
 
 // autoRollbackEnabled reports whether the agent should git-rollback a project
-// when its freshly-run tests fail. Enabled by default; set
-// SPINUI_AUTO_ROLLBACK=0 to disable.
+// when its freshly-run tests fail. Off unless SPINUI_AUTO_ROLLBACK=1: a reset
+// runs `git reset --hard` + `git clean -fd`, and tests fail mid-task for many
+// reasons that are not the agent's last edit.
 func autoRollbackEnabled() bool {
-	return os.Getenv("SPINUI_AUTO_ROLLBACK") != "0"
+	return strings.TrimSpace(os.Getenv("SPINUI_AUTO_ROLLBACK")) == "1"
+}
+
+// suiteCouldNotRun reports results where the test command itself did not get
+// to judge the code: the runner is missing, it timed out, it found no tests,
+// or the project still has npm's placeholder test script. None of those may
+// count as a failure, let alone trigger a rollback.
+func suiteCouldNotRun(command string, res tools.Result) bool {
+	if res.ExitCode == 127 || res.ExitCode == -1 {
+		return true
+	}
+	if strings.HasPrefix(strings.TrimSpace(command), "pytest") && res.ExitCode == 5 {
+		return true // pytest: no tests collected
+	}
+	text := strings.ToLower(res.Error + "\n" + res.Output)
+	for _, marker := range []string{
+		"command not found",
+		"executable file not found",
+		"is not recognized as an internal or external command",
+		"no module named pytest",
+		"timed out",
+		"error: no test specified",
+		"missing script: \"test\"",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // autoTestTimeout bounds how long a single auto-test command may run. It is a
@@ -144,9 +173,10 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 		}
 
 		res := runTestCommand(a.tools, project, command)
-		if isCommandSafetyBlock(res.Error) {
-			// The suite never ran — a sandbox miss is not a test failure, and
-			// must not wipe the turn's edits.
+		if isCommandSafetyBlock(res.Error) || suiteCouldNotRun(command, res) {
+			// The suite never ran — a sandbox miss, a missing runner or an
+			// empty suite is not a test failure, and must not wipe the turn's
+			// edits.
 			continue
 		}
 		outcome := testOutcome{
@@ -161,7 +191,9 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 		}
 
 		if !outcome.passed {
-			if autoRollbackEnabled() {
+			// Never reset a folder the user opened from their machine: `git
+			// clean -fd` there deletes their untracked files, not just ours.
+			if autoRollbackEnabled() && !a.tools.IsMounted(project) {
 				// Rollback takes a filesystem path, not a project name. Passing
 				// the bare name made git run against the server's own working
 				// directory, so the rollback silently never happened — and on a

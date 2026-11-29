@@ -76,12 +76,16 @@ func (r *Registry) EditFile(path, oldStr, newStr string, replaceAll bool) Result
 		return Result{Error: "old_str and new_str are identical — no change to apply."}
 	}
 
-	r.SnapshotBeforeWrite(path)
-
 	resolved, err := r.resolveScopedPath(path)
 	if err != nil {
 		return Result{Error: err.Error()}
 	}
+	if err := checkWritablePath(resolved); err != nil {
+		return Result{Error: err.Error()}
+	}
+	// Snapshot the path the edit will actually touch, not the model's raw
+	// spelling, or undo restores (or deletes) the wrong file.
+	r.SnapshotBeforeWrite(resolved)
 	abs, err := r.workspace.Resolve(resolved)
 	if err != nil {
 		return Result{Error: fmt.Sprintf("cannot edit %s: %v", path, err)}

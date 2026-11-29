@@ -237,6 +237,12 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		s.startStaticPreviewOrigin(w, sessionID, project, plan)
 		return
 	}
+	if r.URL.Query().Get("static") == "1" {
+		// The caller only wants an isolated static origin; never fall through
+		// to installing dependencies and starting a dev server.
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "not a static project"})
+		return
+	}
 	if plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
 		port, err := allocateLocalPort()
 		if err != nil {
@@ -427,7 +433,7 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
 	cmd.Dir = entry.root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(tools.SanitizedEnv(),
 		fmt.Sprintf("PORT=%d", entry.port),
 		fmt.Sprintf("APP_PORT=%d", entry.port),
 		"HOST=127.0.0.1",

@@ -133,11 +133,11 @@ type Provider struct {
 
 // Config holds runtime LLM connection settings.
 type Config struct {
-	Provider        string `json:"provider"`
-	APIKey          string `json:"apiKey,omitempty"`
-	BaseURL         string `json:"baseUrl"`
-	Model           string `json:"model"`
-	AutoApprove     bool   `json:"autoApprove,omitempty"`
+	Provider    string `json:"provider"`
+	APIKey      string `json:"apiKey,omitempty"`
+	BaseURL     string `json:"baseUrl"`
+	Model       string `json:"model"`
+	AutoApprove bool   `json:"autoApprove,omitempty"`
 	// ReasoningEffort controls Kimi K3 thinking depth: low | high | max.
 	// Omitted for other providers. Prefer low for fast agent tool loops.
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
@@ -188,15 +188,34 @@ func Providers() []Provider {
 func DefaultConfig() Config {
 	p := providerByID("deepseek")
 	return Config{
-		Provider:    p.ID,
-		APIKey:      os.Getenv(p.EnvKey),
-		BaseURL:     util.FirstNonEmpty(os.Getenv("DEEPSEEK_BASE_URL"), p.BaseURL),
-		Model:       normalizeModel(util.FirstNonEmpty(os.Getenv("DEEPSEEK_MODEL"), p.DefaultModel)),
-		AutoApprove: true,
+		Provider: p.ID,
+		APIKey:   os.Getenv(p.EnvKey),
+		BaseURL:  util.FirstNonEmpty(os.Getenv("DEEPSEEK_BASE_URL"), p.BaseURL),
+		Model:    normalizeModel(util.FirstNonEmpty(os.Getenv("DEEPSEEK_MODEL"), p.DefaultModel)),
+		// Shell commands wait for the user unless they turn this on themselves.
+		AutoApprove: false,
 	}
 }
 
+// providerBaseURL is where requests for p go when the caller did not bring its
+// own key: <PROVIDER>_BASE_URL from the environment, else the provider default.
+func providerBaseURL(p Provider) string {
+	if p.ID == "deepseek" {
+		if v := strings.TrimSpace(os.Getenv("DEEPSEEK_BASE_URL")); v != "" {
+			return v
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv(strings.ToUpper(p.ID) + "_BASE_URL")); v != "" {
+		return v
+	}
+	return p.BaseURL
+}
+
 // ResolveConfig fills defaults and environment keys for a user-selected provider.
+//
+// A request may name its own base URL only when it also brings its own API
+// key. Otherwise the key comes from this machine's environment, and honouring
+// a caller-chosen host would post that key to wherever the request pointed.
 func ResolveConfig(in Config) (Config, error) {
 	providerID := util.FirstNonEmpty(in.Provider, "deepseek")
 	p := providerByID(providerID)
@@ -204,10 +223,16 @@ func ResolveConfig(in Config) (Config, error) {
 		return Config{}, fmt.Errorf("unsupported model provider %q", providerID)
 	}
 
+	ownKey := strings.TrimSpace(in.APIKey)
+	baseURL := providerBaseURL(p)
+	if ownKey != "" && strings.TrimSpace(in.BaseURL) != "" {
+		baseURL = in.BaseURL
+	}
+
 	cfg := Config{
 		Provider:        p.ID,
-		APIKey:          strings.TrimSpace(in.APIKey),
-		BaseURL:         util.FirstNonEmpty(in.BaseURL, p.BaseURL),
+		APIKey:          ownKey,
+		BaseURL:         baseURL,
 		Model:           normalizeModel(util.FirstNonEmpty(in.Model, p.DefaultModel)),
 		AutoApprove:     in.AutoApprove,
 		ReasoningEffort: normalizeReasoningEffort(in.ReasoningEffort),
@@ -248,7 +273,7 @@ type Client struct {
 	routeInfo RouteDecision  // sticky routing decision for this turn
 	failover  []*Client      // ordered fallback candidates (orchestrator only)
 	health    *healthScoreboard
-	failFast  bool           // pool member: give up fast on provider-down so the router can hop
+	failFast  bool // pool member: give up fast on provider-down so the router can hop
 	// OnFailover is invoked before hopping from one sub-model to another.
 	OnFailover func(RouteDecision, RouteDecision)
 }
@@ -272,19 +297,19 @@ func NewClientFromConfig(cfg Config) *Client {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: responseHeaderTimeout(),
 	}
-		c := &Client{
-			cfg: cfg,
-			http: &http.Client{
-				Timeout:   clientTimeout(),
-				Transport: transport,
-			},
-		}
-			c.health = globalHealth
-			if cfg.Provider == "suicode" {
-				c.router = newSuiCodeRouter()
-			}
-			return c
-		}
+	c := &Client{
+		cfg: cfg,
+		http: &http.Client{
+			Timeout:   clientTimeout(),
+			Transport: transport,
+		},
+	}
+	c.health = globalHealth
+	if cfg.Provider == "suicode" {
+		c.router = newSuiCodeRouter()
+	}
+	return c
+}
 
 // Config returns the resolved client configuration without exposing the API key.
 func (c *Client) Config() Config {
@@ -470,35 +495,35 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 			if onRetry != nil {
 				onRetry(attempt, maxAttempts, lastErr)
 			}
-				select {
-				case <-ctx.Done():
-					return Message{}, ctx.Err()
-				case <-time.After(retryBackoff(attempt, lastErr)):
-				}
-				// Circuit breaker: stop hammering a rate-limited / 5xx provider.
-				if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
-					return Message{}, c.wrapError(fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt))
-				}
+			select {
+			case <-ctx.Done():
+				return Message{}, ctx.Err()
+			case <-time.After(retryBackoff(attempt, lastErr)):
 			}
-
-				msg, err := c.chatOnce(ctx, messages, tools)
-				if err == nil {
-					c.recordHealthSuccess()
-					return msg, nil
-				}
-				lastErr = err
-				if failoverEligible(err) {
-					c.recordHealthFailure(err)
-				}
-				if c.failFast && providerDownError(err) {
-					return msg, c.wrapError(err)
-				}
-				if !isRetryableError(err) {
-					return msg, c.wrapError(err)
-				}
+			// Circuit breaker: stop hammering a rate-limited / 5xx provider.
+			if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
+				return Message{}, c.wrapError(fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt))
 			}
-			return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
 		}
+
+		msg, err := c.chatOnce(ctx, messages, tools)
+		if err == nil {
+			c.recordHealthSuccess()
+			return msg, nil
+		}
+		lastErr = err
+		if failoverEligible(err) {
+			c.recordHealthFailure(err)
+		}
+		if c.failFast && providerDownError(err) {
+			return msg, c.wrapError(err)
+		}
+		if !isRetryableError(err) {
+			return msg, c.wrapError(err)
+		}
+	}
+	return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
+}
 
 func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolDefinition) (Message, error) {
 	if c.cfg.Provider == "anthropic" {
@@ -565,35 +590,35 @@ func (c *Client) QuickComplete(ctx context.Context, system, user string, maxToke
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
-				select {
-				case <-ctx.Done():
-					return "", ctx.Err()
-				case <-time.After(retryBackoff(attempt, lastErr)):
-				}
-				// Circuit breaker: stop hammering a rate-limited / 5xx provider.
-				if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
-					return "", fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt)
-				}
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(retryBackoff(attempt, lastErr)):
 			}
-
-				text, err := c.quickCompleteOnce(ctx, system, user, maxTokens)
-				if err == nil {
-					c.recordHealthSuccess()
-					return text, nil
-				}
-				lastErr = err
-				if failoverEligible(err) {
-					c.recordHealthFailure(err)
-				}
-				if c.failFast && providerDownError(err) {
-					return "", err
-				}
-				if !isRetryableError(err) {
-					return "", err
-				}
+			// Circuit breaker: stop hammering a rate-limited / 5xx provider.
+			if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
+				return "", fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt)
 			}
-			return "", fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts)
 		}
+
+		text, err := c.quickCompleteOnce(ctx, system, user, maxTokens)
+		if err == nil {
+			c.recordHealthSuccess()
+			return text, nil
+		}
+		lastErr = err
+		if failoverEligible(err) {
+			c.recordHealthFailure(err)
+		}
+		if c.failFast && providerDownError(err) {
+			return "", err
+		}
+		if !isRetryableError(err) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts)
+}
 
 func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if c.cfg.Provider == "anthropic" {
@@ -658,53 +683,53 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 			if onRetry != nil {
 				onRetry(attempt, maxAttempts, lastErr)
 			}
-				select {
-				case <-ctx.Done():
-					return Message{}, ctx.Err()
-				case <-time.After(retryBackoff(attempt, lastErr)):
-				}
-				// Circuit breaker: stop hammering a rate-limited / 5xx provider.
-				if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
-					return Message{}, c.wrapError(fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt))
-				}
+			select {
+			case <-ctx.Done():
+				return Message{}, ctx.Err()
+			case <-time.After(retryBackoff(attempt, lastErr)):
 			}
-
-				streamed := 0
-				wrapped := func(delta Message) {
-					streamed += len(MessageString(delta)) + len(delta.ReasoningContent)
-					for _, tc := range delta.ToolCalls {
-						streamed += len(tc.Function.Name) + len(tc.Function.Arguments)
-					}
-					if onChunk != nil {
-						onChunk(delta)
-					}
-				}
-				msg, err := c.streamChatOnce(ctx, messages, tools, wrapped)
-				if err == nil {
-					c.recordHealthSuccess()
-					return msg, nil
-				}
-				lastErr = err
-				if failoverEligible(err) {
-					c.recordHealthFailure(err)
-				}
-				// Skip re-stream: if we already delivered significant output, keep
-				// the partial message instead of starting over and double-charging.
-				if streamed >= streamKeepThreshold && isRetryableError(err) {
-					if msg.FinishReason == "" {
-						msg.FinishReason = "length"
-					}
-					return msg, nil
-				}
-				if c.failFast && providerDownError(err) {
-					return msg, c.wrapError(err)
-				}
-				if !isRetryableError(err) {
-					return msg, c.wrapError(err)
-				}
+			// Circuit breaker: stop hammering a rate-limited / 5xx provider.
+			if !c.healthAvailable() && (isRateLimitError(lastErr) || isServerError(lastErr)) {
+				return Message{}, c.wrapError(fmt.Errorf("%v (provider in cooldown, gave up after %d attempts)", lastErr, attempt))
 			}
-			return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
 		}
+
+		streamed := 0
+		wrapped := func(delta Message) {
+			streamed += len(MessageString(delta)) + len(delta.ReasoningContent)
+			for _, tc := range delta.ToolCalls {
+				streamed += len(tc.Function.Name) + len(tc.Function.Arguments)
+			}
+			if onChunk != nil {
+				onChunk(delta)
+			}
+		}
+		msg, err := c.streamChatOnce(ctx, messages, tools, wrapped)
+		if err == nil {
+			c.recordHealthSuccess()
+			return msg, nil
+		}
+		lastErr = err
+		if failoverEligible(err) {
+			c.recordHealthFailure(err)
+		}
+		// Skip re-stream: if we already delivered significant output, keep
+		// the partial message instead of starting over and double-charging.
+		if streamed >= streamKeepThreshold && isRetryableError(err) {
+			if msg.FinishReason == "" {
+				msg.FinishReason = "length"
+			}
+			return msg, nil
+		}
+		if c.failFast && providerDownError(err) {
+			return msg, c.wrapError(err)
+		}
+		if !isRetryableError(err) {
+			return msg, c.wrapError(err)
+		}
+	}
+	return Message{}, c.wrapError(fmt.Errorf("%v (failed after %d attempts)", lastErr, maxAttempts))
+}
 
 func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
 	if c.cfg.Provider == "anthropic" {

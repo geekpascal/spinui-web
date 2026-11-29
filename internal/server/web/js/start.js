@@ -20,6 +20,9 @@ const Start = {
     this.bindUI();
     await this.refreshProjects();
 
+    // `spinui open <dir>` in a terminal lands here with ?launch=<id>.
+    if (await this.consumeLaunch()) return;
+
     // A project may already be restored from the previous session.
     if (typeof currentProject !== "undefined" && currentProject) {
       this.activateWorkspace(currentProject);
@@ -307,7 +310,38 @@ const Start = {
       browser: true,
     });
     if (!path) return;
+    await this.openFolderPath(path);
+  },
 
+  /**
+   * Redeem a one-time launch id from `spinui open`. The id, not a path, is in
+   * the URL so that a link on some other website cannot make SpinUI mount
+   * (and git-commit into) a folder of its choosing.
+   */
+  async consumeLaunch() {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("launch");
+    if (!id) return false;
+
+    params.delete("launch");
+    const rest = params.toString();
+    history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+
+    try {
+      const res = await fetch(`/api/launch?id=${encodeURIComponent(id)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.path) {
+        throw new Error(data.error || "That launch link has expired. Run spinui open again.");
+      }
+      return await this.openFolderPath(data.path);
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    }
+  },
+
+  /** Mount a folder from this machine and switch to it. */
+  async openFolderPath(path) {
     showGlobalLoading("Opening folder…");
     try {
       const res = await fetch("/api/project/open", {
@@ -321,8 +355,10 @@ const Start = {
       await loadApps(data.name, { autoSelect: false });
       await this.refreshProjects();
       await this.openProject(data.name);
+      return true;
     } catch (err) {
       showToast(err.message, "error");
+      return false;
     } finally {
       hideGlobalLoading();
     }

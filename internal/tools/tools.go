@@ -408,11 +408,11 @@ func (r *Registry) deleteFileTool() Tool {
 			if path == "" {
 				return Result{Error: "path is required"}
 			}
-			r.SnapshotBeforeWrite(path)
-			abs, err := r.workspace.Resolve(path)
+			scoped, abs, err := r.resolveDeletePath(path)
 			if err != nil {
 				return Result{Error: fmt.Sprintf("cannot delete %s: %v", path, err)}
 			}
+			r.SnapshotBeforeWrite(scoped)
 			info, err := os.Stat(abs)
 			if err != nil {
 				return Result{Error: fmt.Sprintf("%s not found", path)}
@@ -447,11 +447,11 @@ func (r *Registry) deleteDirTool() Tool {
 			if path == "" {
 				return Result{Error: "path is required"}
 			}
-			r.SnapshotBeforeWrite(path)
-			abs, err := r.workspace.Resolve(path)
+			scoped, abs, err := r.resolveDeletePath(path)
 			if err != nil {
 				return Result{Error: fmt.Sprintf("cannot delete %s: %v", path, err)}
 			}
+			r.SnapshotBeforeWrite(scoped)
 			info, err := os.Stat(abs)
 			if err != nil {
 				return Result{Error: fmt.Sprintf("%s not found", path)}
@@ -666,7 +666,8 @@ func (r *Registry) runCommandTool() Tool {
 	return Tool{
 		Name: "run_command",
 		Description: "Run build/test/install/shell commands (go, npm, python, pip, cargo, make, cat, grep, ls, etc) inside a project. " +
-			"Commands run sandboxed inside the workspace: absolute paths, paths outside the project, and shell tricks (cd outside, for, whoami, powershell, curl) are blocked. " +
+			"Commands are checked before they run: paths outside the workspace (absolute, ~, or climbing out with ..), inline code (node -e, python -c), " +
+			"command substitution, sudo, and shells started by xargs/find are refused. Write a script file instead of passing code inline. " +
 			"Prefer cwd over leading cd when working in a project; cwd defaults to the user's open project.",
 		Parameters: map[string]any{
 			"type": "object",

@@ -73,11 +73,19 @@ func walkProjectTree(root string, visit func(rel string, isDir bool) error) erro
 	})
 }
 
+// projectStatsMaxFiles bounds the walk: the project list is requested on every
+// page load, and an opened folder can be arbitrarily large. Past this many
+// files the count is reported as the cap.
+const projectStatsMaxFiles = 20000
+
 func projectStats(root string) (count int, modifiedAt string) {
 	var latest time.Time
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
+		}
+		if count >= projectStatsMaxFiles {
+			return filepath.SkipAll
 		}
 		if d.IsDir() && path != root && shouldSkipProjectDir(d.Name()) {
 			return filepath.SkipDir
@@ -651,7 +659,7 @@ func (s *Server) handleProjectPreview(w http.ResponseWriter, r *http.Request) {
 	// (Tailwind, Phosphor, Google Fonts, esm.sh, etc.), so the strict app-wide
 	// CSP from withSecurityHeaders would break them. Override it here with a
 	// permissive policy scoped to the preview document only.
-	w.Header().Set("Content-Security-Policy", previewCSP)
+	w.Header().Set("Content-Security-Policy", previewDocumentCSP(false))
 
 	ext := strings.ToLower(filepath.Ext(filePath))
 	switch {
@@ -726,6 +734,18 @@ const previewCSP = "default-src 'self' https: data: blob:; " +
 	"media-src 'self' https: data: blob:; " +
 	"object-src 'none'; " +
 	"base-uri 'self'"
+
+// previewDocumentCSP is previewCSP plus, for documents served from SpinUI's
+// own origin, a CSP sandbox without allow-same-origin. That gives the page an
+// opaque origin: it can still run scripts, but it cannot read SpinUI's
+// storage or call SpinUI's API (the request guard rejects Origin "null").
+// Previews on their own loopback port are already a different origin.
+func previewDocumentCSP(atOrigin bool) string {
+	if atOrigin {
+		return previewCSP
+	}
+	return previewCSP + "; sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox"
+}
 
 // resolvePreviewEntry picks the best HTML entry for SPA/framework builds.
 func resolvePreviewEntry(sessionID, project, requested string) (string, error) {

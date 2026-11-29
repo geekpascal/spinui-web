@@ -30,7 +30,9 @@ func gitIdentity(t *testing.T, dir string) {
 func newBareOrigin(t *testing.T) string {
 	t.Helper()
 	origin := filepath.Join(t.TempDir(), "origin.git")
-	git(t, t.TempDir(), "init", "--bare", origin)
+	// Pin HEAD to master: the tests push master, and a machine whose git
+	// defaults to "main" would otherwise hand clones a HEAD with no branch.
+	git(t, t.TempDir(), "init", "--bare", "--initial-branch=master", origin)
 	return origin
 }
 

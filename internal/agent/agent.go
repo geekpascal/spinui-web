@@ -4,16 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/joho/godotenv"
-	"log/slog"
 	"os"
 	"regexp"
-		"spinui/internal/llm"
-		"spinui/internal/tools"
-		"strconv"
-		"strings"
-		"time"
-	)
+	"spinui/internal/llm"
+	"spinui/internal/tools"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // systemPrompt is defined in prompt.go to keep agent.go manageable.
 
@@ -129,6 +127,19 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	toolDefs := toLLMTools(a.tools.Definitions())
 	gitService := a.tools.Git()
 
+	// Snapshot the open project's uncommitted work before the agent touches
+	// it: a hidden ref, not a commit, so the user's branch and history are left
+	// alone. The turn's commits leave that work out, and undo restores it.
+	if gitService != nil {
+		if active := a.tools.ActiveProjectName(); active != "" {
+			if abs, err := a.tools.ProjectAbsPath(active); err == nil {
+				if _, err := gitService.BeginTurn(abs); err != nil {
+					emit(Event{Type: "notice", Content: "Could not snapshot your uncommitted work before this turn: " + err.Error()})
+				}
+			}
+		}
+	}
+
 	var taskMsg string
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" {
@@ -160,10 +171,10 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	var trunc truncRecovery
 	prefetch := NewPrefetcher()
 	budgetWarned := false
-	resetErrorLearner()
+	resetErrorLearner(a.tools)
 
 	for step := 1; step <= a.max; step++ {
-		clearToolCache()
+		clearToolCache(a.tools)
 		if !emit(Event{Type: "step", Step: step}) {
 			return "", ctx.Err()
 		}
@@ -470,6 +481,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			result, _ := runToolCached(a.tools, toolName, execArgs)
+			if changesFiles(toolName) {
+				invalidateToolCache(a.tools)
+			}
 			toolMessage := formatToolResult(result)
 			if planJustApproved && result.Error == "" {
 				toolMessage += "\n\n[SYSTEM — PLAN APPROVED] The user clicked Build and approved this plan. " +
@@ -483,7 +497,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			// construct a correct old_str without an extra round-trip.
 			if result.Error != "" && toolName == "edit_file" {
 				if path, oldStr := editArgsFromJSON(execArgs); path != "" {
-					readResult, _ := runToolCached(a.tools, "read_file", `{"path":"`+path+`"}`)
+					readResult, _ := runToolCached(a.tools, "read_file", readFileArgs(path))
 					if readResult.Error == "" {
 						toolMessage += "\n\n[Edit retry anchor:\n\n" +
 							suggestEditAnchor(path, readResult.Output, oldStr) +
@@ -503,7 +517,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				toolMessage += note
 			}
 			if result.Error != "" {
-				learnFromFailure(toolName, execArgs, result.Error)
+				learnFromFailure(a.tools, toolName, execArgs, result.Error)
 			}
 
 			if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {
@@ -524,9 +538,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// Auto-run the project's test suite after mutations and inject failures.
 		messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
 
-
 		// Error pattern guidance: accumulate and inject corrective feedback
-		if guidance := errorGuidance(); guidance != "" {
+		if guidance := errorGuidance(a.tools); guidance != "" {
 			emit(Event{Type: "error_pattern", Content: guidance, Step: step})
 			messages = append(messages, llm.Message{
 				Role:    "user",
@@ -535,7 +548,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 
 		// Progress tracking: warn when approaching step budget
-		if progMsg := trackStep(step); progMsg != "" {
+		if progMsg := trackStep(a.tools, step); progMsg != "" {
 			emit(Event{Type: "progress", Content: progMsg, Step: step})
 			messages = append(messages, llm.Message{
 				Role:    "user",
@@ -733,18 +746,6 @@ func formatToolResult(r tools.Result) string {
 		return "(no output)"
 	}
 	return r.Output
-}
-
-// LoadEnvFile reads a .env file into the environment using godotenv.
-func LoadEnvFile(path string) error {
-	return godotenv.Load(path)
-}
-
-// MustLoadEnv tries .env then continues if missing.
-func MustLoadEnv() {
-	if err := LoadEnvFile(".env"); err != nil && !os.IsNotExist(err) {
-		slog.Warn("could not load .env", "error", err)
-	}
 }
 
 func retryReason(err error) string {

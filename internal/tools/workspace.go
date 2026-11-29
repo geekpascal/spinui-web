@@ -67,6 +67,9 @@ func (w *Workspace) Resolve(rel string) (string, error) {
 			if !pathWithinRoot(abs, mountRoot) {
 				return "", fmt.Errorf("path must stay inside the project")
 			}
+			if !withinRootReal(abs, mountRoot) {
+				return "", errSymlinkEscape
+			}
 			return abs, nil
 		}
 	}
@@ -79,7 +82,54 @@ func (w *Workspace) Resolve(rel string) (string, error) {
 	if !pathWithinRoot(abs, w.rootAbs) {
 		return "", fmt.Errorf("path must stay inside the workspace")
 	}
+	if !withinRootReal(abs, w.rootAbs) {
+		return "", errSymlinkEscape
+	}
 	return abs, nil
+}
+
+var errSymlinkEscape = fmt.Errorf("path leads outside the workspace through a symbolic link")
+
+// realPath resolves symlinks in the longest existing prefix of abs and
+// re-attaches the part that does not exist yet, giving the location a read or
+// write would actually touch.
+func realPath(abs string) (string, error) {
+	abs = filepath.Clean(abs)
+	existing := abs
+	var tail []string
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return abs, nil
+		}
+		tail = append([]string{filepath.Base(existing)}, tail...)
+		existing = parent
+	}
+	resolved, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		// A dangling link: following it on write would create the target
+		// wherever it points, so treat it as unresolvable.
+		return "", err
+	}
+	return filepath.Join(append([]string{resolved}, tail...)...), nil
+}
+
+// withinRootReal reports whether abs still lies under root once symlinks in
+// both are resolved. The lexical check alone lets a link inside a cloned repo
+// (secrets -> ~/.ssh) carry reads and writes anywhere on disk.
+func withinRootReal(abs, root string) bool {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = filepath.Clean(root)
+	}
+	real, err := realPath(abs)
+	if err != nil {
+		return false
+	}
+	return pathWithinRoot(real, realRoot)
 }
 
 // ProjectExists reports whether a top-level project folder exists in the workspace.

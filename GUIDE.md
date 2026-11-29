@@ -37,7 +37,7 @@ A **Go backend** handles orchestration, tool execution, and file serving. A **va
 
 ### Workspace isolation
 
-Each session gets its own folder. By default these live under your OS config directory; set `SPINUI_DATA_DIR=./generated` in `.env` to keep them in the project during development. Session folders older than 7 days are pruned at startup.
+Each session gets its own folder. By default these live under your OS config directory; set `SPINUI_DATA_DIR=./generated` in `.env` to keep them in the project during development. Nothing is deleted automatically; set `SPINUI_RETENTION_DAYS` to prune session folders nobody has touched for that many days.
 
 ### Git version control
 
@@ -46,7 +46,7 @@ SpinUI initializes a local git repo in each project and commits after every file
 Two details make those commits safe to roll back:
 
 - **Every repo SpinUI creates starts with an empty `SpinUI: initial state` commit.** Without it the agent's first commit would be the root, and "restore the state before this commit" would have no parent to resolve.
-- **Opening a folder commits its current contents first** (`SpinUI: baseline before first agent change`). The agent stages everything it commits, so without a baseline your uncommitted work would be folded into an agent commit — and undoing that commit would take your work with it.
+- **Each agent turn snapshots the user's uncommitted work first** — as a commit object under the hidden ref `refs/spinui/baseline/…`, built with a throwaway index, so the user's branch, index and files are untouched (`internal/tools/snapshot.go`). The turn's commits unstage the user's pending changes the agent did not touch, and reverting a turn restores that snapshot on top of the reset, so the user's work comes back uncommitted. Every undo first saves the current state under `refs/spinui/safety/…`.
 
 ---
 

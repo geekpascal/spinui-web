@@ -195,6 +195,9 @@ const storage = {
   theme: "spinui.theme",
   activeProject: "spinui.activeProject",
   preferStart: "spinui.preferStart",
+  // Set once the saved config has been moved onto "ask before running
+  // commands". Older builds saved autoApprove: true without anyone choosing it.
+  approvalDefaultMigrated: "spinui.approvalDefault.v2",
 };
 
 const legacyStorageKeys = {
@@ -596,15 +599,20 @@ function loadConfig() {
     if (config.provider === "gemini" && config.model && /^(gemini-1\.|gemini-2\.|gemini-pro|gemini-flash)/.test(config.model)) {
       config.model = config.model.includes("pro") ? "gemini-3.1-pro-preview" : "gemini-3.1-flash-lite";
     }
-    if (config.autoApprove === undefined) {
-      config.autoApprove = true;
+    if (config.autoApprove === undefined || localStorage.getItem(storage.approvalDefaultMigrated) !== "1") {
+      // Shell commands wait for approval unless the user turns it off in
+      // Settings. Runs once per browser, so a later explicit choice sticks.
+      const hadSavedConfig = Object.keys(config).length > 0;
+      config.autoApprove = false;
+      if (hadSavedConfig) localStorage.setItem(storage.config, JSON.stringify(config));
+      localStorage.setItem(storage.approvalDefaultMigrated, "1");
     }
     if (!config.reasoningEffort) {
       config.reasoningEffort = "low";
     }
     return config;
   } catch {
-    return { autoApprove: true, reasoningEffort: "low" };
+    return { autoApprove: false, reasoningEffort: "low" };
   }
 }
 
@@ -654,6 +662,7 @@ async function init() {
   initDeleteDialog();
   initRevertDialog();
   initConfirmDialog();
+  initUnsavedDialog();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -915,6 +924,27 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
 
 let devPreviewUrl = null;
 
+/**
+ * Serve a static project from its own loopback origin. Returns the origin's
+ * root URL and the URL for previewPath, or null when the server will not (it
+ * never starts a dev server for this: `static=1` refuses non-static projects).
+ */
+async function startStaticPreviewOrigin(previewPath) {
+  if (!currentProject) return null;
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project: currentProject, static: "1" });
+    const res = await fetch(`/api/project/dev?${params}`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if ((!res.ok && res.status !== 202) || data.state !== "ready" || !data.url) return null;
+    const base = sameSitePreviewUrl(data.url);
+    if (!previewPath || previewPath === "index.html") return { base, page: base };
+    const rel = previewPath.split("/").map(encodeURIComponent).join("/");
+    return { base, page: new URL(rel, base).toString() };
+  } catch {
+    return null;
+  }
+}
+
 async function startDevPreview({ auto = false, source = "candidate", reason = "" } = {}) {
   if (!currentProject) return false;
 
@@ -1027,7 +1057,7 @@ async function loadProviders() {
         baseUrl: fallbackProvider?.baseUrl || serverDefaultConfig?.baseUrl || "https://api.deepseek.com",
         model: normalizeModelName(fallbackProvider?.defaultModel || serverDefaultConfig?.model || "deepseek-chat"),
         apiKey: "",
-        autoApprove: serverDefaultConfig?.autoApprove !== false,
+        autoApprove: serverDefaultConfig?.autoApprove === true,
       };
       configChanged = true;
     } else if (currentConfig.model) {
@@ -3504,6 +3534,15 @@ async function refreshPreview({ source = "candidate" } = {}) {
       showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
         canDevPreview: Boolean(data.canDevPreview),
       });
+      return;
+    }
+    // Static sites are served from their own loopback port, a different
+    // origin from SpinUI, so the page cannot read SpinUI's storage or call its
+    // API. The same-origin /preview/ URL (CSP-sandboxed) is only a fallback.
+    const origin = await startStaticPreviewOrigin(previewPath);
+    if (origin) {
+      devPreviewUrl = origin.base;
+      loadPreviewFrame(origin.page);
       return;
     }
     els.previewFrame.classList.remove("hidden");

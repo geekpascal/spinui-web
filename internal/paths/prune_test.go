@@ -122,11 +122,11 @@ func TestPruneDisabledByNonPositiveRetention(t *testing.T) {
 
 func TestRetentionDays(t *testing.T) {
 	tests := map[string]int{
-		"":        7,
+		"":        0,
 		"14":      14,
 		"0":       0,
 		"-1":      -1,
-		"garbage": 7,
+		"garbage": 0,
 	}
 	for raw, want := range tests {
 		t.Run("env="+raw, func(t *testing.T) {

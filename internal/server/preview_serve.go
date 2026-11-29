@@ -332,7 +332,12 @@ func (s *Server) writePreviewFile(w http.ResponseWriter, r *http.Request, sessio
 	// Generated apps legitimately load JS/CSS/fonts from public CDNs, so the
 	// strict app-wide CSP would break them. Scope a permissive policy to the
 	// preview document only.
-	w.Header().Set("Content-Security-Policy", previewCSP)
+	w.Header().Set("Content-Security-Policy", previewDocumentCSP(atOrigin))
+	if !atOrigin && r.Header.Get("Origin") == "null" {
+		// A sandboxed /preview/ document has an opaque origin, so its module
+		// scripts and fetch() calls for its own files are cross-origin.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
 	w.Header().Set("Cache-Control", "no-store")
 
 	ext := strings.ToLower(path.Ext(rel))

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -64,6 +65,8 @@ type Server struct {
 	devServers            *devServerBroker
 	terminalRuns          *terminalRunRegistry
 	httpServer            *http.Server // stored for graceful shutdown
+	onReady               func(url string)
+	launches              *launchRegistry
 }
 
 // New creates a server.
@@ -80,6 +83,7 @@ func New(port string) *Server {
 		planExecutionApproved: make(map[string]bool),
 		devServers:            newDevServerBroker(),
 		terminalRuns:          newTerminalRunRegistry(),
+		launches:              newLaunchRegistry(),
 	}
 }
 
@@ -164,6 +168,7 @@ func (s *Server) ListenAndServe() error {
 	if err := store.Open(); err != nil {
 		return fmt.Errorf("database init failed: %w", err)
 	}
+	go pruneOldSessions()
 
 	mux := http.NewServeMux()
 
@@ -197,6 +202,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project", s.handleProjectDelete)
 	mux.HandleFunc("/api/project/create", s.handleProjectCreate)
 	mux.HandleFunc("/api/project/open", s.handleProjectOpen)
+	mux.HandleFunc("/api/launch", s.handleLaunch)
 	mux.HandleFunc("/api/fs/list", s.handleFSList)
 	mux.HandleFunc("/api/project/tree", s.handleProjectTree)
 	mux.HandleFunc("/api/project/file", s.handleProjectFile)
@@ -241,18 +247,54 @@ func (s *Server) ListenAndServe() error {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})
 
-	addr := ":" + s.port
-	handler := withRecovery(withSecurityHeaders(withCORS(mux)))
+	host := listenHost()
+	listeners, err := listenLoopback(host, s.port)
+	if err != nil {
+		return err
+	}
+	// Port "0" asks the OS for a free port; the guard and the printed URL need
+	// the one it actually chose.
+	s.port = fmt.Sprint(listeners[0].Addr().(*net.TCPAddr).Port)
+
+	guard := newRequestGuard(s.port)
+	handler := withRecovery(withSecurityHeaders(guard.wrap(mux)))
 	s.httpServer = &http.Server{
-		Addr:              addr,
 		Handler:           handler,
 		ReadTimeout:       20 * time.Second,
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      900 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
-	fmt.Printf("SpinUI -> http://localhost%s\n", addr)
-	return s.httpServer.ListenAndServe()
+
+	if !isLoopbackHost(host) {
+		fmt.Printf("WARNING: SPINUI_HOST=%s exposes SpinUI to the network. It has no login and can run commands on this machine.\n", host)
+	}
+	url := s.URL()
+	if s.onReady != nil {
+		go s.onReady(url) // the caller announces the URL its own way
+	} else {
+		fmt.Printf("SpinUI -> %s\n", url)
+	}
+
+	errCh := make(chan error, len(listeners))
+	for _, ln := range listeners {
+		go func(ln net.Listener) { errCh <- s.httpServer.Serve(ln) }(ln)
+	}
+	if err := <-errCh; err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+// URL is the address the browser should open. Only valid once listening.
+func (s *Server) URL() string {
+	return "http://localhost:" + s.port
+}
+
+// OnReady registers fn to run (in its own goroutine) once the server is
+// accepting connections. Call before ListenAndServe.
+func (s *Server) OnReady(fn func(url string)) {
+	s.onReady = fn
 }
 
 // Shutdown gracefully stops the HTTP server, along with anything it started.
@@ -273,6 +315,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"app":                 "spinui",
 		"status":              "ok",
 		"default":             publicDefaultConfig(),
 		"webSearch":           strings.TrimSpace(os.Getenv("TAVILY_API_KEY")) != "",
@@ -647,7 +690,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	agentMsgContent := task
 	if active != "" {
 		// Build workspace context header
-		ctx := fmt.Sprintf("[Workspace context: the user has project %q open. Work ONLY inside that project — do not list the workspace root, do not list other projects, and do not read or write files outside %q. Modify in-place unless they explicitly ask for a new app.", active, active)
+		ctx := agent.WorkspaceContextPrefix(active)
 
 		// Inject .spinui memory files when they exist.
 		// plan.md is live only for an agent that already has chat history.
@@ -796,29 +839,6 @@ func methodNotAllowed(w http.ResponseWriter) {
 	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 }
 
-func withCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
-			if !isAllowedOrigin(origin) {
-				if r.Method == http.MethodOptions {
-					w.WriteHeader(http.StatusForbidden)
-					return
-				}
-			} else {
-				w.Header().Set("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-			}
-		}
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -840,57 +860,6 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 				"form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
-}
-
-func isAllowedOrigin(origin string) bool {
-	origin = strings.ToLower(strings.TrimSpace(origin))
-	if origin == "" || origin == "null" {
-		return false
-	}
-	allowedPrefixes := []string{
-		"http://localhost:",
-		"http://127.0.0.1:",
-		"http://[::1]:",
-		"https://localhost:",
-		"https://127.0.0.1:",
-		"https://[::1]:",
-	}
-	for _, prefix := range allowedPrefixes {
-		if strings.HasPrefix(origin, prefix) {
-			return true
-		}
-	}
-	for _, host := range productionAllowedOrigins() {
-		if origin == host {
-			return true
-		}
-	}
-	return false
-}
-
-func productionAllowedOrigins() []string {
-	var out []string
-	seen := make(map[string]struct{})
-	add := func(raw string) {
-		raw = strings.TrimRight(strings.TrimSpace(raw), "/")
-		if raw == "" {
-			return
-		}
-		if !strings.Contains(raw, "://") {
-			raw = "https://" + raw
-		}
-		key := strings.ToLower(raw)
-		if _, ok := seen[key]; ok {
-			return
-		}
-		seen[key] = struct{}{}
-		out = append(out, key)
-	}
-	add(os.Getenv("SPINUI_PUBLIC_URL"))
-	for _, part := range strings.Split(os.Getenv("CORS_ALLOWED_ORIGINS"), ",") {
-		add(part)
-	}
-	return out
 }
 
 func firstNonEmpty(values ...string) string {

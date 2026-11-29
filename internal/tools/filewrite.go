@@ -25,6 +25,9 @@ func (r *Registry) WriteFileAuto(path, content string) Result {
 	if err != nil {
 		return Result{Error: err.Error()}
 	}
+	if err := checkWritablePath(path); err != nil {
+		return Result{Error: err.Error()}
+	}
 	abs, err := r.workspace.Resolve(path)
 	if err != nil {
 		return Result{Error: fmt.Sprintf("cannot write %s: %v", path, err)}
@@ -68,6 +71,9 @@ func (r *Registry) AppendFileAuto(path, content string) Result {
 
 	path, renameNote, err := r.mapProjectPath(path)
 	if err != nil {
+		return Result{Error: err.Error()}
+	}
+	if err := checkWritablePath(path); err != nil {
 		return Result{Error: err.Error()}
 	}
 	abs, err := r.workspace.Resolve(path)
