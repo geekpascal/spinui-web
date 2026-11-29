@@ -3,12 +3,12 @@ package llm
 import "testing"
 
 func TestPriceUSDExplicitAndFallback(t *testing.T) {
-	// deepseek-chat has explicit prices and must NOT use the tier fallback.
+	// deepseek-flash has explicit prices and must NOT use the tier fallback.
 	for _, spec := range modelCatalog {
-		if spec.Provider == "deepseek" && spec.Model == "deepseek-chat" {
+		if spec.Provider == "deepseek" && spec.Model == "deepseek-flash" {
 			in, out := spec.priceUSD()
-			if in != 0.27 || out != 1.10 {
-				t.Fatalf("deepseek-chat explicit price wrong: got (%v,%v)", in, out)
+			if in != 0.30 || out != 1.20 {
+				t.Fatalf("deepseek-flash explicit price wrong: got (%v,%v)", in, out)
 			}
 		}
 	}
@@ -23,10 +23,10 @@ func TestPriceUSDExplicitAndFallback(t *testing.T) {
 
 func TestCostUSDFor(t *testing.T) {
 	u := &Usage{PromptTokens: 1_000_000, CompletionTokens: 1_000_000}
-	cost := costUSDFor("deepseek", "deepseek-chat", u)
-	// 0.27 + 1.10 = 1.37
-	if cost < 1.36 || cost > 1.38 {
-		t.Fatalf("deepseek-chat cost wrong: got %v", cost)
+	cost := costUSDFor("deepseek", "deepseek-flash", u)
+	// 0.30 + 1.20 = 1.50
+	if cost < 1.49 || cost > 1.51 {
+		t.Fatalf("deepseek-flash cost wrong: got %v", cost)
 	}
 
 	// Unknown model defaults to cheap tier: 0.30 + 0.90 = 1.20
@@ -73,9 +73,9 @@ func TestBudgetExceeded(t *testing.T) {
 }
 
 func TestRerankCheaper(t *testing.T) {
-	premium := &Client{cfg: Config{Provider: "anthropic", Model: "claude-sonnet-5"}}  // tier 3
-	mid := &Client{cfg: Config{Provider: "gemini", Model: "gemini-3.1-pro-preview"}} // tier 2
-	cheap := &Client{cfg: Config{Provider: "deepseek", Model: "deepseek-chat"}}      // tier 1
+	premium := &Client{cfg: Config{Provider: "anthropic", Model: "claude-opus-5-5"}} // tier 3
+	mid := &Client{cfg: Config{Provider: "gemini", Model: "gemini-4-hydrogen"}}      // tier 2
+	cheap := &Client{cfg: Config{Provider: "deepseek", Model: "deepseek-flash"}}     // tier 1
 
 	pool := []*Client{premium, mid, cheap}
 	got := rerankCheaper(pool)

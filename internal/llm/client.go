@@ -34,6 +34,10 @@ type Message struct {
 	Name             string     `json:"name,omitempty"`
 	FinishReason     string     `json:"-"` // Not serialized to API, used internally
 	Usage            *Usage     `json:"-"` // Token usage for the request that produced this message
+
+	// claudeBlocks is a Claude reply's content exactly as returned, kept so
+	// its thinking blocks can be sent back unchanged in the tool loop.
+	claudeBlocks []anthropicContentBlock
 }
 
 // Usage is the token accounting reported by OpenAI-compatible APIs.
@@ -129,6 +133,9 @@ type Provider struct {
 	NeedsKey     bool     `json:"needsKey"`
 	Description  string   `json:"description"`
 	Configured   bool     `json:"configured,omitempty"`
+	// Retired maps model IDs this provider has shut down to their
+	// replacements, so the IDE can move a saved choice forward.
+	Retired map[string]string `json:"retired,omitempty"`
 }
 
 // Config holds runtime LLM connection settings.
@@ -179,6 +186,7 @@ func Providers() []Provider {
 			EnvKey:       p.EnvKey,
 			NeedsKey:     p.NeedsKey,
 			Description:  p.Description,
+			Retired:      retiredModels[p.ID],
 		})
 	}
 	return out
@@ -241,6 +249,7 @@ func ResolveConfig(in Config) (Config, error) {
 	if cfg.Provider == "gemini" {
 		cfg.Model = migrateGeminiModel(cfg.Model)
 	}
+	cfg.Model = replaceRetiredModel(cfg.Provider, cfg.Model)
 
 	if cfg.APIKey == "" && p.EnvKey != "" {
 		cfg.APIKey = os.Getenv(p.EnvKey)
@@ -421,11 +430,12 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 		Tools:    tools,
 		Stream:   stream,
 	}
-	if c.cfg.Provider == "openai" && strings.HasPrefix(strings.ToLower(c.cfg.Model), "gpt-5") {
+	if c.cfg.Provider == "openai" && isOpenAIReasoningModel(c.cfg.Model) {
 		req.MaxCompletionTokens = maxTokens
-		// GPT-5 / GPT-5-mini Chat Completions function tools require effective
-		// reasoning none. This also preserves the non-reasoning behavior of
-		// Studio's previous GPT-4.1 default.
+		// From GPT-5.4 on, Chat Completions accepts function tools only with
+		// reasoning_effort "none" (any other value is rejected when tools are
+		// sent), and max_tokens is deprecated in favour of
+		// max_completion_tokens.
 		req.ReasoningEffort = "none"
 	} else if c.usesKimiCompletions() {
 		c.applyKimiRequestOptions(&req, maxTokens)
@@ -433,6 +443,13 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 		req.MaxTokens = maxTokens
 	}
 	return json.Marshal(req)
+}
+
+// isOpenAIReasoningModel reports whether an OpenAI model is from the GPT-5 or
+// GPT-6 families, which take max_completion_tokens and reasoning_effort.
+func isOpenAIReasoningModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasPrefix(m, "gpt-5") || strings.HasPrefix(m, "gpt-6")
 }
 
 // normalizeMessagesForAPI ensures every message has a content field providers accept.
@@ -935,17 +952,17 @@ func normalizeModel(model string) string {
 	return model
 }
 
-// migrateGeminiModel remaps Gemini 1.x/2.x IDs that Google blocks for new API keys.
+// migrateGeminiModel remaps Gemini 1.x/2.x IDs, which Google blocks for new API
+// keys, to Gemini 4. Gemini 3.x IDs still answer and pass through.
 func migrateGeminiModel(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	switch {
-	case m == "", strings.HasPrefix(m, "gemini-3."):
+	case m == "", strings.HasPrefix(m, "gemini-3."), strings.HasPrefix(m, "gemini-4"):
 		return model
 	case strings.Contains(m, "pro"):
-		return "gemini-3.1-pro-preview"
+		return "gemini-4-neon"
 	default:
-		// Prefer Flash-Lite for free-tier RPM headroom.
-		return "gemini-3.1-flash-lite"
+		return "gemini-4-hydrogen"
 	}
 }
 
