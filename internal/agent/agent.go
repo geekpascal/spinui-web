@@ -118,14 +118,18 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	}
 
 	// Hop to the next healthy SuiCode sub-model when the current one goes down.
-	a.llm.OnFailover = func(from, to llm.RouteDecision) {
-		emit(Event{
+	a.llm.OnFailover = func(from, to llm.RouteDecision, reason error) {
+		ev := Event{
 			Type:    "failover",
 			Name:    from.Provider,
 			Content: from.Model,
 			Output:  to.Provider,
 			Args:    to.Model,
-		})
+		}
+		if reason != nil {
+			ev.Error = reason.Error()
+		}
+		emit(ev)
 	}
 
 	toolDefs := toLLMTools(a.tools.Definitions())

@@ -195,6 +195,21 @@ func (c *Client) recordHealthSuccess() {
 	}
 }
 
+// cooldownRemaining is how long until this model may be tried again (0 when
+// it is available now).
+func (c *Client) cooldownRemaining(now time.Time) time.Duration {
+	if c.health == nil {
+		return 0
+	}
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	st, ok := c.health.state[c.healthKey()]
+	if !ok || !now.Before(st.cooldownUntil) {
+		return 0
+	}
+	return st.cooldownUntil.Sub(now)
+}
+
 func (c *Client) healthAvailable() bool {
 	if c.health == nil {
 		return true
