@@ -8391,6 +8391,7 @@ function providerLogoHTML(provider, model) {
     moonshot: '<path fill="currentColor" d="M15.2 3.1A9 9 0 1 0 20.9 15 7.2 7.2 0 0 1 15.2 3.1z"/>',
     groq: '<path fill="currentColor" d="M4 7.5A3.5 3.5 0 0 1 7.5 4h9A3.5 3.5 0 0 1 20 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-9A3.5 3.5 0 0 1 4 16.5v-9zM8.2 8.5v7h2.1v-2.6h2.4c1.9 0 3.1-1.1 3.1-2.7s-1.2-1.7-3.2-1.7H8.2zm2.1 1.6h2c.8 0 1.2.3 1.2.9s-.4.9-1.2.9h-2V10.1z"/>',
     openrouter: '<path fill="currentColor" d="M3 12.5 12 4l9 8.5-2.1 1.9L12 8.3 5.1 14.4 3 12.5zm0 5.2L12 9.7l9 8-2.1 1.9-6.9-6.1-6.9 6.1L3 17.7z"/>',
+    local: '<path fill="currentColor" d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-6v2h3v1.5H7V19h3v-2H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v8h14V7H5z"/>',
   };
   const inner = paths[brand] || '<path fill="currentColor" d="M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 2.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 0 0 0-11.6z"/>';
   return `<span class="provider-logo" data-brand="${escapeHTML(brand)}" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" focusable="false">${inner}</svg></span>`;
@@ -8970,10 +8971,12 @@ function populateModelOptions(provider, selectedModel) {
     models.unshift(preferred);
   }
   els.modelSelect.innerHTML = "";
+  const noTools = new Set(provider.noTools || []);
   for (const model of models) {
     const option = document.createElement("option");
     option.value = model;
-    option.textContent = shortModelLabel(model);
+    // The agent needs tool calling; flag local models that lack it.
+    option.textContent = shortModelLabel(model) + (noTools.has(model) ? " (can't use tools)" : "");
     option.title = model;
     els.modelSelect.appendChild(option);
   }
@@ -9153,18 +9156,23 @@ function renderComposerModelMenu() {
     const status = ready
       ? `<span class="is-ready">ready</span>`
       : `<span class="needs-key">needs key</span>`;
-    const options = models.map((model) => {
+    const noTools = new Set(provider.noTools || []);
+    const emptyLocal = provider.id === "local" && !models.length
+      ? `<div class="composer-model-group-label">No local model server running. Start Ollama or LM Studio, then reopen this menu.</div>`
+      : "";
+    const options = emptyLocal + models.map((model) => {
       const isActive = provider.id === activeProvider && model === activeModel;
+      const toolsNote = noTools.has(model) ? " · can't use tools" : "";
       return `
         <button type="button" class="composer-model-option${isActive ? " is-active" : ""}${ready ? "" : " needs-setup"}"
           data-provider="${escapeHTML(provider.id)}"
           data-model="${escapeHTML(model)}"
           role="option"
           aria-selected="${isActive ? "true" : "false"}"
-          title="${ready ? escapeHTML(model) : "Add an API key in Settings to use this model"}">
+          title="${ready ? escapeHTML(model + toolsNote) : "Add an API key in Settings to use this model"}">
           <span class="composer-model-option-main">
             ${providerLogoHTML(provider.id, model)}
-            <span>${escapeHTML(shortModelLabel(model))}</span>
+            <span>${escapeHTML(shortModelLabel(model) + toolsNote)}</span>
           </span>
           ${isActive ? `<span class="codicon codicon-check" aria-hidden="true"></span>` : ""}
         </button>

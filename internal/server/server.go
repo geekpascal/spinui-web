@@ -336,6 +336,9 @@ func configuredProviderNames() []string {
 			out = append(out, p.Name)
 		}
 	}
+	if llm.LocalProvider(context.Background()).Configured {
+		out = append(out, "Local models")
+	}
 	return out
 }
 
@@ -346,6 +349,10 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	providers := llm.Providers()
 	for i := range providers {
+		if providers[i].ID == llm.LocalProviderID {
+			providers[i] = llm.LocalProvider(r.Context()) // probe the local servers now
+			continue
+		}
 		providers[i].Configured = providerHasKey(providers[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

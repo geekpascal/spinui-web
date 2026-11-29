@@ -136,6 +136,9 @@ type Provider struct {
 	// Retired maps model IDs this provider has shut down to their
 	// replacements, so the IDE can move a saved choice forward.
 	Retired map[string]string `json:"retired,omitempty"`
+	// NoTools lists models that can't call tools (local servers report
+	// this), which SpinUI's agent needs.
+	NoTools []string `json:"noTools,omitempty"`
 }
 
 // Config holds runtime LLM connection settings.
@@ -189,6 +192,9 @@ func Providers() []Provider {
 			Retired:      retiredModels[p.ID],
 		})
 	}
+	// Local models come from whichever local servers the last probe found
+	// (LocalProvider probes again).
+	out = append(out, localProvider(cachedLocalModels()))
 	return out
 }
 
@@ -250,6 +256,12 @@ func ResolveConfig(in Config) (Config, error) {
 		cfg.Model = migrateGeminiModel(cfg.Model)
 	}
 	cfg.Model = replaceRetiredModel(cfg.Provider, cfg.Model)
+	if cfg.Provider == LocalProviderID {
+		if err := resolveLocal(in, &cfg); err != nil {
+			return Config{}, err
+		}
+		return cfg, nil
+	}
 
 	if cfg.APIKey == "" && p.EnvKey != "" {
 		cfg.APIKey = os.Getenv(p.EnvKey)

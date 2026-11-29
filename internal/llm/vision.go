@@ -20,6 +20,12 @@ func SupportsVision(cfg Config) bool {
 	}
 
 	switch provider {
+	case LocalProviderID:
+		// The server reports vision for its models; hints cover the rest.
+		if info, ok := localModelInfo(cfg.Model); ok && info.Vision {
+			return true
+		}
+		return false
 	case "suicode":
 		// SuiCode routes vision tasks to a vision-capable sub-model.
 		return true
