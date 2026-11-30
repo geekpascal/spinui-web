@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,9 @@ func TestSetGlobalValueWritesPrivateFileAndReplaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits: Go reports every writable file
+	// as 0666, and the user profile's ACLs keep the file private instead.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("settings file mode = %v, want 0600", info.Mode().Perm())
 	}
 	data, _ := os.ReadFile(path)
