@@ -41,7 +41,7 @@ func cmdWeb(args []string) int {
 		}
 	})
 	printProviderStatus()
-	return serve(srv)
+	return serve(srv, *port)
 }
 
 // cmdOpen shows a folder in the browser IDE: through the server that is
@@ -89,7 +89,7 @@ func cmdOpen(args []string) int {
 		announceOpen(abs, url)
 		fmt.Printf("  %s\n\n", mutedStyle.Render("SpinUI is running here. Press Ctrl+C to stop it."))
 	})
-	return serve(srv)
+	return serve(srv, *port)
 }
 
 func announceOpen(abs, url string) {
@@ -141,16 +141,33 @@ func requestLaunch(base, abs string) (string, error) {
 }
 
 // serve runs srv until SIGINT/SIGTERM, then shuts down cleanly.
-func serve(srv *server.Server) int {
+func serve(srv *server.Server, port string) int {
 	done := make(chan struct{})
+	restartCh := make(chan struct{}, 1)
+	// After an update the IDE can ask to switch to the new program: stop as
+	// on Ctrl+C, then main starts the updated spinui serving the same port,
+	// without opening another browser tab (the page reconnects by itself).
+	srv.OnRestartRequest(func() {
+		requestRestart([]string{"web", "--no-open", "--port", port})
+		select {
+		case restartCh <- struct{}{}:
+		default:
+		}
+	})
+	stopped := make(chan struct{})
 	go func() {
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 		select {
 		case <-sigCh:
+		case <-restartCh:
+			if isTerminal(os.Stdout) {
+				fmt.Printf("\n  %s\n", mutedStyle.Render("Restarting SpinUI on the updated version…"))
+			}
 		case <-done:
 			return
 		}
+		defer close(stopped)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
@@ -158,6 +175,15 @@ func serve(srv *server.Server) int {
 	}()
 
 	err := srv.ListenAndServe()
+	if err == nil {
+		// ListenAndServe returns as soon as shutdown begins. Let it finish
+		// (dev servers, terminals, the database) before Run's own clean-up
+		// and any restart.
+		select {
+		case <-stopped:
+		case <-time.After(15 * time.Second):
+		}
+	}
 	close(done)
 	if err != nil {
 		msg := err.Error()

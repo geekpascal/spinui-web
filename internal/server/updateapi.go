@@ -100,6 +100,13 @@ func updateResponse(st update.Status) map[string]any {
 	installedUpdate.Lock()
 	pending := installedUpdate.version
 	installedUpdate.Unlock()
+	// An update from the terminal (`spinui update`) or a reinstall replaced
+	// the program while this server kept running the old one.
+	if pending == "" {
+		if v, ok := update.InstalledUpdate(); ok && v != st.Current {
+			pending = v
+		}
+	}
 	return map[string]any{
 		"current":       st.Current,
 		"latest":        st.Latest,
@@ -110,4 +117,49 @@ func updateResponse(st update.Status) map[string]any {
 		"sourceBuild":   !update.IsRelease(st.Current),
 		"restartNeeded": pending,
 	}
+}
+
+// OnRestartRequest sets what restarting means: the CLI stops this server
+// cleanly and starts the spinui now on disk in its place. Without it,
+// /api/restart refuses.
+func (s *Server) OnRestartRequest(fn func()) {
+	s.onRestart = fn
+}
+
+// agentRunning reports whether any session has an agent run in progress.
+func (s *Server) agentRunning() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, sess := range s.sessions {
+		if sess.running.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// handleRestart switches the running IDE to the spinui now on disk, after an
+// update. It refuses while an agent is working, so no run is cut off; the page
+// waits for the new server and reloads itself.
+func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	if s.onRestart == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this SpinUI can't restart itself; stop it and start it again"})
+		return
+	}
+	if s.agentRunning() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "an agent is still working; restart when it has finished"})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"restarting": true, "from": Version})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond) // let the response reach the browser
+		s.onRestart()
+	}()
 }

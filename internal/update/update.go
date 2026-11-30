@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"spinui/internal/config"
@@ -86,14 +87,21 @@ var releaseRE = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 // opposed to a source build such as "5ca97f4", "v0.1.0-3-gabc123" or "dev".
 func IsRelease(v string) bool { return releaseRE.MatchString(strings.TrimSpace(v)) }
 
-// Newer reports whether release tag a is newer than b. Anything that isn't a
-// release tag is never newer.
+// buildRE matches what `git describe --tags --dirty` gives a source build:
+// v1.2.3, v1.2.3-4-gabc1234 (4 commits after v1.2.3), either with -dirty.
+var buildRE = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)(-\d+-g[0-9a-f]+)?(-dirty)?$`)
+
+// Newer reports whether release tag a is newer than version b. b may be a
+// release or a source build: v0.2.0-3-gabc1234 counts as v0.2.0 plus three
+// commits, so release v0.2.0 is not newer than it, and v0.2.1 is. A source
+// build with no tag in its version ("dev", "5ca97f4") can't be compared, and
+// any release counts as newer. a must be a release tag.
 func Newer(a, b string) bool {
 	pa, okA := parse(a)
-	pb, okB := parse(b)
 	if !okA {
 		return false
 	}
+	pb, okB := baseOf(b)
 	if !okB {
 		return true
 	}
@@ -103,6 +111,32 @@ func Newer(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// baseOf is the release a version is built on: v0.2.0 for v0.2.0-3-gabc.
+func baseOf(v string) ([3]int, bool) {
+	m := buildRE.FindStringSubmatch(strings.TrimSpace(v))
+	if m == nil {
+		return [3]int{}, false
+	}
+	var out [3]int
+	for i := range out {
+		out[i], _ = strconv.Atoi(m[i+1])
+	}
+	return out, true
+}
+
+// AheadOf reports whether current is a source build of latest or later, such
+// as v0.2.1-4-gabc1234 when the latest release is v0.2.1: installing that
+// release would go backwards.
+func AheadOf(current, latest string) bool {
+	if IsRelease(current) {
+		return false
+	}
+	if _, ok := baseOf(current); !ok {
+		return false
+	}
+	return !Newer(latest, current)
 }
 
 func parse(v string) ([3]int, bool) {
@@ -180,11 +214,9 @@ func Check(ctx context.Context, current string, force bool) (Status, error) {
 
 func (st *Status) fill(c cached) {
 	st.Latest, st.URL, st.CheckedAt = c.Latest, c.URL, c.CheckedAt
-	if IsRelease(st.Current) {
-		st.Available = Newer(c.Latest, st.Current)
-	} else {
-		st.Available = IsRelease(c.Latest) // a source build can always take the release
-	}
+	// A source build is offered the latest release only when that release is
+	// newer than the one it was built on. Never offer to go backwards.
+	st.Available = Newer(c.Latest, st.Current)
 	st.Notify = st.Enabled && st.Available && IsRelease(st.Current)
 }
 
@@ -430,4 +462,56 @@ func extractBinary(archive []byte) ([]byte, error) {
 			return io.ReadAll(io.LimitReader(tr, maxDownload))
 		}
 	}
+}
+
+// The binary this process started from, so InstalledUpdate can tell when an
+// update has replaced it on disk.
+var startup struct {
+	sync.Mutex
+	path       string
+	modTime    time.Time
+	size       int64
+	checkedMod time.Time
+	version    string
+}
+
+// RecordStartup notes the spinui binary this process is running.
+func RecordStartup() {
+	path, err := Target()
+	if err != nil {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	startup.Lock()
+	startup.path, startup.modTime, startup.size = path, info.ModTime(), info.Size()
+	startup.Unlock()
+}
+
+// InstalledUpdate reports the version of the spinui now on disk when it is no
+// longer the one this process started from, e.g. after `spinui update` or a
+// reinstall. The running process keeps the old code until it restarts.
+func InstalledUpdate() (string, bool) {
+	startup.Lock()
+	defer startup.Unlock()
+	if startup.path == "" {
+		return "", false
+	}
+	info, err := os.Stat(startup.path)
+	if err != nil || (info.ModTime().Equal(startup.modTime) && info.Size() == startup.size) {
+		return "", false
+	}
+	if !info.ModTime().Equal(startup.checkedMod) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, startup.path, "version").Output()
+		startup.version = ""
+		if err == nil {
+			startup.version = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "spinui"))
+		}
+		startup.checkedMod = info.ModTime()
+	}
+	return startup.version, startup.version != ""
 }

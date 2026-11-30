@@ -795,20 +795,23 @@ function renderUpdates() {
   const card = els.updateCard;
   if (!card) return;
   let text = "";
-  let canInstall = false;
-  if (s.restartNeeded) {
-    text = `SpinUI ${s.restartNeeded} is installed. Restart SpinUI to use it: stop it in its terminal (Ctrl+C), then start it again.`;
+  let action = ""; // "install" or "restart"
+  if (s.restartNeeded && localStorage.getItem(updateDismissedKey) !== `restart:${s.restartNeeded}`) {
+    text = `SpinUI ${s.restartNeeded} is installed. Restart to switch to it; this page reloads by itself.`;
+    action = "restart";
   } else if (s.notify && localStorage.getItem(updateDismissedKey) !== s.latest) {
     text = `SpinUI ${s.latest} is available. You have ${s.current}.`;
-    canInstall = true;
+    action = "install";
   }
   card.classList.toggle("hidden", !text);
   if (els.updateCardText) els.updateCardText.textContent = text;
   if (els.updateCardInstall) {
-    els.updateCardInstall.hidden = !canInstall;
+    els.updateCardInstall.hidden = !action;
     els.updateCardInstall.disabled = false;
-    els.updateCardInstall.textContent = "Update";
+    els.updateCardInstall.dataset.action = action;
+    els.updateCardInstall.textContent = action === "restart" ? "Restart now" : "Update";
   }
+  const canInstall = action === "install";
   if (els.updateCardNotes) {
     els.updateCardNotes.hidden = !s.url || !canInstall;
     if (s.url) els.updateCardNotes.href = s.url;
@@ -836,19 +839,87 @@ async function installSpinUIUpdate() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Update failed (${res.status})`);
     updateState = data;
-    showToast(`SpinUI ${data.restartNeeded} installed. Restart SpinUI to use it.`, "success");
+    showToast(`SpinUI ${data.restartNeeded} installed. Click Restart now to switch to it.`, "success");
   } catch (err) {
     showToast(err.message, "error");
   }
   renderUpdates();
 }
 
+/**
+ * Switch the running IDE to the spinui now on disk. The server stops cleanly
+ * and comes back on the same port; the page waits for it, then reloads to
+ * pick up the new version's interface.
+ */
+async function restartSpinUI() {
+  if (typeof isRunning !== "undefined" && isRunning) {
+    showToast("The agent is still working. Restart when it has finished.", "info");
+    return;
+  }
+  if (typeof isDirty !== "undefined" && isDirty
+    && !window.confirm("You have unsaved changes in the editor. Restart anyway? They will be lost.")) {
+    return;
+  }
+  const button = els.updateCardInstall;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Restarting…";
+  }
+  let from = updateState?.current || "";
+  try {
+    const res = await fetch("/api/restart", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Restart failed (${res.status})`);
+    from = data.from || from;
+  } catch (err) {
+    showToast(err.message, "error");
+    renderUpdates();
+    return;
+  }
+  if (els.updateCardText) els.updateCardText.textContent = "Restarting SpinUI on the new version…";
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 700));
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      if (!res.ok) continue;
+      const health = await res.json();
+      if (health.version && health.version !== from) {
+        window.location.reload();
+        return;
+      }
+    } catch {
+      // The server is between processes; keep waiting.
+    }
+  }
+  if (els.updateCardText) {
+    els.updateCardText.textContent = "SpinUI didn't come back on its own. Start it again in its terminal.";
+  }
+}
+
+let lastUpdateCheck = 0;
+function recheckUpdates() {
+  if (Date.now() - lastUpdateCheck < 30000) return;
+  lastUpdateCheck = Date.now();
+  void loadUpdateStatus();
+}
+
 function bindUpdates() {
-  els.updateCardInstall?.addEventListener("click", installSpinUIUpdate);
+  els.updateCardInstall?.addEventListener("click", () => {
+    if (els.updateCardInstall.dataset.action === "restart") void restartSpinUI();
+    else void installSpinUIUpdate();
+  });
   els.updateCardDismiss?.addEventListener("click", () => {
-    if (updateState?.latest) localStorage.setItem(updateDismissedKey, updateState.latest);
+    const key = updateState?.restartNeeded ? `restart:${updateState.restartNeeded}` : updateState?.latest;
+    if (key) localStorage.setItem(updateDismissedKey, key);
     els.updateCard?.classList.add("hidden");
   });
+  // An update from a terminal (`spinui update`) replaces the program while
+  // this page is open: look again when the tab comes back, and now and then.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") recheckUpdates();
+  });
+  setInterval(recheckUpdates, 5 * 60 * 1000);
   els.updateCheckInput?.addEventListener("change", async () => {
     const enabled = els.updateCheckInput.checked;
     try {

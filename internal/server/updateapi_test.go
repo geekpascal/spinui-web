@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpdateAPIForASourceBuildNeverCallsGitHub(t *testing.T) {
@@ -67,5 +68,54 @@ func TestUpdateSettingsSwitchIsSaved(t *testing.T) {
 	saved, _ = os.ReadFile(filepath.Join(dir, ".env"))
 	if rec.Code != http.StatusOK || strings.Contains(string(saved), "SPINUI_NO_UPDATE_CHECK") {
 		t.Fatalf("on: %d %s, file %q", rec.Code, rec.Body, saved)
+	}
+}
+
+func TestRestartEndpoint(t *testing.T) {
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	s := New("0")
+	post := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.handleRestart(rec, httptest.NewRequest(http.MethodPost, "/api/restart", nil))
+		return rec
+	}
+
+	// Without the CLI's hook (e.g. embedded in tests) it refuses.
+	if rec := post(); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("no hook: %d", rec.Code)
+	}
+
+	restarted := make(chan struct{}, 1)
+	s.OnRestartRequest(func() { restarted <- struct{}{} })
+
+	// Never while an agent is working.
+	sess := &Session{}
+	sess.running.Store(true)
+	s.mu.Lock()
+	s.sessions["busy"] = sess
+	s.mu.Unlock()
+	if rec := post(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "agent is still working") {
+		t.Fatalf("running agent: %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case <-restarted:
+		t.Fatal("restarted while an agent was running")
+	case <-time.After(400 * time.Millisecond):
+	}
+
+	sess.running.Store(false)
+	if rec := post(); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"restarting":true`) {
+		t.Fatalf("idle: %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the restart hook was not called")
+	}
+
+	rec := httptest.NewRecorder()
+	s.handleRestart(rec, httptest.NewRequest(http.MethodGet, "/api/restart", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: %d", rec.Code)
 	}
 }

@@ -4,9 +4,13 @@ import (
 	"fmt"
 	"os"
 
+	"spinui/internal/llm"
 	"spinui/internal/localrun"
 	"spinui/internal/tui"
 )
+
+// resumeEnv passes a saved conversation to the spinui that /restart starts.
+const resumeEnv = "SPINUI_RESUME_CONVERSATION"
 
 // cmdTUI opens the terminal UI on a folder (default: the current one).
 func cmdTUI(args []string) int {
@@ -24,8 +28,21 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s %v\n", errStyle.Render("✗"), err)
 		return 1
 	}
+	// After /restart, the previous process handed its conversation over.
+	var resumed []llm.Message
+	if file := os.Getenv(resumeEnv); file != "" {
+		os.Unsetenv(resumeEnv)
+		if msgs, err := sess.RestoreConversation(file); err == nil {
+			resumed = msgs
+		}
+	}
 	err = tui.Run(sess, tui.Options{
 		Version: Version,
+		Resumed: resumed,
+		Restart: func(conversationFile string) {
+			os.Setenv(resumeEnv, conversationFile)
+			requestRestart(os.Args[1:])
+		},
 		OpenInBrowser: func(folder string) error {
 			base := "http://127.0.0.1:" + envPort()
 			if !serverIsSpinUI(base) {

@@ -91,5 +91,50 @@ func (m *model) showUpdateInstalled(msg updateInstalledMsg) {
 		m.push(&block{kind: kindError, text: "Update failed: " + msg.err.Error()})
 		return
 	}
-	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("✓ Updated to %s. Quit and start spinui again to use it.", msg.version)})
+	m.notifiedInstalled = true
+	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("✓ Updated to %s. Type /restart to switch to it now; this conversation comes with you.", msg.version)})
+}
+
+// installedCheckMsg is the once-a-minute look at whether an update (from
+// another terminal or the IDE) has replaced the spinui program on disk.
+type installedCheckMsg struct{}
+
+func watchInstalled() tea.Cmd {
+	return tea.Tick(time.Minute, func(time.Time) tea.Msg { return installedCheckMsg{} })
+}
+
+// noticeInstalled says once that a newer spinui is installed than the one
+// running here. It reports whether it added the notice.
+func (m *model) noticeInstalled() bool {
+	if m.notifiedInstalled || m.opts.Restart == nil {
+		return false
+	}
+	v, ok := update.InstalledUpdate()
+	if !ok || v == m.opts.Version {
+		return false
+	}
+	m.notifiedInstalled = true
+	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("spinui %s is installed; this session still runs %s. Type /restart to switch, keeping this conversation.", v, m.opts.Version)})
+	return true
+}
+
+// restartCommand handles /restart: save the conversation, quit cleanly, and
+// let the CLI start the spinui now on disk with it.
+func (m *model) restartCommand() tea.Cmd {
+	if m.running {
+		m.push(&block{kind: kindNotice, tone: "warn", text: "Wait for the current task to finish (or press Ctrl+C) before restarting."})
+		return nil
+	}
+	if m.opts.Restart == nil {
+		m.push(&block{kind: kindError, text: "Restarting isn't available here. Quit and start spinui again."})
+		return nil
+	}
+	file, err := m.sess.SaveConversation()
+	if err != nil {
+		m.push(&block{kind: kindError, text: "Could not save this conversation for the restart: " + err.Error()})
+		return nil
+	}
+	m.opts.Restart(file)
+	m.quitting = true
+	return tea.Quit
 }

@@ -66,6 +66,7 @@ type Server struct {
 	terminalRuns          *terminalRunRegistry
 	httpServer            *http.Server // stored for graceful shutdown
 	onReady               func(url string)
+	onRestart             func() // set by the CLI; nil when SpinUI can't restart itself
 	launches              *launchRegistry
 }
 
@@ -206,6 +207,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/settings/websearch", s.handleWebSearchKey)
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/update/settings", s.handleUpdateSettings)
+	mux.HandleFunc("/api/restart", s.handleRestart)
 	mux.HandleFunc("/api/mcp", s.handleMCP)
 	mux.HandleFunc("/api/skills", s.handleSkills)
 	mux.HandleFunc("/api/fs/list", s.handleFSList)
@@ -322,6 +324,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"app":                 "spinui",
 		"status":              "ok",
+		"version":             Version,
 		"default":             publicDefaultConfig(),
 		"webSearch":           tools.WebSearchConfigured(),
 		"configuredProviders": configuredProviderNames(),
