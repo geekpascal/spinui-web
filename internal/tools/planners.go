@@ -30,7 +30,7 @@ type planJSONPlan struct {
 
 // planJSONDoc is the canonical .spinui/plan.json document.
 type planJSONDoc struct {
-	Plan       planJSONPlan  `json:"plan"`
+	Plan       planJSONPlan   `json:"plan"`
 	Checkpoint map[string]any `json:"checkpoint"`
 }
 

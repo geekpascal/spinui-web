@@ -192,12 +192,12 @@ func TestPortFromAddress(t *testing.T) {
 		{"0.0.0.0:8085", 8085, true},
 		{"[::]:5173", 5173, true},
 		{"*:3000", 3000, true},
-		{"127.0.0.1:80", 0, false},    // below the user port range
-		{"127.0.0.1:0", 0, false},     // not a real listener
-		{"127.0.0.1", 0, false},       // no port at all
-		{"127.0.0.1:", 0, false},      // trailing colon
-		{"127.0.0.1:abc", 0, false},   // non-numeric
-		{"127.0.0.1:99999", 0, false}, // out of range
+		{"127.0.0.1:80", 0, false},     // below the user port range
+		{"127.0.0.1:0", 0, false},      // not a real listener
+		{"127.0.0.1", 0, false},        // no port at all
+		{"127.0.0.1:", 0, false},       // trailing colon
+		{"127.0.0.1:abc", 0, false},    // non-numeric
+		{"127.0.0.1:99999", 0, false},  // out of range
 		{"0.0.0.0:49664", 49664, true}, // ephemeral listen (preview uses these)
 		{"127.0.0.1:49151", 49151, true},
 		{"127.0.0.1:55870", 55870, true},

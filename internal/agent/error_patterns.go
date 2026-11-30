@@ -17,14 +17,14 @@ import (
 type errorPattern int
 
 const (
-	patNone          errorPattern = iota
-	patShellAbuse                 // using run_command for file browsing
-	patPathConfusion              // absolute paths or wrong project prefix
-	patEditMismatch               // edit_file old_str not found / ambiguous
-	patWriteTruncation            // write_file/append_file content too large
-	patMissingProject             // writing files without a project prefix
-	patRateLimit                  // API rate-limiting or quota errors
-	patContextOverflow            // hitting context window limits
+	patNone            errorPattern = iota
+	patShellAbuse                   // using run_command for file browsing
+	patPathConfusion                // absolute paths or wrong project prefix
+	patEditMismatch                 // edit_file old_str not found / ambiguous
+	patWriteTruncation              // write_file/append_file content too large
+	patMissingProject               // writing files without a project prefix
+	patRateLimit                    // API rate-limiting or quota errors
+	patContextOverflow              // hitting context window limits
 )
 
 type errorLearner struct {

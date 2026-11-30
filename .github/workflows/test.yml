@@ -1,0 +1,88 @@
+name: Test
+
+# The Go checks, on every pull request and every push to main: formatting,
+# vet and the tests on Linux, with the race detector on the packages that
+# run goroutines; the tests on macOS, where most people run SpinUI; and a
+# build plus the platform-specific tests on Windows. (release.yml covers the
+# installers and the release archives.)
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
+      - name: Formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt -w:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Tests
+        run: |
+          git config --global user.name "SpinUI CI"
+          git config --global user.email "ci@spinui.invalid"
+          make test
+
+      - name: Race detector
+        run: |
+          SPINUI_DATA_DIR="$(mktemp -d)" go test -race \
+            ./internal/agent/... ./internal/cli/... ./internal/tools/... ./internal/tui/... ./internal/update/...
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
+      - name: Tests
+        run: |
+          git config --global user.name "SpinUI CI"
+          git config --global user.email "ci@spinui.invalid"
+          make test
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
+      - name: Build
+        run: go build ./...
+
+      - name: Tests
+        shell: bash
+        run: |
+          git config --global user.name "SpinUI CI"
+          git config --global user.email "ci@spinui.invalid"
+          SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test ./internal/cli/... ./internal/update/...

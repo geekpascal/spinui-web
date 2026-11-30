@@ -31,13 +31,13 @@ func TestValidateGitHubRepoName(t *testing.T) {
 
 func TestNormalizeGitHubHTTPS(t *testing.T) {
 	cases := map[string]string{
-		"https://github.com/geekpascal/uio.git":     "https://github.com/geekpascal/uio.git",
-		"https://github.com/geekpascal/uio":         "https://github.com/geekpascal/uio.git",
-		"http://github.com/geekpascal/uio":          "https://github.com/geekpascal/uio.git",
-		"git@github.com:geekpascal/uio.git":         "https://github.com/geekpascal/uio.git",
-		"ssh://git@github.com/geekpascal/uio.git":   "https://github.com/geekpascal/uio.git",
+		"https://github.com/geekpascal/uio.git":                       "https://github.com/geekpascal/uio.git",
+		"https://github.com/geekpascal/uio":                           "https://github.com/geekpascal/uio.git",
+		"http://github.com/geekpascal/uio":                            "https://github.com/geekpascal/uio.git",
+		"git@github.com:geekpascal/uio.git":                           "https://github.com/geekpascal/uio.git",
+		"ssh://git@github.com/geekpascal/uio.git":                     "https://github.com/geekpascal/uio.git",
 		"https://x-access-token:SECRET@github.com/geekpascal/uio.git": "https://github.com/geekpascal/uio.git",
-		"https://gitlab.com/foo/bar":                "",
+		"https://gitlab.com/foo/bar":                                  "",
 	}
 	for in, want := range cases {
 		got := normalizeGitHubHTTPS(in)

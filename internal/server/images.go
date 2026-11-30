@@ -23,9 +23,9 @@ func (s *Server) handleImageUpload(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		SessionID string `json:"sessionId"`
-		Data      string `json:"data"`      // base64-encoded image data
-		MimeType  string `json:"mimeType"`  // e.g. "image/png"
-		Name      string `json:"name"`      // optional filename
+		Data      string `json:"data"`     // base64-encoded image data
+		MimeType  string `json:"mimeType"` // e.g. "image/png"
+		Name      string `json:"name"`     // optional filename
 	}
 	// Bound the body before decoding. The 5 MB check further down only sees
 	// the image after base64-decoding it, by which point an oversized upload

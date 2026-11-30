@@ -109,7 +109,6 @@ func TestRunToolsParallelPreservesOrder(t *testing.T) {
 	}
 }
 
-
 func TestPathsConflict(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
