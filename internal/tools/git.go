@@ -110,9 +110,7 @@ func (g *GitService) EnsureInit(projectPath string) error {
 	excludeSpinUILocally(projectPath)
 	anchorRepoRoot(projectPath)
 
-	cmd = exec.Command("git", "add", "-A")
-	cmd.Dir = projectPath
-	cmd.CombinedOutput()
+	_ = addAll(projectPath, nil)
 
 	g.inited[projectPath] = true
 	return nil
@@ -131,16 +129,14 @@ func (g *GitService) PrepareCommit(projectPath string) (summary string, hasChang
 		return "", false, err
 	}
 
-	cmd := exec.Command("git", "add", "-A")
-	cmd.Dir = projectPath
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", false, fmt.Errorf("git add failed: %v — %s", err, string(out))
+	if err := addAll(projectPath, nil); err != nil {
+		return "", false, fmt.Errorf("git add failed: %w", err)
 	}
 	// The user's own pending changes that the agent has not touched stay
 	// theirs: uncommitted, and out of an AI-written commit.
 	unstageLocked(projectPath, g.pendingUntouched(projectPath))
 
-	cmd = exec.Command("git", "diff", "--cached", "--quiet")
+	cmd := exec.Command("git", "diff", "--cached", "--quiet")
 	cmd.Dir = projectPath
 	if err := cmd.Run(); err == nil {
 		return "", false, nil
@@ -178,9 +174,7 @@ func (g *GitService) ensureRepoLocked(projectPath string) error {
 		ensureGitignore(projectPath)
 		excludeSpinUILocally(projectPath)
 		anchorRepoRoot(projectPath)
-		addCmd := exec.Command("git", "add", "-A")
-		addCmd.Dir = projectPath
-		addCmd.CombinedOutput()
+		_ = addAll(projectPath, nil)
 		g.inited[projectPath] = true
 		return nil
 	}
