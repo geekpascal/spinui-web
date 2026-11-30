@@ -602,13 +602,8 @@
     <form method="dialog" class="settings-card">
       <div class="settings-header">
         <div class="settings-header-main">
-          <span class="settings-icon" aria-hidden="true">
-            <svg viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M11.078 0c.294 0 .557.183.656.457l.706 1.957q.379.094.654.192.3.107.78.33l1.644-.87a.7.7 0 0 1 .832.131l1.446 1.495c.192.199.246.49.138.744l-.771 1.807q.191.352.308.604.126.273.312.76l1.797.77c.27.115.437.385.419.674l-.132 2.075a.69.69 0 0 1-.46.605l-1.702.605q-.073.352-.154.606a9 9 0 0 1-.298.774l.855 1.89a.68.68 0 0 1-.168.793l-1.626 1.452a.7.7 0 0 1-.796.096l-1.676-.888a7 7 0 0 1-.81.367l-.732.274-.65 1.8a.7.7 0 0 1-.64.457L9.11 20a.7.7 0 0 1-.669-.447l-.766-2.027a15 15 0 0 1-.776-.29 10 10 0 0 1-.618-.293l-1.9.812a.7.7 0 0 1-.755-.133L2.22 16.303a.68.68 0 0 1-.155-.783l.817-1.78a10 10 0 0 1-.302-.644 14 14 0 0 1-.3-.811L.49 11.74a.69.69 0 0 1-.49-.683l.07-1.921a.69.69 0 0 1 .392-.594L2.34 7.64q.13-.478.23-.748a9 9 0 0 1 .314-.712L2.07 4.46a.68.68 0 0 1 .15-.79l1.404-1.326a.7.7 0 0 1 .75-.138l1.898.784q.314-.209.572-.344.307-.162.824-.346l.66-1.841A.7.7 0 0 1 8.984 0zm-.49 1.377H9.475L8.87 3.071a.7.7 0 0 1-.434.423c-.436.145-.751.27-.935.367q-.294.155-.74.47a.7.7 0 0 1-.673.074l-1.83-.755-.713.674.743 1.57a.68.68 0 0 1-.006.597c-.2.401-.335.697-.403.879a10 10 0 0 0-.27.922.69.69 0 0 1-.37.45l-1.79.859-.036.98 1.62.492c.215.065.385.23.456.442q.241.722.38 1.056a10 10 0 0 0 .404.827.68.68 0 0 1 .019.606l-.751 1.638.711.668 1.782-.762a.7.7 0 0 1 .603.024q.55.288.809.398c.175.073.51.195.996.361a.7.7 0 0 1 .424.41l.708 1.871.926-.02.597-1.654a.7.7 0 0 1 .409-.413l1.037-.388q.394-.145.951-.46a.7.7 0 0 1 .674-.008l1.577.835.887-.791L15.856 14a.68.68 0 0 1-.001-.56c.182-.407.305-.714.367-.91q.093-.29.185-.825a.69.69 0 0 1 .451-.533l1.648-.585.072-1.14-1.62-.694a.7.7 0 0 1-.377-.394 15 15 0 0 0-.378-.944 11 11 0 0 0-.42-.794.68.68 0 0 1-.035-.606l.725-1.7-.764-.79-1.488.788a.7.7 0 0 1-.633.013 11 11 0 0 0-.968-.426 7 7 0 0 0-.857-.23.7.7 0 0 1-.508-.441zm-.564 4.264c2.435 0 4.41 1.953 4.41 4.361s-1.975 4.36-4.41 4.36-4.41-1.952-4.41-4.36 1.974-4.36 4.41-4.36m0 1.378c-1.667 0-3.018 1.335-3.018 2.983s1.351 2.984 3.018 2.984 3.017-1.336 3.017-2.984-1.35-2.983-3.017-2.983"/></svg>
-          </span>
-          <div>
-            <h2 id="settingsTitle">Settings</h2>
-            <p class="settings-subtitle">Your model, how much the agent may do on its own, and what it can connect to</p>
-          </div>
+          <img class="settings-logo" src="/images/spinui_logo.svg" alt="" width="28" height="28" />
+          <h2 id="settingsTitle">Settings</h2>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
           <span class="material-icon">close</span>
@@ -645,58 +640,49 @@
 
         <div class="settings-panels">
           <section class="settings-panel" role="tabpanel" id="settingsPanel-model" data-panel="model" aria-labelledby="settingsTab-model">
-            <header class="settings-panel-head">
-              <h3>Model</h3>
-              <p>The AI that reads and writes your code. A change applies to your next message.</p>
-            </header>
+            <header class="settings-panel-head"><h3>Model</h3></header>
             <div class="settings-fields">
-              <div class="settings-field-row">
-                <label class="settings-field">
-                  <span class="settings-label">Provider</span>
-                  <select id="providerSelect"></select>
-                </label>
-                <label class="settings-field">
-                  <span class="settings-label">Model</span>
-                  <select id="modelSelect"></select>
-                </label>
+              <div class="settings-field">
+                <span class="settings-label" id="providerLabel">Provider</span>
+                <div class="provider-grid" id="providerGrid" role="radiogroup" aria-labelledby="providerLabel"></div>
+                <select id="providerSelect" class="visually-hidden" tabindex="-1" aria-hidden="true"></select>
               </div>
+              <label class="settings-field">
+                <span class="settings-label">Model</span>
+                <select id="modelSelect"></select>
+              </label>
               <p class="settings-provider-info" id="settingsBaseUrlHint"></p>
 
               <label class="settings-field" id="reasoningEffortField" hidden>
                 <span class="settings-label">Thinking effort</span>
                 <select id="reasoningEffortSelect">
-                  <option value="low">Fast — less thinking, quicker tools (recommended)</option>
-                  <option value="high">Balanced — more reasoning when stuck</option>
-                  <option value="max">Max — deepest thinking (slowest)</option>
+                  <option value="low">Fast (recommended)</option>
+                  <option value="high">Balanced</option>
+                  <option value="max">Max</option>
                 </select>
-                <span class="settings-hint">Kimi K3 always thinks. Lower effort builds faster; raise it only if quality drops.</span>
               </label>
 
               <label class="settings-field" id="apiKeyField">
                 <span class="settings-label">API key</span>
                 <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key" />
-                <span class="settings-hint">Leave it blank to keep the key you already saved for this provider.</span>
               </label>
             </div>
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settingsPanel-general" data-panel="general" aria-labelledby="settingsTab-general" hidden>
-            <header class="settings-panel-head">
-              <h3>General</h3>
-              <p>How much the agent may do without asking, and staying up to date.</p>
-            </header>
+            <header class="settings-panel-head"><h3>General</h3></header>
             <div class="settings-group">
               <label class="settings-switch-row">
                 <span class="settings-switch-text">
                   <span class="settings-switch-title">YOLO mode</span>
-                  <span class="settings-switch-desc">Run terminal commands and MCP tools without asking first. Changes to SpinUI's own settings still ask.</span>
+                  <span class="settings-switch-desc">Run commands and tools without asking</span>
                 </span>
                 <input id="autoApproveInput" class="settings-switch" type="checkbox" role="switch" />
               </label>
               <label class="settings-switch-row">
                 <span class="settings-switch-text">
-                  <span class="settings-switch-title">Check for new versions</span>
-                  <span class="settings-switch-desc" id="updateCheckHint">Once a day, from GitHub. Updates are only installed when you click Update.</span>
+                  <span class="settings-switch-title">Check for updates</span>
+                  <span class="settings-switch-desc" id="updateCheckHint">Daily</span>
                 </span>
                 <input id="updateCheckInput" class="settings-switch" type="checkbox" role="switch" />
               </label>
@@ -705,42 +691,34 @@
 
           <section class="settings-panel" role="tabpanel" id="settingsPanel-websearch" data-panel="websearch" aria-labelledby="settingsTab-websearch" hidden>
             <header class="settings-panel-head settings-panel-head-row">
-              <div>
-                <h3>Web search</h3>
-                <p>Lets the agent look things up online: docs, error messages, packages.</p>
-              </div>
+              <h3 class="settings-brand-head"><img class="settings-brand-logo" src="/images/brands/tavily.svg" alt="" width="26" height="26" />Web search <span class="settings-head-brand">Tavily</span></h3>
               <p class="integration-status" id="webSearchStatus">
                 <span class="integration-dot" aria-hidden="true"></span>
                 <span class="integration-text">Checking&hellip;</span>
               </p>
             </header>
             <div class="settings-fields">
-              <label class="settings-field">
-                <span class="settings-label">Tavily API key</span>
+              <div class="settings-field">
                 <div class="settings-inline-row">
-                  <input id="tavilyKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a Tavily API key (tvly-…)" aria-label="Tavily API key" />
+                  <input id="tavilyKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Tavily API key (tvly-…)" aria-label="Tavily API key" />
                   <button class="material-button tonal" id="tavilySaveButton" type="button">Save key</button>
                   <button class="material-button text" id="tavilyRemoveButton" type="button" hidden>Remove</button>
                 </div>
-                <span class="settings-hint" id="webSearchHint">Get a free key at tavily.com.</span>
-              </label>
+                <span class="settings-hint" id="webSearchHint"><a href="https://tavily.com" target="_blank" rel="noopener">Get a free key</a></span>
+              </div>
             </div>
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settingsPanel-mcp" data-panel="mcp" aria-labelledby="settingsTab-mcp" hidden>
-            <header class="settings-panel-head">
-              <h3>MCP servers</h3>
-              <p>Give the agent new tools: GitHub, databases, browsers and more. Used in every project.</p>
-            </header>
+            <header class="settings-panel-head"><h3 class="settings-brand-head"><img class="settings-brand-logo" src="/images/brands/mcp.svg" alt="" width="26" height="26" />MCP servers</h3></header>
             <div class="settings-group" id="mcpSettings">
               <div class="integration-list" id="mcpList"><span class="settings-hint">Loading&hellip;</span></div>
               <details class="integration-add" id="mcpAdd">
                 <summary><span class="codicon codicon-add" aria-hidden="true"></span>Add a server</summary>
                 <div class="integration-add-body">
                   <label class="settings-field">
-                    <span class="settings-label">Configuration</span>
                     <textarea id="mcpJsonInput" rows="5" spellcheck="false" aria-label="Server configuration JSON" placeholder='{"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "…"}}}}'></textarea>
-                    <span class="settings-hint">Paste the JSON from the server's README. Local servers run on this computer.</span>
+                    <span class="settings-hint">Paste the JSON from the server's README</span>
                   </label>
                   <div class="settings-field">
                     <div class="settings-inline-row">
@@ -751,25 +729,20 @@
                 </div>
               </details>
             </div>
-            <p class="settings-panel-foot">The agent asks before using a server's tools, unless you mark the server trusted. You can also ask the agent to add one, or use <code>spinui mcp</code>.</p>
+            <p class="settings-panel-foot">Untrusted servers ask before each tool call</p>
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settingsPanel-skills" data-panel="skills" aria-labelledby="settingsTab-skills" hidden>
-            <header class="settings-panel-head">
-              <h3>Skills</h3>
-              <p>Instructions the agent follows for particular jobs, loaded only when a task matches.</p>
-            </header>
+            <header class="settings-panel-head"><h3>Skills</h3></header>
             <div class="settings-group" id="skillsSettings">
               <div class="integration-list" id="skillsList"><span class="settings-hint">Loading&hellip;</span></div>
-              <label class="settings-field">
-                <span class="settings-label">Install a skill</span>
+              <div class="settings-field">
                 <div class="settings-inline-row">
-                  <input id="skillSourceInput" type="text" autocomplete="off" spellcheck="false" placeholder="A git URL, or a folder with a SKILL.md" aria-label="Skill folder or git URL" />
+                  <input id="skillSourceInput" type="text" autocomplete="off" spellcheck="false" placeholder="Git URL or folder with a SKILL.md" aria-label="Skill folder or git URL" />
                   <button class="material-button tonal" id="skillInstallButton" type="button">Install</button>
                 </div>
-              </label>
+              </div>
             </div>
-            <p class="settings-panel-foot">A skill is a folder with a <code>SKILL.md</code>: when to use it, then the instructions. A project's own skills live in <code>.spinui/skills/</code>.</p>
           </section>
         </div>
       </div>

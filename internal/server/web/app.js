@@ -787,10 +787,10 @@ function renderUpdates() {
   if (els.updateCheckInput) els.updateCheckInput.checked = Boolean(s.enabled);
   if (els.updateCheckHint) {
     els.updateCheckHint.textContent = s.sourceBuild
-      ? `Once a day, from GitHub. You have ${s.current}, built from source, so there are no automatic notices: run "spinui update" for the latest release.`
-      : s.latest
-        ? `Once a day, from GitHub. You have ${s.current}; the latest release is ${s.latest}. Updates are only installed when you click Update.`
-        : `Once a day, from GitHub. You have ${s.current}. Updates are only installed when you click Update.`;
+      ? `Daily · ${s.current}, built from source`
+      : s.latest && s.latest !== s.current
+        ? `Daily · ${s.current} · ${s.latest} available`
+        : `Daily · ${s.current}${s.latest ? ", up to date" : ""}`;
   }
   const card = els.updateCard;
   if (!card) return;
@@ -955,12 +955,12 @@ function updateWebSearchStatus() {
   }
   const hint = document.getElementById("webSearchHint");
   if (hint) {
-    hint.textContent = webSearchAvailable
-      ? "Your key is saved privately in ~/.config/spinui/.env. Paste a new one to replace it."
-      : "Get a free key at tavily.com.";
+    hint.innerHTML = webSearchAvailable
+      ? "Key saved privately on this computer"
+      : '<a href="https://tavily.com" target="_blank" rel="noopener">Get a free key</a>';
   }
   const input = document.getElementById("tavilyKeyInput");
-  if (input) input.placeholder = webSearchAvailable ? "Paste a new key to replace it" : "Paste a Tavily API key (tvly-…)";
+  if (input) input.placeholder = webSearchAvailable ? "Paste a new key to replace it" : "Tavily API key (tvly-…)";
   const remove = document.getElementById("tavilyRemoveButton");
   if (remove) remove.hidden = !webSearchAvailable;
   updateSettingsBadges();
@@ -1037,7 +1037,7 @@ function renderMCPList(list, data) {
   const servers = data.servers || [];
   const rows = [];
   if (data.error) rows.push(settingsHint(data.error));
-  if (!servers.length) rows.push(settingsHint("No servers yet. Add one below — GitHub, databases, browsers and more."));
+  if (!servers.length) rows.push(settingsHint("No servers yet"));
   for (const server of servers) {
     const row = document.createElement("div");
     row.className = `integration-row state-${server.state}`;
@@ -1059,7 +1059,8 @@ function renderMCPList(list, data) {
       off: "off",
       error: "error",
     }[server.state] || server.state;
-    meta.textContent = `${stateText} · ${server.transport} · ${server.target}`;
+    meta.textContent = `${stateText} · ${server.transport === "stdio" ? "local" : "remote"}`;
+    meta.title = server.target;
     main.append(name, meta);
     if (server.error) {
       const err = document.createElement("span");
@@ -1164,7 +1165,7 @@ async function loadSkillsSettings(data) {
   const skills = data.skills || [];
   updateSettingsBadges({ skills });
   if (!skills.length) {
-    list.replaceChildren(settingsHint("No skills yet. Install one from a folder or a git URL below."));
+    list.replaceChildren(settingsHint("No skills yet"));
     return;
   }
   list.replaceChildren(
@@ -9112,7 +9113,55 @@ function renderProviderOptions() {
     option.textContent = provider.name;
     els.providerSelect.appendChild(option);
   }
+  renderProviderGrid();
   syncSettingsForm();
+}
+
+// The provider picker in Settings: a card per provider with its logo, and a
+// dot on those that already have a key. The hidden <select> stays the
+// source of truth, so choosing a card works like choosing an option.
+function renderProviderGrid() {
+  const grid = document.getElementById("providerGrid");
+  if (!grid) return;
+  grid.innerHTML = providers
+    .map((provider) => {
+      const keyed = provider.needsKey && provider.configured;
+      return `<button class="provider-card" type="button" role="radio" aria-checked="false" data-provider="${escapeHTML(provider.id)}"${keyed ? ' title="Key saved"' : ""}>
+        ${providerLogoHTML(provider.id, "")}
+        <span class="provider-card-name">${escapeHTML(provider.name)}</span>
+        ${keyed ? '<span class="provider-card-key" aria-label="key saved"></span>' : ""}
+      </button>`;
+    })
+    .join("");
+  if (!grid.dataset.bound) {
+    grid.dataset.bound = "1";
+    grid.addEventListener("click", (event) => {
+      const card = event.target.closest(".provider-card");
+      if (!card || card.dataset.provider === els.providerSelect.value) return;
+      els.providerSelect.value = card.dataset.provider;
+      els.providerSelect.dispatchEvent(new Event("change"));
+    });
+    // Arrow keys move the choice, as in any radio group.
+    grid.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const ids = providers.map((p) => p.id);
+      const next = ids[(ids.indexOf(els.providerSelect.value) + step + ids.length) % ids.length];
+      els.providerSelect.value = next;
+      els.providerSelect.dispatchEvent(new Event("change"));
+      grid.querySelector(`[data-provider="${CSS.escape(next)}"]`)?.focus();
+    });
+  }
+  syncProviderGrid(els.providerSelect.value);
+}
+
+function syncProviderGrid(id) {
+  for (const card of document.querySelectorAll("#providerGrid .provider-card")) {
+    const selected = card.dataset.provider === id;
+    card.setAttribute("aria-checked", String(selected));
+    card.tabIndex = selected ? 0 : -1;
+  }
 }
 
 function syncSettingsForm() {
@@ -9194,15 +9243,13 @@ function populateModelOptions(provider, selectedModel) {
 // updateSettingsBaseUrlHint describes the chosen provider under the pickers,
 // and says in the key field whether a key is already saved for it.
 function updateSettingsBaseUrlHint(provider) {
+  syncProviderGrid(provider?.id);
   if (!els.settingsBaseUrlHint) return;
-  const baseUrl = provider?.baseUrl || "";
-  els.settingsBaseUrlHint.textContent =
-    provider?.description || (baseUrl ? `Endpoint is set automatically for ${provider.name}.` : "");
-  els.settingsBaseUrlHint.title = baseUrl;
+  els.settingsBaseUrlHint.textContent = "";
   if (els.apiKeyInput) {
     els.apiKeyInput.placeholder = provider?.configured
-      ? "A key is saved — paste a new one to replace it"
-      : `Paste your ${provider?.name || ""} API key`.replace("  ", " ");
+      ? "Key saved · paste a new one to replace it"
+      : `${provider?.name || "Provider"} API key`;
   }
 }
 
@@ -9430,7 +9477,7 @@ function setSettingsTab(name, { focus = false } = {}) {
   document.getElementById("settingsCancelButton")?.toggleAttribute("hidden", !saving);
   document.getElementById("settingsDoneButton")?.toggleAttribute("hidden", saving);
   const note = document.getElementById("settingsFooterNote");
-  if (note) note.textContent = saving ? "Applies to your next message." : "Changes here apply right away.";
+  if (note) note.textContent = "";
   document.querySelector(".settings-panels")?.scrollTo({ top: 0 });
 }
 
