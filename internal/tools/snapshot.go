@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -67,7 +68,7 @@ func (g *GitService) snapshotLocked(projectPath, prefix, label string) (string, 
 			return "", err
 		}
 	}
-	if _, err := gitExec(projectPath, env, "add", "-A"); err != nil {
+	if err := addAll(projectPath, env); err != nil {
 		return "", err
 	}
 	tree, err := gitExec(projectPath, env, "write-tree")
@@ -191,6 +192,44 @@ func gitExec(dir string, env []string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %v — %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// emptyNestedRepoRE matches git refusing a folder that is a git repository
+// of its own with no commit yet:
+//
+//	error: 'Untitled/' does not have a commit checked out
+var emptyNestedRepoRE = regexp.MustCompile(`'([^']+)' does not have a commit checked out`)
+
+// addAll is `git add -A`, leaving out nested git repositories that have no
+// commit yet. Git can't stage such a folder, and while one is there it
+// refuses to stage anything at all, so a stray empty repository (an
+// "Untitled" folder someone ran git init in) would stop every snapshot and
+// commit. A nested repository with commits is staged as git always stages
+// one: a pointer to its commit, not its files.
+func addAll(dir string, env []string) error {
+	args := []string{"add", "-A"}
+	excluded := map[string]bool{}
+	for {
+		_, err := gitExec(dir, env, args...)
+		if err == nil {
+			return nil
+		}
+		progress := false
+		for _, m := range emptyNestedRepoRE.FindAllStringSubmatch(err.Error(), -1) {
+			if excluded[m[1]] {
+				continue
+			}
+			excluded[m[1]] = true
+			progress = true
+			if len(args) == 2 {
+				args = append(args, "--", ".")
+			}
+			args = append(args, ":(exclude,literal)"+m[1])
+		}
+		if !progress {
+			return err
+		}
+	}
 }
 
 // gitQuiet runs git in dir and returns trimmed stdout, or "" on failure.
