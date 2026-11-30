@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // releaseArchive builds a release archive whose spinui is a script that
@@ -89,6 +90,12 @@ func TestVersions(t *testing.T) {
 		{"v0.1.0", "v0.2.0", false},
 		{"v0.2.0", "5ca97f4", true}, // a release beats a source build
 		{"5ca97f4", "v0.1.0", false},
+		// Source builds count as the release they're built on, plus commits.
+		{"v0.2.0", "v0.2.0-3-g4e73d54", false},
+		{"v0.2.1", "v0.2.0-3-g4e73d54", true},
+		{"v0.2.0", "v0.2.0-dirty", false},
+		{"v0.2.1", "v0.2.1-1-g1997cec-dirty", false},
+		{"v0.3.0", "dev", true},
 	} {
 		if got := Newer(c.a, c.b); got != c.newer {
 			t.Errorf("Newer(%s, %s) = %v", c.a, c.b, got)
@@ -270,5 +277,62 @@ func TestWindowsInstallMovesTheRunningBinaryAside(t *testing.T) {
 	}
 	if assetName("windows", "arm64") != "spinui_windows_arm64.zip" || assetName("linux", "amd64") != "spinui_linux_amd64.tar.gz" {
 		t.Fatal("asset names changed")
+	}
+}
+
+// The downgrade a user hit: a build three commits after v0.2.0 was offered
+// the v0.2.0 release as an update.
+func TestSourceBuildIsNotOfferedAnOlderRelease(t *testing.T) {
+	newFakeGitHub(t, "v0.2.0")
+	st, err := Check(context.Background(), "v0.2.0-3-g4e73d54", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Available || st.Notify {
+		t.Fatalf("v0.2.0 offered to a newer build: %+v", st)
+	}
+	if !AheadOf("v0.2.0-3-g4e73d54", "v0.2.0") || AheadOf("v0.2.0", "v0.2.0") || AheadOf("dev", "v0.2.0") {
+		t.Fatal("AheadOf misjudged")
+	}
+	if st, _ := Check(context.Background(), "v0.1.9-7-gabc1234", true); !st.Available {
+		t.Fatalf("an older source build should be offered v0.2.0: %+v", st)
+	}
+}
+
+func TestInstalledUpdateNoticesAReplacedBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the binary")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "spinui")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho spinui v0.2.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	startup.Lock()
+	startup.path, startup.modTime, startup.size, startup.checkedMod, startup.version = "", time.Time{}, 0, time.Time{}, ""
+	startup.Unlock()
+	info, _ := os.Stat(bin)
+	startup.Lock()
+	startup.path, startup.modTime, startup.size = bin, info.ModTime(), info.Size()
+	startup.Unlock()
+	t.Cleanup(func() {
+		startup.Lock()
+		startup.path = ""
+		startup.Unlock()
+	})
+
+	if v, ok := InstalledUpdate(); ok {
+		t.Fatalf("unchanged binary reported as updated: %q", v)
+	}
+	// An update replaces the file (rename, so a new modification time).
+	newBin := filepath.Join(dir, ".new")
+	_ = os.WriteFile(newBin, []byte("#!/bin/sh\necho spinui v0.2.1\n"), 0o755)
+	later := info.ModTime().Add(2 * time.Second)
+	_ = os.Chtimes(newBin, later, later)
+	if err := os.Rename(newBin, bin); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := InstalledUpdate(); !ok || v != "v0.2.1" {
+		t.Fatalf("InstalledUpdate = %q, %v", v, ok)
 	}
 }

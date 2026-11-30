@@ -1,9 +1,15 @@
 package tui
 
 import (
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
+	"spinui/internal/llm"
+	"spinui/internal/localrun"
 	"spinui/internal/update"
 )
 
@@ -40,7 +46,7 @@ func TestUpdateNoticeOnlyWhenItShould(t *testing.T) {
 
 	// A failed install is reported, a successful one says to restart.
 	m.Update(updateInstalledMsg{version: "v0.2.0"})
-	if got := lastNotice(m); !strings.Contains(got, "Updated to v0.2.0") || !strings.Contains(got, "start spinui again") {
+	if got := lastNotice(m); !strings.Contains(got, "Updated to v0.2.0") || !strings.Contains(got, "/restart") {
 		t.Fatalf("notice = %q", got)
 	}
 }
@@ -52,5 +58,54 @@ func TestStartupCheckSkipsSourceBuildsAndOptOut(t *testing.T) {
 	t.Setenv("SPINUI_NO_UPDATE_CHECK", "1")
 	if startupUpdateCheck("v0.1.0") != nil {
 		t.Fatal("SPINUI_NO_UPDATE_CHECK=1 must stop the startup check")
+	}
+}
+
+func TestRestartSavesTheConversationAndQuits(t *testing.T) {
+	m := newTestModel(t)
+	var handedOver string
+	m.opts.Restart = func(file string) { handedOver = file }
+
+	m.running = true
+	if cmd := m.command("/restart"); cmd != nil || handedOver != "" {
+		t.Fatal("must not restart while a task is running")
+	}
+	if got := lastNotice(m); !strings.Contains(got, "Wait for the current task") {
+		t.Fatalf("notice = %q", got)
+	}
+
+	m.running = false
+	cmd := m.command("/restart")
+	if cmd == nil || handedOver == "" || !m.quitting {
+		t.Fatalf("restart did not hand over and quit (file %q, quitting %v)", handedOver, m.quitting)
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("restart should quit the program so the terminal is restored first")
+	}
+	t.Cleanup(func() { _ = os.Remove(handedOver) })
+	if _, err := os.Stat(handedOver); err != nil {
+		t.Fatalf("conversation file missing: %v", err)
+	}
+}
+
+func TestResumedConversationIsShown(t *testing.T) {
+	t.Setenv("SPINUI_DATA_DIR", t.TempDir())
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	t.Setenv("DEEPSEEK_API_KEY", "sk-test-not-real")
+	sess, err := localrun.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(sess, Options{Version: "v0.2.2", Resumed: []llm.Message{
+		{Role: "user", Content: "add a dark mode toggle"},
+		{Role: "assistant", Content: "Done: the toggle is in the header."},
+	}}, true)
+	var kinds []string
+	for _, b := range m.blocks {
+		kinds = append(kinds, fmt.Sprint(b.kind)+":"+b.text)
+	}
+	joined := strings.Join(kinds, "|")
+	if !strings.Contains(joined, "add a dark mode toggle") || !strings.Contains(joined, "the toggle is in the header") || !strings.Contains(joined, "Restarted on spinui v0.2.2") {
+		t.Fatalf("restored conversation not shown: %s", joined)
 	}
 }

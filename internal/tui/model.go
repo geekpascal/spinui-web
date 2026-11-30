@@ -32,6 +32,11 @@ type Options struct {
 	Version string
 	// OpenInBrowser shows the folder in the browser IDE (/open).
 	OpenInBrowser func(dir string) error
+	// Restart switches to the spinui now on disk (/restart), handing over the
+	// conversation saved in conversationFile. The TUI quits right after.
+	Restart func(conversationFile string)
+	// Resumed is the conversation carried over from before a restart.
+	Resumed []llm.Message
 }
 
 // ── Messages ────────────────────────────────────────────────────────────────
@@ -136,6 +141,8 @@ type model struct {
 	historyPos int
 	draft      string
 	quitting   bool
+
+	notifiedInstalled bool // told the user a newer spinui was installed
 }
 
 func newModel(sess *localrun.Session, opts Options, dark bool) *model {
@@ -168,11 +175,22 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 		spin:  sp,
 	}
 	m.approvedPlan.Store("")
+	if len(opts.Resumed) > 0 {
+		for _, msg := range opts.Resumed {
+			switch msg.Role {
+			case "user":
+				m.push(&block{kind: kindUser, text: llm.MessageString(msg)})
+			case "assistant":
+				m.push(&block{kind: kindAssistant, text: llm.MessageString(msg)})
+			}
+		}
+		m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("↻ Restarted on spinui %s. Your conversation continues.", opts.Version)})
+	}
 	return m
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version))
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled())
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -206,6 +224,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.showUpdateInstalled(msg)
 		m.refresh()
 		return m, nil
+
+	case installedCheckMsg:
+		if m.noticeInstalled() {
+			m.refresh()
+		}
+		return m, watchInstalled()
 
 	case spinner.TickMsg:
 		if !m.running {
@@ -847,6 +871,10 @@ func (m *model) command(line string) tea.Cmd {
 		cmd := m.updateCommand(args)
 		m.refresh()
 		return cmd
+	case "/restart":
+		cmd := m.restartCommand()
+		m.refresh()
+		return cmd
 	case "/cost", "/usage":
 		m.push(&block{kind: kindNotice, text: fmt.Sprintf("This session: %s tokens · $%.4f", formatTokens(m.tokens), m.cost)})
 	case "/quit", "/exit", "/q":
@@ -919,6 +947,7 @@ const helpText = `**Commands**
 | ` + "`/open`" + ` | open this folder in the browser IDE |
 | ` + "`/cost`" + ` | tokens and spend so far |
 | ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |
+| ` + "`/restart`" + ` | switch to a newly installed SpinUI, keeping this conversation |
 | ` + "`/clear`" + ` | start a fresh conversation |
 | ` + "`/quit`" + ` | leave |
 

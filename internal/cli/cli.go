@@ -58,6 +58,7 @@ func startIntegrations() func() {
 func Run(args []string) int {
 	configureLogging(args)
 	server.Version = Version
+	update.RecordStartup() // so a running copy notices when an update replaces it
 	if runtime.GOOS == "windows" {
 		update.CleanupOld() // binaries a Windows update moved aside
 	}

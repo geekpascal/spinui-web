@@ -10,6 +10,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"spinui/internal/cli"
@@ -17,5 +18,14 @@ import (
 
 func main() {
 	cli.LoadEnv()
-	os.Exit(cli.Run(os.Args[1:]))
+	code := cli.Run(os.Args[1:])
+	// A running IDE or terminal UI asked to switch to an updated spinui. Run
+	// has finished its clean-up by now.
+	if args := cli.RestartArgs(); args != nil {
+		if err := cli.Restart(args); err != nil {
+			fmt.Fprintf(os.Stderr, "✗ could not restart spinui: %v\n", err)
+			code = 1
+		}
+	}
+	os.Exit(code)
 }

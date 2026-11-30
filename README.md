@@ -123,9 +123,14 @@ Pick a provider and paste its API key, or choose **Local models** to use one run
   - type `/update install` in the terminal UI
   - click **Update** in the IDE and confirm
 
-  Each one downloads the release for your machine, checks it against the release's published SHA-256, runs it once, and swaps it in. Restart SpinUI afterwards.
+  Each one downloads the release for your machine, checks it against the release's published SHA-256, runs it once, and swaps it in.
+- **Switching to it:** whatever is running keeps the old version until it restarts, and SpinUI does that for you on one click.
+  - **Browser IDE:** it shows **Restart now**. It restarts in place, on the same port, and the page reloads itself.
+  - **Terminal UI:** type `/restart`. It comes back on the new version with your conversation.
+  - **`spinui update`:** offers to restart a browser IDE that's running.
+  - Restarts never happen on their own or while an agent is working.
 - **Turning it off:** set `SPINUI_NO_UPDATE_CHECK=1`, or switch it off in Settings. `spinui update` still works when you ask.
-- **Source builds:** a `spinui` built from source doesn't get notices, since its version isn't a release number. `spinui update` can still replace it with the latest release.
+- **Source builds:** a `spinui` built from source doesn't get notices. `spinui update` offers the latest release only when it's newer than the release the build started from. A build of `v0.2.1` plus a few commits is never "updated" back to `v0.2.1`.
 - **Windows:** a running `spinui.exe` can't be overwritten, so the update moves it aside and SpinUI deletes it the next time it starts.
 - **On v0.1.0?** It predates `spinui update`, so run the install line once to get it.
 

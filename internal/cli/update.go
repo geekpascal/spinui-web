@@ -3,7 +3,10 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -43,7 +46,12 @@ func cmdUpdate(args []string) int {
 		return 1
 	}
 	if !st.Available {
-		fmt.Printf("  %s spinui %s is up to date.\n", okStyle.Render("✓"), Version)
+		if update.AheadOf(Version, st.Latest) {
+			fmt.Printf("  %s This spinui (%s) was built from source and is already ahead of the latest release, %s. Nothing to install.\n",
+				okStyle.Render("✓"), Version, st.Latest)
+		} else {
+			fmt.Printf("  %s spinui %s is up to date.\n", okStyle.Render("✓"), Version)
+		}
 		return 0
 	}
 	if update.IsRelease(Version) {
@@ -86,6 +94,80 @@ func cmdUpdate(args []string) int {
 		fmt.Fprintf(os.Stderr, "  %s %v\n", errStyle.Render("✗"), err)
 		return 1
 	}
-	fmt.Printf("  %s Updated to %s. Restart any spinui that is running, in a terminal or the browser IDE, to use it.\n\n", okStyle.Render("✓"), installed)
+	fmt.Printf("  %s Updated to %s.\n", okStyle.Render("✓"), installed)
+	offerRestarts(installed, !yes && isTerminal(os.Stdin))
 	return 0
+}
+
+// offerRestarts says which running spinui still has the old version, and
+// restarts the browser IDE on request. Terminal sessions can't be reached from
+// here; they show a notice and restart themselves with /restart.
+func offerRestarts(installed string, ask bool) {
+	base := "http://127.0.0.1:" + envPort()
+	running, ok := runningIDEVersion(base)
+	if ok && running != installed {
+		fmt.Printf("\n  The browser IDE at %s is still running %s.\n", strings.Replace(base, "127.0.0.1", "localhost", 1), running)
+		restartNow := false // never unasked: the page reload could lose unsaved editor text
+		if ask {
+			fmt.Printf("  Restart it now? Its page reloads by itself. %s ", mutedStyle.Render("[Y/n]"))
+			ans, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			a := strings.ToLower(strings.TrimSpace(ans))
+			restartNow = a == "" || a == "y" || a == "yes"
+		}
+		if restartNow {
+			if err := restartIDE(base); err != nil {
+				fmt.Printf("  %s %v\n", warnStyle.Render("!"), err)
+				fmt.Println("  Use Restart now in the IDE instead.")
+			} else {
+				fmt.Printf("  %s Restarting the browser IDE on %s.\n", okStyle.Render("✓"), installed)
+			}
+		} else {
+			fmt.Println("  It shows a Restart now button when you're ready.")
+		}
+	}
+	fmt.Printf("\n  Terminal sessions that are open show a notice within a minute; type %s in them to switch.\n\n", cmdStyle.Render("/restart"))
+}
+
+// runningIDEVersion reports the version of the SpinUI server answering at base.
+func runningIDEVersion(base string) (string, bool) {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	res, err := client.Get(base + "/api/health")
+	if err != nil {
+		return "", false
+	}
+	defer res.Body.Close()
+	var body struct {
+		App     string `json:"app"`
+		Version string `json:"version"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&body) != nil || body.App != "spinui" {
+		return "", false
+	}
+	if body.Version == "" {
+		body.Version = "an older version" // builds before the health check reported one
+	}
+	return body.Version, true
+}
+
+func restartIDE(base string) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	res, err := client.Post(base+"/api/restart", "application/json", nil)
+	if err != nil {
+		return fmt.Errorf("could not reach the browser IDE: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusAccepted {
+		return nil
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&body)
+	if body.Error == "" {
+		body.Error = fmt.Sprintf("HTTP %d", res.StatusCode)
+		if res.StatusCode == http.StatusNotFound {
+			body.Error = "this browser IDE is too old to restart itself; stop it (Ctrl+C) and start it again"
+		}
+	}
+	return fmt.Errorf("the browser IDE didn't restart: %s", body.Error)
 }
