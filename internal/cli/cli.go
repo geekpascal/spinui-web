@@ -168,7 +168,7 @@ func printHelp(w io.Writer) {
 	b.WriteString(row("spinui update", "Install the latest SpinUI release (asks first)"))
 	b.WriteString(row("spinui version", "Print the version"))
 	b.WriteString("\n  " + boldStyle.Render("Options") + "\n")
-	b.WriteString(row("web --port N", "Listen on port N (default $PORT or 8080)"))
+	b.WriteString(row("web --port N", "Listen on port N (default $PORT, else 8080 or a free one)"))
 	b.WriteString(row("web --no-open", "Do not open a browser tab"))
 	b.WriteString(row("run --yes", "Run shell commands without asking"))
 	b.WriteString(row("run --dir <folder>", "Work in <folder> instead of this one"))

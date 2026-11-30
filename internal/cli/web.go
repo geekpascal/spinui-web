@@ -29,8 +29,10 @@ func cmdWeb(args []string) int {
 	}
 
 	srv := server.New(*port)
+	allowOtherPort(srv, fs)
 	openTab := !*noOpen && isTerminal(os.Stdout)
 	srv.OnReady(func(url string) {
+		noteMovedPort(*port, srv.Port())
 		if isTerminal(os.Stdout) {
 			fmt.Printf("\n  %s  %s\n  %s\n\n", brandStyle.Render("◆ SpinUI"), boldStyle.Render(url), mutedStyle.Render("Press Ctrl+C to stop."))
 		} else {
@@ -68,8 +70,13 @@ func cmdOpen(args []string) int {
 		return 1
 	}
 
-	base := "http://127.0.0.1:" + *port
-	if serverIsSpinUI(base) {
+	// A chosen port is the only place to look; otherwise the IDE may have
+	// moved off a taken default.
+	ports := []string{*port}
+	if !portChosen(fs) {
+		ports = append(ports, lastPort())
+	}
+	if base, ok := findIDE(ports...); ok {
 		url, err := requestLaunch(base, abs)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s %v\n", errStyle.Render("✗"), err)
@@ -80,7 +87,9 @@ func cmdOpen(args []string) int {
 	}
 
 	srv := server.New(*port)
+	allowOtherPort(srv, fs)
 	srv.OnReady(func(string) {
+		noteMovedPort(*port, srv.Port())
 		url, err := srv.RegisterLaunch(abs)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s %v\n", errStyle.Render("✗"), err)
@@ -145,10 +154,11 @@ func serve(srv *server.Server, port string) int {
 	done := make(chan struct{})
 	restartCh := make(chan struct{}, 1)
 	// After an update the IDE can ask to switch to the new program: stop as
-	// on Ctrl+C, then main starts the updated spinui serving the same port,
-	// without opening another browser tab (the page reconnects by itself).
+	// on Ctrl+C, then main starts the updated spinui serving the same port
+	// (the one in use, which may not be the one asked for), without opening
+	// another browser tab (the page reconnects by itself).
 	srv.OnRestartRequest(func() {
-		requestRestart([]string{"web", "--no-open", "--port", port})
+		requestRestart([]string{"web", "--no-open", "--port", srv.Port()})
 		select {
 		case restartCh <- struct{}{}:
 		default:
@@ -187,8 +197,8 @@ func serve(srv *server.Server, port string) int {
 	close(done)
 	if err != nil {
 		msg := err.Error()
-		if strings.Contains(msg, "address already in use") {
-			msg += " — another program is using this port. Try --port 8090, or stop the other program."
+		if server.PortUnavailable(err) {
+			msg += fmt.Sprintf(" — another program holds port %s, or the system reserved it. Pick another with --port, e.g. --port 8090.", port)
 		}
 		fmt.Fprintf(os.Stderr, "%s %s\n", errStyle.Render("✗"), msg)
 		return 1

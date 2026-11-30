@@ -121,8 +121,14 @@ func cmdUpdate(args []string) int {
 // restarts the browser IDE on request. Terminal sessions can't be reached from
 // here; they show a notice and restart themselves with /restart.
 func offerRestarts(installed string, ask bool) {
-	base := "http://127.0.0.1:" + envPort()
-	running, ok := runningIDEVersion(base)
+	var base, running string
+	ok := false
+	for _, p := range idePorts(envPort(), lastPort()) {
+		base = "http://127.0.0.1:" + p
+		if running, ok = runningIDEVersion(base); ok {
+			break
+		}
+	}
 	if ok && running != installed {
 		fmt.Printf("\n  The browser IDE at %s is still running %s.\n", strings.Replace(base, "127.0.0.1", "localhost", 1), running)
 		restartNow := false // never unasked: the page reload could lose unsaved editor text

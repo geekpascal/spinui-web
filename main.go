@@ -9,6 +9,9 @@
 // See `spinui help` for everything else.
 package main
 
+// The spinui_windows_*.syso files give spinui.exe its Windows manifest.
+//go:generate go run ./internal/winres/gen
+
 import (
 	"fmt"
 	"os"

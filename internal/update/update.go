@@ -437,6 +437,13 @@ func InstallWithProgress(ctx context.Context, rel Release, target, current strin
 	return install(ctx, rel, target, current, runtime.GOOS, progress)
 }
 
+// stagingPattern names the downloaded binary while its version is checked.
+// Windows refuses to start a program without a manifest whose name contains
+// "update", "setup" or "install" unless it is elevated (installer detection),
+// and builds from before spinui.exe had a manifest may still be installed
+// this way, so the name avoids those words.
+const stagingPattern = ".spinui-new-*.exe"
+
 func install(ctx context.Context, rel Release, target, current, goos string, progress Progress) (string, error) {
 	windows := goos == "windows"
 	var archive, sums *Asset
@@ -458,7 +465,7 @@ func install(ctx context.Context, rel Release, target, current, goos string, pro
 	// Fail before downloading if the binary's folder can't be written. The
 	// .exe suffix lets Windows run the new binary for its version check.
 	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".spinui-update-*.exe")
+	tmp, err := os.CreateTemp(dir, stagingPattern)
 	if err != nil {
 		return "", fmt.Errorf("can't write to %s (%v). Reinstall with the installer, or run spinui update with permission to write there", dir, err)
 	}

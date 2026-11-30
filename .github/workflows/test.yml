@@ -85,4 +85,6 @@ jobs:
         run: |
           git config --global user.name "SpinUI CI"
           git config --global user.email "ci@spinui.invalid"
-          SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test ./internal/cli/... ./internal/update/...
+          SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test ./internal/cli/... ./internal/update/... ./internal/winres/...
+          # How the IDE's listener handles a port Windows reserved or another program holds.
+          SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test -run '^TestListen' ./internal/server/
