@@ -53,6 +53,7 @@ type Session struct {
 // Server hosts the web UI and chat API.
 type Server struct {
 	port          string
+	otherPorts    []string // tried in order when port is taken or reserved
 	sessions      map[string]*Session
 	mu            sync.RWMutex
 	approvals     *approvalBroker
@@ -255,12 +256,12 @@ func (s *Server) ListenAndServe() error {
 	})
 
 	host := listenHost()
-	listeners, err := listenLoopback(host, s.port)
+	listeners, err := listenWithFallback(host, s.port, s.otherPorts)
 	if err != nil {
 		return err
 	}
-	// Port "0" asks the OS for a free port; the guard and the printed URL need
-	// the one it actually chose.
+	// Port "0" asks the OS for a free port, and a taken port may have moved
+	// to another; the guard and the printed URL need the one in use.
 	s.port = fmt.Sprint(listeners[0].Addr().(*net.TCPAddr).Port)
 
 	guard := newRequestGuard(s.port)
@@ -297,6 +298,14 @@ func (s *Server) ListenAndServe() error {
 func (s *Server) URL() string {
 	return "http://localhost:" + s.port
 }
+
+// Port is the port the server listens on. Only valid once listening.
+func (s *Server) Port() string { return s.port }
+
+// AllowOtherPorts lets ListenAndServe move to ports, tried in order, when its
+// own port is taken by another program or reserved by the system. "0" asks
+// the OS for any free port. Call before ListenAndServe.
+func (s *Server) AllowOtherPorts(ports ...string) { s.otherPorts = ports }
 
 // OnReady registers fn to run (in its own goroutine) once the server is
 // accepting connections. Call before ListenAndServe.

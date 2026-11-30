@@ -44,8 +44,8 @@ func cmdTUI(args []string) int {
 			requestRestart(os.Args[1:])
 		},
 		OpenInBrowser: func(folder string) error {
-			base := "http://127.0.0.1:" + envPort()
-			if !serverIsSpinUI(base) {
+			base, ok := findIDE(envPort(), lastPort())
+			if !ok {
 				return fmt.Errorf("the browser IDE is not running — start it in another terminal with `spinui open %s`", tildePath(folder))
 			}
 			url, err := requestLaunch(base, folder)
