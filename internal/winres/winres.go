@@ -6,7 +6,7 @@
 // installer, and refuses to start it without elevation
 // (ERROR_ELEVATION_REQUIRED). spinui update runs the release it downloaded
 // under a temporary name before moving it into place, and releases up to
-// v0.2.4 named that file .spinui-update-*.exe, so a release has to carry the
+// v0.2.7 named that file .spinui-update-*.exe, so a release has to carry the
 // manifest for those versions to be able to update to it.
 //
 // The Go linker links every .syso in the main package into the executable,
