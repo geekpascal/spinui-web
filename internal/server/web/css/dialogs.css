@@ -1886,3 +1886,500 @@
   height: 14px;
   padding: 0;
 }
+
+/* ── Settings, tabbed ─────────────────────────────────────────────────────
+   A fixed-size dialog: a rail of sections on the left, one panel at a time
+   on the right, so switching sections never makes the dialog jump. Model
+   changes wait for Save; everything else applies the moment it changes. */
+.settings-dialog {
+  width: min(820px, calc(100vw - 32px));
+  height: min(620px, calc(100vh - 48px));
+  overflow: hidden;
+}
+
+.settings-dialog .settings-card {
+  height: 100%;
+}
+
+.settings-dialog .settings-header {
+  flex: none;
+  padding: 16px 20px;
+}
+
+.settings-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 196px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--outline);
+  background: var(--surface-1, transparent);
+  overflow-y: auto;
+}
+
+.settings-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  color: var(--text-secondary, var(--muted));
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  font: 500 13px/1 var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.settings-tab .codicon {
+  flex: none;
+  font-size: 16px;
+  opacity: 0.8;
+}
+
+.settings-tab-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-tab:hover {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+
+.settings-tab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--hover-overlay-strong);
+}
+
+.settings-tab[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.settings-tab[aria-selected="true"] .codicon {
+  color: var(--accent-text, var(--accent));
+  opacity: 1;
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.settings-tab-badge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  color: var(--text-secondary, var(--muted));
+  background: var(--surface-3, rgba(127, 127, 127, 0.18));
+  border-radius: 9px;
+  font: 600 10px/18px var(--font-body);
+  text-align: center;
+}
+
+.settings-tab-badge.warn {
+  color: #9a6700;
+  background: rgba(210, 153, 34, 0.16);
+}
+
+.settings-tab-badge.error {
+  color: #cf222e;
+  background: rgba(248, 81, 73, 0.14);
+}
+
+.settings-tab-badge[hidden] {
+  display: none;
+}
+
+.settings-tab-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.6;
+}
+
+.settings-tab-dot.on {
+  background: var(--green, #3fb950);
+  opacity: 1;
+}
+
+.settings-panels {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 24px 24px;
+}
+
+.settings-panel[hidden] {
+  display: none;
+}
+
+.settings-panel-head h3 {
+  margin: 0;
+  color: var(--text);
+  font: 600 15px/1.3 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+.settings-panel-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.settings-panel-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-panel-head-row .integration-status {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.settings-panel-foot {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.settings-panel-foot code,
+.settings-switch-desc code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  background: var(--surface-2, #f1f3f4);
+  border-radius: 4px;
+}
+
+.settings-panel .settings-label {
+  color: var(--text-secondary, #5f6368);
+  font: 600 11px/1 var(--font-body);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.settings-panel .settings-hint {
+  color: var(--muted);
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* A setting with a switch: what it does on the left, the switch on the right. */
+.settings-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.settings-switch-row:hover {
+  border-color: var(--outline-strong, var(--outline));
+  background: var(--hover-overlay);
+}
+
+.settings-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settings-switch-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-switch-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+input.settings-switch,
+.integration-toggle input {
+  position: relative;
+  flex: none;
+  width: 34px !important;
+  height: 20px !important;
+  margin: 0;
+  padding: 0 !important;
+  background: var(--surface-3, #c9ccd1) !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+input.settings-switch::before,
+.integration-toggle input::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+
+input.settings-switch:checked,
+.integration-toggle input:checked {
+  background: var(--accent) !important;
+}
+
+input.settings-switch:checked::before,
+.integration-toggle input:checked::before {
+  transform: translateX(14px);
+}
+
+input.settings-switch:focus-visible,
+.integration-toggle input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.integration-toggle input {
+  width: 28px !important;
+  height: 16px !important;
+}
+
+.integration-toggle input::before {
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+}
+
+.integration-toggle input:checked::before {
+  transform: translateX(12px);
+}
+
+.integration-toggle {
+  gap: 6px;
+  color: var(--text-secondary, var(--muted));
+  font-size: 11.5px;
+}
+
+/* Rows for MCP servers and skills. */
+.settings-panel .integration-list {
+  gap: 8px;
+}
+
+.settings-panel .integration-list > .settings-hint {
+  padding: 18px 16px;
+  border: 1px dashed var(--outline);
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.settings-panel .integration-row {
+  gap: 12px;
+  padding: 10px 12px;
+  border-color: var(--outline);
+  border-radius: 10px;
+}
+
+.settings-panel .integration-meta {
+  margin-top: 2px;
+  color: var(--muted);
+  opacity: 1;
+}
+
+.settings-panel .integration-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.settings-panel .integration-remove:hover {
+  color: var(--red, #f85149);
+  background: var(--hover-overlay);
+}
+
+.settings-panel .integration-add {
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+}
+
+.settings-panel .integration-add summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--accent-text, var(--accent));
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 1;
+  list-style: none;
+}
+
+.settings-panel .integration-add summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-panel .integration-add[open] summary {
+  border-bottom: 1px solid var(--outline);
+}
+
+.integration-add-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.settings-panel .integration-add textarea {
+  margin-top: 0;
+  min-height: 110px;
+}
+
+.settings-panel .integration-add input[type="text"] {
+  margin-top: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
+.settings-panel .settings-inline-row .material-button {
+  height: 40px;
+}
+
+.settings-dialog .settings-footer {
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+}
+
+.settings-footer-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settings-footer-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Narrow screens: the rail becomes a row of tabs above the panel. */
+@media (max-width: 680px) {
+  .settings-dialog {
+    height: calc(100vh - 32px);
+  }
+
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    width: auto;
+    padding: 8px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--outline);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .settings-tab {
+    width: auto;
+    flex: none;
+  }
+
+  .settings-tab[aria-selected="true"]::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: -8px;
+    width: auto;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+  }
+
+  .settings-panel {
+    padding: 16px;
+  }
+
+  .settings-field-row {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-footer-note {
+    display: none;
+  }
+}
+
+.settings-provider-info {
+  margin: -4px 0 0;
+  padding: 10px 12px;
+  color: var(--text-secondary, var(--muted));
+  background: var(--hover-overlay);
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.settings-provider-info:empty {
+  display: none;
+}
