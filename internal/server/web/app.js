@@ -7270,7 +7270,7 @@ function addToolApprovalCard(approvalId, server, tool, args, { historical = fals
   card.className = "command-card tool-approval-card state-pending";
   card.innerHTML = `
     <div class="command-card-head">
-      <span class="codicon codicon-plug command-card-icon"></span>
+      <span class="codicon codicon-${server === "SpinUI settings" ? "settings-gear" : "plug"} command-card-icon"></span>
       <div class="command-card-meta">
         <span class="command-card-title">${escapeHTML(tool || "MCP tool")}</span>
         <span class="change-badge badge-modified">${historical ? "Asked for approval" : "Awaiting approval"}</span>
@@ -7280,7 +7280,11 @@ function addToolApprovalCard(approvalId, server, tool, args, { historical = fals
         <button class="cmd-inline run" type="button">Allow</button>
       </div>
     </div>
-    <div class="command-card-cwd">from the <code>${escapeHTML(server || "?")}</code> MCP server</div>
+    <div class="command-card-cwd">${
+      server === "SpinUI settings"
+        ? "changes SpinUI's settings, for every project"
+        : `from the <code>${escapeHTML(server || "?")}</code> MCP server`
+    }</div>
     <pre class="tool-approval-args">${escapeHTML(pretty)}</pre>
   `;
   if (!historical) {

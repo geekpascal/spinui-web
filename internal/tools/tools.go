@@ -32,6 +32,46 @@ type Tool struct {
 	// Execute. It gets the run's context, so stopping the run stops the
 	// tool's work, such as a command it is running.
 	ExecuteContext func(ctx context.Context, args map[string]any) Result
+	// NeedsApproval, when set, says whether a call must wait for the user's
+	// yes, and Describe what to show them: a short title and the details.
+	// Tools that change SpinUI's own settings use these (internal/manage).
+	NeedsApproval func(args map[string]any) bool
+	Describe      func(args map[string]any) (title, detail string)
+}
+
+// Add registers more tools, from packages that tools can't import.
+func (r *Registry) Add(ts ...Tool) {
+	for _, t := range ts {
+		r.register(t)
+	}
+}
+
+// NeedsApproval reports whether this call of a registered tool must wait
+// for the user's yes, by the tool's own rule.
+func (r *Registry) NeedsApproval(name, argsJSON string) bool {
+	t, ok := r.Get(name)
+	if !ok || t.NeedsApproval == nil {
+		return false
+	}
+	return t.NeedsApproval(parseArgs(argsJSON))
+}
+
+// Describe returns what an approval prompt shows for this call.
+func (r *Registry) Describe(name, argsJSON string) (title, detail string) {
+	t, ok := r.Get(name)
+	if !ok || t.Describe == nil {
+		return name, argsJSON
+	}
+	return t.Describe(parseArgs(argsJSON))
+}
+
+func parseArgs(argsJSON string) map[string]any {
+	var args map[string]any
+	_ = json.Unmarshal([]byte(argsJSON), &args)
+	if args == nil {
+		args = map[string]any{}
+	}
+	return args
 }
 
 // Registry holds all available tools.

@@ -408,7 +408,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 			execArgs := args
 			needsApproval := toolName == "run_command" || toolName == "ask_user" ||
-				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName)
+				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName) ||
+				a.tools.NeedsApproval(toolName, args)
 			planJustApproved := false
 			if needsApproval && a.approval != nil {
 				approved, modifiedArgs, approvalErr := a.approval(ctx, toolName, args)
