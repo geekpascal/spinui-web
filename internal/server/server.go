@@ -16,6 +16,7 @@ import (
 
 	"spinui/internal/agent"
 	"spinui/internal/llm"
+	"spinui/internal/manage"
 	"spinui/internal/store"
 	"spinui/internal/tools"
 	"spinui/internal/util"
@@ -126,6 +127,7 @@ func (s *Server) getRegistry(sessionID string) (*tools.Registry, error) {
 	if err != nil {
 		return nil, err
 	}
+	manage.Register(r)
 	s.attachPreviewLogs(sessionID, r)
 	sess.Registry = r
 	return r, nil
@@ -616,6 +618,28 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				return false, rebuildManagePlanArgs("set", approvedContent), nil
 			}
 			return true, rebuildManagePlanArgs("set", approvedContent), nil
+		}
+
+		// Changes to SpinUI's own MCP servers and skills always wait for a
+		// yes, even in YOLO mode: adding a server means running a new program.
+		if registry.NeedsApproval(toolName, args) {
+			title, detail := registry.Describe(toolName, args)
+			approvalID := newApprovalID()
+			if err := enc.Encode(agent.Event{
+				Type:       "tool_approval",
+				ApprovalID: approvalID,
+				Name:       title,
+				Content:    manage.Label,
+				Args:       detail,
+			}); err != nil {
+				return false, args, err
+			}
+			flusher.Flush()
+			res, err := s.waitForCommandApproval(ctx, approvalID, title)
+			if err != nil {
+				return false, args, err
+			}
+			return res.Approved, args, nil
 		}
 
 		// MCP tools from servers the user has not marked trusted wait for a

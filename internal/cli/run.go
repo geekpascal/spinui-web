@@ -67,6 +67,22 @@ func runOnce(dir, task string, autoApprove bool) int {
 		case "ask_user": // no one to ask: carry on with defaults
 			return false, args, nil
 		}
+		// Changes to SpinUI's own MCP servers and skills: ask, or with no one
+		// to ask, skip unless --yes.
+		if sess.Registry.NeedsApproval(toolName, args) {
+			title, detail := sess.Registry.Describe(toolName, args)
+			if autoApprove {
+				return true, args, nil
+			}
+			if !interactive {
+				fmt.Fprintf(os.Stderr, "%s skipped: %s %s\n", warnStyle.Render("!"), title, mutedStyle.Render("(pass --yes to allow settings changes)"))
+				return false, args, nil
+			}
+			if detail != "" {
+				fmt.Println(mutedStyle.Render(detail))
+			}
+			return askYesNo(title + "?"), args, nil
+		}
 		if tools.ExternalNeedsApproval(toolName) {
 			server, tool := tools.DescribeExternal(toolName)
 			if autoApprove {

@@ -787,10 +787,10 @@ function renderUpdates() {
   if (els.updateCheckInput) els.updateCheckInput.checked = Boolean(s.enabled);
   if (els.updateCheckHint) {
     els.updateCheckHint.textContent = s.sourceBuild
-      ? `You have ${s.current}, built from source, so there are no automatic notices. Run "spinui update" to install the latest release.`
-      : s.latest
-        ? `You have ${s.current}. Latest release: ${s.latest}. Updates are only installed when you click Update.`
-        : `You have ${s.current}. Updates are only installed when you click Update.`;
+      ? `Daily · ${s.current}, built from source`
+      : s.latest && s.latest !== s.current
+        ? `Daily · ${s.current} · ${s.latest} available`
+        : `Daily · ${s.current}${s.latest ? ", up to date" : ""}`;
   }
   const card = els.updateCard;
   if (!card) return;
@@ -955,14 +955,15 @@ function updateWebSearchStatus() {
   }
   const hint = document.getElementById("webSearchHint");
   if (hint) {
-    hint.textContent = webSearchAvailable
-      ? "The agent can search the web with Tavily. Your key is saved privately in ~/.config/spinui/.env."
-      : "Lets the agent search the web. Get a free key at tavily.com.";
+    hint.innerHTML = webSearchAvailable
+      ? "Key saved privately on this computer"
+      : '<a href="https://tavily.com" target="_blank" rel="noopener">Get a free key</a>';
   }
   const input = document.getElementById("tavilyKeyInput");
-  if (input) input.placeholder = webSearchAvailable ? "Paste a new key to replace it" : "Paste a Tavily API key (tvly-…)";
+  if (input) input.placeholder = webSearchAvailable ? "Paste a new key to replace it" : "Tavily API key (tvly-…)";
   const remove = document.getElementById("tavilyRemoveButton");
   if (remove) remove.hidden = !webSearchAvailable;
+  updateSettingsBadges();
 }
 
 /** Save or remove the Tavily key; web search switches on or off immediately. */
@@ -1016,6 +1017,7 @@ async function loadMCPSettings(data) {
     return;
   }
   renderMCPList(list, data);
+  updateSettingsBadges({ mcp: data.servers || [] });
   // Servers start in the background; keep the list current while any starts.
   clearTimeout(mcpPollTimer);
   const starting = (data.servers || []).some((s) => s.state === "starting");
@@ -1035,7 +1037,7 @@ function renderMCPList(list, data) {
   const servers = data.servers || [];
   const rows = [];
   if (data.error) rows.push(settingsHint(data.error));
-  if (!servers.length) rows.push(settingsHint("No servers yet. Add one below — GitHub, databases, browsers and more."));
+  if (!servers.length) rows.push(settingsHint("No servers yet"));
   for (const server of servers) {
     const row = document.createElement("div");
     row.className = `integration-row state-${server.state}`;
@@ -1057,7 +1059,8 @@ function renderMCPList(list, data) {
       off: "off",
       error: "error",
     }[server.state] || server.state;
-    meta.textContent = `${stateText} · ${server.transport} · ${server.target}`;
+    meta.textContent = `${stateText} · ${server.transport === "stdio" ? "local" : "remote"}`;
+    meta.title = server.target;
     main.append(name, meta);
     if (server.error) {
       const err = document.createElement("span");
@@ -1160,8 +1163,9 @@ async function loadSkillsSettings(data) {
     return;
   }
   const skills = data.skills || [];
+  updateSettingsBadges({ skills });
   if (!skills.length) {
-    list.replaceChildren(settingsHint("No skills yet. Install one from a folder or a git URL below."));
+    list.replaceChildren(settingsHint("No skills yet"));
     return;
   }
   list.replaceChildren(
@@ -4894,9 +4898,12 @@ function bindEvents() {
 
   els.settingsButton?.addEventListener("click", () => {
     syncSettingsForm();
+    setSettingsTab(settingsTab);
     els.settingsDialog.showModal();
+    document.querySelector('.settings-tab[aria-selected="true"]')?.focus();
     void loadIntegrations();
   });
+  initSettingsTabs();
 
   els.providerSelect.addEventListener("change", () => {
     if (syncingSettings) return;
@@ -7270,7 +7277,7 @@ function addToolApprovalCard(approvalId, server, tool, args, { historical = fals
   card.className = "command-card tool-approval-card state-pending";
   card.innerHTML = `
     <div class="command-card-head">
-      <span class="codicon codicon-plug command-card-icon"></span>
+      <span class="codicon codicon-${server === "SpinUI settings" ? "settings-gear" : "plug"} command-card-icon"></span>
       <div class="command-card-meta">
         <span class="command-card-title">${escapeHTML(tool || "MCP tool")}</span>
         <span class="change-badge badge-modified">${historical ? "Asked for approval" : "Awaiting approval"}</span>
@@ -7280,7 +7287,11 @@ function addToolApprovalCard(approvalId, server, tool, args, { historical = fals
         <button class="cmd-inline run" type="button">Allow</button>
       </div>
     </div>
-    <div class="command-card-cwd">from the <code>${escapeHTML(server || "?")}</code> MCP server</div>
+    <div class="command-card-cwd">${
+      server === "SpinUI settings"
+        ? "changes SpinUI's settings, for every project"
+        : `from the <code>${escapeHTML(server || "?")}</code> MCP server`
+    }</div>
     <pre class="tool-approval-args">${escapeHTML(pretty)}</pre>
   `;
   if (!historical) {
@@ -9102,7 +9113,55 @@ function renderProviderOptions() {
     option.textContent = provider.name;
     els.providerSelect.appendChild(option);
   }
+  renderProviderGrid();
   syncSettingsForm();
+}
+
+// The provider picker in Settings: a card per provider with its logo, and a
+// dot on those that already have a key. The hidden <select> stays the
+// source of truth, so choosing a card works like choosing an option.
+function renderProviderGrid() {
+  const grid = document.getElementById("providerGrid");
+  if (!grid) return;
+  grid.innerHTML = providers
+    .map((provider) => {
+      const keyed = provider.needsKey && provider.configured;
+      return `<button class="provider-card" type="button" role="radio" aria-checked="false" data-provider="${escapeHTML(provider.id)}"${keyed ? ' title="Key saved"' : ""}>
+        ${providerLogoHTML(provider.id, "")}
+        <span class="provider-card-name">${escapeHTML(provider.name)}</span>
+        ${keyed ? '<span class="provider-card-key" aria-label="key saved"></span>' : ""}
+      </button>`;
+    })
+    .join("");
+  if (!grid.dataset.bound) {
+    grid.dataset.bound = "1";
+    grid.addEventListener("click", (event) => {
+      const card = event.target.closest(".provider-card");
+      if (!card || card.dataset.provider === els.providerSelect.value) return;
+      els.providerSelect.value = card.dataset.provider;
+      els.providerSelect.dispatchEvent(new Event("change"));
+    });
+    // Arrow keys move the choice, as in any radio group.
+    grid.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const ids = providers.map((p) => p.id);
+      const next = ids[(ids.indexOf(els.providerSelect.value) + step + ids.length) % ids.length];
+      els.providerSelect.value = next;
+      els.providerSelect.dispatchEvent(new Event("change"));
+      grid.querySelector(`[data-provider="${CSS.escape(next)}"]`)?.focus();
+    });
+  }
+  syncProviderGrid(els.providerSelect.value);
+}
+
+function syncProviderGrid(id) {
+  for (const card of document.querySelectorAll("#providerGrid .provider-card")) {
+    const selected = card.dataset.provider === id;
+    card.setAttribute("aria-checked", String(selected));
+    card.tabIndex = selected ? 0 : -1;
+  }
 }
 
 function syncSettingsForm() {
@@ -9125,6 +9184,7 @@ function syncSettingsForm() {
   } finally {
     syncingSettings = false;
   }
+  updateSettingsBadges();
 }
 
 function normalizeReasoningEffort(value) {
@@ -9180,13 +9240,17 @@ function populateModelOptions(provider, selectedModel) {
   }
 }
 
+// updateSettingsBaseUrlHint describes the chosen provider under the pickers,
+// and says in the key field whether a key is already saved for it.
 function updateSettingsBaseUrlHint(provider) {
+  syncProviderGrid(provider?.id);
   if (!els.settingsBaseUrlHint) return;
-  const baseUrl = provider?.baseUrl || "";
-  els.settingsBaseUrlHint.textContent = baseUrl
-    ? `Endpoint is set automatically for ${provider.name}.`
-    : "";
-  els.settingsBaseUrlHint.title = baseUrl;
+  els.settingsBaseUrlHint.textContent = "";
+  if (els.apiKeyInput) {
+    els.apiKeyInput.placeholder = provider?.configured
+      ? "Key saved · paste a new one to replace it"
+      : `${provider?.name || "Provider"} API key`;
+  }
 }
 
 function resolveModelForSettings(provider) {
@@ -9386,6 +9450,87 @@ function renderComposerModelMenu() {
   }).join("");
 }
 
+// ── Settings tabs ─────────────────────────────────────────────────────────
+// One section at a time. The Model tab's changes wait for Save; every other
+// tab applies a change the moment it is made, so it shows Done instead.
+
+const SETTINGS_TABS = ["model", "general", "websearch", "mcp", "skills"];
+let settingsTab = SETTINGS_TABS.includes(sessionStorage.getItem("spinui.settingsTab"))
+  ? sessionStorage.getItem("spinui.settingsTab")
+  : "model";
+
+function setSettingsTab(name, { focus = false } = {}) {
+  if (!SETTINGS_TABS.includes(name)) name = "model";
+  settingsTab = name;
+  sessionStorage.setItem("spinui.settingsTab", name);
+  for (const tab of document.querySelectorAll(".settings-tab")) {
+    const selected = tab.dataset.tab === name;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected && focus) tab.focus();
+  }
+  for (const panel of document.querySelectorAll(".settings-panel")) {
+    panel.hidden = panel.dataset.panel !== name;
+  }
+  const saving = name === "model";
+  document.getElementById("saveSettingsButton")?.toggleAttribute("hidden", !saving);
+  document.getElementById("settingsCancelButton")?.toggleAttribute("hidden", !saving);
+  document.getElementById("settingsDoneButton")?.toggleAttribute("hidden", saving);
+  const note = document.getElementById("settingsFooterNote");
+  if (note) note.textContent = "";
+  document.querySelector(".settings-panels")?.scrollTo({ top: 0 });
+}
+
+function initSettingsTabs() {
+  const nav = document.querySelector(".settings-nav");
+  if (!nav) return;
+  nav.addEventListener("click", (event) => {
+    const tab = event.target.closest(".settings-tab");
+    if (tab) setSettingsTab(tab.dataset.tab);
+  });
+  // Arrow keys move between sections, as in any tab list.
+  nav.addEventListener("keydown", (event) => {
+    const i = SETTINGS_TABS.indexOf(settingsTab);
+    const next = {
+      ArrowDown: SETTINGS_TABS[(i + 1) % SETTINGS_TABS.length],
+      ArrowRight: SETTINGS_TABS[(i + 1) % SETTINGS_TABS.length],
+      ArrowUp: SETTINGS_TABS[(i - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length],
+      ArrowLeft: SETTINGS_TABS[(i - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length],
+      Home: SETTINGS_TABS[0],
+      End: SETTINGS_TABS[SETTINGS_TABS.length - 1],
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    setSettingsTab(next, { focus: true });
+  });
+  // YOLO mode applies at once, like the other switches on its tab.
+  els.autoApproveInput?.addEventListener("change", () => {
+    if (syncingSettings) return;
+    const on = els.autoApproveInput.checked;
+    saveConfig({ ...currentConfig, autoApprove: on });
+    updateSettingsBadges();
+    showToast(on ? "YOLO mode is on: commands and MCP tools run without asking." : "YOLO mode is off: the agent asks before commands and MCP tools.", on ? "warning" : "success");
+  });
+}
+
+// updateSettingsBadges shows each section's state on its tab: YOLO on, web
+// search on or off, and how many MCP servers and skills there are.
+function updateSettingsBadges({ mcp, skills } = {}) {
+  const yolo = document.getElementById("settingsBadge-general");
+  if (yolo) yolo.hidden = !currentConfig.autoApprove;
+  document.getElementById("settingsBadge-websearch")?.classList.toggle("on", Boolean(webSearchAvailable));
+  const count = (id, items, failing) => {
+    const badge = document.getElementById(id);
+    if (!badge || !items) return;
+    badge.hidden = items.length === 0;
+    badge.textContent = String(items.length);
+    badge.classList.toggle("error", Boolean(failing));
+    badge.title = failing ? "A server has a problem" : "";
+  };
+  if (mcp) count("settingsBadge-mcp", mcp, mcp.some((s) => s.state === "error"));
+  if (skills) count("settingsBadge-skills", skills, false);
+}
+
 function openSettingsForProviderSetup(provider, model) {
   const nextModel = normalizeModelName(model) || provider.defaultModel;
   syncingSettings = true;
@@ -9403,6 +9548,8 @@ function openSettingsForProviderSetup(provider, model) {
   } finally {
     syncingSettings = false;
   }
+  setSettingsTab("model");
+  updateSettingsBadges();
   els.settingsDialog?.showModal();
   if (provider.needsKey) {
     // Next frame so the dialog is painted before focus.

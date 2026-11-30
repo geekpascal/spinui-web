@@ -71,7 +71,8 @@ const (
 	approveCommand approvalKind = iota
 	approvePlan
 	approveQuestion
-	approveTool // an MCP tool from a server the user has not trusted
+	approveTool     // an MCP tool from a server the user has not trusted
+	approveSettings // a change to SpinUI's own MCP servers or skills
 )
 
 type approvalRequest struct {
@@ -79,6 +80,8 @@ type approvalRequest struct {
 	args      string
 	server    string // approveTool
 	tool      string // approveTool
+	title     string // approveSettings: what will change
+	detail    string // approveSettings: the details, secrets masked
 	command   string
 	cwd       string
 	plan      string
@@ -146,6 +149,8 @@ type model struct {
 	draft      string
 	quitting   bool
 	quitArmed  time.Time // when Ctrl+C was pressed once on an empty, idle box
+
+	images []attachment // images added this session; [Image #n] is images[n-1]
 
 	inputRows     int  // rows the text box shows: its wrapped text, up to inputMaxRows
 	inputOverflow bool // the text outgrew the box, so the textarea scrolled
@@ -277,6 +282,29 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.finishRun(msg)
+
+	case newlineMsg:
+		m.newline()
+		return m, nil
+
+	case clipboardMsg:
+		if msg.err != nil {
+			m.push(&block{kind: kindNotice, tone: "warn", text: "Ctrl+V: " + msg.err.Error() + "."})
+		} else if len(msg.data) > maxImageBytes {
+			m.push(&block{kind: kindError, text: fmt.Sprintf("The clipboard image is %.1f MB; images can be up to 5 MB.", float64(len(msg.data))/(1<<20))})
+		} else {
+			m.attach(attachment{name: "clipboard.png", mime: "image/png", data: msg.data})
+		}
+		m.refresh()
+		return m, nil
+	}
+
+	// A modified key the terminal reported in its extended form (keys.go).
+	if seq := unknownSequence(msg); seq != nil {
+		if key, ok := modifiedKey(seq); ok {
+			return m.Update(key)
+		}
+		return m, nil
 	}
 
 	var cmd tea.Cmd
@@ -342,6 +370,21 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return m.approvalKey(key), true
 	}
 
+	// Images: dropping files on the terminal pastes their paths, and Ctrl+V
+	// reads an image from the clipboard.
+	if msg.Paste && m.mode == modePrompt {
+		if paths := droppedImages(string(msg.Runes)); paths != nil {
+			for _, p := range paths {
+				m.attachFile(p)
+			}
+			m.refresh()
+			return nil, true
+		}
+	}
+	if key == "ctrl+v" && m.mode == modePrompt {
+		return readClipboardImage, true
+	}
+
 	switch key {
 	case "esc":
 		if m.pending != nil {
@@ -362,6 +405,12 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case "enter":
+		// \ then Enter is a new line, in any terminal.
+		if m.mode != modeEditCmd && m.backslashBeforeCursor() {
+			m.input, _ = m.input.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+			m.newline()
+			return nil, true
+		}
 		return m.submit(), true
 	case "up":
 		// On an empty box, ↑ takes the last queued message back to edit.
@@ -399,6 +448,75 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return nil, false
 }
 
+// isCommand reports whether text is a slash command: /model, not a path
+// such as /Users/me/shot.png.
+func isCommand(text string) bool {
+	first, _, _ := strings.Cut(text, " ")
+	return strings.HasPrefix(first, "/") && !strings.Contains(first[1:], "/")
+}
+
+// attach adds an image to the session and its [Image #n] to the box.
+func (m *model) attach(a attachment) {
+	m.images = append(m.images, a)
+	m.input.InsertString(imageToken(len(m.images)) + " ")
+	m.fitInput()
+}
+
+func (m *model) attachFile(path string) {
+	a, err := readImage(path)
+	if err != nil {
+		m.push(&block{kind: kindError, text: err.Error()})
+		return
+	}
+	m.attach(a)
+}
+
+// typedImagePathRE finds full paths to images in a message: bare, or in
+// quotes (as some terminals type a dropped file), which may hold spaces.
+var typedImagePathRE = regexp.MustCompile(`(?i)'(?:~/|/|[a-z]:\\)[^']+\.(?:png|jpe?g|gif|webp)'|"(?:~/|/|[a-z]:\\)[^"]+\.(?:png|jpe?g|gif|webp)"|(?:~/|/|[a-z]:\\)[^\s'"]+\.(?:png|jpe?g|gif|webp)`)
+
+// attachTypedPaths turns full paths to images typed into text into
+// attachments, replacing each with its [Image #n].
+func (m *model) attachTypedPaths(text string) string {
+	return typedImagePathRE.ReplaceAllStringFunc(text, func(match string) string {
+		path := strings.Trim(match, `'"`)
+		if !isImagePath(path) {
+			return match
+		}
+		a, err := readImage(path)
+		if err != nil {
+			m.push(&block{kind: kindError, text: err.Error()})
+			return match
+		}
+		m.images = append(m.images, a)
+		return imageToken(len(m.images))
+	})
+}
+
+// newline adds a line break at the cursor, when the box takes text.
+func (m *model) newline() {
+	if !m.input.Focused() || m.mode == modeEditCmd {
+		return
+	}
+	m.input.InsertString("\n")
+	m.fitInput()
+	m.refresh()
+}
+
+// backslashBeforeCursor reports whether the character just before the
+// cursor is a backslash.
+func (m *model) backslashBeforeCursor() bool {
+	lines := strings.Split(m.input.Value(), "\n")
+	row := m.input.Line()
+	if row >= len(lines) {
+		return false
+	}
+	info := m.input.LineInfo()
+	col := info.StartColumn + info.ColumnOffset
+	line := []rune(lines[row])
+	return col > 0 && col <= len(line) && line[col-1] == '\\'
+}
+
 // submit acts on Enter according to what the text box is for.
 func (m *model) submit() tea.Cmd {
 	text := strings.TrimSpace(m.input.Value())
@@ -429,13 +547,23 @@ func (m *model) submit() tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	if !isCommand(text) {
+		text = m.attachTypedPaths(text)
+		if imgs := storedImages(text, m.images); len(imgs) > 0 && !llm.SupportsVision(m.sess.Config()) {
+			m.input.SetValue(text)
+			m.fitInput()
+			m.push(&block{kind: kindError, text: m.sess.Config().Model + " can't see images. Switch to a model that can with /model (Claude, GPT, Gemini, or a local vision model such as qwen2.5-vl), or delete the [Image #…] to send just the text."})
+			m.refresh()
+			return nil
+		}
+	}
 	m.input.Reset()
 	m.fitInput()
 	m.history = append(m.history, text)
 	m.historyPos = len(m.history)
 	m.draft = ""
 
-	if strings.HasPrefix(text, "/") {
+	if isCommand(text) {
 		return m.command(text)
 	}
 	if m.running {
@@ -450,6 +578,14 @@ func (m *model) submit() tea.Cmd {
 
 func (m *model) startRun(task string) tea.Cmd {
 	m.push(&block{kind: kindUser, text: task})
+	images := storedImages(task, m.images)
+	if len(images) > 0 {
+		var names []string
+		for _, img := range images {
+			names = append(names, img.Path)
+		}
+		m.push(&block{kind: kindNotice, text: "Attached " + strings.Join(names, ", ")})
+	}
 	m.runID++
 	run := m.runID
 	ctx, cancel := context.WithCancel(context.Background())
@@ -472,7 +608,7 @@ func (m *model) startRun(task string) tea.Cmd {
 	sess := m.sess
 
 	go func() {
-		answer, err := sess.Run(ctx, task, onEvent, approve)
+		answer, err := sess.RunWithImages(ctx, task, images, onEvent, approve)
 		if out != nil {
 			out.Send(runDoneMsg{run: run, answer: answer, err: err})
 		}
@@ -681,6 +817,13 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 			}
 			req = &approvalRequest{kind: approveQuestion, questions: payload.Questions}
 		default:
+			// Changes to SpinUI's own settings always ask, even with /auto on:
+			// adding an MCP server means running a new program.
+			if m.sess.Registry.NeedsApproval(toolName, args) {
+				title, detail := m.sess.Registry.Describe(toolName, args)
+				req = &approvalRequest{kind: approveSettings, title: title, detail: detail}
+				break
+			}
 			if !tools.ExternalNeedsApproval(toolName) {
 				return true, args, nil
 			}
@@ -736,7 +879,7 @@ func (m *model) beginApproval(req *approvalRequest) {
 	m.mode = modePrompt
 	m.answers = nil
 	switch req.kind {
-	case approveCommand, approveTool:
+	case approveCommand, approveTool, approveSettings:
 		m.activity = "Waiting for you"
 		m.input.Blur()
 	case approvePlan:
@@ -772,6 +915,13 @@ func (m *model) approvalKey(key string) tea.Cmd {
 			m.input.Placeholder = "Edit the command, Enter to run it"
 			m.fitInput()
 			return m.input.Focus()
+		}
+	case approveSettings:
+		switch key {
+		case "y", "enter":
+			m.resolve(true, "")
+		case "n", "esc":
+			m.resolve(false, "")
 		}
 	case approveTool:
 		switch key {
@@ -1013,7 +1163,11 @@ const helpText = `**Commands**
 | ` + "`/clear`" + ` | start a fresh conversation |
 | ` + "`/quit`" + ` | leave |
 
-**Keys** — Enter send · Alt+Enter newline · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
+**Keys** — Enter send · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
+
+Images: drag an image file into the terminal, or copy one and press Ctrl+V; it shows as [Image #1] and goes with the message.
+
+Ask the agent to add an MCP server or install a skill, and it changes SpinUI's settings for you, after you approve.
 
 Messages sent while a task runs wait above the box: ↑ on an empty box takes the last one back to edit, and stopping the task puts them all back in the box instead of sending them.
 
@@ -1340,6 +1494,13 @@ func (m *model) panelView() string {
 		body = title + "  " + sFaint.Render("from the "+req.server+" MCP server") + "\n" +
 			sBold.Render(req.tool) + "\n" + sMuted.Render(args) + "\n" +
 			keys("y", "allow", "a", "always (this session)", "n", "deny")
+	case approveSettings:
+		title := sWarn.Bold(true).Render(req.title + "?")
+		body = title + "  " + sFaint.Render("changes SpinUI's settings, for every project") + "\n"
+		if req.detail != "" {
+			body += sMuted.Render(req.detail) + "\n"
+		}
+		body += keys("y", "allow", "n", "deny")
 	case approvePlan:
 		title := sWarn.Bold(true).Render("Build this plan?")
 		if m.mode == modePlanNotes {
@@ -1454,8 +1615,11 @@ func (m *model) statusView() string {
 		right = append(right, sMuted.Render(fmt.Sprintf("$%.4f", m.cost)))
 	}
 	hint := "/help"
-	if m.running {
+	switch {
+	case m.running:
 		hint = "esc stop"
+	case m.input.Value() != "":
+		hint = "shift+enter or \\ enter: new line"
 	}
 	right = append(right, sFaint.Render(hint))
 	r := strings.Join(right, sFaint.Render(" · ")) + " "

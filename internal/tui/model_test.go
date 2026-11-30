@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -236,7 +237,7 @@ func TestPlanProgressSkipsReview(t *testing.T) {
 func TestSlashCommandsAndQueue(t *testing.T) {
 	m := newTestModel(t)
 	for _, tc := range []struct{ cmd, want string }{
-		{"/help", "Commands"},
+		{"/help", "Edits are committed to git"}, // the end of the help, which stays on screen
 		{"/model", "Configured providers"},
 		{"/cost", "tokens"},
 		{"/bogus", "Unknown command /bogus"},
@@ -510,5 +511,103 @@ func TestCtrlCStopsThenNeedsTwoPressesToQuit(t *testing.T) {
 	m.Update(ctrlC)
 	if !m.quitting {
 		t.Fatal("a second ctrl+c should quit")
+	}
+}
+
+func TestModifiedEnterKeysMakeNewLines(t *testing.T) {
+	for _, c := range []struct {
+		seq  string
+		want tea.Msg
+	}{
+		{"\x1b[27;2;13~", newlineMsg{}}, // Shift+Enter, modifyOtherKeys
+		{"\x1b[27;5;13~", newlineMsg{}}, // Ctrl+Enter
+		{"\x1b[13;2u", newlineMsg{}},    // Shift+Enter, CSI u
+		{"\x1b[13;1u", tea.KeyMsg{Type: tea.KeyEnter}},
+		{"\x1b[27;2;32~", tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}}, // Shift+Space still types a space
+		{"\x1b[27;2;9~", tea.KeyMsg{Type: tea.KeyShiftTab}},
+		{"\x1b[27;6;65~", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}}},
+	} {
+		got, ok := modifiedKey([]byte(c.seq))
+		if !ok || fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%q: got %#v (%v), want %#v", c.seq, got, ok, c.want)
+		}
+	}
+	if _, ok := modifiedKey([]byte("\x1b[1;5A")); ok {
+		t.Error("an ordinary key sequence should be left alone")
+	}
+
+	m := newTestModel(t)
+	typeText(m, "first line")
+	m.Update(newlineMsg{})
+	typeText(m, "second line")
+	if got := m.input.Value(); got != "first line\nsecond line" || len(m.blocks) != 0 {
+		t.Fatalf("Shift+Enter should add a line, not send: box %q, %d blocks", got, len(m.blocks))
+	}
+	if rows := inputLines(m); len(rows) != 2 {
+		t.Fatalf("the box should show both lines:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestBackslashEnterMakesANewLine(t *testing.T) {
+	m := newTestModel(t)
+	typeText(m, `one\`)
+	m.Update(key("enter"))
+	typeText(m, "two")
+	if got := m.input.Value(); got != "one\ntwo" || len(m.blocks) != 0 {
+		t.Fatalf(`\ then Enter should add a line: box %q, %d blocks`, got, len(m.blocks))
+	}
+	if !strings.Contains(view(m), `shift+enter or \ enter: new line`) {
+		t.Errorf("the status bar should say how to add a line:\n%s", view(m))
+	}
+	// A backslash elsewhere in the line doesn't stop Enter sending (queued
+	// here, behind a running task, so no model is called).
+	m.running = true
+	m.input.SetValue(`C:\path ok`)
+	m.Update(key("enter"))
+	if m.input.Value() != "" || len(m.queue) != 1 || m.queue[0] != `C:\path ok` {
+		t.Fatalf("Enter after ordinary text should send: box %q, queue %q", m.input.Value(), m.queue)
+	}
+}
+
+func TestSettingsChangesAlwaysAsk(t *testing.T) {
+	m := newTestModel(t)
+	m.autoApprove.Store(true) // even with /auto on
+	out := m.out.(*fakeSender)
+	handler := m.approvalHandler()
+	args := `{"action":"add","name":"github","command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_PERSONAL_ACCESS_TOKEN":"ghp_abcdefghijklmnop1234"}}`
+
+	done := make(chan bool, 1)
+	go func() {
+		ok, _, _ := handler(context.Background(), "spinui_mcp", args)
+		done <- ok
+	}()
+	select {
+	case msg := <-out.msgs:
+		m.Update(msg)
+	case <-time.After(2 * time.Second):
+		t.Fatal("a settings change should ask, even with auto-approve on")
+	}
+	v := view(m)
+	for _, want := range []string{"Add MCP server github?", "changes SpinUI's settings", "runs npx -y @modelcontextprotocol/server-github", "GITHUB_PERSONAL_ACCESS_TOKEN=ghp_…34", "y allow", "n deny"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("the card lacks %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "abcdefghijklmnop") {
+		t.Error("the token must be masked")
+	}
+	m.Update(key("y"))
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("y should allow it")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never returned")
+	}
+
+	// Listing doesn't ask.
+	if ok, _, _ := handler(context.Background(), "spinui_mcp", `{"action":"list"}`); !ok {
+		t.Fatal("listing should not need approval")
 	}
 }
