@@ -756,7 +756,10 @@ func shellBaseEnv() []string {
 	return env
 }
 
-func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, color bool) Result {
+// runShellCommand runs command until it ends, ctx is done (the agent run
+// was stopped), or commandTimeout passes. Stopping kills every process the
+// command started.
+func runShellCommand(ctx context.Context, ws *Workspace, command, cwdRel, defaultProject string, color bool) Result {
 	command = strings.TrimSpace(command)
 	if strings.TrimSpace(cwdRel) == "" && strings.TrimSpace(defaultProject) != "" && ws.ProjectExists(defaultProject) {
 		cwdRel = defaultProject
@@ -768,7 +771,7 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, colo
 		return Result{Error: err.Error()}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 
 	execCommand := command
@@ -793,6 +796,9 @@ func runShellCommand(ws *Workspace, command, cwdRel, defaultProject string, colo
 			Error:    fmt.Sprintf("command timed out after %s and was stopped", commandTimeout),
 			ExitCode: -1,
 		}
+	}
+	if ctx.Err() == context.Canceled {
+		return Result{Output: output, Error: "stopped because the user stopped the task", ExitCode: -1}
 	}
 	if runErr != nil {
 		exitCode := -1
@@ -942,4 +948,16 @@ func truncateCommandOutput(output string) string {
 		output += "\n… output truncated (too long to display in full)"
 	}
 	return output
+}
+
+// stopTreeOnCancel makes cancelling cmd's context kill every process the
+// command started, not only the shell: a stopped `npm test` must not leave
+// its test runner behind. WaitDelay stops Wait from blocking on output pipes
+// that a stray grandchild still holds open.
+func stopTreeOnCancel(cmd *exec.Cmd) {
+	cmd.Cancel = func() error {
+		killProcessTree(cmd)
+		return nil
+	}
+	cmd.WaitDelay = 3 * time.Second
 }

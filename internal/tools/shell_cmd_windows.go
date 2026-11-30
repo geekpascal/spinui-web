@@ -26,6 +26,7 @@ func newShellCommand(ctx context.Context, command string) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CmdLine: `cmd /S /C "chcp 65001>nul & ` + command + `"`,
 	}
+	stopTreeOnCancel(cmd)
 	return cmd
 }
 

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -18,6 +19,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 
 	"spinui/internal/agent"
 	"spinui/internal/llm"
@@ -117,6 +120,7 @@ type model struct {
 	sawText   bool   // this run produced assistant text
 
 	running    bool
+	stopping   bool // the user asked the current run to stop
 	runID      int
 	cancel     context.CancelFunc
 	runStarted time.Time
@@ -141,6 +145,10 @@ type model struct {
 	historyPos int
 	draft      string
 	quitting   bool
+	quitArmed  time.Time // when Ctrl+C was pressed once on an empty, idle box
+
+	inputRows     int  // rows the text box shows: its wrapped text, up to inputMaxRows
+	inputOverflow bool // the text outgrew the box, so the textarea scrolled
 
 	notifiedInstalled bool // told the user a newer spinui was installed
 }
@@ -151,7 +159,11 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
 	ta.CharLimit = 0
-	ta.SetHeight(1)
+	// The textarea stays inputMaxRows tall and inputView shows only the rows
+	// its text fills, so the box grows as a message wraps. (Resizing the
+	// textarea itself would leave its scroll offset behind, hiding the first
+	// rows.)
+	ta.SetHeight(inputMaxRows)
 	ta.KeyMap.InsertNewline.SetKeys("alt+enter", "ctrl+j")
 	focused, blurred := textarea.DefaultStyles()
 	focused.CursorLine = lipgloss.NewStyle().Foreground(cText)
@@ -167,12 +179,13 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 	sp.Style = lipgloss.NewStyle().Foreground(cAccent)
 
 	m := &model{
-		sess:  sess,
-		opts:  opts,
-		r:     &renderer{dark: dark},
-		vp:    viewport.New(80, 20),
-		input: ta,
-		spin:  sp,
+		sess:      sess,
+		opts:      opts,
+		r:         &renderer{dark: dark},
+		vp:        viewport.New(80, 20),
+		input:     ta,
+		spin:      sp,
+		inputRows: 1,
 	}
 	m.approvedPlan.Store("")
 	if len(opts.Resumed) > 0 {
@@ -244,6 +257,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		return m, nil
 
+	case quitDisarmMsg:
+		return m, nil // redraw: the "again to quit" hint has expired
+
 	case agentEventMsg:
 		if msg.run != m.runID {
 			return m, nil
@@ -293,10 +309,7 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		if m.running {
-			if m.cancel != nil {
-				m.cancel()
-			}
-			m.activity = "Stopping…"
+			m.stop()
 			return nil, true
 		}
 		if strings.TrimSpace(m.input.Value()) != "" {
@@ -304,8 +317,13 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 			m.fitInput()
 			return nil, true
 		}
-		m.quitting = true
-		return tea.Quit, true
+		// Twice to quit, so a stray Ctrl+C doesn't end the session.
+		if time.Since(m.quitArmed) < quitWindow {
+			m.quitting = true
+			return tea.Quit, true
+		}
+		m.quitArmed = time.Now()
+		return tea.Tick(quitWindow, func(time.Time) tea.Msg { return quitDisarmMsg{} }), true
 	case "ctrl+d":
 		if !m.running && m.input.Value() == "" {
 			m.quitting = true
@@ -339,10 +357,22 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 				return nil, true
 			}
 		}
+		if m.running {
+			m.stop()
+		}
 		return nil, true
 	case "enter":
 		return m.submit(), true
 	case "up":
+		// On an empty box, ↑ takes the last queued message back to edit.
+		if m.mode == modePrompt && m.input.Value() == "" && len(m.queue) > 0 {
+			last := m.queue[len(m.queue)-1]
+			m.queue = m.queue[:len(m.queue)-1]
+			m.input.SetValue(last)
+			m.fitInput()
+			m.refresh()
+			return nil, true
+		}
 		if m.mode == modePrompt && !strings.Contains(m.input.Value(), "\n") && len(m.history) > 0 {
 			if m.historyPos == len(m.history) {
 				m.draft = m.input.Value()
@@ -409,8 +439,7 @@ func (m *model) submit() tea.Cmd {
 		return m.command(text)
 	}
 	if m.running {
-		m.queue = append(m.queue, text)
-		m.push(&block{kind: kindNotice, text: "Queued — sends when the current task finishes: " + oneLine(text, 80)})
+		m.queue = append(m.queue, text) // listed above the box until it's sent
 		m.refresh()
 		return nil
 	}
@@ -425,7 +454,7 @@ func (m *model) startRun(task string) tea.Cmd {
 	run := m.runID
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
-	m.running = true
+	m.running, m.stopping = true, false
 	m.runStarted = time.Now()
 	m.step = 0
 	m.activity = "Thinking…"
@@ -467,7 +496,22 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	if m.cancel != nil {
 		m.cancel()
 	}
-	m.running, m.cancel, m.activity = false, nil, ""
+	stopped := m.stopping
+	m.running, m.stopping, m.cancel, m.activity = false, false, nil, ""
+
+	// After a stop, queued messages aren't sent: they go back in the box, to
+	// edit or send. Otherwise the next one runs.
+	if stopped && len(m.queue) > 0 {
+		text := strings.Join(m.queue, "\n\n")
+		if draft := strings.TrimSpace(m.input.Value()); draft != "" {
+			text += "\n\n" + draft
+		}
+		n := len(m.queue)
+		m.queue = nil
+		m.input.SetValue(text)
+		m.fitInput()
+		m.push(&block{kind: kindNotice, text: plural(n, "queued message is", "queued messages are") + " back in the box: Enter sends, Ctrl+C clears."})
+	}
 	m.refresh()
 
 	if len(m.queue) > 0 {
@@ -476,6 +520,24 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 		return m.startRun(next)
 	}
 	return nil
+}
+
+// stop asks the running task to stop. Its commands are killed, and queued
+// messages wait in the box rather than being sent.
+func (m *model) stop() {
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.stopping = true
+	m.activity = "Stopping…"
+}
+
+// plural is "1 queued message is" or "3 queued messages are".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 // applyEvent folds one agent event into the transcript.
@@ -951,7 +1013,9 @@ const helpText = `**Commands**
 | ` + "`/clear`" + ` | start a fresh conversation |
 | ` + "`/quit`" + ` | leave |
 
-**Keys** — Enter send · Alt+Enter newline · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Ctrl+C stop the task, clear the box, or quit.
+**Keys** — Enter send · Alt+Enter newline · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
+
+Messages sent while a task runs wait above the box: ↑ on an empty box takes the last one back to edit, and stopping the task puts them all back in the box instead of sending them.
 
 Edits are committed to git in this folder as the agent works, so you can always inspect or undo them with git.`
 
@@ -960,7 +1024,12 @@ Edits are committed to git in this folder as the agent works, so you can always 
 const (
 	headerHeight = 2 // title + rule
 	statusHeight = 1
+	inputMaxRows = 8 // the text box grows to this many rows, then scrolls
+	quitWindow   = 2 * time.Second
 )
+
+// quitDisarmMsg clears the "Press Ctrl+C again to quit" hint.
+type quitDisarmMsg struct{}
 
 func (m *model) contentWidth() int {
 	w := m.width - 2
@@ -973,16 +1042,86 @@ func (m *model) contentWidth() int {
 	return w
 }
 
+// fitInput sizes the text box to its text as the textarea wraps it, up to
+// inputMaxRows; past that the textarea scrolls to the cursor.
 func (m *model) fitInput() {
-	lines := m.input.LineCount()
-	if lines < 1 {
-		lines = 1
+	rows := wrappedRows(m.input.Value(), m.input.Width())
+	if rows > inputMaxRows {
+		m.inputOverflow = true
+	} else if m.inputOverflow {
+		// The textarea may still be scrolled from when the text was longer,
+		// which would hide its first rows now that they all fit.
+		m.inputOverflow = false
+		m.scrollInputToTop()
 	}
-	if lines > 8 {
-		lines = 8
-	}
-	m.input.SetHeight(lines)
+	m.inputRows = min(rows, inputMaxRows)
 	m.layout()
+}
+
+// scrollInputToTop resets the textarea's scroll offset, keeping the cursor
+// where it was. Setting the value is the only way in: it scrolls to the top.
+func (m *model) scrollInputToTop() {
+	row, info := m.input.Line(), m.input.LineInfo()
+	m.input.SetValue(m.input.Value())
+	for m.input.Line() > row {
+		m.input.CursorUp()
+	}
+	m.input.SetCursor(info.StartColumn + info.ColumnOffset)
+}
+
+// wrappedRows counts the rows text takes in a textarea width columns wide,
+// wrapping words as bubbles' textarea does (its wrap function, counted).
+func wrappedRows(text string, width int) int {
+	if width < 1 {
+		return 1
+	}
+	rows := 0
+	for _, line := range strings.Split(text, "\n") {
+		rows += wrapLine([]rune(line), width)
+	}
+	return max(rows, 1)
+}
+
+func wrapLine(runes []rune, width int) int {
+	var (
+		rows   = 1
+		used   = 0     // columns the current row holds
+		filled = false // the current row holds something
+		word   []rune
+		spaces = 0
+	)
+	for _, r := range runes {
+		if unicode.IsSpace(r) {
+			spaces++
+		} else {
+			word = append(word, r)
+		}
+		w := uniseg.StringWidth(string(word))
+		if spaces > 0 {
+			// A word and the spaces after it go on this row if they fit.
+			if used+w+spaces > width {
+				rows++
+				used = w + spaces
+			} else {
+				used += w + spaces
+			}
+			filled = true
+			word, spaces = nil, 0
+		} else if w+runewidth.RuneWidth(word[len(word)-1]) > width {
+			// A word wider than the box takes a row, or more, to itself.
+			if filled {
+				rows++
+				used = 0
+			}
+			used += w
+			filled = true
+			word = nil
+		}
+	}
+	if used+uniseg.StringWidth(string(word))+spaces >= width {
+		rows++ // the last word, or the cursor after it, starts a new row
+	}
+	return rows
 }
 
 func (m *model) layout() {
@@ -991,7 +1130,10 @@ func (m *model) layout() {
 	}
 	m.input.SetWidth(m.width - 6)
 	panel := lipgloss.Height(m.panelView())
-	inputBox := m.input.Height() + 2
+	if q := m.queueView(); q != "" {
+		panel += lipgloss.Height(q)
+	}
+	inputBox := m.inputRows + 2
 	h := m.height - headerHeight - statusHeight - inputBox - panel
 	if h < 3 {
 		h = 3
@@ -1105,7 +1247,7 @@ func (m *model) welcome(width int) string {
 			try = append(try, sAccent.Render("› ")+sText.Render(ex))
 		}
 		parts = append(parts, "", strings.Join(try, "\n"), "",
-			sFaint.Render("/help  ·  /model  ·  /open in browser  ·  ctrl+c quit"))
+			sFaint.Render("/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"))
 	}
 	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
 
@@ -1143,6 +1285,9 @@ func (m *model) View() string {
 	sections := []string{m.headerView(), m.vp.View()}
 	if p := m.panelView(); p != "" {
 		sections = append(sections, p)
+	}
+	if q := m.queueView(); q != "" {
+		sections = append(sections, q)
 	}
 	sections = append(sections, m.inputView(), m.statusView())
 	return lipgloss.JoinVertical(lipgloss.Left, sections...)
@@ -1242,7 +1387,39 @@ func (m *model) inputView() string {
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(border).
 		Width(m.width - 2)
-	return box.Render(lipgloss.JoinHorizontal(lipgloss.Top, prompt, m.input.View()))
+	// The textarea is inputMaxRows tall; show the rows its text fills.
+	text := strings.Split(m.input.View(), "\n")
+	if len(text) > m.inputRows {
+		text = text[:m.inputRows]
+	}
+	return box.Render(lipgloss.JoinHorizontal(lipgloss.Top, prompt, strings.Join(text, "\n")))
+}
+
+// queueView lists the messages waiting for the current task to finish.
+func (m *model) queueView() string {
+	if len(m.queue) == 0 {
+		return ""
+	}
+	const shown = 3
+	w := m.width - 16
+	var lines []string
+	for i, text := range m.queue {
+		if i == shown {
+			lines = append(lines, sFaint.Render(fmt.Sprintf("            + %d more", len(m.queue)-shown)))
+			break
+		}
+		label := "          "
+		if i == 0 {
+			label = "  Queued  "
+		}
+		lines = append(lines, sFaint.Render(label)+sMuted.Render("› "+oneLine(text, w)))
+	}
+	hint := "↑ edit the last · esc stop the task and keep them"
+	if m.input.Value() != "" {
+		hint = "esc stop the task and keep them"
+	}
+	lines = append(lines, sFaint.Render("          "+hint))
+	return strings.Join(lines, "\n")
 }
 
 func (m *model) statusView() string {
@@ -1260,6 +1437,8 @@ func (m *model) statusView() string {
 		if n := len(m.queue); n > 0 {
 			left += sFaint.Render(fmt.Sprintf("  %d queued", n))
 		}
+	case time.Since(m.quitArmed) < quitWindow:
+		left = sWarn.Render("Press Ctrl+C again to quit")
 	default:
 		left = sOK.Render("●") + " " + sMuted.Render("Ready")
 	}
@@ -1276,7 +1455,7 @@ func (m *model) statusView() string {
 	}
 	hint := "/help"
 	if m.running {
-		hint = "ctrl+c stop"
+		hint = "esc stop"
 	}
 	right = append(right, sFaint.Render(hint))
 	r := strings.Join(right, sFaint.Render(" · ")) + " "

@@ -167,7 +167,7 @@ func canParallelize(calls []llm.ToolCall) bool {
 // runToolsParallel executes a batch of tool calls concurrently and returns their
 // results in the SAME order as the input, preserving deterministic message/event
 // ordering for the conversation history.
-func runToolsParallel(reg *tools.Registry, calls []llm.ToolCall) []tools.Result {
+func runToolsParallel(ctx context.Context, reg *tools.Registry, calls []llm.ToolCall) []tools.Result {
 	results := make([]tools.Result, len(calls))
 	sem := make(chan struct{}, parallelToolWorkers)
 	var wg sync.WaitGroup
@@ -178,7 +178,7 @@ func runToolsParallel(reg *tools.Registry, calls []llm.ToolCall) []tools.Result 
 		go func(idx int, call llm.ToolCall) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			res, _ := runToolCached(reg, call.Function.Name, call.Function.Arguments)
+			res, _ := runToolCachedCtx(ctx, reg, call.Function.Name, call.Function.Arguments)
 			results[idx] = res
 		}(i, c)
 	}
@@ -203,7 +203,7 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 		}
 	}
 
-	results := runToolsParallel(a.tools, calls)
+	results := runToolsParallel(ctx, a.tools, calls)
 	for _, call := range calls {
 		if changesFiles(call.Function.Name) {
 			invalidateToolCache(a.tools)

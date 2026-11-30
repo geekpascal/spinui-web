@@ -147,9 +147,10 @@ Pick a provider and paste its API key, or choose **Local models** to use one run
 - Shell commands wait for you: **y** run, **e** edit first, **a** allow for the rest of the session, **n** skip.
 - Plans wait for **y** (build it) or **n** (tell the agent what to change).
 - Questions from the agent are answered inline — type an option's number or your own answer.
-- Messages sent while the agent is busy are queued.
+- **Esc** (or Ctrl+C) stops the task, including any command it is running and everything that command started.
+- Messages sent while the agent is busy wait above the box and go in order. ↑ on an empty box takes the last one back to edit; stopping the task puts them all back in the box instead of sending them.
 - `/model` switches provider or model, `/open` shows the folder in the browser IDE, `/auto` toggles running commands without asking, `/cost`, `/clear`, `/help`.
-- Enter sends, Alt+Enter adds a line, ↑/↓ recall earlier prompts, Ctrl+C stops the task (again to quit).
+- Enter sends, Alt+Enter adds a line, and the box grows as a message wraps. ↑/↓ recall earlier prompts. Ctrl+C clears the box, and pressed twice, quits.
 
 ### The browser IDE
 

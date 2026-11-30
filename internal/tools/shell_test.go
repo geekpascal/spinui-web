@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -153,5 +154,5 @@ func TestRunShellCommandUsesActiveProjectAsDefaultCwd(t *testing.T) {
 }
 
 func (r *Registry) runShell(command, cwd string) Result {
-	return runShellCommand(r.workspace, command, cwd, r.activeProject, false)
+	return runShellCommand(context.Background(), r.workspace, command, cwd, r.activeProject, false)
 }

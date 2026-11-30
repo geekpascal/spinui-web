@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -27,6 +28,10 @@ type Tool struct {
 	Description string
 	Parameters  map[string]any
 	Execute     func(args map[string]any) Result
+	// ExecuteContext, when set, is what an agent run calls instead of
+	// Execute. It gets the run's context, so stopping the run stops the
+	// tool's work, such as a command it is running.
+	ExecuteContext func(ctx context.Context, args map[string]any) Result
 }
 
 // Registry holds all available tools.
@@ -237,6 +242,12 @@ func (r *Registry) Definitions() []map[string]any {
 
 // Run executes a tool by name with JSON argument string.
 func (r *Registry) Run(name, argsJSON string) Result {
+	return r.RunContext(context.Background(), name, argsJSON)
+}
+
+// RunContext is Run for an agent run: when ctx is done, tools that take
+// a while (run_command) stop instead of finishing first.
+func (r *Registry) RunContext(ctx context.Context, name, argsJSON string) Result {
 	if e := externalTools(); e != nil && e.Handles(name) {
 		return e.Call(name, argsJSON)
 	}
@@ -255,6 +266,9 @@ func (r *Registry) Run(name, argsJSON string) Result {
 		args = map[string]any{}
 	}
 
+	if t.ExecuteContext != nil {
+		return t.ExecuteContext(ctx, args)
+	}
 	return t.Execute(args)
 }
 
@@ -699,21 +713,28 @@ func (r *Registry) runCommandTool() Tool {
 			"required": []string{"command"},
 		},
 		Execute: func(args map[string]any) Result {
-			command, _ := args["command"].(string)
-			cwd, _ := args["cwd"].(string)
-			res := runShellCommand(r.workspace, command, cwd, r.ActiveProjectName(), false)
-			if res.Error == "" && res.ExitCode == 0 && isBuildLikeCommand(command) {
-				where := strings.TrimSpace(cwd)
-				if where == "" {
-					where = r.ActiveProjectName()
-				}
-				r.captureLesson("build-command",
-					fmt.Sprintf("command %q (cwd: %s) succeeded", strings.TrimSpace(command), where),
-					[]string{"build", "command"})
-			}
-			return res
+			return r.runCommand(context.Background(), args)
 		},
+		ExecuteContext: r.runCommand,
 	}
+}
+
+// runCommand is run_command: it runs until done or until ctx (the agent
+// run) is stopped.
+func (r *Registry) runCommand(ctx context.Context, args map[string]any) Result {
+	command, _ := args["command"].(string)
+	cwd, _ := args["cwd"].(string)
+	res := runShellCommand(ctx, r.workspace, command, cwd, r.ActiveProjectName(), false)
+	if res.Error == "" && res.ExitCode == 0 && isBuildLikeCommand(command) {
+		where := strings.TrimSpace(cwd)
+		if where == "" {
+			where = r.ActiveProjectName()
+		}
+		r.captureLesson("build-command",
+			fmt.Sprintf("command %q (cwd: %s) succeeded", strings.TrimSpace(command), where),
+			[]string{"build", "command"})
+	}
+	return res
 }
 
 // ActiveProjectName returns the currently active project.
@@ -727,7 +748,7 @@ func (r *Registry) ActiveProjectName() string {
 // project. It backs the interactive terminal pane, so it asks tools for
 // coloured output; the agent-facing shell tool stays plain.
 func (r *Registry) RunShellCommand(command, cwd string) Result {
-	return runShellCommand(r.workspace, command, cwd, r.ActiveProjectName(), true)
+	return runShellCommand(context.Background(), r.workspace, command, cwd, r.ActiveProjectName(), true)
 }
 
 // ImageTool returns a tool that lets the agent list available uploaded images.

@@ -59,6 +59,12 @@ func resetErrorLearner(reg *tools.Registry) {
 // runToolCached executes a tool call with intra-turn caching for read-only tools.
 // Returns the result and whether it was served from cache.
 func runToolCached(reg *tools.Registry, toolName, args string) (res tools.Result, cached bool) {
+	return runToolCachedCtx(context.Background(), reg, toolName, args)
+}
+
+// runToolCachedCtx is runToolCached for a call the agent run makes: when ctx
+// is done (the user stopped the run), a running command stops too.
+func runToolCachedCtx(ctx context.Context, reg *tools.Registry, toolName, args string) (res tools.Result, cached bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			res = tools.Result{Error: fmt.Sprintf("internal error in %s: %v", toolName, rec)}
@@ -81,7 +87,7 @@ func runToolCached(reg *tools.Registry, toolName, args string) (res tools.Result
 	// A write that lands while this read is running bumps the generation, and
 	// the now-stale result is not cached (prefetch runs concurrently).
 	gen := cache.generation()
-	res = reg.Run(toolName, args)
+	res = reg.RunContext(ctx, toolName, args)
 
 	// Cache successful read-only results
 	if isReadOnlyTool(toolName) && res.Error == "" {

@@ -16,6 +16,7 @@ import (
 func newShellCommand(ctx context.Context, command string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stopTreeOnCancel(cmd)
 	return cmd
 }
 

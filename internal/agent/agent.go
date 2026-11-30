@@ -493,7 +493,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				}
 			}
 
-			result, _ := runToolCached(a.tools, toolName, execArgs)
+			result, _ := runToolCachedCtx(ctx, a.tools, toolName, execArgs)
 			if changesFiles(toolName) {
 				invalidateToolCache(a.tools)
 			}
