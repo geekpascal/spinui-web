@@ -39,11 +39,15 @@ func releaseArchive(t *testing.T, version string) []byte {
 }
 
 type fakeGitHub struct {
-	srv      *httptest.Server
-	apiCalls atomic.Int32
-	tag      string
-	archive  []byte
-	sums     string
+	srv        *httptest.Server
+	apiCalls   atomic.Int32
+	pageCalls  atomic.Int32
+	apiLimited atomic.Bool // the API answers with GitHub's rate limit
+	apiDown    atomic.Bool // the API answers 500
+	pageDown   atomic.Bool // the website answers 500
+	tag        string
+	archive    []byte
+	sums       string
 }
 
 func newFakeGitHub(t *testing.T, tag string) *fakeGitHub {
@@ -52,9 +56,31 @@ func newFakeGitHub(t *testing.T, tag string) *fakeGitHub {
 	sum := sha256.Sum256(f.archive)
 	f.sums = hex.EncodeToString(sum[:]) + "  " + AssetName() + "\n"
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		files := "/" + Repo + "/releases/download/" + f.tag + "/"
 		switch r.URL.Path {
+		case "/" + Repo + "/releases/latest":
+			f.pageCalls.Add(1)
+			if f.pageDown.Load() {
+				http.Error(w, "unavailable", http.StatusInternalServerError)
+				return
+			}
+			http.Redirect(w, r, f.srv.URL+"/"+Repo+"/releases/tag/"+f.tag, http.StatusFound)
+		case files + AssetName():
+			_, _ = w.Write(f.archive)
+		case files + "checksums.txt":
+			fmt.Fprint(w, f.sums)
 		case "/repos/" + Repo + "/releases/latest":
 			f.apiCalls.Add(1)
+			if f.apiLimited.Load() {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", fmt.Sprint(time.Now().Add(10*time.Minute).Unix()))
+				http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
+				return
+			}
+			if f.apiDown.Load() {
+				http.Error(w, "unavailable", http.StatusInternalServerError)
+				return
+			}
 			if ua := r.Header.Get("User-Agent"); !strings.HasPrefix(ua, "spinui/") {
 				t.Errorf("User-Agent = %q", ua)
 			}
@@ -71,9 +97,9 @@ func newFakeGitHub(t *testing.T, tag string) *fakeGitHub {
 		}
 	}))
 	t.Cleanup(f.srv.Close)
-	old := apiBase
-	apiBase = f.srv.URL
-	t.Cleanup(func() { apiBase = old })
+	oldAPI, oldWeb := apiBase, webBase
+	apiBase, webBase = f.srv.URL, f.srv.URL
+	t.Cleanup(func() { apiBase, webBase = oldAPI, oldWeb })
 	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
 	t.Setenv("SPINUI_NO_UPDATE_CHECK", "")
 	return f
@@ -374,5 +400,78 @@ func TestDownloadsOnlyFailWhenTheyStall(t *testing.T) {
 
 	if _, err := downloadWith(context.Background(), srv.URL+"/stall", "test", nil); err == nil || !strings.Contains(err.Error(), "stalled") {
 		t.Fatalf("stalled download: err = %v", err)
+	}
+}
+
+func TestARateLimitedAPIFallsBackToTheReleasePage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("install is not supported on Windows")
+	}
+	f := newFakeGitHub(t, "v0.2.0")
+	f.apiLimited.Store(true)
+
+	st, err := Check(context.Background(), "v0.1.0", true)
+	if err != nil || !st.Available || st.Latest != "v0.2.0" || !strings.HasSuffix(st.URL, "/releases/tag/v0.2.0") {
+		t.Fatalf("status = %+v, err = %v", st, err)
+	}
+	if f.apiCalls.Load() != 1 || f.pageCalls.Load() != 1 {
+		t.Errorf("API calls %d, page calls %d; want one of each", f.apiCalls.Load(), f.pageCalls.Load())
+	}
+
+	// The release it built from the page installs, checksum and all.
+	rel, err := Latest(context.Background(), "v0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "spinui")
+	if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Install(context.Background(), rel, target, "v0.1.0"); err != nil || got != "v0.2.0" {
+		t.Fatalf("Install = %q, %v", got, err)
+	}
+}
+
+func TestAnyAPIFailureTriesTheReleasePage(t *testing.T) {
+	f := newFakeGitHub(t, "v0.3.1")
+	f.apiDown.Store(true)
+	if rel, err := Latest(context.Background(), "v0.1.0"); err != nil || rel.Tag != "v0.3.1" {
+		t.Fatalf("Latest = %+v, %v", rel, err)
+	}
+}
+
+func TestWhenBothRefuseTheErrorSaysWhy(t *testing.T) {
+	f := newFakeGitHub(t, "v0.2.0")
+	f.pageDown.Store(true)
+
+	f.apiLimited.Store(true)
+	_, err := Check(context.Background(), "v0.1.0", true)
+	if err == nil || !strings.Contains(err.Error(), "GitHub is limiting requests from this network until ") ||
+		!strings.Contains(err.Error(), "couldn't be reached either: ") || strings.Contains(err.Error(), `Get "`) {
+		t.Fatalf("rate limited: %v", err)
+	}
+
+	f.apiLimited.Store(false)
+	f.apiDown.Store(true)
+	_, err = Check(context.Background(), "v0.1.0", true)
+	if err == nil || !strings.Contains(err.Error(), "could not check for updates") || !strings.Contains(err.Error(), "HTTP 500") {
+		t.Fatalf("API down: %v", err)
+	}
+}
+
+func TestCheckingThenInstallingAsksGitHubOnce(t *testing.T) {
+	f := newFakeGitHub(t, "v0.2.0")
+	if _, err := Check(context.Background(), "v0.1.0", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Latest(context.Background(), "v0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.apiCalls.Load(); n != 1 {
+		t.Errorf("a check then an install asked GitHub %d times", n)
+	}
+	// A forced check still asks.
+	if _, err := Check(context.Background(), "v0.1.0", true); err != nil || f.apiCalls.Load() != 2 {
+		t.Errorf("a forced check didn't ask GitHub (calls: %d, err: %v)", f.apiCalls.Load(), err)
 	}
 }
