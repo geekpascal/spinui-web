@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"golang.org/x/term"
 
 	"spinui/internal/mcp"
@@ -62,6 +63,10 @@ func Run(args []string) int {
 	if runtime.GOOS == "windows" {
 		update.CleanupOld() // binaries a Windows update moved aside
 	}
+	// A Windows console prints colour codes as text unless told to read them.
+	if restore, err := termenv.EnableVirtualTerminalProcessing(termenv.NewOutput(os.Stdout)); err == nil {
+		defer restore() //nolint:errcheck // best effort
+	}
 	if len(args) == 0 || !map[string]bool{
 		"help": true, "-h": true, "--help": true, "version": true, "-v": true, "--version": true,
 		"setup": true, "config": true, "mcp": true, "skills": true, "update": true,
@@ -86,6 +91,10 @@ func Run(args []string) int {
 		printHelp(os.Stdout)
 		return 0
 	case "version", "-v", "--version":
+		if len(args) > 1 && args[1] == "--banner" {
+			printBanner()
+			return 0
+		}
 		fmt.Printf("spinui %s\n", Version)
 		return 0
 	case "web", "serve":

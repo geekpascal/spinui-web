@@ -257,7 +257,7 @@ func TestWindowsInstallMovesTheRunningBinaryAside(t *testing.T) {
 	if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	version, err := install(context.Background(), rel, target, "v0.2.0", "windows")
+	version, err := install(context.Background(), rel, target, "v0.2.0", "windows", nil)
 	if err != nil || version != "v0.3.0" {
 		t.Fatalf("install = %q, %v", version, err)
 	}
@@ -334,5 +334,45 @@ func TestInstalledUpdateNoticesAReplacedBinary(t *testing.T) {
 	}
 	if v, ok := InstalledUpdate(); !ok || v != "v0.2.1" {
 		t.Fatalf("InstalledUpdate = %q, %v", v, ok)
+	}
+}
+
+// A slow download finishes (there is no limit on the whole download), and
+// progress is reported; a download that stops sending data is given up.
+func TestDownloadsOnlyFailWhenTheyStall(t *testing.T) {
+	old := stallTimeout
+	stallTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { stallTimeout = old })
+
+	payload := make([]byte, 64<<10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(len(payload)))
+		flusher := w.(http.Flusher)
+		for off := 0; off < len(payload); off += 8 << 10 {
+			_, _ = w.Write(payload[off : off+8<<10])
+			flusher.Flush()
+			if r.URL.Path == "/stall" && off >= 16<<10 {
+				time.Sleep(2 * time.Second) // stops sending mid-way
+				return
+			}
+			time.Sleep(100 * time.Millisecond) // slow but steady: 0.8s in all, longer than the stall limit
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	var calls int
+	var lastDone, lastTotal int64
+	data, err := downloadWith(context.Background(), srv.URL+"/slow", "test", func(done, total int64) {
+		calls, lastDone, lastTotal = calls+1, done, total
+	})
+	if err != nil || len(data) != len(payload) {
+		t.Fatalf("slow download: %d bytes, %v", len(data), err)
+	}
+	if calls < 2 || lastDone != int64(len(payload)) || lastTotal != int64(len(payload)) {
+		t.Fatalf("progress: %d calls, last %d/%d", calls, lastDone, lastTotal)
+	}
+
+	if _, err := downloadWith(context.Background(), srv.URL+"/stall", "test", nil); err == nil || !strings.Contains(err.Error(), "stalled") {
+		t.Fatalf("stalled download: err = %v", err)
 	}
 }
