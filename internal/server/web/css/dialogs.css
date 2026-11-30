@@ -2512,3 +2512,22 @@ input.settings-switch:focus-visible,
 .settings-footer-note:empty {
   display: none;
 }
+
+/* Brand logos beside a section's title (Tavily, MCP). */
+.settings-brand-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-brand-logo {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--outline);
+}
+
+.settings-brand-head .settings-head-brand {
+  margin-left: 0;
+}
