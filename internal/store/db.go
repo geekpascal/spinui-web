@@ -356,12 +356,12 @@ func migrateFromJSON() error {
 		ToolCalls json.RawMessage `json:"tool_calls,omitempty"`
 	}
 	type legacyAgent struct {
-		ID        string          `json:"id"`
-		Title     string          `json:"title"`
-		Project   string          `json:"project,omitempty"`
-		CreatedAt string          `json:"createdAt,omitempty"`
-		UpdatedAt string          `json:"updatedAt,omitempty"`
-		Messages  []legacyMessage `json:"messages"`
+		ID        string            `json:"id"`
+		Title     string            `json:"title"`
+		Project   string            `json:"project,omitempty"`
+		CreatedAt string            `json:"createdAt,omitempty"`
+		UpdatedAt string            `json:"updatedAt,omitempty"`
+		Messages  []legacyMessage   `json:"messages"`
 		Events    []json.RawMessage `json:"events,omitempty"`
 	}
 	type legacySession struct {

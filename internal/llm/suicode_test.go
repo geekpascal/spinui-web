@@ -41,12 +41,12 @@ func TestLatestUserText(t *testing.T) {
 
 func TestSuiDebugIntent(t *testing.T) {
 	cases := map[string]bool{
-		"":                                          false,
-		"rename foo to bar":                         false,
-		"why is my build failing?":                  true,
-		"there is a panic on startup":               true,
-		"fix the broken nav menu":                   true,
-		"add error handling to the form":            true,
+		"":                               false,
+		"rename foo to bar":              false,
+		"why is my build failing?":       true,
+		"there is a panic on startup":    true,
+		"fix the broken nav menu":        true,
+		"add error handling to the form": true,
 	}
 	for in, want := range cases {
 		if got := suiDebugIntent(in); got != want {
@@ -57,10 +57,10 @@ func TestSuiDebugIntent(t *testing.T) {
 
 func TestSuiDeepIntent(t *testing.T) {
 	cases := map[string]bool{
-		"":                       false,
-		"rename foo to bar":      false,
-		"analyze the architecture": true,
-		"plan the migration":     true,
+		"":                             false,
+		"rename foo to bar":            false,
+		"analyze the architecture":     true,
+		"plan the migration":           true,
 		"compare these two approaches": true,
 	}
 	for in, want := range cases {

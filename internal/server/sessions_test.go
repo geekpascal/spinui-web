@@ -38,4 +38,3 @@ func TestDeriveAgentTitleTruncatesFirstMessage(t *testing.T) {
 		t.Fatalf("deriveAgentTitle(long) = %q, want truncated with ellipsis", got)
 	}
 }
-

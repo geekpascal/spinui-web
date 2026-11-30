@@ -55,7 +55,7 @@ func (r *Registry) captureLesson(kind, text string, tags []string) {
 
 func (r *Registry) rememberTool() Tool {
 	return Tool{
-		Name: "remember",
+		Name:        "remember",
 		Description: "Persist a durable note, lesson, or convention into the active project's memory so it can be recalled in later turns or sessions.",
 		Parameters: map[string]any{
 			"type": "object",

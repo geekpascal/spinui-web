@@ -68,4 +68,3 @@ func (pt *progressTracker) advance() string {
 	}
 	return ""
 }
-

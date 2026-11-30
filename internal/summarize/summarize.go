@@ -438,4 +438,3 @@ func cleanText(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	return s
 }
-
