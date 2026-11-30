@@ -4,6 +4,9 @@
 package tui
 
 import (
+	"fmt"
+	"os"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -17,6 +20,10 @@ func Run(sess *localrun.Session, opts Options) error {
 	m := newModel(sess, opts, dark)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	m.out = p
+	// Ask for Shift+Enter to arrive apart from Enter (see keys.go), and put
+	// the terminal back afterwards.
+	fmt.Fprint(os.Stdout, enableModifiedKeys)
+	defer fmt.Fprint(os.Stdout, resetModifiedKeys)
 	_, err := p.Run()
 	if m.cancel != nil {
 		m.cancel()

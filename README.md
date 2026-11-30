@@ -150,7 +150,9 @@ Pick a provider and paste its API key, or choose **Local models** to use one run
 - **Esc** (or Ctrl+C) stops the task, including any command it is running and everything that command started.
 - Messages sent while the agent is busy wait above the box and go in order. ↑ on an empty box takes the last one back to edit; stopping the task puts them all back in the box instead of sending them.
 - `/model` switches provider or model, `/open` shows the folder in the browser IDE, `/auto` toggles running commands without asking, `/cost`, `/clear`, `/help`.
-- Enter sends, Alt+Enter adds a line, and the box grows as a message wraps. ↑/↓ recall earlier prompts. Ctrl+C clears the box, and pressed twice, quits.
+- **Enter** sends. **Shift+Enter** adds a line in terminals that report it (iTerm2, Ghostty, WezTerm, kitty, xterm). In any terminal, so do **Ctrl+J** and typing `\` then Enter. The box grows as a message wraps.
+- **Images:** drag an image file into the terminal, or copy one and press **Ctrl+V**. It shows as `[Image #1]` and goes with the message, for models that can see images.
+- ↑/↓ recall earlier prompts. Ctrl+C clears the box, and pressed twice, quits.
 
 ### The browser IDE
 
@@ -172,6 +174,10 @@ spinui mcp list
 ```
 
 Or use **Settings → MCP servers** in the browser IDE: paste the JSON, then switch servers on or off, mark them trusted, or remove them. In the terminal UI, `/mcp` shows what is connected.
+
+Or just ask the agent, in either UI, for example "add the GitHub MCP server" with a link to its README. It reads the page, adds the server, and tells you whether it started.
+- **Approval:** every change waits for your yes, on a card that shows exactly what will run, with tokens masked.
+- **Trust:** servers added this way are never trusted. Trusting one stays your call.
 
 - Servers start in the background; their tools appear to the agent as `mcp__<server>__<tool>` once they are ready.
 - **The agent asks before every MCP tool call** — a card in the browser, a prompt in the terminal — unless you mark that server *trusted* (or turn on YOLO mode).
@@ -197,6 +203,8 @@ spinui skills add ~/my-skills/release-notes        # a folder
 spinui skills add https://github.com/anthropics/skills   # every skill in a repository
 spinui skills list
 ```
+
+The agent can do the same when you ask it to install or remove a skill. Each change waits for your yes.
 
 Installed skills (`~/.config/spinui/skills/`) work in every project; a project can keep its own in `.spinui/skills/`, which win on a name clash. **Settings → Skills** and `/skills` in the terminal UI list them. Installing only copies files — nothing in a skill runs until the agent decides to use it, and shell commands still ask first.
 

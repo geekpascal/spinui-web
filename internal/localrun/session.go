@@ -19,6 +19,7 @@ import (
 
 	"spinui/internal/agent"
 	"spinui/internal/llm"
+	"spinui/internal/manage"
 	"spinui/internal/tools"
 )
 
@@ -70,6 +71,7 @@ func Open(dir string) (*Session, error) {
 	}
 	reg.SetActiveProject(name)
 	reg.SetActiveAgent("terminal")
+	manage.Register(reg)
 
 	s := &Session{Dir: abs, Project: name, Registry: reg}
 	cfg, err := DefaultConfig()
@@ -173,6 +175,13 @@ func (s *Session) Turns() int {
 // shell commands, plan execution and follow-up questions; onEvent receives the
 // live event stream. Returns the agent's final answer.
 func (s *Session) Run(ctx context.Context, task string, onEvent agent.EventHandler, approve agent.ApprovalHandler) (string, error) {
+	return s.RunWithImages(ctx, task, nil, onEvent, approve)
+}
+
+// RunWithImages is Run with images attached to the message, for a model that
+// can see them. The conversation keeps only the text, so later turns don't
+// send the images again.
+func (s *Session) RunWithImages(ctx context.Context, task string, images []llm.StoredImage, onEvent agent.EventHandler, approve agent.ApprovalHandler) (string, error) {
 	s.mu.Lock()
 	client := s.client
 	prev := append([]llm.Message(nil), s.history...)
@@ -183,7 +192,7 @@ func (s *Session) Run(ctx context.Context, task string, onEvent agent.EventHandl
 	ag := agent.New(client, s.Registry)
 	ag.SetApprovalHandler(approve)
 
-	msg := llm.Message{Role: "user", Content: agent.WorkspaceContextPrefix(s.Project) + "]\n\n" + task}
+	msg := llm.BuildVisionMessage(agent.WorkspaceContextPrefix(s.Project)+"]\n\n"+task, images)
 	answer, err := ag.RunWithMessages(ctx, append(prev, msg), onEvent)
 
 	if strings.TrimSpace(answer) != "" {
