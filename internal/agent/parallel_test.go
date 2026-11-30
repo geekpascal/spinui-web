@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"spinui/internal/llm"
@@ -97,7 +98,7 @@ func TestRunToolsParallelPreservesOrder(t *testing.T) {
 		tc("read_file", `{"path":"proj/b.txt"}`),
 		tc("read_file", `{"path":"proj/c.txt"}`),
 	}
-	results := runToolsParallel(reg, calls)
+	results := runToolsParallel(context.Background(), reg, calls)
 	if len(results) != 3 {
 		t.Fatalf("expected 3 results, got %d", len(results))
 	}

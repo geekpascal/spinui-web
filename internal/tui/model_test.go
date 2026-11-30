@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"spinui/internal/agent"
@@ -255,7 +257,7 @@ func TestSlashCommandsAndQueue(t *testing.T) {
 	m.running = true
 	m.input.SetValue("also add a README")
 	m.Update(key("enter"))
-	if len(m.queue) != 1 || !strings.Contains(view(m), "1 queued") {
+	if len(m.queue) != 1 || !strings.Contains(view(m), "1 queued") || !strings.Contains(view(m), "Queued  › also add a README") {
 		t.Fatalf("message not queued: %v", m.queue)
 	}
 }
@@ -362,5 +364,151 @@ func TestMCPToolApproval(t *testing.T) {
 	m.Update(key("n"))
 	if r := <-req2.resp; r.approved {
 		t.Fatal("n should deny")
+	}
+}
+
+// The box's height comes from wrappedRows, so it must agree with how the
+// textarea itself wraps, or rows would be cut off or left blank.
+func TestWrappedRowsMatchTheTextarea(t *testing.T) {
+	texts := []string{
+		"",
+		"short",
+		"exactly twenty chars",
+		"Please make the explorer panel resizable and remember its width between visits",
+		"averyveryverylongwordwithoutanyspacesatallthatkeepsgoingpasttheedge",
+		"two\nlines and then a third that wraps around because it is long enough\nend",
+		"trailing spaces    ",
+		"wide 漢字漢字漢字漢字漢字漢字 characters mixed in",
+		strings.Repeat("word ", 40),
+	}
+	for _, width := range []int{9, 20, 33, 104} {
+		for _, text := range texts {
+			ta := textarea.New()
+			ta.Prompt, ta.ShowLineNumbers, ta.CharLimit = "", false, 0
+			ta.EndOfBufferCharacter = '~'
+			ta.SetWidth(width)
+			ta.SetHeight(60)
+			ta.Focus()
+			ta.SetValue(text)
+			rendered := 0
+			for _, line := range strings.Split(ansi.Strip(ta.View()), "\n") {
+				if strings.HasPrefix(line, "~") {
+					break
+				}
+				rendered++
+			}
+			if got := wrappedRows(text, width); got != rendered {
+				t.Errorf("width %d, %q: wrappedRows = %d, the textarea draws %d", width, text, got, rendered)
+			}
+		}
+	}
+}
+
+func typeText(m *model, text string) {
+	for _, word := range strings.SplitAfter(text, " ") {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(word)})
+	}
+}
+
+// inputLines is the text box as drawn: the rows between its borders.
+func inputLines(m *model) []string {
+	box := ansi.Strip(m.inputView())
+	lines := strings.Split(box, "\n")
+	return lines[1 : len(lines)-1]
+}
+
+func TestTheInputBoxGrowsAsTheMessageWraps(t *testing.T) {
+	m := newTestModel(t)
+	height := lipgloss.Height(m.View())
+	msg := "Please make the explorer panel resizable and remember its width between visits, " +
+		"then collapse every folder by default so a big repository opens tidy, and add a " +
+		"button to collapse them all again. Elx30f"
+	typeText(m, msg)
+	rows := inputLines(m)
+	if len(rows) < 2 || !strings.Contains(rows[0], "Please make the explorer") ||
+		!strings.Contains(rows[len(rows)-1], "Elx30f") {
+		t.Fatalf("the box should show the whole message from its first word:\n%s", strings.Join(rows, "\n"))
+	}
+	if v := view(m); !strings.Contains(v, "Please make the explorer") || lipgloss.Height(m.View()) != height {
+		t.Fatalf("the screen should keep its height (%d) with a taller box:\n%s", height, v)
+	}
+
+	// Past inputMaxRows the box stops growing and scrolls; once the text is
+	// short again, its start shows again.
+	typeText(m, strings.Repeat("more text to overflow the box ", 40))
+	if n := len(inputLines(m)); n != inputMaxRows {
+		t.Fatalf("an overflowing box has %d rows, want %d", n, inputMaxRows)
+	}
+	for len([]rune(m.input.Value())) > 60 {
+		m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	}
+	if rows := inputLines(m); !strings.Contains(rows[0], "Please make the explorer") {
+		t.Fatalf("after deleting, the box should show the start again:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func runningModel(t *testing.T) (*model, *bool) {
+	m := newTestModel(t)
+	cancelled := false
+	m.running, m.runStarted = true, time.Now()
+	m.cancel = func() { cancelled = true }
+	return m, &cancelled
+}
+
+func TestQueuedMessagesShowAboveTheBox(t *testing.T) {
+	m, _ := runningModel(t)
+	for _, text := range []string{"also add a README", "and a licence"} {
+		m.input.SetValue(text)
+		m.Update(key("enter"))
+	}
+	v := view(m)
+	for _, want := range []string{"Queued  › also add a README", "› and a licence", "2 queued", "esc stop"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view lacks %q:\n%s", want, v)
+		}
+	}
+
+	// ↑ on the empty box takes the last one back to edit.
+	m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	if m.input.Value() != "and a licence" || len(m.queue) != 1 {
+		t.Fatalf("↑ should edit the last queued message: box %q, queue %v", m.input.Value(), m.queue)
+	}
+}
+
+func TestEscStopsTheTaskAndKeepsTheQueue(t *testing.T) {
+	m, cancelled := runningModel(t)
+	m.queue = []string{"first follow-up", "second follow-up"}
+
+	m.Update(key("esc"))
+	if !*cancelled || !m.stopping || !strings.Contains(view(m), "Stopping…") {
+		t.Fatalf("esc should stop the task (cancelled %v, stopping %v)", *cancelled, m.stopping)
+	}
+	m.Update(runDoneMsg{run: m.runID, err: context.Canceled})
+	if m.running || len(m.queue) != 0 {
+		t.Fatalf("a stopped task must not send the queue: running %v, queue %v", m.running, m.queue)
+	}
+	if got := m.input.Value(); got != "first follow-up\n\nsecond follow-up" {
+		t.Fatalf("the queued messages should be back in the box, got %q", got)
+	}
+	if v := view(m); !strings.Contains(v, "Stopped.") || !strings.Contains(v, "2 queued messages are back in the box") {
+		t.Fatalf("view:\n%s", v)
+	}
+}
+
+func TestCtrlCStopsThenNeedsTwoPressesToQuit(t *testing.T) {
+	m, cancelled := runningModel(t)
+	ctrlC := tea.KeyMsg{Type: tea.KeyCtrlC}
+	m.Update(ctrlC)
+	if !*cancelled || m.quitting {
+		t.Fatal("ctrl+c during a task should stop it, not quit")
+	}
+	m.Update(runDoneMsg{run: m.runID, err: context.Canceled})
+
+	if _, cmd := m.Update(ctrlC); m.quitting || cmd == nil || !strings.Contains(view(m), "Press Ctrl+C again to quit") {
+		t.Fatalf("one ctrl+c on an idle, empty box should only warn (quitting %v)", m.quitting)
+	}
+	m.Update(ctrlC)
+	if !m.quitting {
+		t.Fatal("a second ctrl+c should quit")
 	}
 }
