@@ -127,6 +127,8 @@ size() { # bytes, shortly: 9.6 MB, 420 KB, 12 B
     printf '%d B' "$1"
   fi
 }
+# tilde PATH: PATH with the home folder shown as ~, for messages.
+# shellcheck disable=SC2088 # the ~ is printed, not expanded
 tilde() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/spinui-install.XXXXXX")

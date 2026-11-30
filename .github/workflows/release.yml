@@ -51,6 +51,7 @@ jobs:
         # output must be plain text, and once in a pseudo-terminal, where it
         # draws the progress bar and the wordmark.
         run: |
+          set -o pipefail # the installer's own exit status, not tee's
           esc=$(printf '\033')
           PREFIX="$RUNNER_TEMP/plain" SPINUI_RELEASE_BASE="file://$PWD/dist" \
             dash -c 'cat install.sh | dash' | tee "$RUNNER_TEMP/plain.log"
