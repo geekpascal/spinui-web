@@ -46,6 +46,25 @@ jobs:
           scripts/build-release.sh "$version"
           cat dist/checksums.txt
 
+      - name: Install with install.sh
+        # As `curl … | sh` runs it, under dash: once into a log, where the
+        # output must be plain text, and once in a pseudo-terminal, where it
+        # draws the progress bar and the wordmark.
+        run: |
+          set -o pipefail # the installer's own exit status, not tee's
+          esc=$(printf '\033')
+          PREFIX="$RUNNER_TEMP/plain" SPINUI_RELEASE_BASE="file://$PWD/dist" \
+            dash -c 'cat install.sh | dash' | tee "$RUNNER_TEMP/plain.log"
+          "$RUNNER_TEMP/plain/bin/spinui" version
+          grep -q "Checksum verified" "$RUNNER_TEMP/plain.log"
+          if grep -q "$esc" "$RUNNER_TEMP/plain.log"; then echo "escape codes in a log"; exit 1; fi
+
+          PREFIX="$RUNNER_TEMP/live" SPINUI_RELEASE_BASE="file://$PWD/dist" TERM=xterm-256color \
+            script -qec 'cat install.sh | dash' /dev/null | tee "$RUNNER_TEMP/live.log"
+          "$RUNNER_TEMP/live/bin/spinui" version
+          grep -q "Downloaded" "$RUNNER_TEMP/live.log"
+          grep -q "▀" "$RUNNER_TEMP/live.log"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -88,8 +107,10 @@ jobs:
 
           Copy-Item -Recurse dist bad
           Add-Content -Path (Join-Path bad 'spinui_windows_amd64.zip') -Value 'tampered'
+          New-Item -ItemType Directory empty | Out-Null
           $good = Serve 'dist' 8765
           $bad = Serve 'bad' 8766
+          $none = Serve 'empty' 8767
           Start-Sleep -Seconds 3
           try {
             foreach ($shell in 'powershell', 'pwsh') {
@@ -98,6 +119,7 @@ jobs:
 
               $out = RunInstaller $shell 'http://127.0.0.1:8765' $dir
               Check (Test-Path $exe) "${shell}: install.ps1 installs spinui.exe"
+              Check ($out -match 'Checksum verified') "${shell}: it says the checksum was verified"
               $version = (& $exe version | Out-String).Trim()
               Check ($version -match '^spinui \S+$') "${shell}: spinui.exe runs ($version)"
               & $exe help | Out-Null
@@ -116,6 +138,18 @@ jobs:
               $out = RunInstaller $shell 'http://127.0.0.1:8766' $dir
               Check ($out -match 'does not match the SHA-256') "${shell}: a tampered archive is refused"
               Check ((Get-FileHash $exe).Hash -eq $before) "${shell}: nothing was installed from it"
+
+              $out = RunInstaller $shell 'http://127.0.0.1:8767' $dir
+              Check ($out -match 'no SpinUI release to download yet') "${shell}: a missing release is reported as such"
+              $out = RunInstaller $shell 'http://127.0.0.1:1' $dir
+              Check ($out -match "Couldn't reach GitHub") "${shell}: a network failure is reported as such"
+
+              # The live view, forced into the log: spinner, progress bar, steps.
+              $env:FORCE_COLOR = '1'
+              $out = RunInstaller $shell 'http://127.0.0.1:8765' (Join-Path $env:RUNNER_TEMP "spinui-$shell-live")
+              Remove-Item Env:FORCE_COLOR
+              Check ($out -match 'Downloading') "${shell}: the live view draws the progress bar"
+              Check (($out -match 'Checksum verified') -and ($out -match 'Ready in')) "${shell}: the live view runs to the end"
             }
 
             if ($env:GITHUB_REF_TYPE -ne 'tag') {
@@ -127,7 +161,7 @@ jobs:
             }
           }
           finally {
-            Stop-Process -Id $good.Id, $bad.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $good.Id, $bad.Id, $none.Id -Force -ErrorAction SilentlyContinue
           }
 
   publish:

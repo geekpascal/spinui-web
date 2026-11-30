@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"spinui/internal/update"
@@ -88,8 +89,25 @@ func cmdUpdate(args []string) int {
 		fmt.Fprintf(os.Stderr, "  %s %v\n", errStyle.Render("✗"), err)
 		return 1
 	}
-	fmt.Printf("  Downloading %s…\n", update.AssetName())
-	installed, err := update.Install(ctx, rel, target, Version)
+	var installed string
+	if isTerminal(os.Stdout) {
+		bar := newDownloadBar(os.Stdout, "Downloading "+rel.Tag)
+		bar.update(0, 0) // "Connecting…" until the first bytes arrive
+		bar.animate()
+		var got atomic.Int64
+		installed, err = update.InstallWithProgress(ctx, rel, target, Version, func(done, total int64) {
+			got.Store(done)
+			bar.update(done, total)
+		})
+		if err == nil {
+			bar.finish(got.Load())
+		} else {
+			bar.clear() // the error takes its place
+		}
+	} else {
+		fmt.Printf("  Downloading %s…\n", update.AssetName())
+		installed, err = update.Install(ctx, rel, target, Version)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  %s %v\n", errStyle.Render("✗"), err)
 		return 1

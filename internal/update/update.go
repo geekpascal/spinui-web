@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -30,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"spinui/internal/config"
@@ -220,7 +222,24 @@ func (st *Status) fill(c cached) {
 	st.Notify = st.Enabled && st.Available && IsRelease(st.Current)
 }
 
-func httpClient() *http.Client { return &http.Client{Timeout: 60 * time.Second} }
+// stallTimeout is how long a download may go without receiving a byte before
+// it is given up. There is no limit on the whole download: a slow connection
+// still finishes, only a stuck one fails. Callers bound the total with ctx.
+var stallTimeout = 60 * time.Second
+
+func httpClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+	}}
+}
+
+// Progress reports a download's bytes so far and its total size (0 when the
+// server doesn't say).
+type Progress func(done, total int64)
 
 func get(ctx context.Context, url, version string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -280,10 +299,15 @@ func Target() (string, error) {
 // Install downloads rel for this platform, verifies it, and replaces target
 // with it. It returns the version the new binary reports.
 func Install(ctx context.Context, rel Release, target, current string) (string, error) {
-	return install(ctx, rel, target, current, runtime.GOOS)
+	return install(ctx, rel, target, current, runtime.GOOS, nil)
 }
 
-func install(ctx context.Context, rel Release, target, current, goos string) (string, error) {
+// InstallWithProgress is Install, reporting the archive download's progress.
+func InstallWithProgress(ctx context.Context, rel Release, target, current string, progress Progress) (string, error) {
+	return install(ctx, rel, target, current, runtime.GOOS, progress)
+}
+
+func install(ctx context.Context, rel Release, target, current, goos string, progress Progress) (string, error) {
 	windows := goos == "windows"
 	var archive, sums *Asset
 	for i := range rel.Assets {
@@ -316,7 +340,7 @@ func install(ctx context.Context, rel Release, target, current, goos string) (st
 	if err != nil {
 		return "", err
 	}
-	data, err := download(ctx, archive.URL, current)
+	data, err := downloadWith(ctx, archive.URL, current, progress)
 	if err != nil {
 		return "", err
 	}
@@ -414,13 +438,29 @@ func extractFromZip(archive []byte, name string) ([]byte, error) {
 }
 
 func download(ctx context.Context, url, current string) ([]byte, error) {
+	return downloadWith(ctx, url, current, nil)
+}
+
+func downloadWith(ctx context.Context, url, current string, progress Progress) ([]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	resp, err := get(ctx, url, current)
 	if err != nil {
 		return nil, fmt.Errorf("download failed: %w", err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownload+1))
+
+	// Give up only when no data arrives for stallTimeout.
+	var stalled atomic.Bool
+	watchdog := time.AfterFunc(stallTimeout, func() { stalled.Store(true); cancel() })
+	defer watchdog.Stop()
+	body := &progressReader{r: resp.Body, total: resp.ContentLength, progress: progress, onData: func() { watchdog.Reset(stallTimeout) }}
+
+	data, err := io.ReadAll(io.LimitReader(body, maxDownload+1))
 	if err != nil {
+		if stalled.Load() {
+			return nil, fmt.Errorf("download stalled: no data for %v; check your connection and try again", stallTimeout)
+		}
 		return nil, fmt.Errorf("download failed: %w", err)
 	}
 	if len(data) > maxDownload {
@@ -514,4 +554,31 @@ func InstalledUpdate() (string, bool) {
 		startup.checkedMod = info.ModTime()
 	}
 	return startup.version, startup.version != ""
+}
+
+// progressReader counts bytes as they arrive.
+type progressReader struct {
+	r        io.Reader
+	done     int64
+	total    int64
+	progress Progress
+	onData   func()
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.done += int64(n)
+		if p.onData != nil {
+			p.onData()
+		}
+		if p.progress != nil {
+			total := p.total
+			if total < 0 {
+				total = 0
+			}
+			p.progress(p.done, total)
+		}
+	}
+	return n, err
 }

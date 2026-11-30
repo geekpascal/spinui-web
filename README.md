@@ -43,6 +43,10 @@ curl -fsSL https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.
 irm https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.ps1 | iex
 ```
 
+<p align="center">
+  <img src="docs/images/install.png" width="80%" alt="The SpinUI installer in a terminal: it finds the release for the machine, downloads it with a live progress bar, verifies its SHA-256, installs it, and draws the SpinUI wordmark">
+</p>
+
 Either line downloads one small program, checks it against the SHA-256 published with the release, and puts it on your `PATH`. You don't need Go, Node or Docker. Then:
 
 ```bash
@@ -89,6 +93,8 @@ spinui open .     # or work on it in the browser IDE
 The [install lines above](#install) fetch the latest release for your machine: macOS or Linux (Intel or ARM), or Windows (x64 or ARM).
 
 - **macOS and Linux:** `spinui` goes in `~/.local/bin`; set `PREFIX` to install somewhere else. The installer tells you if that folder still needs to go on your `PATH`.
+- **What you see:** in a terminal, the installers show each step live, with a progress bar for the download; in a log they print plain lines. Set `NO_COLOR=1` for no colour.
+- **Network trouble:** a download that stalls for a minute stops with a message saying so, rather than hanging.
 - **Windows:** `spinui.exe` goes in `%LOCALAPPDATA%\Programs\SpinUI`, which is added to your user `PATH`, with no admin rights needed. Set `SPINUI_INSTALL_DIR` to install somewhere else, and open a new terminal afterwards.
 - **Building from source:** where there's no release for your platform, `install.sh` builds from source instead, which needs Go and git. Set `SPINUI_FROM_SOURCE=1` to always build from source, or run `make install` in a checkout.
 
@@ -213,8 +219,9 @@ The Release workflow then:
 
 1. runs the tests
 2. builds macOS, Linux and Windows archives with `scripts/build-release.sh`
-3. on a Windows runner, installs them with `install.ps1`, starts `spinui.exe`, reinstalls over a running copy, and checks that a tampered archive is refused
-4. attaches the archives and a `checksums.txt` to a GitHub release
+3. installs one with `install.sh` under `dash`, both into a log and in a terminal
+4. on a Windows runner, installs them with `install.ps1`, starts `spinui.exe`, reinstalls over a running copy, and checks that a tampered archive is refused and that a missing release or a network failure is reported
+5. attaches the archives and a `checksums.txt` to a GitHub release
 
 `install.sh` and `install.ps1` download from the latest release. Pull requests that change the installers, the updater or the release files run the same checks without publishing.
 
