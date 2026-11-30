@@ -2,7 +2,9 @@
 // says yes, replaces the running spinui binary with one.
 //
 // Checking sends one unauthenticated request to GitHub's API, at most once a
-// day, carrying nothing about the user beyond what any HTTP request does.
+// day, carrying nothing about the user beyond what any HTTP request does. When
+// the API refuses, as it does after 60 requests an hour from one address, the
+// release page's redirect answers instead.
 // SPINUI_NO_UPDATE_CHECK=1 turns the automatic check off; `spinui update`
 // still works. Installing downloads the release archive for this platform,
 // verifies it against the release's checksums.txt, runs it once, and moves it
@@ -23,6 +25,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,8 +44,12 @@ import (
 // make SpinUI download from anywhere else.
 const Repo = "geekpascal/spinui-web"
 
-// apiBase is GitHub's API; tests point it at a stand-in.
-var apiBase = "https://api.github.com"
+// apiBase is GitHub's API and webBase its website; tests point them at a
+// stand-in.
+var (
+	apiBase = "https://api.github.com"
+	webBase = "https://github.com"
+)
 
 const (
 	checkEvery  = 24 * time.Hour
@@ -197,13 +204,14 @@ func Check(ctx context.Context, current string, force bool) (Status, error) {
 	c, ok := readCache()
 	auto := st.Enabled && IsRelease(current)
 	if force || (auto && (!ok || time.Since(c.CheckedAt) > checkEvery)) {
-		rel, err := Latest(ctx, current)
+		rel, err := fetchLatest(ctx, current)
 		if err != nil {
 			if ok {
 				st.fill(c)
 			}
 			return st, err
 		}
+		remember(rel)
 		c = cached{CheckedAt: time.Now().UTC(), Latest: rel.Tag, URL: rel.URL}
 		writeCache(c)
 		ok = true
@@ -254,16 +262,101 @@ func get(ctx context.Context, url, version string) (*http.Response, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
+		return nil, newHTTPError(url, resp)
 	}
 	return resp, nil
 }
 
-// Latest asks GitHub for the newest release (pre-releases excluded).
+// httpError is an answer other than 200 OK. When it is GitHub's rate limit,
+// reset says when the limit lifts.
+type httpError struct {
+	url    string
+	status int
+	reset  time.Time
+}
+
+func (e *httpError) Error() string { return fmt.Sprintf("%s: HTTP %d", e.url, e.status) }
+
+func newHTTPError(url string, resp *http.Response) *httpError {
+	e := &httpError{url: url, status: resp.StatusCode}
+	if e.status != http.StatusForbidden && e.status != http.StatusTooManyRequests {
+		return e
+	}
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		if unix, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			e.reset = time.Unix(unix, 0)
+		}
+	}
+	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs >= 0 {
+		e.reset = time.Now().Add(time.Duration(secs) * time.Second)
+	}
+	return e
+}
+
+// recent is the last release found, which Latest reuses for a couple of
+// minutes: checking and then installing asks GitHub once, not twice.
+var recent struct {
+	sync.Mutex
+	key string // which GitHub it came from (tests use several)
+	at  time.Time
+	rel Release
+}
+
+const reuseFor = 2 * time.Minute
+
+func remember(rel Release) {
+	recent.Lock()
+	defer recent.Unlock()
+	recent.key, recent.at, recent.rel = apiBase+" "+webBase, time.Now(), rel
+}
+
+// Latest returns the newest release (pre-releases excluded), asking GitHub
+// unless it did so in the last couple of minutes.
 func Latest(ctx context.Context, current string) (Release, error) {
+	recent.Lock()
+	if recent.key == apiBase+" "+webBase && time.Since(recent.at) < reuseFor {
+		rel := recent.rel
+		recent.Unlock()
+		return rel, nil
+	}
+	recent.Unlock()
+	rel, err := fetchLatest(ctx, current)
+	if err != nil {
+		return Release{}, err
+	}
+	remember(rel)
+	return rel, nil
+}
+
+// fetchLatest asks GitHub's API for the newest release. The API allows 60
+// unauthenticated requests an hour from one address, which a shared office
+// network or a CI runner can use up, so when it refuses, the release page's
+// redirect answers instead.
+func fetchLatest(ctx context.Context, current string) (Release, error) {
+	rel, apiErr := latestFromAPI(ctx, current)
+	if apiErr == nil {
+		return rel, nil
+	}
+	rel, err := latestFromPage(ctx, current)
+	if err == nil {
+		return rel, nil
+	}
+	var limited *httpError
+	if errors.As(apiErr, &limited) && !limited.reset.IsZero() {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // the reason, without the method and URL
+		}
+		return Release{}, fmt.Errorf("GitHub is limiting requests from this network until %s (60 an hour without signing in), and its release page couldn't be reached either: %v",
+			limited.reset.Local().Format("15:04"), err)
+	}
+	return Release{}, fmt.Errorf("could not check for updates: %w", apiErr)
+}
+
+func latestFromAPI(ctx context.Context, current string) (Release, error) {
 	resp, err := get(ctx, apiBase+"/repos/"+Repo+"/releases/latest", current)
 	if err != nil {
-		return Release{}, fmt.Errorf("could not check for updates: %w", err)
+		return Release{}, err
 	}
 	defer resp.Body.Close()
 	var rel Release
@@ -274,6 +367,43 @@ func Latest(ctx context.Context, current string) (Release, error) {
 		return Release{}, fmt.Errorf("the latest release %q is not a version tag", rel.Tag)
 	}
 	return rel, nil
+}
+
+// latestFromPage reads the newest release from where the website's
+// /releases/latest redirects (…/releases/tag/v1.2.3), as the installers do.
+// The download links follow from the tag; checksums.txt still vouches for
+// what they serve.
+func latestFromPage(ctx context.Context, current string) (Release, error) {
+	page := webBase + "/" + Repo + "/releases/latest"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, page, nil)
+	if err != nil {
+		return Release{}, err
+	}
+	req.Header.Set("User-Agent", "spinui/"+current)
+	client := httpClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return Release{}, err
+	}
+	resp.Body.Close()
+	loc, err := resp.Location()
+	if err != nil {
+		return Release{}, newHTTPError(page, resp)
+	}
+	_, tag, _ := strings.Cut(loc.Path, "/"+Repo+"/releases/tag/")
+	if !IsRelease(tag) {
+		return Release{}, fmt.Errorf("%s led to %s, not a release", page, loc)
+	}
+	files := webBase + "/" + Repo + "/releases/download/" + tag + "/"
+	return Release{
+		Tag: tag,
+		URL: webBase + "/" + Repo + "/releases/tag/" + tag,
+		Assets: []Asset{
+			{Name: AssetName(), URL: files + AssetName()},
+			{Name: "checksums.txt", URL: files + "checksums.txt"},
+		},
+	}, nil
 }
 
 // AssetName is the archive this platform downloads.
