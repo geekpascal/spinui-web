@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1664,7 +1665,7 @@ func (m *model) panelView() string {
 		}
 		lines := []string{head, sText.Render(q.Prompt)}
 		for i, opt := range q.Options {
-			line := sKey.Render(fmt.Sprintf("%d", i+1)) + " " + sText.Render(opt.Label)
+			line := sKey.Render(fmt.Sprintf("%d", i+1)) + " " + sText.Render(optionLabel(opt.Label, i+1))
 			if opt.Description != "" {
 				line += sFaint.Render(" — " + opt.Description)
 			}
@@ -1674,6 +1675,22 @@ func (m *model) panelView() string {
 		body = strings.Join(lines, "\n")
 	}
 	return sPanel.Width(w).Render(body)
+}
+
+// optionNumberRe matches a number the model wrote at the start of an option
+// label: "#1 ", "1. ", "1) ", "(1) ", "Option 1: ", "1 - ".
+var optionNumberRe = regexp.MustCompile(`^\s*(?i:option\s*)?[#(]?(\d+)(?:[.):]+|\s)\s*(?:[-–—:]\s+)?(.+)$`)
+
+// optionLabel is an option's label as the card shows it. The card numbers
+// options itself, so a label that starts with its own number ("#1 Make the
+// IDE work offline" as option 1) drops it rather than reading "1 #1 …". A
+// label that names another number ("#3 …" as option 1) keeps it.
+func optionLabel(label string, n int) string {
+	m := optionNumberRe.FindStringSubmatch(label)
+	if m == nil || m[1] != strconv.Itoa(n) || strings.TrimSpace(m[2]) == "" {
+		return label
+	}
+	return strings.TrimSpace(m[2])
 }
 
 func (m *model) inputView() string {
