@@ -2,20 +2,22 @@ package tui
 
 import "github.com/charmbracelet/lipgloss"
 
-// One accent (violet) carries identity; green/amber/red carry state only.
-// AdaptiveColor picks the light or dark variant from the terminal background.
+// Standard accessible semantic palette with light and dark adaptive variants.
 var (
-	cAccent  = lipgloss.AdaptiveColor{Light: "#5B4BDB", Dark: "#A99BFF"}
-	cAccent2 = lipgloss.AdaptiveColor{Light: "#7C6CF0", Dark: "#7F6DF2"}
-	cText    = lipgloss.AdaptiveColor{Light: "#1F2330", Dark: "#E6E7EE"}
-	cMuted   = lipgloss.AdaptiveColor{Light: "#6B6F7B", Dark: "#8B8FA3"}
-	cFaint   = lipgloss.AdaptiveColor{Light: "#A3A7B3", Dark: "#4E5263"}
-	cBorder  = lipgloss.AdaptiveColor{Light: "#D5D7E0", Dark: "#2E3140"}
-	cOK      = lipgloss.AdaptiveColor{Light: "#1A7F37", Dark: "#5FD38D"}
-	cWarn    = lipgloss.AdaptiveColor{Light: "#9A6700", Dark: "#F2C14E"}
-	cErr     = lipgloss.AdaptiveColor{Light: "#CF222E", Dark: "#FF7B72"}
-	cAdd     = lipgloss.AdaptiveColor{Light: "#1A7F37", Dark: "#5FD38D"}
-	cDel     = lipgloss.AdaptiveColor{Light: "#CF222E", Dark: "#FF7B72"}
+	cAccent  = lipgloss.AdaptiveColor{Light: "#6D28D9", Dark: "#A78BFA"}
+	cAccent2 = lipgloss.AdaptiveColor{Light: "#7C3AED", Dark: "#8B5CF6"}
+	cInfo    = lipgloss.AdaptiveColor{Light: "#0969DA", Dark: "#58A6FF"}
+	cText    = lipgloss.AdaptiveColor{Light: "#1F2330", Dark: "#E6EDF3"}
+	cMuted   = lipgloss.AdaptiveColor{Light: "#57606A", Dark: "#8B949E"}
+	cFaint   = lipgloss.AdaptiveColor{Light: "#8C959F", Dark: "#545D68"}
+	cBorder  = lipgloss.AdaptiveColor{Light: "#D0D7DE", Dark: "#30363D"}
+	cOK      = lipgloss.AdaptiveColor{Light: "#1A7F37", Dark: "#3FB950"}
+	cWarn    = lipgloss.AdaptiveColor{Light: "#9A6700", Dark: "#E3B341"}
+	cErr     = lipgloss.AdaptiveColor{Light: "#CF222E", Dark: "#F85149"}
+	cAdd     = lipgloss.AdaptiveColor{Light: "#1A7F37", Dark: "#3FB950"}
+	cDel     = lipgloss.AdaptiveColor{Light: "#CF222E", Dark: "#F85149"}
+	cAddBg   = lipgloss.AdaptiveColor{Light: "#DAFBE1", Dark: "#12261E"}
+	cDelBg   = lipgloss.AdaptiveColor{Light: "#FFEBE9", Dark: "#2A1517"}
 	cUserBg  = lipgloss.AdaptiveColor{Light: "#F1EFFF", Dark: "#1D1A33"}
 )
 
@@ -26,13 +28,21 @@ var (
 	sMuted   = lipgloss.NewStyle().Foreground(cMuted)
 	sFaint   = lipgloss.NewStyle().Foreground(cFaint)
 	sAccent  = lipgloss.NewStyle().Foreground(cAccent)
+	sInfo    = lipgloss.NewStyle().Foreground(cInfo)
 	sOK      = lipgloss.NewStyle().Foreground(cOK)
 	sWarn    = lipgloss.NewStyle().Foreground(cWarn)
 	sErr     = lipgloss.NewStyle().Foreground(cErr)
 	sAdd     = lipgloss.NewStyle().Foreground(cAdd)
 	sDel     = lipgloss.NewStyle().Foreground(cDel)
+	sAddLine = lipgloss.NewStyle().Foreground(cAdd).Background(cAddBg)
+	sDelLine = lipgloss.NewStyle().Foreground(cDel).Background(cDelBg)
 	sItalic  = lipgloss.NewStyle().Foreground(cMuted).Italic(true)
 	sDivider = lipgloss.NewStyle().Foreground(cBorder)
+
+	// File-change status badges (A = added, M = modified, D = deleted).
+	sBadgeAdd = lipgloss.NewStyle().Foreground(cAdd).Bold(true)
+	sBadgeMod = lipgloss.NewStyle().Foreground(cWarn).Bold(true)
+	sBadgeDel = lipgloss.NewStyle().Foreground(cDel).Bold(true)
 
 	// The user's turn: a violet rail on the left and a faint tint.
 	sUser = lipgloss.NewStyle().
@@ -42,13 +52,20 @@ var (
 		Foreground(cText).
 		PaddingLeft(1).PaddingRight(1)
 
-	// Tool output preview under a tool line.
+	// Tool output / inline diff preview under a tool line.
 	sOutput = lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder(), false, false, false, true).
 		BorderForeground(cBorder).
 		Foreground(cMuted).
 		PaddingLeft(1).
 		MarginLeft(2)
+
+	// Compact files-changed summary box shown at the end of a turn.
+	sFilesBox = lipgloss.NewStyle().
+			Border(lipgloss.NormalBorder(), false, false, false, true).
+			BorderForeground(cAccent2).
+			PaddingLeft(1).
+			MarginLeft(0)
 
 	sPanel = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

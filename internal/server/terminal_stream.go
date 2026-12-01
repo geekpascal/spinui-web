@@ -215,7 +215,7 @@ func (s *Server) handleTerminalStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req terminalStartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
@@ -315,6 +315,10 @@ func (s *Server) handleTerminalStream(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
 		return
 	}
+
+	// Dev servers and long builds can stream for hours; clear the server's
+	// default WriteTimeout for this SSE stream.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

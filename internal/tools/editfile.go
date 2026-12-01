@@ -116,7 +116,7 @@ func (r *Registry) EditFile(path, oldStr, newStr string, replaceAll bool) Result
 		return Result{Error: fmt.Sprintf("edit would make %s %d bytes (max %d)", path, len(updated), maxFileBytes)}
 	}
 
-	if err := os.WriteFile(abs, []byte(updated), 0o644); err != nil {
+	if err := writeFileAtomic(abs, []byte(updated), 0o644); err != nil {
 		return Result{Error: fmt.Sprintf("cannot write %s: %v", path, err)}
 	}
 

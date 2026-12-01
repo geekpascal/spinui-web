@@ -4706,6 +4706,27 @@ function bindEvents() {
     updateEditorPanels: () => updateEditorPanels(),
   });
 
+  window.SpinPalette?.init({
+    getFiles: () =>
+      currentProject ? window.SpinPalette.flattenFiles(projectTreeCache[currentProject] || []) : [],
+    openFile: async (filePath) => {
+      if (!filePath) return;
+      const opened = await openFile(filePath, false, { source: "quick_open" });
+      if (opened) setEditorView("editor");
+    },
+    getCommands: () => [
+      { label: "Toggle File Diff View", icon: "codicon-diff", keywords: "git changes compare", run: () => window.SpinDiff?.toggle?.() },
+      { label: "Save File", shortcut: "Ctrl+S", icon: "codicon-save", run: () => void saveCurrentFile() },
+      { label: "Open Terminal", shortcut: "Ctrl+`", icon: "codicon-terminal", run: () => openTerminalView() },
+      { label: "New Terminal", icon: "codicon-add", run: () => createNewTerminal() },
+      { label: "Show Editor", icon: "codicon-code", run: () => setEditorView("editor") },
+      { label: "Show Live Preview", icon: "codicon-browser", run: () => setEditorView("preview") },
+      { label: "Open Git History", icon: "codicon-history", run: () => document.getElementById("historyButton")?.click() },
+      { label: "Toggle Agent Panel", icon: "codicon-comment-discussion", run: () => toggleAgentPanel() },
+      { label: "Open Settings", icon: "codicon-settings-gear", run: () => els.settingsButton?.click() },
+    ],
+  });
+
   let editorScrollRaf = 0;
   els.codeEditor.addEventListener("scroll", () => {
     if (editorScrollRaf) return;

@@ -29,12 +29,18 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req fileOpRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
 
-	abs, err := resolveProjectFilePath(req.SessionID, req.Project, req.Path)
+	cleanRel := strings.Trim(strings.ReplaceAll(strings.TrimSpace(req.Path), "\\", "/"), "/")
+	if cleanRel == "" || cleanRel == "." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot delete project root via file delete"})
+		return
+	}
+
+	abs, err := resolveProjectFilePath(req.SessionID, req.Project, cleanRel)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -70,17 +76,24 @@ func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req fileOpRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
 
-	if req.NewName == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "newName is required"})
+	newName := strings.TrimSpace(req.NewName)
+	if !isSafeSingleFilename(newName) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid newName"})
 		return
 	}
 
-	abs, err := resolveProjectFilePath(req.SessionID, req.Project, req.Path)
+	cleanRel := strings.Trim(strings.ReplaceAll(strings.TrimSpace(req.Path), "\\", "/"), "/")
+	if cleanRel == "" || cleanRel == "." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		return
+	}
+
+	abs, err := resolveProjectFilePath(req.SessionID, req.Project, cleanRel)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -91,24 +104,28 @@ func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newAbs := filepath.Join(filepath.Dir(abs), req.NewName)
+	// Build and validate the new relative path through the workspace sandbox.
+	relDir := filepath.ToSlash(filepath.Dir(cleanRel))
+	var newRelPath string
+	if relDir == "." || relDir == "" {
+		newRelPath = newName
+	} else {
+		newRelPath = relDir + "/" + newName
+	}
+
+	newAbs, err := resolveProjectFilePath(req.SessionID, req.Project, newRelPath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	if _, err := os.Stat(newAbs); err == nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("%q already exists", req.NewName)})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("%q already exists", newName)})
 		return
 	}
 
 	if err := os.Rename(abs, newAbs); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("rename failed: %v", err)})
 		return
-	}
-
-	// Build the new relative path
-	relDir := filepath.Dir(req.Path)
-	var newRelPath string
-	if relDir == "." {
-		newRelPath = req.NewName
-	} else {
-		newRelPath = relDir + "/" + req.NewName
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "renamed", "path": newRelPath})
@@ -122,7 +139,7 @@ func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req fileOpRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
@@ -178,7 +195,7 @@ func (s *Server) handleFileMove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req fileOpRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
@@ -188,7 +205,13 @@ func (s *Server) handleFileMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	abs, err := resolveProjectFilePath(req.SessionID, req.Project, req.Path)
+	cleanRel := strings.Trim(strings.ReplaceAll(strings.TrimSpace(req.Path), "\\", "/"), "/")
+	if cleanRel == "" || cleanRel == "." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		return
+	}
+
+	abs, err := resolveProjectFilePath(req.SessionID, req.Project, cleanRel)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -202,6 +225,12 @@ func (s *Server) handleFileMove(w http.ResponseWriter, r *http.Request) {
 	newAbs, err := resolveProjectFilePath(req.SessionID, req.Project, req.NewPath)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	// Prevent moving a directory into itself or a subdirectory of itself.
+	if newAbs == abs || (strings.HasPrefix(newAbs, abs) && len(newAbs) > len(abs) && os.IsPathSeparator(newAbs[len(abs)])) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot move into a subdirectory of itself"})
 		return
 	}
 
@@ -241,10 +270,23 @@ func resolveProjectFilePath(sessionID, project, relPath string) (string, error) 
 	return ws.Resolve(fullPath)
 }
 
+func isSafeSingleFilename(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	if strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, 0) {
+		return false
+	}
+	return true
+}
+
 func copyRecursive(src, dst string) error {
-	info, err := os.Stat(src)
+	info, err := os.Lstat(src)
 	if err != nil {
 		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("cannot copy symbolic link %s", filepath.Base(src))
 	}
 	if info.IsDir() {
 		if err := os.MkdirAll(dst, info.Mode()); err != nil {

@@ -468,6 +468,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	defer sess.running.Store(false)
 
+	// Streaming chat turns can legitimately run longer than the server's
+	// default WriteTimeout; clear the write deadline for this stream only.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")

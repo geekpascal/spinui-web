@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 
 	"spinui/internal/tools"
 )
@@ -40,6 +42,7 @@ type fileProbe interface {
 // so it cannot hang the browser or trigger an unresponsive-window warning.
 type Prefetcher struct {
 	workers int
+	running atomic.Bool
 }
 
 // NewPrefetcher returns a Prefetcher with a sane default worker count.
@@ -48,9 +51,22 @@ func NewPrefetcher() *Prefetcher {
 }
 
 // Warm runs the read-only warm-up list concurrently and populates the shared
-// intra-turn cache. It is safe to call from a goroutine: every cache read/write
-// is mutex-protected and no tool result is emitted from here.
+// intra-turn cache.
 func (p *Prefetcher) Warm(reg *tools.Registry) {
+	p.WarmContext(context.Background(), reg)
+}
+
+// WarmContext runs the read-only warm-up list concurrently while respecting ctx
+// cancellation and skipping overlapping runs so fast steps never pile up.
+func (p *Prefetcher) WarmContext(ctx context.Context, reg *tools.Registry) {
+	if reg == nil || ctx.Err() != nil {
+		return
+	}
+	if !p.running.CompareAndSwap(false, true) {
+		return
+	}
+	defer p.running.Store(false)
+
 	project := reg.ActiveProjectName()
 	items := warmList(project)
 	if len(items) == 0 {
@@ -60,14 +76,26 @@ func (p *Prefetcher) Warm(reg *tools.Registry) {
 	sem := make(chan struct{}, p.workers)
 	var wg sync.WaitGroup
 	for _, it := range items {
+		if ctx.Err() != nil {
+			break
+		}
 		wg.Add(1)
-		sem <- struct{}{}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Done()
+			wg.Wait()
+			return
+		}
 		go func(it prefetchItem) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			// runToolCached caches successful read-only results; errors (e.g. a
+			if ctx.Err() != nil {
+				return
+			}
+			// runToolCachedCtx caches successful read-only results; errors (e.g. a
 			// missing .spinui/plan.md) are simply skipped and never cached.
-			runToolCached(reg, it.name, it.args)
+			runToolCachedCtx(ctx, reg, it.name, it.args)
 		}(it)
 	}
 	wg.Wait()

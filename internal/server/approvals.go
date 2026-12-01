@@ -284,7 +284,7 @@ func (s *Server) handleCommandApprove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req commandApprovalRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
@@ -312,8 +312,8 @@ func (s *Server) handlePlanApprove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req planApprovalRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": decodeErrorMessage(err, 2<<20)})
 		return
 	}
 	if req.ApprovalID == "" {
@@ -347,7 +347,7 @@ func (s *Server) handleAskUserAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req askUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}

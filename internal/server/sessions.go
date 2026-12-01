@@ -344,7 +344,7 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TurnIndex int `json:"turnIndex"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
