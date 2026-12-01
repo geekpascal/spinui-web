@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -124,25 +125,29 @@ func isCommandSafetyBlock(err string) bool {
 }
 
 // runTestCommand executes a single test command in the given project with a
-// soft timeout. It reuses the sandboxed run_command tool (plain output) so the
-// command is validated exactly like an interactive test run.
-func runTestCommand(reg *tools.Registry, project, command string) tools.Result {
-	type outcome struct{ res tools.Result }
-	ch := make(chan outcome, 1)
-	go func() {
-		args, _ := json.Marshal(map[string]string{"command": command, "cwd": project})
-		ch <- outcome{reg.Run("run_command", string(args))}
-	}()
+// timeout bounded by both ctx and autoTestTimeout(). It reuses the sandboxed
+// run_command tool via RunContext so cancelling the run kills the child process
+// instead of leaking it.
+func runTestCommand(ctx context.Context, reg *tools.Registry, project, command string) tools.Result {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return tools.Result{Error: err.Error(), ExitCode: -1}
+	}
+	timeout := autoTestTimeout()
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
-	select {
-	case o := <-ch:
-		return o.res
-	case <-time.After(autoTestTimeout()):
+	args, _ := json.Marshal(map[string]string{"command": command, "cwd": project})
+	res := reg.RunContext(runCtx, "run_command", string(args))
+	if runCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
 		return tools.Result{
-			Error:    fmt.Sprintf("auto-test timed out after %s (command: %s)", autoTestTimeout(), command),
+			Error:    fmt.Sprintf("auto-test timed out after %s (command: %s)", timeout, command),
 			ExitCode: -1,
 		}
 	}
+	return res
 }
 
 // testOutcome captures the result of auto-running tests for one project.
@@ -154,16 +159,32 @@ type testOutcome struct {
 	output     string
 }
 
+// testApprovals remembers, for one run, the user's answer to running each
+// project's detected test command (keyed by project and command): the command
+// to run, edited or not, or "" when they declined.
+type testApprovals map[string]string
+
 // runAutoTests runs each mutated project's test suite (when detected) and, on
 // failure, optionally git-rollbacks the project to HEAD so the model redoes the
 // work against a known-green state. It records outcomes as memory lessons.
-func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
+//
+// When the agent has an approval handler, running the project's test command
+// requires user approval (once per project/command per run; YOLO mode approves
+// immediately). This guarantees SpinUI never silently executes arbitrary scripts
+// from an untrusted or cloned repository.
+func (a *Agent) runAutoTests(ctx context.Context, projects map[string]bool, approvals testApprovals) []testOutcome {
 	if !autoTestEnabled() || a.tools == nil || len(projects) == 0 {
+		return nil
+	}
+	if ctx != nil && ctx.Err() != nil {
 		return nil
 	}
 
 	var outcomes []testOutcome
 	for project := range projects {
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
 		if project == "" || strings.HasPrefix(project, ".") {
 			continue
 		}
@@ -172,7 +193,35 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 			continue
 		}
 
-		res := runTestCommand(a.tools, project, command)
+		if a.approval != nil {
+			key := project + "\x00" + command
+			approved, decided := approvals[key]
+			if !decided {
+				rawArgs, _ := json.Marshal(map[string]string{"command": command, "cwd": project})
+				ok, modifiedArgs, err := a.approval(ctx, "run_command", string(rawArgs))
+				approved = ""
+				if err == nil && ok {
+					approved = command
+					if editedCmd, _ := extractRunCommandArgs(modifiedArgs); editedCmd != "" {
+						approved = editedCmd
+					}
+				}
+				if approvals != nil {
+					approvals[key] = approved
+				}
+			}
+			if approved == "" {
+				continue
+			}
+			// The command as the user approved it, edits included, for every
+			// auto-test this run.
+			command = approved
+		}
+
+		res := runTestCommand(ctx, a.tools, project, command)
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
 		if isCommandSafetyBlock(res.Error) || suiteCouldNotRun(command, res) {
 			// The suite never ran — a sandbox miss, a missing runner or an
 			// empty suite is not a test failure, and must not wipe the turn's
@@ -191,21 +240,7 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 		}
 
 		if !outcome.passed {
-			// Never reset a folder the user opened from their machine: `git
-			// clean -fd` there deletes their untracked files, not just ours.
-			if autoRollbackEnabled() && !a.tools.IsMounted(project) {
-				// Rollback takes a filesystem path, not a project name. Passing
-				// the bare name made git run against the server's own working
-				// directory, so the rollback silently never happened — and on a
-				// name collision it would have reset an unrelated folder.
-				if gitSvc := a.tools.Git(); gitSvc != nil {
-					if abs, err := a.tools.ProjectAbsPath(project); err == nil {
-						if _, err := gitSvc.Rollback(abs, "HEAD"); err == nil {
-							outcome.rolledBack = true
-						}
-					}
-				}
-			}
+			outcome.rolledBack = rollbackFailedTest(a.tools, project)
 			captureTestLesson(a.tools, project, command, false, outcome.rolledBack, outcome.output)
 		} else {
 			captureTestLesson(a.tools, project, command, true, false, "")
@@ -214,6 +249,34 @@ func (a *Agent) runAutoTests(projects map[string]bool) []testOutcome {
 		outcomes = append(outcomes, outcome)
 	}
 	return outcomes
+}
+
+// rollbackFailedTest puts a project back to its last commit after a failed
+// test, when SPINUI_AUTO_ROLLBACK is on, and reports whether it did.
+//
+// Only a repository SpinUI created is reset. In the user's own repository
+// SpinUI makes no commits, so its last commit is theirs: `reset --hard` and
+// `clean -fd` there would wipe the whole task, earlier turns' changes and the
+// user's own uncommitted work, not just the step that broke the tests. A
+// folder the user opened from their machine is never reset either.
+func rollbackFailedTest(reg *tools.Registry, project string) bool {
+	if !autoRollbackEnabled() || reg == nil || reg.IsMounted(project) {
+		return false
+	}
+	gitSvc := reg.Git()
+	if gitSvc == nil {
+		return false
+	}
+	// Rollback takes a filesystem path, not a project name. Passing the bare
+	// name made git run against the server's own working directory, so the
+	// rollback silently never happened — and on a name collision it would
+	// have reset an unrelated folder.
+	abs, err := reg.ProjectAbsPath(project)
+	if err != nil || !gitSvc.OwnsRepo(abs) {
+		return false
+	}
+	_, err = gitSvc.Rollback(abs, "HEAD")
+	return err == nil
 }
 
 // captureTestLesson persists a test outcome to the active project's memory,
@@ -271,8 +334,8 @@ func formatTestFeedback(outcomes []testOutcome) string {
 // injectTestFeedback runs auto-tests for the mutated projects, emits a
 // test_failure event, and appends the corrective feedback to the message
 // history. It returns the (possibly extended) message list.
-func (a *Agent) injectTestFeedback(step int, emit func(Event) bool, messages []llm.Message, projects map[string]bool) []llm.Message {
-	outcomes := a.runAutoTests(projects)
+func (a *Agent) injectTestFeedback(ctx context.Context, step int, emit func(Event) bool, messages []llm.Message, projects map[string]bool, approvals testApprovals) []llm.Message {
+	outcomes := a.runAutoTests(ctx, projects, approvals)
 	if len(outcomes) == 0 {
 		return messages
 	}

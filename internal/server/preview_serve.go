@@ -444,7 +444,7 @@ func writePreviewErrorPage(w http.ResponseWriter, status int, title, message str
 		hint = `<p class="hint">Use <strong>Start live preview</strong> in the Preview tab to run this app's dev server.</p>`
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", previewCSP)
+	w.Header().Set("Content-Security-Policy", previewDocumentCSP(false))
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8">

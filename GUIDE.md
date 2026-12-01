@@ -41,12 +41,17 @@ Each session gets its own folder. By default these live under your OS config dir
 
 ### Git version control
 
-SpinUI initializes a local git repo in each project and commits after every file-modifying turn. That history is what both undo paths are built on (see [Undo: two directions](#undo-two-directions)).
+What a turn does with git depends on whose repository the project is (`internal/tools/turns.go`, `internal/agent/git_commit.go`):
 
-Two details make those commits safe to roll back:
+- **A repository SpinUI created** — a project it made, or a folder with no git that it initialized (marked by `spinui.created` in the repo's config, or a root commit of its own) — gets **one commit per task**, when the turn ends, with one message for the whole task. With `SPINUI_AUTO_ROLLBACK=1` it commits after every step instead, because a failed test rolls back to the last commit.
+- **A repository the user brought** — opened or cloned — is **never committed to**. The changes wait in `git status`. The open project's state at the start and end of each turn is recorded as `git_checkpoint` events (hidden refs, not commits), and undo puts the files back from them.
 
-- **Every repo SpinUI creates starts with an empty `SpinUI: initial state` commit.** Without it the agent's first commit would be the root, and "restore the state before this commit" would have no parent to resolve.
-- **Each agent turn snapshots the user's uncommitted work first** — as a commit object under the hidden ref `refs/spinui/baseline/…`, built with a throwaway index, so the user's branch, index and files are untouched (`internal/tools/snapshot.go`). The turn's commits unstage the user's pending changes the agent did not touch, and reverting a turn restores that snapshot on top of the reset, so the user's work comes back uncommitted. Every undo first saves the current state under `refs/spinui/safety/…`.
+Some details that keep this safe:
+
+- **Every repo SpinUI creates starts with a `SpinUI: initial state` commit**, empty but for the `.gitignore` SpinUI wrote. Without it the agent's first commit would be the root, and "restore the state before this commit" would have no parent to resolve.
+- **Each agent turn snapshots the user's uncommitted work first** — as a commit object under the hidden ref `refs/spinui/baseline/…`, built with a throwaway index, so the user's branch, index and files are untouched (`internal/tools/snapshot.go`). A turn's commit unstages the user's pending changes the agent did not touch, so they stay theirs and uncommitted. Every undo first saves the current state under `refs/spinui/safety/…`.
+- **Packages and secrets are never committed.** Every `git add` SpinUI runs gets an extra excludes file for that one command: the user's global excludes plus `neverStaged` (`node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `*.pyc`, `.DS_Store`, `.spinui`), and for a commit also `neverCommitted` (`.env*` but not `.env.example`, `*.pem`). Snapshots keep secrets — local refs, never pushed — so undo can restore a `.env`. The project's `.gitignore` still wins, tracked files still stage, and the user's own git is unchanged.
+- **`.spinui/` goes into the user's `.gitignore`** at the end of the first turn that creates the folder (`ignoreSpinUIFolder`), and stays in `.git/info/exclude` before that.
 
 ---
 
@@ -99,11 +104,11 @@ SpinUI has two ways to go back, and they are deliberately different:
 | Granularity | Turn boundaries | Any commit |
 | Afterwards | The prompt returns to the composer, ready to edit and resend | The chat is untouched, so you can ask for something different |
 
-Reverting a turn drops every later message and rolls each affected project back to the state before that turn's first commit (`RollbackBefore`). Edit-and-resend is just this plus retyping: because the history was already truncated server-side, the edited prompt arrives as an ordinary next turn.
+Reverting a turn drops every later message and puts each affected project back (`undoTargets` in `internal/server/sessions.go`). A repository SpinUI created goes back to the state before that turn's first commit (`RollbackBefore`). A repository the user brought has no such commits, so the files the turns changed are put back from their checkpoints (`UndoTurns`): edits reverted, deletions restored, created files removed, and nothing else touched — not the branch, the index, or files changed since. Edit-and-resend is just this plus retyping: because the history was already truncated server-side, the edited prompt arrives as an ordinary next turn.
 
-File history (`GET /api/git/log`, `POST /api/git/rollback`) is for when the chat isn't the right unit — you want the files as they were three commits ago without losing the discussion. It commits any uncommitted edits before resetting, so the rollback is itself reversible.
+File history (`GET /api/git/log`, `POST /api/git/rollback`) is for when the chat isn't the right unit — you want the files as they were three commits ago without losing the discussion. It saves any uncommitted edits under `refs/spinui/safety/…` before resetting, so the rollback is itself reversible.
 
-Both are `git reset --hard` + `git clean -fd` underneath. Ignored files (`node_modules`, `.env`) survive; anything else that isn't committed does not.
+`RollbackBefore` and File history are `git reset --hard` + `git clean -fd` underneath. Ignored files (`node_modules`, `.env`) survive; anything else that isn't committed does not. `UndoTurns` rewrites only the files the turns changed.
 
 ### Live preview
 

@@ -205,6 +205,9 @@ const storage = {
   // Set once the saved config has been moved onto "ask before running
   // commands". Older builds saved autoApprove: true without anyone choosing it.
   approvalDefaultMigrated: "spinui.approvalDefault.v2",
+  // An API key an older build kept in the browser, held here until the server
+  // has it (or already has a newer one), so a failed save never loses it.
+  pendingKeyMigration: "spinui.pendingKeyMigration",
 };
 
 const legacyStorageKeys = {
@@ -241,214 +244,8 @@ const HLJS_THEMES = {
   light: "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css",
   dark: "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css",
 };
-const HLJS_LANG_CDN = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages";
 
-/** Extension ? highlight.js language id (CDN filename matches these ids). */
-const HLJS_EXT_LANG = {
-  // Web
-  html: "xml",
-  htm: "xml",
-  xhtml: "xml",
-  vue: "xml",
-  svelte: "xml",
-  css: "css",
-  scss: "scss",
-  sass: "scss",
-  less: "less",
-  styl: "stylus",
-  stylus: "stylus",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  jsx: "javascript",
-  ts: "typescript",
-  mts: "typescript",
-  cts: "typescript",
-  tsx: "typescript",
-  json: "json",
-  jsonc: "json",
-  json5: "json",
-  // Markup / docs
-  md: "markdown",
-  markdown: "markdown",
-  mdx: "markdown",
-  rst: "markdown",
-  adoc: "asciidoc",
-  asciidoc: "asciidoc",
-  tex: "latex",
-  latex: "latex",
-  // Data / config
-  xml: "xml",
-  svg: "xml",
-  xsl: "xml",
-  xslt: "xml",
-  yaml: "yaml",
-  yml: "yaml",
-  toml: "ini",
-  ini: "ini",
-  cfg: "ini",
-  conf: "nginx",
-  env: "bash",
-  properties: "properties",
-  prop: "properties",
-  // Systems / shells
-  sh: "bash",
-  bash: "bash",
-  zsh: "bash",
-  fish: "bash",
-  ksh: "bash",
-  ps1: "powershell",
-  psm1: "powershell",
-  psd1: "powershell",
-  bat: "dos",
-  cmd: "dos",
-  // Systems languages
-  c: "c",
-  h: "c",
-  cc: "cpp",
-  cpp: "cpp",
-  cxx: "cpp",
-  hpp: "cpp",
-  hh: "cpp",
-  hxx: "cpp",
-  ino: "arduino",
-  cs: "csharp",
-  fs: "fsharp",
-  fsx: "fsharp",
-  go: "go",
-  rs: "rust",
-  java: "java",
-  kt: "kotlin",
-  kts: "kotlin",
-  scala: "scala",
-  sc: "scala",
-  groovy: "groovy",
-  gradle: "gradle",
-  swift: "swift",
-  m: "objectivec",
-  mm: "objectivec",
-  // Scripting
-  py: "python",
-  pyw: "python",
-  pyi: "python",
-  rb: "ruby",
-  rake: "ruby",
-  gemspec: "ruby",
-  php: "php",
-  phtml: "php",
-  pl: "perl",
-  pm: "perl",
-  t: "perl",
-  lua: "lua",
-  r: "r",
-  jl: "julia",
-  dart: "dart",
-  ex: "elixir",
-  exs: "elixir",
-  erl: "erlang",
-  hrl: "erlang",
-  hs: "haskell",
-  lhs: "haskell",
-  elm: "elm",
-  clj: "clojure",
-  cljs: "clojure",
-  cljc: "clojure",
-  edn: "clojure",
-  lisp: "lisp",
-  cl: "lisp",
-  scm: "scheme",
-  ss: "scheme",
-  racket: "scheme",
-  ml: "ocaml",
-  mli: "ocaml",
-  // Database / query
-  sql: "sql",
-  mysql: "sql",
-  pgsql: "pgsql",
-  psql: "pgsql",
-  graphql: "graphql",
-  gql: "graphql",
-  // Infra / build
-  dockerfile: "dockerfile",
-  containerfile: "dockerfile",
-  cmake: "cmake",
-  make: "makefile",
-  mk: "makefile",
-  nginx: "nginx",
-  tf: "python", // closest readable fallback when hcl unavailable
-  hcl: "python",
-  proto: "protobuf",
-  protobuf: "protobuf",
-  thrift: "thrift",
-  wasm: "wasm",
-  wat: "wasm",
-  // Diff / VCS
-  diff: "diff",
-  patch: "diff",
-  // Misc popular
-  vim: "vim",
-  vimrc: "vim",
-  awk: "awk",
-  tcl: "tcl",
-  v: "verilog",
-  sv: "verilog",
-  vhd: "vhdl",
-  vhdl: "vhdl",
-  glsl: "glsl",
-  vert: "glsl",
-  frag: "glsl",
-  nix: "nix",
-  zig: "rust", // no zig grammar in stock CDN; rust-like tokens still help
-  sol: "javascript",
-  prisma: "javascript",
-  coffee: "coffeescript",
-  litcoffee: "coffeescript",
-  http: "http",
-  rest: "http",
-};
-
-/** Basename (no path) ? language for extensionless / special names. */
-const HLJS_FILENAME_LANG = {
-  dockerfile: "dockerfile",
-  containerfile: "dockerfile",
-  makefile: "makefile",
-  gnumakefile: "makefile",
-  "cmakelists.txt": "cmake",
-  gemfile: "ruby",
-  rakefile: "ruby",
-  podfile: "ruby",
-  brewfile: "ruby",
-  vagrantfile: "ruby",
-  procfile: "bash",
-  ".bashrc": "bash",
-  ".zshrc": "bash",
-  ".profile": "bash",
-  ".gitignore": "properties",
-  ".gitattributes": "properties",
-  ".dockerignore": "properties",
-  ".editorconfig": "ini",
-  ".env": "bash",
-  ".env.local": "bash",
-  ".env.development": "bash",
-  ".env.production": "bash",
-  ".env.example": "bash",
-  "nginx.conf": "nginx",
-  "apache.conf": "apache",
-  "httpd.conf": "apache",
-  ".htaccess": "apache",
-  pipfile: "ini",
-  "poetry.lock": "ini",
-  "cargo.toml": "ini",
-  "cargo.lock": "ini",
-  "go.mod": "go",
-  "go.sum": "plaintext",
-  "package.json": "json",
-  "tsconfig.json": "json",
-  "jsconfig.json": "json",
-  "composer.json": "json",
-};
-
-const hljsLangLoads = new Map();
+// HLJS_LANG_CDN, HLJS_EXT_LANG, HLJS_FILENAME_LANG, hljsLangLoads -> extracted to /js/markdown.js
 let syntaxHighlightToken = 0;
 
 const DEFAULT_SESSION_TITLE = "Untitled agent";
@@ -599,6 +396,19 @@ function normalizeModelName(model) {
 function loadConfig() {
   try {
     const config = JSON.parse(localStorage.getItem(storage.config)) || {};
+    if (config.apiKey && typeof config.apiKey === "string" && config.apiKey.trim()) {
+      // Older builds stored LLM keys in the saved config. Move the key aside
+      // until migrateLegacyProviderKey has handed it to the server
+      // (~/.config/spinui/.env), and take it out of the config.
+      localStorage.setItem(
+        storage.pendingKeyMigration,
+        JSON.stringify({ provider: config.provider || "", apiKey: config.apiKey.trim() })
+      );
+      delete config.apiKey;
+      localStorage.setItem(storage.config, JSON.stringify(config));
+    } else if ("apiKey" in config) {
+      delete config.apiKey;
+    }
     if (config.model) {
       config.model = normalizeModelName(config.model);
     }
@@ -625,6 +435,9 @@ function loadConfig() {
 
 function saveConfig(config) {
   const next = { ...config };
+  // Never persist provider API keys in browser localStorage; they live in
+  // ~/.config/spinui/.env via /api/settings/provider-key.
+  delete next.apiKey;
   if (next.model) {
     next.model = normalizeModelName(next.model);
   }
@@ -632,6 +445,53 @@ function saveConfig(config) {
   localStorage.setItem(storage.config, JSON.stringify(next));
   renderModelLabel();
   updateComposerSendState();
+}
+
+async function saveProviderKey(providerId, apiKey) {
+  const res = await fetch("/api/settings/provider-key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider: providerId, apiKey }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Could not save API key (${res.status})`);
+  }
+  return data;
+}
+
+/**
+ * Hand an API key an older build kept in the browser to the server, once.
+ * A key the server already has for that provider (from `spinui setup` or
+ * Settings) is newer, so it is kept and the browser's copy is dropped. The
+ * browser's copy is removed only once the server has a key; a failed save
+ * tries again on the next load.
+ */
+async function migrateLegacyProviderKey() {
+  let pending = null;
+  try {
+    pending = JSON.parse(localStorage.getItem(storage.pendingKeyMigration) || "null");
+  } catch {
+    pending = null;
+  }
+  const drop = () => localStorage.removeItem(storage.pendingKeyMigration);
+  if (!pending?.apiKey) {
+    drop();
+    return;
+  }
+  const provider = providerByID(pending.provider || serverDefaultConfig?.provider || "");
+  if (!provider) return; // providers not known yet: try again next load
+  if (!provider.needsKey || provider.configured) {
+    drop();
+    return;
+  }
+  try {
+    await saveProviderKey(provider.id, pending.apiKey);
+    drop();
+    await loadProviders();
+  } catch {
+    // Kept for the next load; the user can also enter the key in Settings.
+  }
 }
 
 function loadAgentThreadsForSession(sessionId) {
@@ -685,6 +545,7 @@ async function init() {
 
   try {
     await Promise.all([checkServerHealth(), loadProviders()]);
+    await migrateLegacyProviderKey();
 
     await loadAgents();
 
@@ -2790,6 +2651,7 @@ function displayFileInEditor(relativePath, content) {
   updateLineNumbers();
   updateSyntaxHighlight();
   updatePreviewAvailability();
+  window.SpinDiff?.onFileChanged();
   updateEditorPanels();
   requestAnimationFrame(syncEditorLayers);
 }
@@ -2946,11 +2808,14 @@ function updateEditorPanels() {
   const inAppPreview = editorView === "preview" && Boolean(currentProject);
   const inPlan = editorView === "plan" && Boolean(activePlanContent || pendingPlanApproval?.content);
   const showText = hasFile && editorView === "editor" && currentFileViewMode === "text";
+  const showDiff = showText && Boolean(window.SpinDiff?.isOpen?.());
   const showFilePreview = hasFile && editorView === "editor" && currentFileViewMode !== "text";
 
   els.planWorkspaceView?.classList.toggle("hidden", !inPlan);
-  els.editorArea?.classList.toggle("hidden", !showText);
+  els.editorArea?.classList.toggle("hidden", !showText || showDiff);
+  document.getElementById("editorDiffArea")?.classList.toggle("hidden", !showDiff);
   els.filePreviewArea?.classList.toggle("hidden", !showFilePreview);
+  window.SpinDiff?.syncButton?.();
   els.terminalContainerView?.classList.toggle("hidden", !isTerminal);
   if (isTerminal) {
     void refreshMemory();
@@ -3270,148 +3135,8 @@ async function openFile(path, force = false, { silent = false, source = "system"
 
 // toastMeta, toastContent, dismissToast, showToast, addSystemNotice, renderToastIcon  ->  extracted to /js/toast.js
 
-function languageForPath(path, code = "") {
-  const raw = String(path || "").replace(/\\/g, "/");
-  const base = raw.split("/").pop() || "";
-  const lowerBase = base.toLowerCase();
-
-  if (HLJS_FILENAME_LANG[lowerBase]) {
-    return HLJS_FILENAME_LANG[lowerBase];
-  }
-  // Multi-dot env-style names: .env.local, .env.production.local
-  if (/^\.env(\.|$)/i.test(lowerBase)) {
-    return "bash";
-  }
-
-  const dot = lowerBase.lastIndexOf(".");
-  if (dot > 0 && dot < lowerBase.length - 1) {
-    const ext = lowerBase.slice(dot + 1);
-    if (HLJS_EXT_LANG[ext]) return HLJS_EXT_LANG[ext];
-  }
-
-  const shebang = languageFromShebang(code);
-  if (shebang) return shebang;
-
-  return "plaintext";
-}
-
-function languageFromShebang(code) {
-  const first = String(code || "").split(/\r?\n/, 1)[0] || "";
-  if (!first.startsWith("#!")) return null;
-  const line = first.toLowerCase();
-  if (/\b(python3?|pyenv|pipenv)\b/.test(line)) return "python";
-  if (/\b(node|nodejs|bun|deno)\b/.test(line)) return "javascript";
-  if (/\bruby\b/.test(line)) return "ruby";
-  if (/\bperl\b/.test(line)) return "perl";
-  if (/\bphp\b/.test(line)) return "php";
-  if (/\blua\b/.test(line)) return "lua";
-  if (/\b(bash|zsh|fish|ksh|sh|dash)\b/.test(line)) return "bash";
-  if (/\b(pwsh|powershell)\b/.test(line)) return "powershell";
-  return "bash";
-}
-
-function resolveHljsLanguage(lang) {
-  if (!lang || lang === "plaintext") return null;
-  if (!window.hljs) return null;
-  if (hljs.getLanguage(lang)) return lang;
-  // Common alias fallthroughs if a grammar is registered under another id.
-  const aliases = {
-    html: "xml",
-    htm: "xml",
-    yml: "yaml",
-    toml: "ini",
-    patch: "diff",
-  };
-  const alt = aliases[lang];
-  if (alt && hljs.getLanguage(alt)) return alt;
-  return null;
-}
-
-function ensureHljsLanguage(lang) {
-  const wanted = String(lang || "").trim();
-  if (!wanted || wanted === "plaintext" || !window.hljs) {
-    return Promise.resolve(null);
-  }
-  const ready = resolveHljsLanguage(wanted);
-  if (ready) return Promise.resolve(ready);
-
-  if (hljsLangLoads.has(wanted)) return hljsLangLoads.get(wanted);
-
-  const loadPromise = new Promise((resolve) => {
-    // Already present as alias after another load finished.
-    const again = resolveHljsLanguage(wanted);
-    if (again) {
-      resolve(again);
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = `${HLJS_LANG_CDN}/${encodeURIComponent(wanted)}.min.js`;
-    script.async = true;
-    script.onload = () => resolve(resolveHljsLanguage(wanted));
-    script.onerror = () => resolve(null);
-    document.head.appendChild(script);
-  }).then((resolved) => {
-    if (!resolved) hljsLangLoads.delete(wanted);
-    return resolved;
-  });
-
-  hljsLangLoads.set(wanted, loadPromise);
-  return loadPromise;
-}
-
-/** Warm frequently used grammars that are outside the default CDN bundle. */
-function preloadCommonHljsLanguages() {
-  const extras = [
-    "dockerfile",
-    "powershell",
-    "nginx",
-    "apache",
-    "properties",
-    "cmake",
-    "dart",
-    "protobuf",
-    "scss",
-    "less",
-    "stylus",
-    "latex",
-    "arduino",
-    "coffeescript",
-    "dos",
-    "http",
-    "pgsql",
-    "scala",
-    "haskell",
-    "elixir",
-    "erlang",
-    "clojure",
-    "ocaml",
-    "julia",
-    "groovy",
-    "gradle",
-    "vim",
-    "awk",
-    "nix",
-    "glsl",
-    "verilog",
-    "vhdl",
-    "thrift",
-    "fsharp",
-    "elm",
-    "lisp",
-    "scheme",
-    "asciidoc",
-  ];
-  const run = () => {
-    for (const lang of extras) {
-      if (!resolveHljsLanguage(lang)) void ensureHljsLanguage(lang);
-    }
-  };
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(run, { timeout: 2500 });
-  } else {
-    setTimeout(run, 800);
-  }
-}
+// languageForPath, languageFromShebang, resolveHljsLanguage, ensureHljsLanguage,
+// preloadCommonHljsLanguages  ->  extracted to /js/markdown.js
 
 function renderPlainHighlight(code) {
   if (!els.codeHighlight) return;
@@ -4187,6 +3912,7 @@ async function saveCurrentFile() {
 
     currentFileContent = els.codeEditor.value;
     setDirty(false);
+    window.SpinDiff?.onFileSaved?.();
     addSystemNotice({ kind: "save", path: currentFilePath, project: currentProject }, "success");
     await maybeRefreshPreview(currentProject, currentFilePath);
     await syncProjectListCounts();
@@ -4847,6 +4573,23 @@ function bindEvents() {
     updateLineNumbers();
     updateSyntaxHighlight();
     setDirty(els.codeEditor.value !== currentFileContent);
+    window.SpinDiff?.onEditorInput?.();
+  });
+
+  window.SpinEditorEnhancements?.init({
+    getFilePath: () => currentFilePath,
+  });
+
+  window.SpinDiff?.init({
+    getSessionId: () => currentSessionId,
+    getProject: () => currentProject,
+    getFilePath: () => currentFilePath,
+    getEditorValue: () => els.codeEditor?.value ?? "",
+    getSavedValue: () => currentFileContent ?? "",
+    isDirty: () => isDirty,
+    isTextFile: () => currentFileViewMode === "text",
+    isEditorView: () => editorView === "editor",
+    updateEditorPanels: () => updateEditorPanels(),
   });
 
   let editorScrollRaf = 0;
@@ -4922,14 +4665,27 @@ function bindEvents() {
     updateReasoningEffortVisibility(provider, els.modelSelect.value);
   });
 
-  els.saveSettingsButton.addEventListener("click", () => {
+  els.saveSettingsButton.addEventListener("click", async () => {
     const provider = providerByID(els.providerSelect.value);
     const model = normalizeModelName(els.modelSelect?.value) || provider?.defaultModel || "";
+    const enteredKey = els.apiKeyInput?.value.trim() || "";
+    if (enteredKey && provider?.needsKey) {
+      els.saveSettingsButton.disabled = true;
+      try {
+        await saveProviderKey(provider.id, enteredKey);
+        if (els.apiKeyInput) els.apiKeyInput.value = "";
+        await loadProviders();
+      } catch (err) {
+        showToast?.(err.message || "Could not save API key", "error");
+        return;
+      } finally {
+        els.saveSettingsButton.disabled = false;
+      }
+    }
     saveConfig({
       provider: els.providerSelect.value,
       model,
       baseUrl: provider?.baseUrl || "",
-      apiKey: els.apiKeyInput.value.trim(),
       autoApprove: els.autoApproveInput.checked,
       reasoningEffort: normalizeReasoningEffort(
         providerSupportsReasoningEffort(provider, model)
@@ -7091,90 +6847,7 @@ function addFileChangeCard({ path, change, oldContent = "", newContent = "", lin
   activityItems.set(path, card);
 }
 
-function renderDiffHTML(oldContent, newContent, change) {
-  if (change === "created") {
-    return `<div class="diff-view">${renderDiffLines(newContent.split("\n"), "add")}</div>`;
-  }
-  if (change === "deleted") {
-    return `<div class="diff-view">${renderDiffLines(oldContent.split("\n"), "del")}</div>`;
-  }
-
-  const oldLines = oldContent ? oldContent.split("\n") : [];
-  const newLines = newContent ? newContent.split("\n") : [];
-  const rows = computeLineDiff(oldLines, newLines);
-
-  return `<div class="diff-view">${rows.map((row) => `<div class="diff-line ${row.type}"><span class="diff-gutter">${row.type === "add" ? "+" : row.type === "del" ? "-" : " "}</span><code>${escapeHTML(row.text)}</code></div>`).join("")}</div>`;
-}
-
-// computeLineDiff produces an LCS-based line diff so that small, surgical edits
-// (the common case for edit_file) render as a tight set of +/- lines instead of
-// marking everything after an insertion as changed. Falls back gracefully for
-// very large inputs to keep the UI responsive.
-function computeLineDiff(oldLines, newLines) {
-  const m = oldLines.length;
-  const n = newLines.length;
-
-  // Guard against pathological inputs: an O(m*n) table on huge files would be
-  // slow. Above this size, use the simple positional diff.
-  if (m * n > 4_000_000) {
-    const rows = [];
-    const max = Math.max(m, n);
-    for (let i = 0; i < max; i++) {
-      if (oldLines[i] === newLines[i]) {
-        if (oldLines[i] !== undefined) rows.push({ type: "same", text: oldLines[i] });
-      } else {
-        if (oldLines[i] !== undefined) rows.push({ type: "del", text: oldLines[i] });
-        if (newLines[i] !== undefined) rows.push({ type: "add", text: newLines[i] });
-      }
-    }
-    return rows;
-  }
-
-  // LCS length table.
-  const lcs = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      lcs[i][j] =
-        oldLines[i - 1] === newLines[j - 1]
-          ? lcs[i - 1][j - 1] + 1
-          : Math.max(lcs[i - 1][j], lcs[i][j - 1]);
-    }
-  }
-
-  // Backtrack into ordered rows.
-  const rows = [];
-  let i = m;
-  let j = n;
-  while (i > 0 && j > 0) {
-    if (oldLines[i - 1] === newLines[j - 1]) {
-      rows.push({ type: "same", text: oldLines[i - 1] });
-      i--;
-      j--;
-    } else if (lcs[i - 1][j] >= lcs[i][j - 1]) {
-      rows.push({ type: "del", text: oldLines[i - 1] });
-      i--;
-    } else {
-      rows.push({ type: "add", text: newLines[j - 1] });
-      j--;
-    }
-  }
-  while (i > 0) {
-    rows.push({ type: "del", text: oldLines[i - 1] });
-    i--;
-  }
-  while (j > 0) {
-    rows.push({ type: "add", text: newLines[j - 1] });
-    j--;
-  }
-  rows.reverse();
-  return rows;
-}
-
-function renderDiffLines(lines, type) {
-  return lines
-    .map((line) => `<div class="diff-line ${type}"><span class="diff-gutter">${type === "add" ? "+" : "-"}</span><code>${escapeHTML(line)}</code></div>`)
-    .join("");
-}
+// renderDiffHTML, computeLineDiff, renderDiffLines  ->  extracted to /js/diff.js
 
 function addAutoApprovedCommandCard(command, cwd = "") {
   const feed = getActivityFeed();
@@ -8181,7 +7854,13 @@ async function handleRevert(turnEl) {
     }
     
     const data = await res.json();
-    if (data.skipped?.length) {
+    if (data.problems?.length) {
+      const shown = data.problems.slice(0, 3).join("; ");
+      const more = data.problems.length > 3 ? ` (and ${data.problems.length - 3} more)` : "";
+      showToast(`Chat reverted, but some files were left as they are: ${shown}${more}`, "warning", {
+        duration: 10000,
+      });
+    } else if (data.skipped?.length) {
       showToast(
         `Chat reverted, but files in ${data.skipped.join(", ")} could not be rolled back — that commit no longer exists.`,
         "warning",
@@ -9179,7 +8858,7 @@ function syncSettingsForm() {
     if (els.reasoningEffortSelect) {
       els.reasoningEffortSelect.value = normalizeReasoningEffort(currentConfig.reasoningEffort);
     }
-    els.apiKeyInput.value = currentConfig.apiKey || "";
+    els.apiKeyInput.value = "";
     els.autoApproveInput.checked = !!currentConfig.autoApprove;
   } finally {
     syncingSettings = false;
@@ -9561,7 +9240,7 @@ function selectComposerModel(providerId, model) {
   const provider = providerByID(providerId);
   if (!provider) return;
   const ready = provider.configured || !provider.needsKey;
-  if (!ready && !(currentConfig.provider === provider.id && currentConfig.apiKey)) {
+  if (!ready) {
     closeComposerModelMenu();
     openSettingsForProviderSetup(provider, model);
     showToast?.(`Add a ${provider.name} API key in Model settings to use this model.`, "warning");
@@ -9575,7 +9254,6 @@ function selectComposerModel(providerId, model) {
     baseUrl: currentConfig.provider === provider.id
       ? (currentConfig.baseUrl || provider.baseUrl)
       : provider.baseUrl,
-    apiKey: currentConfig.provider === provider.id ? (currentConfig.apiKey || "") : "",
     reasoningEffort: providerSupportsReasoningEffort(provider, nextModel)
       ? normalizeReasoningEffort(currentConfig.reasoningEffort)
       : currentConfig.reasoningEffort,
@@ -9585,215 +9263,8 @@ function selectComposerModel(providerId, model) {
   showToast?.(`${provider.name}: ${shortModelLabel(nextModel)}`, "success");
 }
 
-/**
- * Parse markdown from the model.
- *
- * Do NOT pre-escape the source. marked already escapes text and code content;
- * feeding it pre-escaped input makes it encode the `&` of every entity again,
- * so `"` inside a code span surfaces as a literal `&quot;`. Raw HTML is instead
- * neutralized by the renderer override installed in configureMarkdown().
- */
-function parseMarkdown(source) {
-  if (typeof marked === "undefined") {
-    return escapeHTML(source).replace(/\n/g, "<br>");
-  }
-  return marked.parse(source);
-}
-
-/** Display names for fenced-code languages; anything else is title-cased. */
-const CODE_LANG_LABELS = {
-  js: "JavaScript",
-  jsx: "JSX",
-  ts: "TypeScript",
-  tsx: "TSX",
-  py: "Python",
-  rb: "Ruby",
-  go: "Go",
-  rs: "Rust",
-  sh: "Shell",
-  bash: "Bash",
-  zsh: "Zsh",
-  ps1: "PowerShell",
-  powershell: "PowerShell",
-  html: "HTML",
-  css: "CSS",
-  scss: "SCSS",
-  json: "JSON",
-  yaml: "YAML",
-  yml: "YAML",
-  toml: "TOML",
-  sql: "SQL",
-  md: "Markdown",
-  http: "HTTP",
-  xml: "XML",
-  java: "Java",
-  c: "C",
-  cpp: "C++",
-  cs: "C#",
-  php: "PHP",
-  swift: "Swift",
-  kotlin: "Kotlin",
-  dockerfile: "Dockerfile",
-  diff: "Diff",
-};
-
-function codeLanguageLabel(lang) {
-  const key = String(lang || "").trim().toLowerCase();
-  if (!key) return "Code";
-  return CODE_LANG_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
-}
-
-/**
- * Render model HTML tokens as visible text rather than live markup, and give
- * fenced code its own framed block with a language label and a copy button.
- */
-function configureMarkdown() {
-  if (typeof marked === "undefined" || !marked.use) return;
-  marked.use({
-    renderer: {
-      html(token) {
-        const raw = typeof token === "string" ? token : (token.raw ?? token.text ?? "");
-        return escapeHTML(raw);
-      },
-      code(token, infoString) {
-        const source = typeof token === "string" ? token : (token.text ?? "");
-        const rawLang = String(
-          (typeof token === "object" ? token.lang : infoString) || ""
-        )
-          .trim()
-          .split(/\s+/)[0]
-          .toLowerCase();
-
-        // Highlight when the grammar is on hand; otherwise fetch it so the next
-        // render (streaming repaints constantly) picks the colours up.
-        let body = escapeHTML(source);
-        const resolved = resolveHljsLanguage(rawLang);
-        if (resolved) {
-          try {
-            body = hljs.highlight(source, { language: resolved, ignoreIllegals: true }).value;
-          } catch {
-            body = escapeHTML(source);
-          }
-        } else if (rawLang) {
-          void ensureHljsLanguage(rawLang);
-        }
-
-        const langClass = rawLang ? ` class="language-${escapeHTML(rawLang)}"` : "";
-        return `
-          <div class="code-block">
-            <div class="code-block-head">
-              <span class="code-block-lang">${escapeHTML(codeLanguageLabel(rawLang))}</span>
-              <button type="button" class="code-block-copy" data-code-copy title="Copy code" aria-label="Copy code">
-                <span class="codicon codicon-copy" aria-hidden="true"></span>
-                <span class="code-block-copy-label">Copy</span>
-              </button>
-            </div>
-            <pre class="code-block-body"><code${langClass}>${body}</code></pre>
-          </div>`;
-      },
-    },
-  });
-}
-
-/**
- * Copy text, falling back to a hidden textarea.
- *
- * navigator.clipboard rejects outside a secure context and whenever the
- * document has lost focus, which is easy to hit in an embedded preview.
- */
-async function copyTextToClipboard(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const scratch = document.createElement("textarea");
-      scratch.value = text;
-      scratch.setAttribute("readonly", "");
-      scratch.style.cssText = "position:fixed;top:-1000px;opacity:0;";
-      document.body.appendChild(scratch);
-      scratch.select();
-      const ok = document.execCommand("copy");
-      scratch.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
-
-/**
- * Copy handling is delegated from the document: code blocks are re-rendered on
- * every streaming tick, so per-button listeners would not survive.
- */
-function setupCodeBlockCopy() {
-  document.addEventListener("click", async (event) => {
-    const button = event.target.closest?.("[data-code-copy]");
-    if (!button) return;
-    event.preventDefault();
-
-    const code = button.closest(".code-block")?.querySelector("code");
-    if (!code) return;
-
-    const label = button.querySelector(".code-block-copy-label");
-    const icon = button.querySelector(".codicon");
-    const copied = await copyTextToClipboard(code.innerText.replace(/\n$/, ""));
-    if (!copied) {
-      showToast?.("Could not copy to clipboard", "error");
-      return;
-    }
-
-    button.classList.add("is-copied");
-    if (label) label.textContent = "Copied";
-    icon?.classList.replace("codicon-copy", "codicon-check");
-    setTimeout(() => {
-      button.classList.remove("is-copied");
-      if (label) label.textContent = "Copy";
-      icon?.classList.replace("codicon-check", "codicon-copy");
-    }, 1600);
-  });
-}
-
-function renderMarkdown(content) {
-  if (!content) return "";
-
-  const thinkRegex = /<think>([\s\S]*?)(?:<\/think>|$)/g;
-  let lastIndex = 0;
-  let finalHtml = "";
-
-  let match;
-  while ((match = thinkRegex.exec(content)) !== null) {
-    const before = content.slice(lastIndex, match.index);
-    if (before) {
-      finalHtml += parseMarkdown(before);
-    }
-
-    const innerText = match[1];
-    const isClosed = match[0].endsWith("</think>");
-    const parsedInner = parseMarkdown(innerText);
-
-    finalHtml += `
-      <details class="agent-thought-slider" ${isClosed ? "" : "open"}>
-        <summary>
-          <span class="thought-icon"><span class="codicon codicon-pulse"></span></span>
-          <span class="thought-label">Agent thought process</span>
-          ${isClosed ? "" : `<span class="loading-dots"><span></span><span></span><span></span></span>`}
-          <span class="thought-chevron codicon codicon-chevron-right"></span>
-        </summary>
-        <div class="thought-content">${parsedInner}</div>
-      </details>
-    `;
-
-    lastIndex = thinkRegex.lastIndex;
-  }
-
-  const remaining = content.slice(lastIndex);
-  if (remaining) {
-    finalHtml += parseMarkdown(remaining);
-  }
-
-  return finalHtml;
-}
+// parseMarkdown, CODE_LANG_LABELS, codeLanguageLabel, configureMarkdown,
+// copyTextToClipboard, setupCodeBlockCopy, renderMarkdown  ->  extracted to /js/markdown.js
 
 function scrollChat({ force = false } = {}) {
   const el = els.messages;
@@ -11680,43 +11151,105 @@ async function executeTerminalCommand(term, commandStr, onLive) {
   }
 }
 
+// Each open stream holds one of the six connections a browser allows per
+// origin (shared by every SpinUI tab), and the chat and every API call need
+// the rest. So at most two runs stream at once, and a run that is still going
+// after a minute (a dev server, a watcher) hands its connection back and polls.
+const MAX_TERMINAL_STREAMS = 2;
+const TERMINAL_STREAM_MAX_MS = 60_000;
+let openTerminalStreams = 0;
+
 /**
- * Poll a running command and surface its output as it is produced.
- *
- * The terminal cannot wait for the process to exit before showing anything: a
- * dev server never exits, and a long install is silent for minutes if its
- * output is buffered until the end.
+ * Stream a running command's output in real time over Server-Sent Events
+ * (/api/terminal/stream), automatically falling back to polling
+ * (/api/terminal/output) if SSE disconnects or is unavailable, when two other
+ * runs are already streaming, or once the run has streamed for a minute.
  */
 async function streamTerminalRun(term, commandStr, onLive) {
   let since = 0;
   let failureText = "";
   let exitCode = 0;
 
-  for (;;) {
-    const res = await fetch(`/api/terminal/output?run=${encodeURIComponent(term.runId)}&since=${since}`);
-    if (res.status === 404) break; // run was reaped
-    const data = await res.json().catch(() => ({}));
-
-    for (const chunk of data.chunks || []) {
+  const ingestChunks = (chunks) => {
+    for (const chunk of chunks || []) {
       const type = classifyTerminalChunk(chunk.text, chunk.stream);
       emitTerminalItem(term, { type, text: chunk.text, replace: chunk.replace }, onLive);
       const outStream = type === "error" ? "error" : type === "stderr" ? "stderr" : "stdout";
       appendOutputChannelLines("terminal", chunk.text, outStream);
-      // Keep the latest stderr/error text for Problems if the process exits non-zero.
       if (type === "error" || chunk.stream === "stderr") failureText = chunk.text;
     }
-    if (typeof data.nextSeq === "number") since = data.nextSeq;
+  };
 
-    if (data.state !== "running") {
-      exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
-      if (data.error) {
-        emitTerminalItem(term, { type: "error", text: data.error }, onLive);
-        appendOutputChannelLines("terminal", data.error, "error");
-        failureText = data.error;
+  let finishedViaSSE = false;
+  if (typeof EventSource !== "undefined" && term.runId && openTerminalStreams < MAX_TERMINAL_STREAMS) {
+    openTerminalStreams++;
+    finishedViaSSE = await new Promise((resolve) => {
+      let settled = false;
+      const url = `/api/terminal/stream?run=${encodeURIComponent(term.runId)}&since=${since}`;
+      const es = new EventSource(url);
+      const handBack = setTimeout(() => finish(false), TERMINAL_STREAM_MAX_MS);
+      const finish = (done) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(handBack);
+        es.close();
+        openTerminalStreams--;
+        resolve(done);
+      };
+
+      es.addEventListener("chunk", (event) => {
+        try {
+          const data = JSON.parse(event.data || "{}");
+          ingestChunks(data.chunks);
+          if (typeof data.nextSeq === "number") since = data.nextSeq;
+        } catch {
+          /* ignore malformed frame */
+        }
+      });
+
+      es.addEventListener("done", (event) => {
+        try {
+          const data = JSON.parse(event.data || "{}");
+          if (typeof data.nextSeq === "number") since = data.nextSeq;
+          exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
+          if (data.error) {
+            emitTerminalItem(term, { type: "error", text: data.error }, onLive);
+            appendOutputChannelLines("terminal", data.error, "error");
+            failureText = data.error;
+          }
+        } catch {
+          /* ignore malformed frame */
+        }
+        finish(true);
+      });
+
+      es.onerror = () => {
+        // Fall back seamlessly to polling from the last seen sequence number.
+        finish(false);
+      };
+    });
+  }
+
+  if (!finishedViaSSE) {
+    for (;;) {
+      const res = await fetch(`/api/terminal/output?run=${encodeURIComponent(term.runId)}&since=${since}`);
+      if (res.status === 404) break; // run was reaped
+      const data = await res.json().catch(() => ({}));
+
+      ingestChunks(data.chunks);
+      if (typeof data.nextSeq === "number") since = data.nextSeq;
+
+      if (data.state !== "running") {
+        exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
+        if (data.error) {
+          emitTerminalItem(term, { type: "error", text: data.error }, onLive);
+          appendOutputChannelLines("terminal", data.error, "error");
+          failureText = data.error;
+        }
+        break;
       }
-      break;
+      await new Promise((resolve) => setTimeout(resolve, TERMINAL_POLL_MS));
     }
-    await new Promise((resolve) => setTimeout(resolve, TERMINAL_POLL_MS));
   }
 
   if (exitCode !== 0 && !term.stopRequested) {

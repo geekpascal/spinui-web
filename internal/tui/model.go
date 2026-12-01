@@ -1057,6 +1057,29 @@ func (m *model) command(line string) tea.Cmd {
 		m.blocks = nil
 		m.tokens, m.cost = 0, 0
 		m.approvedPlan.Store("")
+	case "/resume":
+		if m.running {
+			m.push(&block{kind: kindNotice, tone: "warn", text: "Wait for the current task to finish before resuming."})
+			break
+		}
+		if len(m.blocks) > 0 {
+			m.push(&block{kind: kindNotice, text: "Conversation already active. Use /clear first to start fresh."})
+			break
+		}
+		msgs, err := m.sess.LoadSaved()
+		if err != nil || len(msgs) == 0 {
+			m.push(&block{kind: kindNotice, text: "No saved conversation found for this folder."})
+			break
+		}
+		for _, msg := range msgs {
+			switch msg.Role {
+			case "user":
+				m.blocks = append(m.blocks, &block{kind: kindUser, text: llm.MessageString(msg)})
+			case "assistant":
+				m.blocks = append(m.blocks, &block{kind: kindAssistant, text: llm.MessageString(msg)})
+			}
+		}
+		m.blocks = append(m.blocks, &block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("Resumed previous conversation (%d turns).", len(msgs)/2)})
 	case "/model":
 		m.modelCommand(args)
 	case "/auto", "/yolo":
@@ -1161,6 +1184,7 @@ const helpText = `**Commands**
 | ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |
 | ` + "`/restart`" + ` | switch to a newly installed SpinUI, keeping this conversation |
 | ` + "`/clear`" + ` | start a fresh conversation |
+| ` + "`/resume`" + ` | restore the last conversation in this folder |
 | ` + "`/quit`" + ` | leave |
 
 **Keys** — Enter send · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
@@ -1171,7 +1195,7 @@ Ask the agent to add an MCP server or install a skill, and it changes SpinUI's s
 
 Messages sent while a task runs wait above the box: ↑ on an empty box takes the last one back to edit, and stopping the task puts them all back in the box instead of sending them.
 
-Edits are committed to git in this folder as the agent works, so you can always inspect or undo them with git.`
+Edits are committed to git only in a folder that had no git, where SpinUI makes the repository and commits each task when it ends. In your own repository nothing is committed for you: the edits wait in git status for you to review.`
 
 // ── Layout and view ─────────────────────────────────────────────────────────
 
@@ -1400,8 +1424,12 @@ func (m *model) welcome(width int) string {
 		for _, ex := range []string{"add a dark mode toggle", "why does the build fail?", "write tests for the API"} {
 			try = append(try, sAccent.Render("› ")+sText.Render(ex))
 		}
+		footer := "/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"
+		if m.sess != nil && m.sess.HasSaved() {
+			footer = "/resume last chat  ·  " + footer
+		}
 		parts = append(parts, "", strings.Join(try, "\n"), "",
-			sFaint.Render("/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"))
+			sFaint.Render(footer))
 	}
 	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
 

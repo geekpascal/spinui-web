@@ -59,7 +59,7 @@ spinui open .     # or work on it in the browser IDE
 
 - **Use the model you want.** Pick Claude, GPT, Gemini, DeepSeek, Kimi, Groq or OpenRouter, or run a model on your own computer with Ollama or LM Studio, free and private. Switch whenever you like.
 - **Terminal or browser, same agent.** Stay in a full-screen terminal app, or open the browser IDE with a file explorer, editor, terminal and live preview of what the agent builds.
-- **You stay in control.** Shell commands wait for your OK, every change is a git commit you can undo, and your API keys stay on your machine and out of the commands the agent runs.
+- **You stay in control.** Shell commands wait for your OK, every change can be undone, the agent never commits to your own repository, and your API keys stay on your machine and out of the commands the agent runs.
 - **It checks its own work.** Linters, compilers and your tests run after each change, and the agent fixes what they report.
 - **Make it yours.** Add tools from any MCP server, teach it your team's conventions with skills, and let it search the web.
 - **Open source, one program.** SpinUI is MIT-licensed, ships as a single binary, runs entirely on your machine, and tells you when an update is out.
@@ -75,7 +75,7 @@ spinui open .     # or work on it in the browser IDE
 - **Live preview and dev server**: SpinUI detects the project type and serves it, so you see the app as the agent builds it.
 - **Plan before code**: the agent drafts an implementation plan you can edit, approve, or send back for revision.
 - **Self-healing loop**: linters and compilers run on generated code and feed their errors back to the agent automatically.
-- **Git-tracked changes**: every agent edit is committed to a local repo. Undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier point on their own.
+- **Git that knows whose repo it is**: in a project SpinUI creates, each task becomes one commit. In a repository you open, nothing is committed for you: the changes wait in `git status` for you to review. Either way, undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier commit on their own.
 - **Approval gates**: file reads and writes run automatically; shell commands wait for your explicit approval.
 - **Terminal UI**: the same agent in a full-screen terminal app, with `spinui` in any folder.
 - **MCP servers**: plug in GitHub, databases, browsers and hundreds more tools over the Model Context Protocol.
@@ -319,9 +319,11 @@ SpinUI runs code on your machine, so its defaults are conservative:
 Opening a folder points the agent at code that lives outside the workspace, and it edits those files in place. What happens to your git history:
 
 - **Opening changes nothing.** No commit, no `git init`, no files touched — your branch, `git log` and `git status` stay as they were.
-- **Your uncommitted work is snapshotted, not committed.** At the start of each agent turn SpinUI saves your working tree (edits, new files, deletions) under a hidden ref, `refs/spinui/baseline/…`. The agent's commits leave those changes out unless the agent edits the same file, so they stay yours and uncommitted.
-- **Agent commits land on your current branch.** They are ordinary commits — inspect them with `git log`, keep them, or drop them. (A folder that isn't a git repo becomes one at the agent's first turn.)
-- **Undoing a chat turn** resets to the commit before the agent's first change and puts your uncommitted work from the start of that turn back, exactly as it was. Anything on disk right before the undo is saved under `refs/spinui/safety/…` first, so an undo is recoverable too (`git for-each-ref refs/spinui` lists them; `git checkout <snapshot> -- <file>` brings a file back).
+- **The agent doesn't commit to your repository.** Its changes wait in `git status`, next to yours, for you to review and commit. Ask it to commit and it commits just that work's files, with one message, and pushes only if you ask. (A folder that isn't a git repo becomes SpinUI's at the agent's first turn, and gets one commit per task like a project SpinUI made.)
+- **`.spinui/` goes into your `.gitignore`.** That's where the agent keeps its plan and notes for the project; the line is added the first time the folder is created.
+- **Packages and secrets are never picked up.** Whatever SpinUI commits leaves out `node_modules`, virtual environments, `__pycache__`, `.env` files (not `.env.example`) and `*.pem` keys, even where your `.gitignore` doesn't list them. Its hidden snapshots leave out the packages too, but keep a `.env` (locally, never pushed) so undo can bring it back. Your own git and ignore files aren't changed for this.
+- **Your work is snapshotted, not committed.** At the start and end of each agent turn SpinUI saves your working tree (edits, new files, deletions) under hidden refs, `refs/spinui/baseline/…` and `refs/spinui/turn-end/…`.
+- **Undoing a chat turn** puts back exactly the files that turn changed: its edits reverted, files it deleted back, files it created removed. Your branch, history and staged changes don't move, and files you changed since are left as they are. Anything on disk right before the undo is saved under `refs/spinui/safety/…` first, so an undo is recoverable too (`git for-each-ref refs/spinui` lists them; `git checkout <snapshot> -- <file>` brings a file back).
 - **Restoring from File history** works the same way. What's on disk, including uncommitted work, and the commits the restore drops are saved under `refs/spinui/safety/…` first. Nothing is committed on your branch.
 
 ### Tests, rollback and clean-up are opt-in

@@ -523,6 +523,9 @@ func (s *Server) handleProjectRaw(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", contentTypeForPath(resolvedRel))
+	// Raw project files (including HTML and SVG from cloned or opened repos)
+	// are served under SpinUI's origin, so sandbox them and block scripts.
+	w.Header().Set("Content-Security-Policy", rawProjectFileCSP)
 
 	if strings.EqualFold(filepath.Ext(filePath), ".css") {
 		data, err := os.ReadFile(abs)
@@ -735,6 +738,11 @@ const previewCSP = "default-src 'self' https: data: blob:; " +
 	"object-src 'none'; " +
 	"base-uri 'self'"
 
+// rawProjectFileCSP prevents user/project HTML or SVG served via
+// /api/project/raw from running scripts in SpinUI's origin while still letting
+// images, fonts, media, and stylesheets load safely.
+const rawProjectFileCSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self' data:; font-src 'self' data:; sandbox"
+
 // previewDocumentCSP is previewCSP plus, for documents served from SpinUI's
 // own origin, a CSP sandbox without allow-same-origin. That gives the page an
 // opaque origin: it can still run scripts, but it cannot read SpinUI's
@@ -744,7 +752,7 @@ func previewDocumentCSP(atOrigin bool) string {
 	if atOrigin {
 		return previewCSP
 	}
-	return previewCSP + "; sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox"
+	return previewCSP + "; sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
 }
 
 // resolvePreviewEntry picks the best HTML entry for SPA/framework builds.

@@ -1,0 +1,637 @@
+package llm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+)
+
+// usesOpenAIResponses reports whether this client should talk to OpenAI's
+// native Responses API (/v1/responses) instead of Chat Completions.
+//
+// Newer OpenAI models (GPT-6.1, GPT-6.2, GPT-6 Astra, Codex, o3/o4) either
+// require /v1/responses for tool calling or expose reasoning summaries and
+// prompt caching metrics there. Users can also opt any OpenAI model in with
+// OPENAI_USE_RESPONSES_API=1.
+func (c *Client) usesOpenAIResponses() bool {
+	if c.cfg.Provider != "openai" {
+		return false
+	}
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv("OPENAI_USE_RESPONSES_API"))); v == "1" || v == "true" {
+		return true
+	}
+	return isOpenAIResponsesModel(c.cfg.Model)
+}
+
+func isOpenAIResponsesModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasPrefix(m, "gpt-6.1") ||
+		strings.HasPrefix(m, "gpt-6.2") ||
+		strings.HasPrefix(m, "gpt-6-astra") ||
+		strings.Contains(m, "codex") ||
+		strings.HasPrefix(m, "o3") ||
+		strings.HasPrefix(m, "o4-")
+}
+
+type openAIResponsesRequest struct {
+	Model           string                    `json:"model"`
+	Instructions    string                    `json:"instructions,omitempty"`
+	Input           []any                     `json:"input"`
+	Tools           []openAIResponsesTool     `json:"tools,omitempty"`
+	MaxOutputTokens int                       `json:"max_output_tokens,omitempty"`
+	Stream          bool                      `json:"stream,omitempty"`
+	Reasoning       *openAIResponsesReasoning `json:"reasoning,omitempty"`
+	// Store is always false: every request carries the full history, so
+	// nothing needs to stay on OpenAI's servers (Responses stores by default).
+	Store bool `json:"store"`
+}
+
+// openAIResponsesReasoning carries only the effort. Reasoning summaries are
+// not requested: OpenAI rejects them for organizations it has not verified.
+type openAIResponsesReasoning struct {
+	Effort string `json:"effort,omitempty"`
+}
+
+type openAIResponsesTool struct {
+	Type        string         `json:"type"`
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Parameters  map[string]any `json:"parameters,omitempty"`
+	// Strict is always false, as in Chat Completions. Left out, Responses
+	// tries strict mode, which treats every optional parameter as required.
+	Strict bool `json:"strict"`
+}
+
+type openAIResponsesUsage struct {
+	InputTokens        int `json:"input_tokens"`
+	OutputTokens       int `json:"output_tokens"`
+	TotalTokens        int `json:"total_tokens"`
+	InputTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"input_tokens_details,omitempty"`
+}
+
+type openAIResponsesOutputItem struct {
+	ID        string `json:"id,omitempty"`
+	Type      string `json:"type"`
+	Role      string `json:"role,omitempty"`
+	CallID    string `json:"call_id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Arguments string `json:"arguments,omitempty"`
+	Content   []struct {
+		Type string `json:"type"`
+		Text string `json:"text,omitempty"`
+	} `json:"content,omitempty"`
+	Summary []struct {
+		Type string `json:"type"`
+		Text string `json:"text,omitempty"`
+	} `json:"summary,omitempty"`
+}
+
+type openAIResponsesPayload struct {
+	ID                string                      `json:"id,omitempty"`
+	Status            string                      `json:"status,omitempty"`
+	Output            []openAIResponsesOutputItem `json:"output,omitempty"`
+	Usage             *openAIResponsesUsage       `json:"usage,omitempty"`
+	IncompleteDetails *struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details,omitempty"`
+	Error *struct {
+		Message string `json:"message"`
+		Code    string `json:"code,omitempty"`
+	} `json:"error,omitempty"`
+}
+
+type openAIResponsesStreamEvent struct {
+	Type        string                     `json:"type"`
+	Delta       string                     `json:"delta,omitempty"`
+	Arguments   string                     `json:"arguments,omitempty"`
+	ItemID      string                     `json:"item_id,omitempty"`
+	OutputIndex int                        `json:"output_index,omitempty"`
+	Item        *openAIResponsesOutputItem `json:"item,omitempty"`
+	Response    *openAIResponsesPayload    `json:"response,omitempty"`
+	// An "error" event carries code and message at the top level.
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Error is the older nested form of the same fields.
+	Error *struct {
+		Type    string `json:"type,omitempty"`
+		Code    string `json:"code,omitempty"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+func (c *Client) buildOpenAIResponsesRequest(messages []Message, tools []ToolDefinition, stream bool, maxTokens int, quick bool) ([]byte, error) {
+	if maxTokens <= 0 {
+		maxTokens = c.maxOutputTokens()
+	}
+	budget := contextCharBudget(c.cfg.Provider, c.cfg.Model)
+	trimmed := TrimMessagesForBudget(messages, budget)
+
+	var instructions []string
+	var input []any
+	for _, msg := range trimmed {
+		switch msg.Role {
+		case "system":
+			if txt := strings.TrimSpace(MessageString(msg)); txt != "" {
+				instructions = append(instructions, txt)
+			}
+		case "user":
+			parts := openAIResponsesUserContent(msg.Content)
+			if len(parts) > 0 {
+				input = append(input, map[string]any{
+					"type":    "message",
+					"role":    "user",
+					"content": parts,
+				})
+			}
+		case "assistant":
+			if txt := MessageString(msg); txt != "" {
+				input = append(input, map[string]any{
+					"type": "message",
+					"role": "assistant",
+					"content": []map[string]any{
+						{"type": "output_text", "text": txt},
+					},
+				})
+			}
+			for _, tc := range msg.ToolCalls {
+				args := tc.Function.Arguments
+				if strings.TrimSpace(args) == "" {
+					args = "{}"
+				}
+				input = append(input, map[string]any{
+					"type":      "function_call",
+					"call_id":   tc.ID,
+					"name":      tc.Function.Name,
+					"arguments": args,
+				})
+			}
+		case "tool":
+			out := MessageString(msg)
+			if out == "" {
+				out = "(no output)"
+			}
+			input = append(input, map[string]any{
+				"type":    "function_call_output",
+				"call_id": msg.ToolCallID,
+				"output":  out,
+			})
+		}
+	}
+
+	req := openAIResponsesRequest{
+		Model:           c.cfg.Model,
+		Instructions:    strings.Join(instructions, "\n\n"),
+		Input:           input,
+		MaxOutputTokens: maxTokens,
+		Stream:          stream,
+	}
+
+	for _, t := range tools {
+		params := t.Function.Parameters
+		if params == nil {
+			params = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		req.Tools = append(req.Tools, openAIResponsesTool{
+			Type:        "function",
+			Name:        t.Function.Name,
+			Description: t.Function.Description,
+			Parameters:  params,
+		})
+	}
+
+	if effort := openAIReasoningEffort(c.cfg.Model, quick); effort != "" {
+		req.Reasoning = &openAIResponsesReasoning{Effort: effort}
+	}
+
+	return json.Marshal(req)
+}
+
+// openAIReasoningEffort picks the reasoning effort for a Responses request,
+// or "" for a model that does not take the reasoning field. Quick side tasks
+// (titles, commit messages) run at low effort. Other requests use
+// SPINUI_OPENAI_EFFORT when it is set, else medium: every OpenAI reasoning
+// model accepts it, and it keeps thinking on for models whose own default is
+// "none".
+//
+// The per-session reasoning setting is not used: the IDE always sends one
+// (default "low", meant for Kimi) and hides its picker for OpenAI, so it
+// would quietly downgrade GPT-6.x, as claudeEffort explains for Claude.
+func openAIReasoningEffort(model string, quick bool) string {
+	if !openAIAcceptsReasoning(model) {
+		return ""
+	}
+	if quick {
+		return "low"
+	}
+	if effort := normalizeOpenAIReasoningEffort(os.Getenv("SPINUI_OPENAI_EFFORT")); effort != "" {
+		return effort
+	}
+	return "medium"
+}
+
+// openAIAcceptsReasoning reports whether an OpenAI model takes the reasoning
+// field: the o-series, Codex, and GPT-5/GPT-6 apart from their -chat
+// variants. Others, such as GPT-4o opted in with OPENAI_USE_RESPONSES_API,
+// reject it with a 400.
+func openAIAcceptsReasoning(model string) bool {
+	m := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "ft:")
+	if strings.Contains(m, "-chat") {
+		return false
+	}
+	if len(m) >= 2 && m[0] == 'o' && m[1] >= '1' && m[1] <= '9' {
+		return true
+	}
+	return isOpenAIReasoningModel(m) || strings.Contains(m, "codex")
+}
+
+func normalizeOpenAIReasoningEffort(effort string) string {
+	switch v := strings.ToLower(strings.TrimSpace(effort)); v {
+	case "none", "minimal", "low", "medium", "high", "xhigh":
+		return v
+	case "max":
+		return "high"
+	default:
+		return ""
+	}
+}
+
+// openAIResponsesError reports an error the Responses API sent inside a
+// successful HTTP response: a stream "error" event, a failed response, or an
+// error body. Rate limits and server faults are labelled with the HTTP status
+// they stand for, so retry and failover treat them like an HTTP 429 or 5xx.
+func openAIResponsesError(code, message string) error {
+	if message == "" {
+		message = "request failed"
+	}
+	c := strings.ToLower(code)
+	switch {
+	case strings.Contains(c, "rate_limit") || strings.Contains(c, "too_many_requests"):
+		return fmt.Errorf("openai responses API error 429 (%s): %s", code, message)
+	case strings.Contains(c, "overloaded") || strings.Contains(c, "unavailable"):
+		return fmt.Errorf("openai responses API error 503 (%s): %s", code, message)
+	case strings.Contains(c, "server_error") || strings.Contains(c, "internal_error"):
+		return fmt.Errorf("openai responses API error 500 (%s): %s", code, message)
+	case code != "":
+		return fmt.Errorf("openai responses API error (%s): %s", code, message)
+	}
+	return fmt.Errorf("openai responses API error: %s", message)
+}
+
+func openAIResponsesUserContent(content any) []map[string]any {
+	switch v := content.(type) {
+	case string:
+		if v == "" {
+			return nil
+		}
+		return []map[string]any{{"type": "input_text", "text": v}}
+	case []ContentPart:
+		out := make([]map[string]any, 0, len(v))
+		for _, p := range v {
+			switch p.Type {
+			case "text":
+				if p.Text != "" {
+					out = append(out, map[string]any{"type": "input_text", "text": p.Text})
+				}
+			case "image_url":
+				if p.ImageURL != nil && p.ImageURL.URL != "" {
+					part := map[string]any{
+						"type":      "input_image",
+						"image_url": p.ImageURL.URL,
+					}
+					if p.ImageURL.Detail != "" {
+						part["detail"] = p.ImageURL.Detail
+					}
+					out = append(out, part)
+				}
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func (c *Client) newOpenAIResponsesRequest(ctx context.Context, body []byte) (*http.Request, error) {
+	base := strings.TrimRight(c.cfg.BaseURL, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/responses", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	return req, nil
+}
+
+func (c *Client) openaiResponsesChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition) (Message, error) {
+	return c.openaiResponsesChatOnceWith(ctx, messages, tools, c.maxOutputTokens(), false)
+}
+
+func (c *Client) openaiResponsesQuickCompleteOnce(ctx context.Context, system, user string, maxTokens int) (string, error) {
+	msg, err := c.openaiResponsesChatOnceWith(ctx, []Message{
+		{Role: "system", Content: system},
+		{Role: "user", Content: user},
+	}, nil, maxTokens, true)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(MessageString(msg)), nil
+}
+
+func (c *Client) openaiResponsesChatOnceWith(ctx context.Context, messages []Message, tools []ToolDefinition, maxTokens int, quick bool) (Message, error) {
+	body, err := c.buildOpenAIResponsesRequest(messages, tools, false, maxTokens, quick)
+	if err != nil {
+		return Message{}, err
+	}
+	req, err := c.newOpenAIResponsesRequest(ctx, body)
+	if err != nil {
+		return Message{}, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Message{}, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return Message{}, err
+	}
+	if resp.StatusCode >= 400 {
+		return Message{}, withRetryAfter(resp, fmt.Errorf("openai responses API error %d: %s", resp.StatusCode, string(raw)))
+	}
+	var parsed openAIResponsesPayload
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return Message{}, err
+	}
+	if parsed.Error != nil && (parsed.Error.Message != "" || parsed.Error.Code != "") {
+		return Message{}, openAIResponsesError(parsed.Error.Code, parsed.Error.Message)
+	}
+	return messageFromOpenAIResponses(parsed, messages), nil
+}
+
+func messageFromOpenAIResponses(payload openAIResponsesPayload, prompt []Message) Message {
+	msg := Message{Role: "assistant"}
+	var text strings.Builder
+	var reasoning strings.Builder
+
+	for _, item := range payload.Output {
+		switch item.Type {
+		case "message":
+			for _, part := range item.Content {
+				if part.Type == "output_text" || part.Type == "text" {
+					text.WriteString(part.Text)
+				}
+			}
+		case "reasoning":
+			for _, s := range item.Summary {
+				if s.Text != "" {
+					if reasoning.Len() > 0 {
+						reasoning.WriteString("\n")
+					}
+					reasoning.WriteString(s.Text)
+				}
+			}
+		case "function_call":
+			args := item.Arguments
+			if strings.TrimSpace(args) == "" {
+				args = "{}"
+			}
+			callID := item.CallID
+			if callID == "" {
+				callID = item.ID
+			}
+			msg.ToolCalls = append(msg.ToolCalls, ToolCall{
+				Index: len(msg.ToolCalls),
+				ID:    callID,
+				Type:  "function",
+				Function: FunctionCall{
+					Name:      item.Name,
+					Arguments: args,
+				},
+			})
+		}
+	}
+
+	msg.Content = text.String()
+	msg.ReasoningContent = reasoning.String()
+	msg.FinishReason = finishReasonFromOpenAIResponses(payload, len(msg.ToolCalls) > 0)
+	if u := usageFromOpenAIResponses(payload.Usage); u != nil {
+		msg.Usage = u
+	} else {
+		msg.Usage = EstimateUsage(prompt, msg)
+	}
+	return msg
+}
+
+func (c *Client) openaiResponsesStreamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
+	body, err := c.buildOpenAIResponsesRequest(messages, tools, true, c.maxOutputTokens(), false)
+	if err != nil {
+		return Message{}, err
+	}
+	req, err := c.newOpenAIResponsesRequest(ctx, body)
+	if err != nil {
+		return Message{}, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Message{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return Message{}, withRetryAfter(resp, fmt.Errorf("openai responses API error %d: %s", resp.StatusCode, string(raw)))
+	}
+
+	var text strings.Builder
+	var reasoning strings.Builder
+
+	type streamedCall struct {
+		callID string
+		name   string
+		args   strings.Builder
+	}
+	var calls []*streamedCall
+	callsByItemID := make(map[string]*streamedCall)
+	callsByOutIdx := make(map[int]*streamedCall)
+
+	// assemble builds the message streamed so far. It is returned with errors
+	// too, as Chat Completions does, so a retry that keeps already-streamed
+	// output keeps the real text rather than an empty message.
+	assemble := func() Message {
+		msg := Message{Role: "assistant", Content: text.String(), ReasoningContent: reasoning.String()}
+		for i, sc := range calls {
+			args := sc.args.String()
+			if strings.TrimSpace(args) == "" {
+				args = "{}"
+			}
+			msg.ToolCalls = append(msg.ToolCalls, ToolCall{
+				Index: i,
+				ID:    sc.callID,
+				Type:  "function",
+				Function: FunctionCall{
+					Name:      sc.name,
+					Arguments: args,
+				},
+			})
+		}
+		return msg
+	}
+
+	var finalPayload *openAIResponsesPayload
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 256*1024), 8*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := strings.TrimPrefix(line, "data: ")
+		if data == "[DONE]" {
+			break
+		}
+		var ev openAIResponsesStreamEvent
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			continue
+		}
+
+		switch ev.Type {
+		case "response.output_text.delta":
+			if ev.Delta != "" {
+				text.WriteString(ev.Delta)
+				if onChunk != nil {
+					onChunk(Message{Role: "assistant", Content: ev.Delta})
+				}
+			}
+		case "response.reasoning_summary_text.delta":
+			if ev.Delta != "" {
+				reasoning.WriteString(ev.Delta)
+				if onChunk != nil {
+					onChunk(Message{Role: "assistant", ReasoningContent: ev.Delta})
+				}
+			}
+		case "response.output_item.added":
+			if ev.Item != nil && ev.Item.Type == "function_call" {
+				callID := ev.Item.CallID
+				if callID == "" {
+					callID = ev.Item.ID
+				}
+				sc := &streamedCall{callID: callID, name: ev.Item.Name}
+				if ev.Item.Arguments != "" {
+					sc.args.WriteString(ev.Item.Arguments)
+				}
+				calls = append(calls, sc)
+				if ev.Item.ID != "" {
+					callsByItemID[ev.Item.ID] = sc
+				}
+				callsByOutIdx[ev.OutputIndex] = sc
+			}
+		case "response.function_call_arguments.delta":
+			sc := callsByItemID[ev.ItemID]
+			if sc == nil {
+				sc = callsByOutIdx[ev.OutputIndex]
+			}
+			if sc != nil && ev.Delta != "" {
+				sc.args.WriteString(ev.Delta)
+			}
+		case "response.function_call_arguments.done":
+			sc := callsByItemID[ev.ItemID]
+			if sc == nil {
+				sc = callsByOutIdx[ev.OutputIndex]
+			}
+			if sc != nil && ev.Arguments != "" && sc.args.Len() == 0 {
+				sc.args.WriteString(ev.Arguments)
+			}
+		case "response.output_item.done":
+			if ev.Item != nil && ev.Item.Type == "function_call" {
+				sc := callsByItemID[ev.Item.ID]
+				if sc == nil {
+					sc = callsByOutIdx[ev.OutputIndex]
+				}
+				if sc != nil && ev.Item.Arguments != "" && sc.args.Len() == 0 {
+					sc.args.WriteString(ev.Item.Arguments)
+				}
+			}
+		case "response.completed", "response.incomplete":
+			if ev.Response != nil {
+				finalPayload = ev.Response
+			}
+		case "response.failed":
+			code, message := "", "response failed"
+			if ev.Response != nil && ev.Response.Error != nil {
+				code, message = ev.Response.Error.Code, ev.Response.Error.Message
+			}
+			return assemble(), openAIResponsesError(code, message)
+		case "error":
+			code, message := ev.Code, ev.Message
+			if ev.Error != nil {
+				if code == "" {
+					code = ev.Error.Code
+				}
+				if code == "" {
+					code = ev.Error.Type
+				}
+				if message == "" {
+					message = ev.Error.Message
+				}
+			}
+			return assemble(), openAIResponsesError(code, message)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return assemble(), err
+	}
+
+	full := assemble()
+	if finalPayload != nil {
+		full.FinishReason = finishReasonFromOpenAIResponses(*finalPayload, len(full.ToolCalls) > 0)
+		full.Usage = usageFromOpenAIResponses(finalPayload.Usage)
+	} else if len(full.ToolCalls) > 0 {
+		full.FinishReason = "tool_calls"
+	} else {
+		full.FinishReason = "stop"
+	}
+	if full.Usage == nil {
+		full.Usage = EstimateUsage(messages, full)
+	}
+	return full, nil
+}
+
+func finishReasonFromOpenAIResponses(payload openAIResponsesPayload, hasTools bool) string {
+	if payload.Status == "incomplete" && payload.IncompleteDetails != nil && payload.IncompleteDetails.Reason == "max_output_tokens" {
+		return "length"
+	}
+	if hasTools {
+		return "tool_calls"
+	}
+	return "stop"
+}
+
+func usageFromOpenAIResponses(u *openAIResponsesUsage) *Usage {
+	if u == nil || (u.InputTokens == 0 && u.OutputTokens == 0 && u.TotalTokens == 0) {
+		return nil
+	}
+	cached := 0
+	if u.InputTokensDetails != nil {
+		cached = u.InputTokensDetails.CachedTokens
+	}
+	total := u.TotalTokens
+	if total == 0 {
+		total = u.InputTokens + u.OutputTokens
+	}
+	return &Usage{
+		PromptTokens:         u.InputTokens,
+		CompletionTokens:     u.OutputTokens,
+		TotalTokens:          total,
+		CacheReadInputTokens: cached,
+	}
+}

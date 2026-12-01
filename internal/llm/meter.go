@@ -211,13 +211,21 @@ func priceForModel(provider, model string) (float64, float64) {
 	return fallback[0], fallback[1]
 }
 
-// costUSDFor estimates the dollar cost of a usage report on a provider/model.
+// costUSDFor estimates the dollar cost of a usage report on a provider/model,
+// accounting for prompt-cache creation (1.25x input) and cache read (0.10x
+// input) discounts when reported by the provider.
 func costUSDFor(provider, model string, u *Usage) float64 {
 	if u == nil {
 		return 0
 	}
 	in, out := priceForModel(provider, model)
-	inputUSD := float64(u.PromptTokens) / perMillionTokens * in
+	uncachedPrompt := u.PromptTokens - u.CacheCreationInputTokens - u.CacheReadInputTokens
+	if uncachedPrompt < 0 {
+		uncachedPrompt = 0
+	}
+	inputUSD := (float64(uncachedPrompt) +
+		float64(u.CacheCreationInputTokens)*1.25 +
+		float64(u.CacheReadInputTokens)*0.10) / perMillionTokens * in
 	outputUSD := float64(u.CompletionTokens) / perMillionTokens * out
 	return inputUSD + outputUSD
 }

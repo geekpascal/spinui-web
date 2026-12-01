@@ -295,3 +295,293 @@
   line-height: 1.5;
 }
 
+/* ── Diff button active state ── */
+.toolbar-btn.active {
+  color: var(--accent-text);
+  background: var(--hover-overlay-strong);
+  border-color: var(--accent);
+}
+
+/* ── Floating In-Editor Find & Replace bar ── */
+.editor-find-bar {
+  position: absolute;
+  top: 10px;
+  right: 18px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  min-width: 310px;
+  max-width: min(440px, calc(100% - 36px));
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+}
+
+.editor-find-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editor-replace-row {
+  padding-left: 28px;
+}
+
+.editor-find-input {
+  flex: 1 1 auto;
+  min-width: 110px;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--text);
+  background: var(--editor-bg, var(--surface));
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  font: 400 12px/1 var(--font-mono);
+  outline: none;
+}
+
+.editor-find-input:focus {
+  border-color: var(--accent);
+}
+
+.editor-find-count {
+  min-width: 48px;
+  padding: 0 4px;
+  color: var(--muted);
+  font: 500 11px/1 var(--font-mono);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.editor-find-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font: 600 11px/1 var(--font-body);
+  cursor: pointer;
+}
+
+.editor-find-btn:hover {
+  color: var(--text);
+  background: var(--hover-overlay-strong);
+}
+
+.editor-find-btn.active {
+  color: var(--accent-text);
+  background: var(--hover-overlay-strong);
+  border-color: var(--accent);
+}
+
+.editor-find-btn-text {
+  padding: 0 8px;
+  border-color: var(--outline);
+}
+
+/* ── Interactive Editor Diff View (Unified & Split) ── */
+.editor-diff-area {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  background: var(--editor-bg);
+  color: var(--text);
+}
+
+.editor-diff-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--outline);
+  background: var(--toolbar-bg);
+  flex-shrink: 0;
+}
+
+.editor-diff-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 12px/1 var(--font-mono);
+  min-width: 0;
+}
+
+.editor-diff-base {
+  color: var(--muted);
+}
+
+.editor-diff-stat.add {
+  color: #34d399;
+}
+
+.editor-diff-stat.del {
+  color: #f87171;
+}
+
+.editor-diff-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.editor-diff-select {
+  height: 28px;
+  padding: 0 8px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  font: 500 11px/1 var(--font-body);
+  cursor: pointer;
+}
+
+.editor-diff-mode-group {
+  display: inline-flex;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.editor-diff-mode-btn {
+  height: 26px;
+  padding: 0 10px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  font: 500 11px/1 var(--font-body);
+  cursor: pointer;
+}
+
+.editor-diff-mode-btn.active {
+  color: var(--text);
+  background: var(--hover-overlay-strong);
+}
+
+.editor-diff-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  font: 500 11px/1 var(--font-body);
+  cursor: pointer;
+}
+
+.editor-diff-close-btn:hover {
+  background: var(--hover-overlay-strong);
+}
+
+.editor-diff-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.editor-diff-empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
+.editor-diff-unified {
+  min-width: max-content;
+  width: 100%;
+  padding: 8px 0;
+}
+
+.editor-diff-row {
+  display: grid;
+  grid-template-columns: 44px 44px 20px 1fr;
+  align-items: baseline;
+  white-space: pre;
+}
+
+.editor-diff-row.add,
+.editor-diff-cell.add {
+  background: rgba(46, 160, 67, 0.16);
+}
+
+.editor-diff-row.del,
+.editor-diff-cell.del {
+  background: rgba(248, 81, 73, 0.16);
+}
+
+.editor-diff-cell.empty {
+  background: rgba(128, 128, 128, 0.06);
+}
+
+.editor-diff-ln {
+  padding: 0 8px 0 4px;
+  color: var(--line-number);
+  text-align: right;
+  user-select: none;
+}
+
+.editor-diff-sign {
+  text-align: center;
+  user-select: none;
+  color: var(--muted);
+}
+
+.editor-diff-row.add .editor-diff-sign,
+.editor-diff-cell.add .editor-diff-sign {
+  color: #34d399;
+}
+
+.editor-diff-row.del .editor-diff-sign,
+.editor-diff-cell.del .editor-diff-sign {
+  color: #f87171;
+}
+
+.editor-diff-row code,
+.editor-diff-cell code {
+  padding-right: 16px;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: pre;
+}
+
+.editor-diff-split {
+  min-width: 100%;
+  padding: 8px 0;
+}
+
+.editor-diff-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.editor-diff-cell {
+  display: grid;
+  grid-template-columns: 44px 18px minmax(0, 1fr);
+  overflow-x: hidden;
+  border-right: 1px solid var(--outline);
+}
+
+.editor-diff-cell:last-child {
+  border-right: 0;
+}
+
+

@@ -245,6 +245,10 @@
             </div>
             <span class="save-status hidden" id="saveStatus" aria-live="polite"></span>
             <div class="toolbar-cluster toolbar-cluster-actions">
+              <button class="toolbar-btn hidden" id="diffToggleButton" type="button" title="Toggle file diff view" aria-pressed="false">
+                <span class="codicon codicon-diff" aria-hidden="true"></span>
+                <span class="toolbar-btn-label">Diff</span>
+              </button>
               <div class="toolbar-action-group">
                 <button class="preview-external-btn hidden" id="openPreviewButton" type="button" title="Open preview in new tab" aria-label="Open preview in new tab">
                   <span class="material-icon">open_in_new</span>
@@ -301,6 +305,30 @@
             </div>
           </section>
           <div class="editor-area hidden" id="editorArea">
+            <div class="editor-find-bar hidden" id="editorFindBar" role="search" aria-label="Find and replace">
+              <div class="editor-find-row">
+                <button type="button" class="editor-find-btn" id="editorToggleReplaceBtn" title="Toggle Replace" aria-label="Toggle Replace">
+                  <span class="codicon codicon-chevron-right" aria-hidden="true"></span>
+                </button>
+                <input type="text" id="editorFindInput" class="editor-find-input" placeholder="Find" autocomplete="off" spellcheck="false" />
+                <span class="editor-find-count" id="editorFindCount" aria-live="polite"></span>
+                <button type="button" class="editor-find-btn" id="editorFindCaseBtn" title="Match Case" aria-pressed="false">Aa</button>
+                <button type="button" class="editor-find-btn" id="editorFindPrevBtn" title="Previous Match (Shift+Enter)" aria-label="Previous Match">
+                  <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="editor-find-btn" id="editorFindNextBtn" title="Next Match (Enter)" aria-label="Next Match">
+                  <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="editor-find-btn" id="editorFindCloseBtn" title="Close (Escape)" aria-label="Close">
+                  <span class="codicon codicon-close" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="editor-find-row editor-replace-row hidden" id="editorReplaceRow">
+                <input type="text" id="editorReplaceInput" class="editor-find-input" placeholder="Replace" autocomplete="off" spellcheck="false" />
+                <button type="button" class="editor-find-btn editor-find-btn-text" id="editorReplaceOneBtn" title="Replace">Replace</button>
+                <button type="button" class="editor-find-btn editor-find-btn-text" id="editorReplaceAllBtn" title="Replace All">All</button>
+              </div>
+            </div>
             <div class="line-numbers" id="lineNumbers">1</div>
             <div class="editor-stack">
               <pre class="code-highlight" aria-hidden="true"><code id="codeHighlight"></code></pre>
@@ -328,6 +356,26 @@
               </div>
             </div>
           </div>
+          <section class="editor-diff-area hidden" id="editorDiffArea" aria-label="File diff">
+            <header class="editor-diff-toolbar">
+              <div class="editor-diff-stats" id="editorDiffStats"></div>
+              <div class="editor-diff-controls">
+                <select class="editor-diff-select" id="editorDiffCompare" aria-label="Compare against">
+                  <option value="head">vs HEAD</option>
+                  <option value="saved">vs Saved</option>
+                </select>
+                <div class="editor-diff-mode-group" role="group" aria-label="Diff layout">
+                  <button type="button" class="editor-diff-mode-btn active" id="editorDiffUnifiedBtn" aria-pressed="true">Unified</button>
+                  <button type="button" class="editor-diff-mode-btn" id="editorDiffSplitBtn" aria-pressed="false">Split</button>
+                </div>
+                <button type="button" class="editor-diff-close-btn" id="editorDiffCloseBtn" title="Back to Editor (Escape)">
+                  <span class="codicon codicon-edit" aria-hidden="true"></span>
+                  <span>Edit</span>
+                </button>
+              </div>
+            </header>
+            <div class="editor-diff-body" id="editorDiffBody"></div>
+          </section>
           <div class="file-preview-area hidden" id="filePreviewArea" aria-label="File preview">
             <img class="file-preview-media hidden" id="filePreviewImage" alt="" />
             <video class="file-preview-media hidden" id="filePreviewVideo" controls playsinline></video>
@@ -1019,6 +1067,9 @@
   <script src="/js/github.js"></script>
   <script src="/js/clone.js"></script>
   <script src="/js/panes.js"></script>
+  <script src="/js/markdown.js"></script>
+  <script src="/js/diff.js"></script>
+  <script src="/js/editor-enhancements.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

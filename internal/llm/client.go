@@ -40,12 +40,14 @@ type Message struct {
 	claudeBlocks []anthropicContentBlock
 }
 
-// Usage is the token accounting reported by OpenAI-compatible APIs.
+// Usage is the token accounting reported by provider APIs.
 type Usage struct {
-	PromptTokens     int  `json:"prompt_tokens"`
-	CompletionTokens int  `json:"completion_tokens"`
-	TotalTokens      int  `json:"total_tokens"`
-	Estimated        bool `json:"-"` // true when derived from character counts, not the API
+	PromptTokens             int  `json:"prompt_tokens"`
+	CompletionTokens         int  `json:"completion_tokens"`
+	TotalTokens              int  `json:"total_tokens"`
+	CacheCreationInputTokens int  `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     int  `json:"cache_read_input_tokens,omitempty"`
+	Estimated                bool `json:"-"` // true when derived from character counts, not the API
 }
 
 // EstimateUsage approximates token counts (~4 chars/token) for providers that
@@ -445,9 +447,10 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 // buildChatRequestFor builds a Chat Completions body. quick marks short side
 // tasks (commit messages, titles) that need an answer, not deliberation.
 func (c *Client) buildChatRequestFor(messages []Message, tools []ToolDefinition, stream bool, maxTokens int, quick bool) ([]byte, error) {
+	budget := contextCharBudget(c.cfg.Provider, c.cfg.Model)
 	req := chatRequest{
 		Model:    c.cfg.Model,
-		Messages: c.normalizeMessagesForAPI(TrimMessages(messages)),
+		Messages: c.normalizeMessagesForAPI(TrimMessagesForBudget(messages, budget)),
 		Tools:    tools,
 		Stream:   stream,
 	}
@@ -575,6 +578,9 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolD
 	if c.cfg.Provider == "anthropic" {
 		return c.anthropicChatOnce(ctx, messages, tools)
 	}
+	if c.usesOpenAIResponses() {
+		return c.openaiResponsesChatOnce(ctx, messages, tools)
+	}
 	body, err := c.buildChatRequest(messages, tools, false)
 	if err != nil {
 		return Message{}, err
@@ -671,6 +677,9 @@ func (c *Client) QuickComplete(ctx context.Context, system, user string, maxToke
 func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if c.cfg.Provider == "anthropic" {
 		return c.anthropicQuickCompleteOnce(ctx, system, user, maxTokens)
+	}
+	if c.usesOpenAIResponses() {
+		return c.openaiResponsesQuickCompleteOnce(ctx, system, user, maxTokens)
 	}
 	msgs := []Message{
 		{Role: "system", Content: system},
@@ -784,6 +793,9 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
 	if c.cfg.Provider == "anthropic" {
 		return c.anthropicStreamChatOnce(ctx, messages, tools, onChunk)
+	}
+	if c.usesOpenAIResponses() {
+		return c.openaiResponsesStreamChatOnce(ctx, messages, tools, onChunk)
 	}
 	body, err := c.buildChatRequest(messages, tools, true)
 	if err != nil {

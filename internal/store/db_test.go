@@ -239,3 +239,51 @@ func TestDBPath(t *testing.T) {
 	}
 	t.Logf("db path: %s", p)
 }
+
+func TestSaveAgentEmptyEventsClearsEventRounds(t *testing.T) {
+	setupTestDB(t)
+	defer tearDownTestDB(t)
+
+	evts := [][]agent.Event{{{Type: "step", Step: 1}}}
+	if err := SaveAgent("s1", "a1", "p", "T", []llm.Message{{Role: "user", Content: "hi"}}, evts); err != nil {
+		t.Fatal(err)
+	}
+	// Passing nil leaves events untouched.
+	if err := SaveAgent("s1", "a1", "p", "T", []llm.Message{{Role: "user", Content: "hi"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, _, loaded, err := LoadAgent("s1", "a1")
+	if err != nil || len(loaded) != 1 {
+		t.Fatalf("nil events should preserve event_rounds, got len=%d err=%v", len(loaded), err)
+	}
+	// Passing an explicit empty slice clears event_rounds (revert to turn 0).
+	if err := SaveAgent("s1", "a1", "p", "T", []llm.Message{}, [][]agent.Event{}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, loaded, err = LoadAgent("s1", "a1")
+	if err != nil || len(loaded) != 0 {
+		t.Fatalf("empty events slice should clear event_rounds, got len=%d err=%v", len(loaded), err)
+	}
+}
+
+func TestDeleteAgentEnforcesSessionOwnership(t *testing.T) {
+	setupTestDB(t)
+	defer tearDownTestDB(t)
+
+	msgs := []llm.Message{{Role: "user", Content: "secret"}}
+	evts := [][]agent.Event{{{Type: "step", Step: 1}}}
+	if err := SaveAgent("owner-session", "shared-id", "p", "T", msgs, evts); err != nil {
+		t.Fatal(err)
+	}
+	// Attempting to delete from a different session must not wipe owner's messages or events.
+	if err := DeleteAgent("other-session", "shared-id"); err != nil {
+		t.Fatal(err)
+	}
+	_, loadedMsgs, loadedEvts, err := LoadAgent("owner-session", "shared-id")
+	if err != nil {
+		t.Fatalf("owner agent vanished: %v", err)
+	}
+	if len(loadedMsgs) != 1 || len(loadedEvts) != 1 {
+		t.Fatalf("wrong-session delete wiped messages/events: msgs=%d evts=%d", len(loadedMsgs), len(loadedEvts))
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"spinui/internal/agent"
@@ -22,7 +23,20 @@ import (
 )
 
 // DB is the package-level database connection. Initialised by Open().
-var DB *sql.DB
+var (
+	DB     *sql.DB
+	openMu sync.Mutex
+)
+
+// EnsureOpen opens the SQLite database if it has not been opened yet.
+func EnsureOpen() error {
+	openMu.Lock()
+	defer openMu.Unlock()
+	if DB != nil {
+		return nil
+	}
+	return Open()
+}
 
 // AgentMeta holds the lightweight metadata stored for every agent thread.
 type AgentMeta struct {
@@ -216,8 +230,10 @@ func SaveAgent(sessionID, agentID, project, title string, messages []llm.Message
 		}
 	}
 
-	// Replace event rounds (only if we have new events to write).
-	if len(events) > 0 {
+	// Replace event rounds whenever the caller explicitly provides an events
+	// slice (including a non-nil empty slice, e.g. when reverting to turn 0).
+	// Passing nil leaves existing event rounds untouched.
+	if events != nil {
 		if _, err = tx.Exec(`DELETE FROM event_rounds WHERE agent_id = ?`, agentID); err != nil {
 			return err
 		}
@@ -238,7 +254,8 @@ func SaveAgent(sessionID, agentID, project, title string, messages []llm.Message
 	return tx.Commit()
 }
 
-// DeleteAgent removes an agent and all its associated messages and event rounds.
+// DeleteAgent removes an agent and all its associated messages and event rounds
+// only when the agent belongs to sessionID.
 func DeleteAgent(sessionID, agentID string) error {
 	tx, err := DB.Begin()
 	if err != nil {
@@ -246,19 +263,22 @@ func DeleteAgent(sessionID, agentID string) error {
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	for _, stmt := range []string{
-		`DELETE FROM messages     WHERE agent_id = ?`,
-		`DELETE FROM event_rounds WHERE agent_id = ?`,
-		`DELETE FROM agents       WHERE id = ? AND session_id = ?`,
-	} {
-		var execErr error
-		if stmt == `DELETE FROM agents       WHERE id = ? AND session_id = ?` {
-			_, execErr = tx.Exec(stmt, agentID, sessionID)
-		} else {
-			_, execErr = tx.Exec(stmt, agentID)
-		}
-		if execErr != nil {
-			return execErr
+	res, err := tx.Exec(`DELETE FROM agents WHERE id = ? AND session_id = ?`, agentID, sessionID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected > 0 {
+		for _, stmt := range []string{
+			`DELETE FROM messages     WHERE agent_id = ?`,
+			`DELETE FROM event_rounds WHERE agent_id = ?`,
+		} {
+			if _, err := tx.Exec(stmt, agentID); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

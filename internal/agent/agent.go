@@ -81,6 +81,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		if digest, _ := a.tools.SkillsDigest(); digest != "" {
 			enrichedPrompt += "\n\n" + digest
 		}
+		if rules := loadProjectInstructions(a.tools); rules != "" {
+			enrichedPrompt += "\n\n" + rules
+		}
 	}
 
 	// Focus the run on the first open sub-goal of the approved plan, and add a
@@ -135,19 +138,6 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	toolDefs := toLLMTools(a.tools.Definitions())
 	gitService := a.tools.Git()
 
-	// Snapshot the open project's uncommitted work before the agent touches
-	// it: a hidden ref, not a commit, so the user's branch and history are left
-	// alone. The turn's commits leave that work out, and undo restores it.
-	if gitService != nil {
-		if active := a.tools.ActiveProjectName(); active != "" {
-			if abs, err := a.tools.ProjectAbsPath(active); err == nil {
-				if _, err := gitService.BeginTurn(abs); err != nil {
-					emit(Event{Type: "notice", Content: "Could not snapshot your uncommitted work before this turn: " + err.Error()})
-				}
-			}
-		}
-	}
-
 	var taskMsg string
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" {
@@ -172,7 +162,12 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 	}
 
-	anyMutations := false
+	// The turn's git (git_commit.go): the open project's uncommitted work is
+	// snapshotted before the agent touches it, a project SpinUI created gets one
+	// commit when the turn ends, and the user's own repository gets none.
+	tg := a.beginTurnGit(gitService, emit, taskMsg)
+	defer tg.finish()
+
 	sawToolsThisRun := false
 	var skillsUsed []string // skills loaded this turn, for the reply's badges
 	guard := &loopGuard{}
@@ -180,6 +175,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	var trunc truncRecovery
 	prefetch := NewPrefetcher()
 	budgetWarned := false
+	autoTestDecisions := make(testApprovals)
 	resetErrorLearner(a.tools)
 
 	for step := 1; step <= a.max; step++ {
@@ -306,9 +302,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 				emit(Event{Type: "token", Content: note})
 			}
-			if anyMutations {
-				a.autoCommitStep(ctx, gitService, emit, taskMsg)
-			}
+			tg.finish()
 			answer := replyText
 			if !openPlan && !looksLikePrematureStop(replyText) {
 				answer = formatFinalAnswer(replyText, taskMsg, "")
@@ -335,7 +329,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if pErr != nil {
 				return "", pErr
 			}
-			messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
+			messages = a.injectTestFeedback(ctx, step, emit, messages, mutatedProjects, autoTestDecisions)
+			// Git: a batch of writes counts toward the turn's commit too.
+			tg.stepChanged(mutatedProjects)
 			if reply.FinishReason == "length" {
 				trunc.noteLength()
 				emit(Event{Type: "continue", Step: step, Content: "The reply was cut off — continuing"})
@@ -363,7 +359,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					trunc.noteSalvageOrIncompleteTool()
 					if fileChange.Path != "" {
 						a.healer.Tracker().RecordMutation(fileChange.Path)
-						trackProject(mutatedProjects, fileChange.Path)
+						a.trackProject(mutatedProjects, fileChange.Path)
 						if toolName == "write_file" || toolName == "append_file" {
 							scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)
 						}
@@ -407,7 +403,13 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			execArgs := args
-			needsApproval := toolName == "run_command" || toolName == "ask_user" ||
+			runCmdNeedsApproval := toolName == "run_command"
+			if runCmdNeedsApproval {
+				if cmd, _ := extractRunCommandArgs(args); isSafeReadOnlyCommand(cmd) {
+					runCmdNeedsApproval = false
+				}
+			}
+			needsApproval := runCmdNeedsApproval || toolName == "ask_user" ||
 				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName) ||
 				a.tools.NeedsApproval(toolName, args)
 			planJustApproved := false
@@ -484,7 +486,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				fileChange = captureFileChange(a.tools, toolName, execArgs)
 				if fileChange.Path != "" {
 					a.healer.Tracker().RecordMutation(fileChange.Path)
-					trackProject(mutatedProjects, fileChange.Path)
+					a.trackProject(mutatedProjects, fileChange.Path)
 					switch toolName {
 					case "write_file", "append_file":
 						scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)
@@ -558,7 +560,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		messages = a.injectLintFeedback(step, emit, messages)
 
 		// Auto-run the project's test suite after mutations and inject failures.
-		messages = a.injectTestFeedback(step, emit, messages, mutatedProjects)
+		messages = a.injectTestFeedback(ctx, step, emit, messages, mutatedProjects, autoTestDecisions)
 
 		// Error pattern guidance: accumulate and inject corrective feedback
 		if guidance := errorGuidance(a.tools); guidance != "" {
@@ -578,11 +580,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			})
 		}
 
-		// Git auto-commit for mutated projects
-		if len(mutatedProjects) > 0 {
-			anyMutations = true
-			a.commitMutatedProjects(ctx, gitService, mutatedProjects, emit, taskMsg)
-		}
+		// Git: note what this step changed (committed when the turn ends).
+		tg.stepChanged(mutatedProjects)
 
 		// Cut off mid-tool-call: nudge the next step instead of waiting for the user.
 		if reply.FinishReason == "length" {
@@ -600,7 +599,21 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 		emit(Event{Type: "token", Content: note})
 	}
+	tg.finish()
 	return a.finishWithWrapUp(ctx, messages, emit, taskMsg)
+}
+
+// trackProject notes which project a file change landed in. With a tool
+// registry it asks the registry, which routes a bare path such as "note.txt"
+// to the open project; without one it reads the project from the path.
+func (a *Agent) trackProject(projects map[string]bool, path string) {
+	if a.tools != nil {
+		if p := a.tools.ProjectForPath(path); p != "" && !strings.HasPrefix(p, ".") {
+			projects[p] = true
+		}
+		return
+	}
+	trackProject(projects, path)
 }
 
 func trackProject(projects map[string]bool, path string) {
