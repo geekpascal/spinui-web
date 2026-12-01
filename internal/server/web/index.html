@@ -253,10 +253,6 @@
                 <button class="preview-external-btn hidden" id="openPreviewButton" type="button" title="Open preview in new tab" aria-label="Open preview in new tab">
                   <span class="material-icon">open_in_new</span>
                 </button>
-                <button class="toolbar-btn toolbar-btn-primary" id="saveFileButton" type="button" disabled title="Save file (Ctrl+S)">
-                  <span class="codicon codicon-save" aria-hidden="true"></span>
-                  <span class="toolbar-btn-label">Save</span>
-                </button>
               </div>
             </div>
           </div>
@@ -869,8 +865,8 @@
             <span class="codicon codicon-warning"></span>
           </span>
           <div>
-            <h2>Unsaved Changes</h2>
-            <p class="confirm-subtitle">Discard modifications?</p>
+            <h2>Couldn't save</h2>
+            <p class="confirm-subtitle">Your latest edits aren't on disk</p>
           </div>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
@@ -878,8 +874,8 @@
         </button>
       </div>
       <div class="confirm-body">
-        <p>You have unsaved changes in <strong id="unsavedFileName">this file</strong>.</p>
-        <p style="margin-top: 12px; color: var(--text-secondary);">If you continue, your changes will be lost.</p>
+        <p>Saving <strong id="unsavedFileName">this file</strong> failed.</p>
+        <p style="margin-top: 12px; color: var(--text-secondary);">If you continue, those edits will be lost.</p>
       </div>
       <div class="settings-footer">
         <button class="material-button text" value="cancel" type="submit">Cancel</button>
