@@ -68,7 +68,9 @@ func (g *GitService) snapshotLocked(projectPath, prefix, label string) (string, 
 			return "", err
 		}
 	}
-	if err := addAll(projectPath, env); err != nil {
+	// Secrets are kept in a snapshot (a local ref, never pushed), so undo can
+	// bring back a .env the agent changed; dependencies are not.
+	if err := addAllExcept(projectPath, env, neverStaged); err != nil {
 		return "", err
 	}
 	tree, err := gitExec(projectPath, env, "write-tree")
@@ -206,8 +208,23 @@ var emptyNestedRepoRE = regexp.MustCompile(`'([^']+)' does not have a commit che
 // "Untitled" folder someone ran git init in) would stop every snapshot and
 // commit. A nested repository with commits is staged as git always stages
 // one: a pointer to its commit, not its files.
+//
+// It stages for a commit, so dependencies and secrets (neverStaged and
+// neverCommitted) are left out too, whatever the project's .gitignore says.
 func addAll(dir string, env []string) error {
-	args := []string{"add", "-A"}
+	return addAllExcept(dir, env, append(append([]string{}, neverStaged...), neverCommitted...))
+}
+
+// addAllExcept is addAll leaving out patterns, through an excludes file given
+// to this one command: the user's own git is unaffected.
+func addAllExcept(dir string, env []string, patterns []string) error {
+	var args []string
+	if excludes, cleanup := stagingExcludes(dir, patterns); excludes != "" {
+		defer cleanup()
+		args = append(args, "-c", "core.excludesFile="+excludes)
+	}
+	args = append(args, "add", "-A")
+	plain := len(args)
 	excluded := map[string]bool{}
 	for {
 		_, err := gitExec(dir, env, args...)
@@ -221,7 +238,7 @@ func addAll(dir string, env []string) error {
 			}
 			excluded[m[1]] = true
 			progress = true
-			if len(args) == 2 {
+			if len(args) == plain {
 				args = append(args, "--", ".")
 			}
 			args = append(args, ":(exclude,literal)"+m[1])

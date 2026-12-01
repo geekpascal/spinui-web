@@ -31,10 +31,10 @@ func NewGitService(rootDir string) *GitService {
 // ensureGitignore writes SpinUI's defaults into a project's .gitignore.
 //
 // Only ever called on a repository SpinUI itself initialized. A repository that
-// already existed — cloned, or a folder the user opened — belongs to someone
-// else: editing its .gitignore shows up as a change they never made and gets
-// pushed to their remote on the next push. Those repos get the same protection
-// through .git/info/exclude, which is local and untracked.
+// already existed — cloned, or a folder the user opened — belongs to the user:
+// its .gitignore gains only .spinui/, once that folder exists
+// (ignoreSpinUIFolder), and dependencies and secrets are kept out of anything
+// SpinUI stages by its own excludes (neverStaged), not by rewriting their file.
 func ensureGitignore(projectPath string) {
 	gitignorePath := filepath.Join(projectPath, ".gitignore")
 	data, err := os.ReadFile(gitignorePath)
@@ -93,8 +93,9 @@ func (g *GitService) EnsureInit(projectPath string) error {
 
 	gitDir := filepath.Join(projectPath, ".git")
 	if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
-		// Someone else's repository: keep .spinui out of git without touching a
-		// tracked file.
+		// The user's repository: SpinUI never commits to it (see turns.go).
+		// .spinui stays out of git locally until the folder exists and goes
+		// into the project's .gitignore (ignoreSpinUIFolder).
 		excludeSpinUILocally(projectPath)
 		g.inited[projectPath] = true
 		return nil
@@ -106,6 +107,7 @@ func (g *GitService) EnsureInit(projectPath string) error {
 		return fmt.Errorf("git init failed: %v — %s", err, string(out))
 	}
 
+	markOwned(projectPath)
 	ensureGitignore(projectPath)
 	excludeSpinUILocally(projectPath)
 	anchorRepoRoot(projectPath)
@@ -171,6 +173,7 @@ func (g *GitService) ensureRepoLocked(projectPath string) error {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git init failed: %v — %s", err, string(out))
 		}
+		markOwned(projectPath)
 		ensureGitignore(projectPath)
 		excludeSpinUILocally(projectPath)
 		anchorRepoRoot(projectPath)
@@ -185,14 +188,21 @@ func (g *GitService) ensureRepoLocked(projectPath string) error {
 	return nil
 }
 
-// anchorRepoRoot gives a freshly initialized repo an empty root commit.
+// anchorRepoRoot gives a freshly initialized repo its root commit: empty but
+// for the .gitignore SpinUI wrote, when it wrote the whole file.
 //
 // Without it the agent's first commit becomes the root, and "restore the state
 // before this commit" has no parent to resolve — reverting the first turn of a
-// project would fail. Best-effort: a machine with no git identity configured
-// still gets a working repo, just without the anchor.
+// project would fail. The .gitignore goes in with it because otherwise it
+// would never be committed: each turn leaves work that was already pending,
+// and the agent never touched, out of its commit. A .gitignore the folder
+// already had stays the user's, uncommitted. Best-effort: a machine with no
+// git identity configured still gets a working repo, just without the anchor.
 func anchorRepoRoot(projectPath string) {
-	cmd := exec.Command("git", "commit", "--allow-empty", "-m", "SpinUI: initial state")
+	if isSpinUIGitignore(filepath.Join(projectPath, ".gitignore")) {
+		gitQuiet(projectPath, "add", "--", ".gitignore")
+	}
+	cmd := exec.Command("git", "commit", "--allow-empty", "-m", anchorSubject)
 	cmd.Dir = projectPath
 	cmd.CombinedOutput()
 }
@@ -597,7 +607,7 @@ func (g *GitService) GitTool(workspace *Workspace) Tool {
 				return Result{Error: err.Error()}
 			}
 			if len(commits) == 0 {
-				return Result{Output: "No git history for " + project + ". Commits are created automatically as the agent makes changes."}
+				return Result{Output: "No git history for " + project + ". In a project SpinUI created, each task is committed when it ends; in the user's own repository nothing is committed unless they ask."}
 			}
 
 			var out strings.Builder

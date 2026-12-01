@@ -14,6 +14,7 @@ import (
 	"spinui/internal/llm"
 	"spinui/internal/paths"
 	"spinui/internal/store"
+	"spinui/internal/tools"
 )
 
 // agentMeta mirrors store.AgentMeta so the rest of server/ keeps using the same
@@ -56,6 +57,36 @@ func sanitizeSessionID(id string) string {
 
 func listStoredAgents(sessionID string) ([]agentMeta, error) {
 	return store.ListAgents(sessionID)
+}
+
+// undoTargets reads what undoing some turns has to put back, from those turns'
+// events (oldest first). commits holds, per project, the earliest commit the
+// turns made: a repository SpinUI created goes back to just before it. turns
+// holds, per project, each turn's start and end checkpoints: a repository the
+// user brought (where SpinUI makes no commits) has its files put back from
+// them, without moving the branch.
+func undoTargets(rounds [][]agent.Event) (commits map[string]string, turns map[string][]tools.TurnSpan) {
+	commits = map[string]string{}
+	turns = map[string][]tools.TurnSpan{}
+	for _, round := range rounds {
+		for _, e := range round {
+			switch e.Type {
+			case "git_commit":
+				if _, exists := commits[e.Name]; !exists {
+					commits[e.Name] = e.Output
+				}
+			case "git_checkpoint":
+				spans := turns[e.Name]
+				switch {
+				case e.Content == "start" && e.Output != "":
+					turns[e.Name] = append(spans, tools.TurnSpan{Start: e.Output})
+				case e.Content == "end" && len(spans) > 0 && spans[len(spans)-1].End == "":
+					spans[len(spans)-1].End = e.Output
+				}
+			}
+		}
+	}
+	return commits, turns
 }
 
 func loadAgentFromDisk(sessionID, agentID string) (agentMeta, []llm.Message, [][]agent.Event, error) {
@@ -350,20 +381,7 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	newEvents := events[:numRounds]
 
 	deletedEvents := events[numRounds:]
-	projectCommits := make(map[string]string)
-
-	// We only need to roll back projects that were modified in the deleted turns.
-	// Rounds are chronological, so the first commit seen for a project is its
-	// earliest in the deleted range — restore the state just before it.
-	for _, round := range deletedEvents {
-		for _, e := range round {
-			if e.Type == "git_commit" {
-				if _, exists := projectCommits[e.Name]; !exists {
-					projectCommits[e.Name] = e.Output
-				}
-			}
-		}
-	}
+	projectCommits, projectTurns := undoTargets(deletedEvents)
 
 	// Phase 1: Perform Git rollbacks and collect any errors.
 	var rollbackErrors []string
@@ -386,6 +404,25 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 					}
 					slog.Error("revert: failed to rollback", "project", project, "hash", hash, "error", err)
 					rollbackErrors = append(rollbackErrors, fmt.Sprintf("failed to rollback project %s: %v", project, err))
+				}
+			}
+		}
+		// The user's own repositories (and any turn that ended before its
+		// commit): their files go back from the turns' checkpoints, the branch
+		// stays where it is.
+		for project, spans := range projectTurns {
+			if _, committed := projectCommits[project]; committed {
+				continue
+			}
+			if absPath, err := registry.ProjectAbsPath(project); err == nil {
+				if err := gitSvc.UndoTurns(absPath, spans); err != nil {
+					if strings.Contains(err.Error(), "unknown commit") {
+						slog.Warn("revert: checkpoint no longer exists, skipping project", "project", project)
+						skipped = append(skipped, project)
+						continue
+					}
+					slog.Error("revert: failed to undo turns", "project", project, "error", err)
+					rollbackErrors = append(rollbackErrors, fmt.Sprintf("failed to undo changes in project %s: %v", project, err))
 				}
 			}
 		}

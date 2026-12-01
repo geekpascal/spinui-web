@@ -18,7 +18,8 @@ package agent
 //   - "plan_approval"    — manage_plan set needs review (ApprovalID, Content, Path: plan file, Name: project)
 //   - "user_question"    — ask_user follow-ups (ApprovalID, Args: questions JSON)
 //   - "lint"             — self-healing lint feedback (Content: formatted lint output)
-//   - "git_commit"       — auto-commit completed (Name: project, Output: commit hash)
+//   - "git_commit"       — the turn's commit in a project SpinUI created (Name: project, Output: commit hash)
+//   - "git_checkpoint"   — the open project's state at a turn's start or end, for undo (Name: project, Content: "start" or "end", Output: hash); not shown
 //   - "agent_title"      — session tab title from truncated first user message
 //   - "retry"            — transient network failure; auto-reconnecting (Step: attempt, Content: status)
 //   - "retry_ok"         — reconnection succeeded; run continues

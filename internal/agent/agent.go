@@ -135,19 +135,6 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	toolDefs := toLLMTools(a.tools.Definitions())
 	gitService := a.tools.Git()
 
-	// Snapshot the open project's uncommitted work before the agent touches
-	// it: a hidden ref, not a commit, so the user's branch and history are left
-	// alone. The turn's commits leave that work out, and undo restores it.
-	if gitService != nil {
-		if active := a.tools.ActiveProjectName(); active != "" {
-			if abs, err := a.tools.ProjectAbsPath(active); err == nil {
-				if _, err := gitService.BeginTurn(abs); err != nil {
-					emit(Event{Type: "notice", Content: "Could not snapshot your uncommitted work before this turn: " + err.Error()})
-				}
-			}
-		}
-	}
-
 	var taskMsg string
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" {
@@ -172,7 +159,12 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 	}
 
-	anyMutations := false
+	// The turn's git (git_commit.go): the open project's uncommitted work is
+	// snapshotted before the agent touches it, a project SpinUI created gets one
+	// commit when the turn ends, and the user's own repository gets none.
+	tg := a.beginTurnGit(gitService, emit, taskMsg)
+	defer tg.finish()
+
 	sawToolsThisRun := false
 	var skillsUsed []string // skills loaded this turn, for the reply's badges
 	guard := &loopGuard{}
@@ -306,9 +298,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 				emit(Event{Type: "token", Content: note})
 			}
-			if anyMutations {
-				a.autoCommitStep(ctx, gitService, emit, taskMsg)
-			}
+			tg.finish()
 			answer := replyText
 			if !openPlan && !looksLikePrematureStop(replyText) {
 				answer = formatFinalAnswer(replyText, taskMsg, "")
@@ -578,11 +568,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			})
 		}
 
-		// Git auto-commit for mutated projects
-		if len(mutatedProjects) > 0 {
-			anyMutations = true
-			a.commitMutatedProjects(ctx, gitService, mutatedProjects, emit, taskMsg)
-		}
+		// Git: note what this step changed (committed when the turn ends).
+		tg.stepChanged(mutatedProjects)
 
 		// Cut off mid-tool-call: nudge the next step instead of waiting for the user.
 		if reply.FinishReason == "length" {
@@ -600,6 +587,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 		emit(Event{Type: "token", Content: note})
 	}
+	tg.finish()
 	return a.finishWithWrapUp(ctx, messages, emit, taskMsg)
 }
 
