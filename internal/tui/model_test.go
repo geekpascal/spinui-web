@@ -180,6 +180,49 @@ func TestQuestionAnswers(t *testing.T) {
 	}
 }
 
+// The card numbers options itself, so a label the model already numbered
+// isn't shown as "1 #1 …"; the answer still carries the label as written.
+func TestQuestionOptionsAreNumberedOnce(t *testing.T) {
+	m := newTestModel(t)
+	questions := []tools.AskUserQuestion{{ID: "which", Prompt: "Which improvement should I implement?", Options: []tools.AskUserOption{
+		{ID: "offline", Label: "#1 Make the IDE work offline", Description: "Vendor marked and highlight.js"},
+		{ID: "etag", Label: "2. Add ETag to static serving"},
+		{ID: "split", Label: "(3) Start splitting app.js"},
+		{ID: "other", Label: "#7 Raise test coverage"},
+	}}}
+	req := &approvalRequest{kind: approveQuestion, questions: questions, resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	v := strings.Join(strings.Fields(view(m)), " ")
+	for _, want := range []string{"1 Make the IDE work offline — Vendor marked", "2 Add ETag to static serving", "3 Start splitting app.js", "4 #7 Raise test coverage"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("card lacks %q:\n%s", want, v)
+		}
+	}
+	for _, twice := range []string{"1 #1", "2 2.", "3 (3)"} {
+		if strings.Contains(v, twice) {
+			t.Errorf("card numbers an option twice: %q", twice)
+		}
+	}
+	m.input.SetValue("1")
+	m.Update(key("enter"))
+	if r := <-req.resp; !r.approved || !strings.Contains(r.args, "#1 Make the IDE work offline") {
+		t.Fatalf("the answer should carry the label as written: %+v", r)
+	}
+
+	for label, want := range map[string]string{
+		"Option 1: Postgres": "Postgres",
+		"1) Postgres":        "Postgres",
+		"1 - Postgres":       "Postgres",
+		"1password vault":    "1password vault", // not a list number
+		"#1":                 "#1",              // nothing would be left
+		"2024 roadmap":       "2024 roadmap",
+	} {
+		if got := optionLabel(label, 1); got != want {
+			t.Errorf("optionLabel(%q, 1) = %q, want %q", label, got, want)
+		}
+	}
+}
+
 // The handler on the agent goroutine must block until the UI answers, then
 // hand back what the user chose.
 func TestApprovalHandlerRoundTrip(t *testing.T) {

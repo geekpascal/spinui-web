@@ -74,7 +74,7 @@ func (r *Registry) askUserTool() Tool {
 										},
 										"label": map[string]any{
 											"type":        "string",
-											"description": "Short option title",
+											"description": "Short option title, without a number: the UI numbers options itself",
 										},
 										"description": map[string]any{
 											"type":        "string",

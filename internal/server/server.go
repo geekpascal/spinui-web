@@ -25,15 +25,6 @@ import (
 //go:embed web/*
 var webFS embed.FS
 
-// bundleMode is true when web/dist/ exists (built via `node build.js`).
-var bundleMode bool
-
-func init() {
-	if _, err := webFS.Open("web/dist/app.js"); err == nil {
-		bundleMode = true
-	}
-}
-
 // Session holds agent conversation histories for one workspace.
 type Session struct {
 	AgentHistories map[string][]llm.Message
@@ -176,11 +167,7 @@ func (s *Server) ListenAndServe() error {
 
 	mux := http.NewServeMux()
 
-	staticRoot := "web"
-	if bundleMode {
-		staticRoot = "web/dist"
-	}
-	static, err := fs.Sub(webFS, staticRoot)
+	static, err := fs.Sub(webFS, "web")
 	if err != nil {
 		return err
 	}
@@ -193,7 +180,7 @@ func (s *Server) ListenAndServe() error {
 			return
 		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-			serveIndex(w)
+			serveIndex(w, r)
 			return
 		}
 		(&notFoundStaticFS{fs: http.FS(static)}).ServeHTTP(w, r)

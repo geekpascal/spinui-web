@@ -238,7 +238,7 @@
   box-shadow: none;
 }
 
-.composer-send .material-icon {
+.composer-send .codicon {
   font-size: 18px;
 }
 
@@ -1135,7 +1135,7 @@
   background: var(--surface-2);
 }
 
-.settings-close .material-icon {
+.settings-close .codicon {
   font-size: 20px;
 }
 
@@ -1157,7 +1157,7 @@
   line-height: 1.5;
 }
 
-.settings-note .material-icon {
+.settings-note .codicon {
   flex-shrink: 0;
   margin-top: 1px;
   color: var(--accent);

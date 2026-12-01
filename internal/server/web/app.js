@@ -240,12 +240,13 @@ function migrateLegacyStorage() {
 
 migrateLegacyStorage();
 
+// Served from the binary (web/vendors/highlight), so the IDE works offline.
 const HLJS_THEMES = {
-  light: "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css",
-  dark: "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css",
+  light: "/vendors/highlight/styles/github.min.css",
+  dark: "/vendors/highlight/styles/vs2015.min.css",
 };
 
-// HLJS_LANG_CDN, HLJS_EXT_LANG, HLJS_FILENAME_LANG, hljsLangLoads -> extracted to /js/markdown.js
+// HLJS_LANG_BASE, HLJS_VENDORED_LANGS, HLJS_EXT_LANG, HLJS_FILENAME_LANG, hljsLangLoads -> extracted to /js/markdown.js
 let syntaxHighlightToken = 0;
 
 const DEFAULT_SESSION_TITLE = "Untitled agent";
@@ -4913,7 +4914,7 @@ function syncComposerSendButton() {
     btn.disabled = !canSendComposerMessage();
     btn.setAttribute("aria-label", "Save queued message");
     btn.title = "Save to queue";
-    btn.innerHTML = `<span class="material-icon" aria-hidden="true">check</span>`;
+    btn.innerHTML = `<span class="codicon codicon-check" aria-hidden="true"></span>`;
     return;
   }
 
@@ -4922,7 +4923,7 @@ function syncComposerSendButton() {
     btn.classList.remove("is-stop");
     btn.setAttribute("aria-label", "Send plan feedback");
     btn.title = "Send plan feedback";
-    btn.innerHTML = `<span class="material-icon" aria-hidden="true">arrow_upward</span>`;
+    btn.innerHTML = `<span class="codicon codicon-arrow-up" aria-hidden="true"></span>`;
     btn.disabled = !canSendComposerMessage();
     return;
   }
@@ -4941,7 +4942,7 @@ function syncComposerSendButton() {
   btn.classList.remove("is-stop");
   btn.setAttribute("aria-label", "Send message");
   btn.title = "";
-  btn.innerHTML = `<span class="material-icon" aria-hidden="true">arrow_upward</span>`;
+  btn.innerHTML = `<span class="codicon codicon-arrow-up" aria-hidden="true"></span>`;
   btn.disabled = !canSendComposerMessage();
 }
 
