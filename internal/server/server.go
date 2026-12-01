@@ -687,9 +687,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		command := runArgs.Command
 		cwd := runArgs.Cwd
 
-		if cfg.AutoApprove {
-			// YOLO mode: run immediately; UI shows running state from tool_call/tool_result.
+		// YOLO mode runs commands immediately (the UI shows the running state
+		// from tool_call/tool_result), except one the checker can't vouch
+		// for: that one always asks, with the reason on the card.
+		check := registry.CheckRunCommand(args)
+		if cfg.AutoApprove && check.Verdict != tools.CommandAsks {
 			return true, args, nil
+		}
+		note := ""
+		if check.Verdict == tools.CommandAsks {
+			note = "SpinUI asks because " + check.Reason
+			if cfg.AutoApprove {
+				note += " (even in YOLO mode)"
+			}
 		}
 
 		approvalID := newApprovalID()
@@ -699,6 +709,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			Command:    command,
 			Name:       cwd,
 			Args:       args,
+			Content:    note,
 		}); err != nil {
 			return false, args, err
 		}

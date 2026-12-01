@@ -171,12 +171,19 @@ func runOnce(dir, task string, autoApprove bool) int {
 		switch toolName {
 		case "run_command":
 			command, _ := localrun.CommandArgs(args)
-			if autoApprove {
+			// --yes runs commands without asking. In a terminal, a command
+			// the checker can't vouch for still asks; in a script there is
+			// no one to ask, so --yes is the user's OK for it too.
+			check := sess.Registry.CheckRunCommand(args)
+			if autoApprove && (check.Verdict != tools.CommandAsks || !interactive) {
 				return true, args, nil
 			}
 			if !interactive {
 				fmt.Fprintf(os.Stderr, "%s skipped %s %s\n", warnStyle.Render("!"), cmdStyle.Render("$ "+command), mutedStyle.Render("(pass --yes to allow commands)"))
 				return false, args, nil
+			}
+			if check.Verdict == tools.CommandAsks {
+				fmt.Fprintln(os.Stderr, mutedStyle.Render("SpinUI asks because "+check.Reason))
 			}
 			return askYesNo(fmt.Sprintf("Run %s ?", cmdStyle.Render("$ "+command))), args, nil
 		case "manage_plan":

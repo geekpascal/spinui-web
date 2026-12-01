@@ -406,12 +406,8 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			execArgs := args
-			runCmdNeedsApproval := toolName == "run_command"
-			if runCmdNeedsApproval {
-				if cmd, _ := extractRunCommandArgs(args); isSafeReadOnlyCommand(cmd) {
-					runCmdNeedsApproval = false
-				}
-			}
+			runCmdNeedsApproval := toolName == "run_command" && commandNeedsApproval(a.tools, args)
+			toolCtx := ctx
 			needsApproval := runCmdNeedsApproval || toolName == "ask_user" ||
 				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName) ||
 				a.tools.NeedsApproval(toolName, args)
@@ -468,6 +464,11 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					planJustApproved = true
 				}
 				execArgs = modifiedArgs
+				if toolName == "run_command" {
+					// The user allowed this command, possibly after editing it.
+					cmd, _ := extractRunCommandArgs(execArgs)
+					toolCtx = tools.WithApprovedCommand(ctx, cmd)
+				}
 			}
 
 			if guard.shouldBlockBeforeRun(toolName, execArgs) {
@@ -499,7 +500,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				}
 			}
 
-			result, _ := runToolCachedCtx(ctx, a.tools, toolName, execArgs)
+			result, _ := runToolCachedCtx(toolCtx, a.tools, toolName, execArgs)
 			if changesFiles(toolName) {
 				invalidateToolCache(a.tools)
 			}

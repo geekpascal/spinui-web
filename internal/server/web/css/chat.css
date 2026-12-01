@@ -1129,6 +1129,14 @@
   margin-top: 0;
 }
 
+/* Why the command checker wants a yes for this command. */
+.command-card-note {
+  color: var(--yellow);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
 .command-card-cwd code {
   color: var(--text);
   font-family: var(--font-mono);

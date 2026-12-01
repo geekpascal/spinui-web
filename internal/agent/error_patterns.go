@@ -91,7 +91,7 @@ func patternGuidance(pat errorPattern, count int) string {
 	switch pat {
 	case patShellAbuse:
 		return fmt.Sprintf(
-			"[Pattern: %d command sandboxing errors. Commands must be run inside the project workspace. Absolute paths, paths outside the workspace, and dangerous commands are not allowed.]",
+			"[Pattern: %d commands refused for safety. sudo, shutting the computer down and deleting the whole project or home folder never run: do not retry them or work around the refusal. Do the work another way, or ask the user to run that command themselves.]",
 			count,
 		)
 	case patPathConfusion:

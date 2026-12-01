@@ -5706,7 +5706,17 @@ function handleEvent(event, assistantBody, appendToken) {
       getActivityFeed()?.querySelectorAll(".activity-item.pending").forEach((el) => {
         if (el.textContent?.includes("command approval")) el.remove();
       });
-      addCommandApprovalCard(event.approvalId, event.command || extractCommand(event.args), event.name || extractCwd(event.args));
+      {
+        // In YOLO mode tool_call already drew a "running" card, but a command
+        // the checker can't vouch for still asks: the approval card replaces it.
+        const command = event.command || extractCommand(event.args);
+        const asCalled = extractCommand(event.args);
+        const early = [...(getActivityFeed()?.querySelectorAll('.command-card.state-running[data-auto-approved="true"]') || [])]
+          .reverse()
+          .find((card) => card.dataset.command === command || card.dataset.command === asCalled);
+        early?.remove();
+        addCommandApprovalCard(event.approvalId, command, event.name || extractCwd(event.args), event.content || "");
+      }
       break;
     case "tool_approval":
       if (!event.approvalId) break;
@@ -7013,11 +7023,13 @@ function addAutoApprovedCommandCard(command, cwd = "") {
   feed.appendChild(card);
 }
 
-function addCommandApprovalCard(approvalId, command, cwd = "") {
+function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   const feed = getActivityFeed();
   if (!feed) return;
 
   const cwdLine = cwd ? `<div class="command-card-cwd">in <code>${escapeHTML(cwd)}</code></div>` : "";
+  // Why SpinUI's command checker wants a yes for this one (shown even in YOLO mode).
+  const noteLine = note ? `<div class="command-card-cwd command-card-note">${escapeHTML(note)}</div>` : "";
   const card = document.createElement("div");
   card.className = "command-card state-pending";
   card.dataset.approvalId = approvalId;
@@ -7034,6 +7046,7 @@ function addCommandApprovalCard(approvalId, command, cwd = "") {
       </div>
     </div>
     ${cwdLine}
+    ${noteLine}
     <div class="command-terminal">
       <div class="command-input-wrap">
         <textarea class="command-input" rows="1" wrap="off" spellcheck="false">${escapeHTML(command)}</textarea>
@@ -10116,7 +10129,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         }
         break;
       case "command_approval":
-        addCommandApprovalCard(event.approvalId, event.command || extractCommand(event.args), event.name || extractCwd(event.args));
+        addCommandApprovalCard(event.approvalId, event.command || extractCommand(event.args), event.name || extractCwd(event.args), event.content || "");
         break;
       case "tool_approval":
         addToolApprovalCard(event.approvalId, event.content, event.name, event.args, { historical: true });
