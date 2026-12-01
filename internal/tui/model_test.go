@@ -57,7 +57,7 @@ func event(m *model, e agent.Event) {
 func TestWelcomeShowsFolderAndModel(t *testing.T) {
 	m := newTestModel(t)
 	v := view(m)
-	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", "agentic harness for building things", "ask before each one"} {
+	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", "agentic harness for building things", "shell", "asks before each command · /auto to skip"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("welcome view lacks %q:\n%s", want, v)
 		}
@@ -77,7 +77,7 @@ func TestStreamingAndToolCards(t *testing.T) {
 	event(m, agent.Event{Type: "usage", TotalTokens: 1530, CostUSD: 0.0021})
 
 	v := view(m)
-	for _, want := range []string{"health endpoint", "Write", "app/health.go", "+12", "−3", "Run", "$ go test ./...", "exit status 1", "1.5k tok", "$0.0021", "step 1"} {
+	for _, want := range []string{"health endpoint", "● Wrote app/health.go +12 −3", "✗ Run go test ./... · exit 1", "--- FAIL: TestHealth", "1.5k tok", "$0.0021", "step 1"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("view lacks %q:\n%s", want, v)
 		}
@@ -93,7 +93,7 @@ func TestReasoningCollapsesWhenTextArrives(t *testing.T) {
 	}
 	event(m, agent.Event{Type: "token", Content: "Done."})
 	v := view(m)
-	if strings.Contains(v, "Consider the router") || !strings.Contains(v, "Thought it through") {
+	if strings.Contains(v, "Consider the router") || !strings.Contains(v, "∴ Thought") || strings.Contains(v, "∴ Thinking…") {
 		t.Fatalf("reasoning should collapse once the answer starts:\n%s", v)
 	}
 }

@@ -37,6 +37,9 @@ type Tool struct {
 	// Tools that change SpinUI's own settings use these (internal/manage).
 	NeedsApproval func(args map[string]any) bool
 	Describe      func(args map[string]any) (title, detail string)
+	// ApprovalLabel names what such a call touches, for the approval card:
+	// "SpinUI settings", or ExternalFilesLabel for files outside the project.
+	ApprovalLabel string
 }
 
 // Add registers more tools, from packages that tools can't import.
@@ -63,6 +66,15 @@ func (r *Registry) Describe(name, argsJSON string) (title, detail string) {
 		return name, argsJSON
 	}
 	return t.Describe(parseArgs(argsJSON))
+}
+
+// ApprovalLabel returns what a tool that asks for approval touches, for the
+// approval card ("" when the tool doesn't say).
+func (r *Registry) ApprovalLabel(name string) string {
+	if t, ok := r.Get(name); ok {
+		return t.ApprovalLabel
+	}
+	return ""
 }
 
 func parseArgs(argsJSON string) map[string]any {
@@ -160,6 +172,8 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.useSkillTool())
 
 	r.register(r.fetchURLTool())
+	r.register(r.importFileTool())
+	r.register(r.readExternalFileTool())
 	r.register(r.lintCodeTool())
 	r.register(r.diffFilesTool())
 	r.register(r.readDevLogsTool())

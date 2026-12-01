@@ -58,3 +58,19 @@ func TestLoadProjectInstructionsEmptyWhenNonePresent(t *testing.T) {
 		t.Fatalf("expected empty string, got %q", got)
 	}
 }
+
+// "hi" in a repo once got a pitch for unrelated new apps; the prompt now says
+// to answer about the open project, and how to reach files elsewhere.
+func TestSystemPromptCoversGreetingsAndOutsideFiles(t *testing.T) {
+	for _, want := range []string{
+		"If the user only greets you",
+		"the reply is about THAT project",
+		"Do NOT pitch unrelated new apps",
+		"import_file",
+		"read_external_file",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("system prompt lacks %q", want)
+		}
+	}
+}

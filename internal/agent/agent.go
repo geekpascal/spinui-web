@@ -719,12 +719,19 @@ func isFileMutationTool(name string) bool {
 
 func toolResultEvent(step int, toolName, args string, result tools.Result, change FileChange) Event {
 	event := Event{
-		Type:   "tool_result",
-		Step:   step,
-		Name:   toolName,
-		Output: result.Output,
-		Error:  result.Error,
-		Args:   args,
+		Type:     "tool_result",
+		Step:     step,
+		Name:     toolName,
+		Output:   result.Output,
+		Error:    result.Error,
+		Args:     args,
+		ExitCode: result.ExitCode,
+	}
+	// The shell tool leaves out a bare "exit status N" when the output explains
+	// the failure (that is what the model reads), but a UI must still show the
+	// command as failed.
+	if toolName == "run_command" && event.Error == "" && result.ExitCode != 0 {
+		event.Error = fmt.Sprintf("exit status %d", result.ExitCode)
 	}
 	if change.Path != "" {
 		event.Path = change.Path
