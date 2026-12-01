@@ -99,7 +99,6 @@ function renderDiffLines(lines, type) {
   const state = {
     open: false,
     layout: "unified", // "unified" | "split"
-    compare: "head", // "head" | "saved"
     loading: false,
     cacheKey: "",
     hasHead: false,
@@ -124,7 +123,6 @@ function renderDiffLines(lines, type) {
     toggleBtn: null,
     area: null,
     stats: null,
-    compareSelect: null,
     unifiedBtn: null,
     splitBtn: null,
     closeBtn: null,
@@ -135,7 +133,6 @@ function renderDiffLines(lines, type) {
     els.toggleBtn = document.getElementById("diffToggleButton");
     els.area = document.getElementById("editorDiffArea");
     els.stats = document.getElementById("editorDiffStats");
-    els.compareSelect = document.getElementById("editorDiffCompare");
     els.unifiedBtn = document.getElementById("editorDiffUnifiedBtn");
     els.splitBtn = document.getElementById("editorDiffSplitBtn");
     els.closeBtn = document.getElementById("editorDiffCloseBtn");
@@ -157,10 +154,6 @@ function renderDiffLines(lines, type) {
       syncControls();
       render();
     });
-    els.compareSelect?.addEventListener("change", () => {
-      state.compare = els.compareSelect.value === "saved" ? "saved" : "head";
-      render();
-    });
   }
 
   function init(injected) {
@@ -174,9 +167,6 @@ function renderDiffLines(lines, type) {
     els.splitBtn?.classList.toggle("active", state.layout === "split");
     els.unifiedBtn?.setAttribute("aria-pressed", state.layout === "unified" ? "true" : "false");
     els.splitBtn?.setAttribute("aria-pressed", state.layout === "split" ? "true" : "false");
-    if (els.compareSelect) {
-      els.compareSelect.value = state.compare;
-    }
   }
 
   function syncButton() {
@@ -242,11 +232,6 @@ function renderDiffLines(lines, type) {
       state.headContent = data.headContent || "";
       state.gitStatus = data.status || "";
     }
-    // Only a file with no HEAD copy (new, or no git) falls back to the saved
-    // version, and only once that is known from the response.
-    if (!state.hasHead && deps.isDirty()) {
-      state.compare = "saved";
-    }
     syncControls();
     render();
   }
@@ -284,7 +269,6 @@ function renderDiffLines(lines, type) {
     state.headContent = "";
     state.gitStatus = "";
     state.error = "";
-    state.compare = "head";
     if (state.open) {
       void fetchHeadBaseline(true);
     }
@@ -352,6 +336,24 @@ function renderDiffLines(lines, type) {
     return pairs;
   }
 
+  /** Five blocks showing the share of added and removed lines, as on GitHub. */
+  function changeBar(added, removed) {
+    const total = added + removed;
+    if (!total) return "";
+    let adds = Math.round((added / total) * 5);
+    if (added && !adds) adds = 1;
+    let dels = Math.min(5 - adds, Math.round((removed / total) * 5));
+    if (removed && !dels) {
+      dels = 1;
+      adds = Math.min(adds, 4);
+    }
+    const blocks = [];
+    for (let i = 0; i < 5; i++) {
+      blocks.push(`<i class="${i < adds ? "add" : i < adds + dels ? "del" : ""}"></i>`);
+    }
+    return `<span class="editor-diff-bar" aria-hidden="true">${blocks.join("")}</span>`;
+  }
+
   function render() {
     if (!els.body || !els.area) return;
     if (!state.open) return;
@@ -368,22 +370,32 @@ function renderDiffLines(lines, type) {
       return;
     }
 
+    // The editor autosaves, so the file on disk is the working copy: the diff
+    // is always against the last commit (empty for a file git doesn't have).
     const currentText = deps.getEditorValue();
-    const useSaved = state.compare === "saved";
-    const baseText = useSaved ? deps.getSavedValue() : state.headContent;
-    const baseLabel = useSaved ? "Saved" : state.hasHead ? "HEAD" : "New file";
-
+    const baseText = state.headContent;
     const { rows, added, removed } = numberedRows(baseText, currentText);
     if (els.stats) {
+      const base = state.hasHead
+        ? `<span class="codicon codicon-git-commit" aria-hidden="true"></span><strong>HEAD</strong>`
+        : `<span class="codicon codicon-diff-added" aria-hidden="true"></span><strong>New file</strong>`;
+      const counts = added || removed
+        ? `<span class="editor-diff-chip add" title="${added} line${added === 1 ? "" : "s"} added">+${added}</span>
+           <span class="editor-diff-chip del" title="${removed} line${removed === 1 ? "" : "s"} removed">&minus;${removed}</span>
+           ${changeBar(added, removed)}`
+        : "";
       els.stats.innerHTML = `
-        <span class="editor-diff-base">${escapeHTML(baseLabel)} &rarr; Working</span>
-        <span class="editor-diff-stat add">+${added}</span>
-        <span class="editor-diff-stat del">-${removed}</span>
+        <span class="editor-diff-base">${base}<span class="editor-diff-arrow">&rarr;</span>Working copy</span>
+        ${counts}
       `;
     }
 
     if (added === 0 && removed === 0) {
-      els.body.innerHTML = `<div class="editor-diff-empty">No differences vs ${escapeHTML(baseLabel)}.</div>`;
+      const message = state.hasHead ? "No changes since the last commit" : "This new file is empty";
+      els.body.innerHTML = `<div class="editor-diff-empty">
+        <span class="codicon codicon-check" aria-hidden="true"></span>
+        <span>${message}</span>
+      </div>`;
       return;
     }
 
