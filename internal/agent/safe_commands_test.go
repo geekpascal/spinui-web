@@ -127,3 +127,22 @@ func TestSafeReadOnlyCommandRefusesHiddenWritesAndPrograms(t *testing.T) {
 		}
 	}
 }
+
+// A command the checker can't vouch for always waits for the user; a blocked
+// one never reaches the approval card (the tool says why it won't run).
+func TestCommandNeedsApproval(t *testing.T) {
+	reg, _ := newTestRegistry(t, "app")
+	reg.SetActiveProject("app")
+	cases := map[string]bool{
+		`{"command":"ls -la"}`:            false, // read-only, runs without asking
+		`{"command":"go test ./..."}`:     true,  // the usual approval
+		`{"command":"brew install jq"}`:   true,  // the checker can't vouch for brew
+		`{"command":"cat /etc/hosts"}`:    true,  // outside the project
+		`{"command":"sudo rm -rf build"}`: false, // blocked: never runs, nothing to ask
+	}
+	for args, want := range cases {
+		if got := commandNeedsApproval(reg, args); got != want {
+			t.Errorf("commandNeedsApproval(%s) = %v, want %v", args, got, want)
+		}
+	}
+}

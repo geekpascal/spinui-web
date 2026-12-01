@@ -752,8 +752,9 @@ func (r *Registry) runCommandTool() Tool {
 	return Tool{
 		Name: "run_command",
 		Description: "Run build/test/install/shell commands (go, npm, python, pip, cargo, make, cat, grep, ls, etc) inside a project. " +
-			"Commands are checked before they run: paths outside the workspace (absolute, ~, or climbing out with ..), inline code (node -e, python -c), " +
-			"command substitution, sudo, and shells started by xargs/find are refused. Write a script file instead of passing code inline. " +
+			"Ordinary shell works: pipes, && and ;, loops, if/test, $(…), and common tools. " +
+			"A command that reaches outside the project, runs inline code (node -e, python -c), or uses a program SpinUI doesn't know " +
+			"waits for the user's OK. sudo, shutting the computer down, and deleting the whole project or home folder are always refused. " +
 			"Prefer cwd over leading cd when working in a project; cwd defaults to the user's open project.",
 		Parameters: map[string]any{
 			"type": "object",

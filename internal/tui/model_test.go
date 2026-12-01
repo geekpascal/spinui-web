@@ -611,3 +611,43 @@ func TestSettingsChangesAlwaysAsk(t *testing.T) {
 		t.Fatal("listing should not need approval")
 	}
 }
+
+// /auto skips the approval card, except for a command SpinUI's checker can't
+// vouch for: that one still asks, and the card says why.
+func TestAutoStillAsksAboutUncheckedCommands(t *testing.T) {
+	m := newTestModel(t)
+	m.autoApprove.Store(true)
+	out := m.out.(*fakeSender)
+	handler := m.approvalHandler()
+
+	if ok, _, _ := handler(context.Background(), "run_command", `{"command":"go build ./..."}`); !ok {
+		t.Fatal("/auto should run a command the checker understands")
+	}
+
+	done := make(chan bool, 1)
+	go func() {
+		ok, _, _ := handler(context.Background(), "run_command", `{"command":"brew install jq"}`)
+		done <- ok
+	}()
+	select {
+	case msg := <-out.msgs:
+		m.Update(msg)
+	case <-time.After(2 * time.Second):
+		t.Fatal("an unchecked command should ask, even with /auto on")
+	}
+	v := view(m)
+	for _, want := range []string{"Run this command?", "brew install jq", "SpinUI asks because it uses brew, which SpinUI can't check", "(even with /auto on)"} {
+		if !strings.Contains(strings.Join(strings.Fields(v), " "), want) {
+			t.Errorf("the card lacks %q:\n%s", want, v)
+		}
+	}
+	m.Update(key("y"))
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("y should run it")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never returned")
+	}
+}

@@ -5,7 +5,25 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"spinui/internal/tools"
 )
+
+// commandNeedsApproval says whether a run_command call waits for the user.
+// A blocked command never runs, so there is nothing to ask (the tool returns
+// why). A command the checker can't vouch for always asks, and the approval
+// handlers ask about it even with /auto or YOLO on. Everything else asks
+// unless it only reads.
+func commandNeedsApproval(reg *tools.Registry, argsJSON string) bool {
+	switch reg.CheckRunCommand(argsJSON).Verdict {
+	case tools.CommandBlocked:
+		return false
+	case tools.CommandAsks:
+		return true
+	}
+	cmd, _ := extractRunCommandArgs(argsJSON)
+	return !isSafeReadOnlyCommand(cmd)
+}
 
 // isSafeReadOnlyCommand reports whether command is strictly read-only and safe
 // to run without interrupting the user with an approval prompt.
@@ -13,8 +31,8 @@ import (
 // It allows only a short list of programs, and for the ones with an option
 // that writes a file or runs another program (sort, uniq, tree, file, rg, git,
 // go) only the flags known to be harmless. Anything it doesn't recognise needs
-// approval. The workspace sandbox in internal/tools/shell.go still validates
-// every path and argument before execution.
+// approval. The command checker in internal/tools/shell_check.go still looks
+// at every path and argument before the command runs.
 // Set SPINUI_PROMPT_READONLY=1 to prompt for read-only commands too.
 func isSafeReadOnlyCommand(command string) bool {
 	if strings.TrimSpace(os.Getenv("SPINUI_PROMPT_READONLY")) == "1" {

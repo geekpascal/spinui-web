@@ -53,13 +53,11 @@ func (r *Registry) StartShellCommand(command, cwd string, onChunk func(ShellChun
 }
 
 func startShellCommand(ws *Workspace, command, cwdRel, defaultProject string, onChunk func(ShellChunk)) (*ShellStream, error) {
-	command = strings.TrimSpace(command)
-	if strings.TrimSpace(cwdRel) == "" && strings.TrimSpace(defaultProject) != "" && ws.ProjectExists(defaultProject) {
-		cwdRel = defaultProject
-	}
-	command = stripRedundantCd(command, cwdRel)
+	command, cwdRel = commandSetup(ws, command, cwdRel, defaultProject)
 
-	cwdAbs, err := validateShellCommand(ws, command, cwdRel)
+	// The user typed this command into the terminal themselves, so only the
+	// blocked list applies: sudo, shutting down, deleting the whole project.
+	cwdAbs, err := validateShellCommandFor(ws, command, cwdRel, true)
 	if err != nil {
 		return nil, err
 	}

@@ -85,6 +85,7 @@ type approvalRequest struct {
 	label     string // approveSettings: what the call touches (tools.ApprovalLabel)
 	command   string
 	cwd       string
+	note      string // approveCommand: why the checker asks about it
 	plan      string
 	questions []tools.AskUserQuestion
 	resp      chan approvalResponse
@@ -882,11 +883,17 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 		var req *approvalRequest
 		switch toolName {
 		case "run_command":
-			if m.autoApprove.Load() {
+			// /auto runs commands without asking, except one the checker
+			// can't vouch for: that one always asks.
+			check := m.sess.Registry.CheckRunCommand(args)
+			if m.autoApprove.Load() && check.Verdict != tools.CommandAsks {
 				return true, args, nil
 			}
 			command, cwd := localrun.CommandArgs(args)
 			req = &approvalRequest{kind: approveCommand, command: command, cwd: cwd}
+			if check.Verdict == tools.CommandAsks {
+				req.note = check.Reason
+			}
 		case "manage_plan":
 			if !localrun.IsPlanSet(args) {
 				return true, args, nil
@@ -1609,6 +1616,13 @@ func (m *model) panelView() string {
 		title := sWarn.Bold(true).Render("Run this command?")
 		cmd := sBold.Render("$ ") + sText.Render(req.command)
 		body = title + "  " + sFaint.Render("in "+where) + "\n" + cmd + "\n"
+		if req.note != "" {
+			note := "SpinUI asks because " + req.note
+			if m.autoApprove.Load() {
+				note += " (even with /auto on)"
+			}
+			body += sMuted.Render(ansi.Wordwrap(note, max(20, w-6), " ")) + "\n"
+		}
 		if m.mode == modeEditCmd {
 			body += keys("enter", "run edited", "esc", "back")
 		} else {
