@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ const (
 	kindNotice
 	kindError
 	kindPlan
+	kindFilesSummary
 )
 
 type toolStatus int
@@ -34,6 +36,14 @@ const (
 	toolSkipped
 )
 
+// touchedFile tracks one file created, modified, or deleted during a turn/session.
+type touchedFile struct {
+	Path    string
+	Change  string // "created", "modified", "deleted"
+	Added   int
+	Removed int
+}
+
 // block is one item in the transcript.
 type block struct {
 	kind blockKind
@@ -41,15 +51,21 @@ type block struct {
 	tone string // notice tone: "", "ok", "warn"
 
 	// tool blocks
-	tool     string
-	detail   string
-	status   toolStatus
-	output   string
-	added    int
-	removed  int
-	change   string
-	started  time.Time
-	duration time.Duration
+	tool       string
+	detail     string
+	status     toolStatus
+	output     string
+	filePath   string
+	oldContent string
+	newContent string
+	added      int
+	removed    int
+	change     string
+	started    time.Time
+	duration   time.Duration
+
+	// files-changed summary block
+	files []touchedFile
 
 	// reasoning blocks
 	done bool
@@ -116,6 +132,8 @@ func (b *block) draw(r *renderer, width int) string {
 		return drawReasoning(b, width)
 	case kindTool:
 		return drawTool(b, width)
+	case kindFilesSummary:
+		return drawFilesSummary(b, width)
 	case kindPlan:
 		title := sBrand.Render("Proposed plan")
 		body := r.markdown(b.text, width-6)
@@ -150,23 +168,38 @@ func drawTool(b *block, width int) string {
 	var icon string
 	switch b.status {
 	case toolRunning:
-		icon = sWarn.Render("●")
+		icon = sWarn.Render("◐")
 	case toolOK:
 		icon = sOK.Render("●")
 	case toolFailed:
-		icon = sErr.Render("●")
+		icon = sErr.Render("✗")
 	case toolSkipped:
 		icon = sFaint.Render("○")
 	}
 
-	label := sBold.Render(toolLabel(b.tool))
+	label := toolLabelStyle(b.tool).Render(toolLabel(b.tool))
 	var right []string
-	if b.added > 0 || b.removed > 0 {
-		right = append(right, sAdd.Render(fmt.Sprintf("+%d", b.added))+" "+sDel.Render(fmt.Sprintf("−%d", b.removed)))
-	} else if b.change == "created" {
-		right = append(right, sAdd.Render("new"))
+	if b.change == "created" {
+		if b.added > 0 {
+			right = append(right, sBadgeAdd.Render("new")+" "+sAdd.Render(fmt.Sprintf("+%d", b.added)))
+		} else {
+			right = append(right, sBadgeAdd.Render("new"))
+		}
 	} else if b.change == "deleted" {
-		right = append(right, sDel.Render("deleted"))
+		if b.removed > 0 {
+			right = append(right, sBadgeDel.Render("deleted")+" "+sDel.Render(fmt.Sprintf("−%d", b.removed)))
+		} else {
+			right = append(right, sBadgeDel.Render("deleted"))
+		}
+	} else if b.added > 0 || b.removed > 0 {
+		var parts []string
+		if b.added > 0 {
+			parts = append(parts, sAdd.Render(fmt.Sprintf("+%d", b.added)))
+		}
+		if b.removed > 0 {
+			parts = append(parts, sDel.Render(fmt.Sprintf("−%d", b.removed)))
+		}
+		right = append(right, strings.Join(parts, " "))
 	}
 	if b.status == toolSkipped {
 		right = append(right, sFaint.Render("skipped"))
@@ -193,6 +226,13 @@ func drawTool(b *block, width int) string {
 		line += strings.Repeat(" ", gap) + rightText
 	}
 
+	// Render inline compact diff preview for successful file edits/creations.
+	if b.status == toolOK && isFileMutationToolName(b.tool) && (b.oldContent != "" || b.newContent != "") {
+		if diffPreview := renderInlineDiffPreview(b.oldContent, b.newContent, b.change, width-6, 8); diffPreview != "" {
+			return line + "\n" + sOutput.Render(diffPreview)
+		}
+	}
+
 	out := strings.TrimRight(b.output, "\n")
 	if out == "" {
 		return line
@@ -212,7 +252,226 @@ func drawTool(b *block, width int) string {
 	return line + "\n" + style.Render(strings.Join(lines, "\n"))
 }
 
-// toolLabel gives the agent's tools short, human names.
+func drawFilesSummary(b *block, width int) string {
+	if len(b.files) == 0 {
+		return ""
+	}
+	totalAdd, totalDel := 0, 0
+	for _, f := range b.files {
+		totalAdd += f.Added
+		totalDel += f.Removed
+	}
+
+	title := sBold.Render(fmt.Sprintf("Files changed (%d)", len(b.files)))
+	var totalParts []string
+	if totalAdd > 0 {
+		totalParts = append(totalParts, sAdd.Render(fmt.Sprintf("+%d", totalAdd)))
+	}
+	if totalDel > 0 {
+		totalParts = append(totalParts, sDel.Render(fmt.Sprintf("−%d", totalDel)))
+	}
+	header := title
+	if len(totalParts) > 0 {
+		header += "  " + strings.Join(totalParts, " ")
+	}
+
+	innerWidth := width - 6
+	if innerWidth < 24 {
+		innerWidth = 24
+	}
+	rows := make([]string, 0, len(b.files)+1)
+	rows = append(rows, header)
+	for _, f := range b.files {
+		var badge string
+		switch f.Change {
+		case "created":
+			badge = sBadgeAdd.Render("A")
+		case "deleted":
+			badge = sBadgeDel.Render("D")
+		default:
+			badge = sBadgeMod.Render("M")
+		}
+		var stats []string
+		if f.Added > 0 {
+			stats = append(stats, sAdd.Render(fmt.Sprintf("+%d", f.Added)))
+		}
+		if f.Removed > 0 {
+			stats = append(stats, sDel.Render(fmt.Sprintf("−%d", f.Removed)))
+		}
+		statStr := strings.Join(stats, " ")
+		maxPath := innerWidth - lipgloss.Width(statStr) - 5
+		if maxPath < 12 {
+			maxPath = 12
+		}
+		p := ansi.Truncate(f.Path, maxPath, "…")
+		row := badge + " " + sText.Render(p)
+		if statStr != "" {
+			gap := innerWidth - lipgloss.Width(row) - lipgloss.Width(statStr)
+			if gap < 2 {
+				gap = 2
+			}
+			row += strings.Repeat(" ", gap) + statStr
+		}
+		rows = append(rows, row)
+	}
+	return sFilesBox.Render(strings.Join(rows, "\n"))
+}
+
+func isFileMutationToolName(name string) bool {
+	switch name {
+	case "write_file", "edit_file", "append_file", "delete_file":
+		return true
+	}
+	return false
+}
+
+type diffPreviewLine struct {
+	kind byte // '+', '-', ' '
+	text string
+}
+
+// renderInlineDiffPreview formats a compact, color-coded unified diff snippet
+// for an edited or created file inside the terminal transcript.
+func renderInlineDiffPreview(oldText, newText, change string, maxWidth, maxLines int) string {
+	if maxWidth < 20 {
+		maxWidth = 20
+	}
+	var changed []diffPreviewLine
+	switch change {
+	case "created":
+		for _, l := range strings.Split(strings.TrimRight(newText, "\n"), "\n") {
+			changed = append(changed, diffPreviewLine{kind: '+', text: l})
+		}
+	case "deleted":
+		for _, l := range strings.Split(strings.TrimRight(oldText, "\n"), "\n") {
+			changed = append(changed, diffPreviewLine{kind: '-', text: l})
+		}
+	default:
+		oldLines := strings.Split(strings.TrimRight(oldText, "\n"), "\n")
+		newLines := strings.Split(strings.TrimRight(newText, "\n"), "\n")
+		changed = compactDiffChanges(oldLines, newLines)
+	}
+	if len(changed) == 0 {
+		return ""
+	}
+	overflow := 0
+	if len(changed) > maxLines {
+		overflow = len(changed) - maxLines
+		changed = changed[:maxLines]
+	}
+
+	out := make([]string, 0, len(changed)+1)
+	for _, row := range changed {
+		clean := strings.ReplaceAll(row.text, "\t", "  ")
+		body := ansi.Truncate(ansi.Strip(clean), maxWidth-3, "…")
+		switch row.kind {
+		case '+':
+			out = append(out, sAddLine.Render("+ "+body))
+		case '-':
+			out = append(out, sDelLine.Render("− "+body))
+		default:
+			out = append(out, sFaint.Render("  "+body))
+		}
+	}
+	if overflow > 0 {
+		out = append(out, sFaint.Render(fmt.Sprintf("… %d more changed lines", overflow)))
+	}
+	return strings.Join(out, "\n")
+}
+
+// compactDiffChanges extracts only the added/removed lines between oldLines
+// and newLines using common-prefix/suffix trimming + bounded LCS.
+func compactDiffChanges(oldLines, newLines []string) []diffPreviewLine {
+	// Trim identical leading and trailing lines first (fast path for surgical edits).
+	pre := 0
+	for pre < len(oldLines) && pre < len(newLines) && oldLines[pre] == newLines[pre] {
+		pre++
+	}
+	oldEnd := len(oldLines)
+	newEnd := len(newLines)
+	for oldEnd > pre && newEnd > pre && oldLines[oldEnd-1] == newLines[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	a := oldLines[pre:oldEnd]
+	b := newLines[pre:newEnd]
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	// Guard huge slices against O(m*n) memory.
+	if len(a)*len(b) > 250_000 {
+		var rows []diffPreviewLine
+		for _, l := range a {
+			rows = append(rows, diffPreviewLine{kind: '-', text: l})
+		}
+		for _, l := range b {
+			rows = append(rows, diffPreviewLine{kind: '+', text: l})
+		}
+		return rows
+	}
+
+	m, n := len(a), len(b)
+	dp := make([][]int, m+1)
+	for i := range dp {
+		dp[i] = make([]int, n+1)
+	}
+	for i := m - 1; i >= 0; i-- {
+		for j := n - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
+	}
+
+	var rows []diffPreviewLine
+	i, j := 0, 0
+	for i < m && j < n {
+		switch {
+		case a[i] == b[j]:
+			i++
+			j++
+		case dp[i+1][j] >= dp[i][j+1]:
+			rows = append(rows, diffPreviewLine{kind: '-', text: a[i]})
+			i++
+		default:
+			rows = append(rows, diffPreviewLine{kind: '+', text: b[j]})
+			j++
+		}
+	}
+	for ; i < m; i++ {
+		rows = append(rows, diffPreviewLine{kind: '-', text: a[i]})
+	}
+	for ; j < n; j++ {
+		rows = append(rows, diffPreviewLine{kind: '+', text: b[j]})
+	}
+	return rows
+}
+
+// toolLabelStyle assigns standard semantic colors by tool category so a long
+// transcript is instantly scannable.
+func toolLabelStyle(name string) lipgloss.Style {
+	switch name {
+	case "read_file", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs":
+		return sInfo.Bold(true)
+	case "write_file", "append_file":
+		return sAdd.Bold(true)
+	case "edit_file":
+		return sWarn.Bold(true)
+	case "delete_file", "delete_dir":
+		return sDel.Bold(true)
+	case "run_command":
+		return sAccent.Bold(true)
+	default:
+		return sBold
+	}
+}
+
+// toolLabel gives the agent's tools short, plain-English names (never raw
+// internal jargon like "fan out").
 func toolLabel(name string) string {
 	if tools.IsExternalTool(name) || strings.HasPrefix(name, "mcp__") {
 		if _, tool := tools.DescribeExternal(name); tool != "" && tool != name {
@@ -236,6 +495,16 @@ func toolLabel(name string) string {
 		return "Projects"
 	case "grep_files":
 		return "Search"
+	case "fan_out":
+		return "Inspect"
+	case "explore":
+		return "Explore"
+	case "diff_files":
+		return "Compare"
+	case "list_images":
+		return "Images"
+	case "read_dev_logs":
+		return "Dev logs"
 	case "run_command":
 		return "Run"
 	case "manage_plan":
@@ -264,6 +533,59 @@ func toolLabel(name string) string {
 	return strings.ReplaceAll(name, "_", " ")
 }
 
+// toolActivityVerb returns a natural present-participle status string for the
+// live spinner while a tool is running (e.g. "Editing app.go", "Inspecting 3 files").
+func toolActivityVerb(name, args string) string {
+	detail := oneLine(toolDetail(name, args), 42)
+	var verb string
+	switch name {
+	case "read_file":
+		verb = "Reading"
+	case "edit_file":
+		verb = "Editing"
+	case "write_file":
+		verb = "Writing"
+	case "append_file":
+		verb = "Appending to"
+	case "delete_file", "delete_dir":
+		verb = "Deleting"
+	case "list_dir":
+		verb = "Listing"
+	case "list_projects":
+		verb = "Listing projects"
+	case "grep_files":
+		verb = "Searching"
+	case "fan_out":
+		verb = "Inspecting"
+	case "explore":
+		verb = "Exploring"
+	case "diff_files":
+		verb = "Comparing"
+	case "run_command":
+		verb = "Running"
+	case "manage_plan":
+		verb = "Planning"
+	case "web_search":
+		verb = "Searching web"
+	case "fetch_url":
+		verb = "Fetching"
+	case "git_history":
+		verb = "Checking git log"
+	case "lint_code":
+		verb = "Linting"
+	case "use_skill":
+		verb = "Loading skill"
+	case "remember", "recall":
+		verb = "Checking memory"
+	default:
+		verb = toolLabel(name)
+	}
+	if detail == "" {
+		return verb + "…"
+	}
+	return verb + " " + detail + "…"
+}
+
 // toolDetail picks the most useful argument to show next to a tool name.
 func toolDetail(name, args string) string {
 	if server, tool := tools.DescribeExternal(name); server != "" && tool != name {
@@ -278,6 +600,17 @@ func toolDetail(name, args string) string {
 		return strings.TrimSpace(s)
 	}
 	switch name {
+	case "fan_out":
+		return summarizeFanOut(m)
+	case "explore":
+		if g := get("goal"); g != "" {
+			return g
+		}
+		return summarizeFanOut(m)
+	case "diff_files":
+		if a, b := get("path_a"), get("path_b"); a != "" && b != "" {
+			return a + " ↔ " + b
+		}
 	case "run_command":
 		if c := get("command"); c != "" {
 			return "$ " + strings.ReplaceAll(c, "\n", " ⏎ ")
@@ -311,6 +644,49 @@ func toolDetail(name, args string) string {
 		}
 	}
 	return ""
+}
+
+// summarizeFanOut turns a parallel read-only batch into plain English
+// (e.g. "3 files · app.go, index.html, styles.css") instead of showing "fan out".
+func summarizeFanOut(m map[string]any) string {
+	raw, _ := m["calls"].([]any)
+	if len(raw) == 0 {
+		return "project files"
+	}
+	var targets []string
+	allReads := true
+	for _, item := range raw {
+		entry, _ := item.(map[string]any)
+		tName, _ := entry["tool"].(string)
+		if tName == "" {
+			tName, _ = entry["name"].(string)
+		}
+		if tName != "read_file" {
+			allReads = false
+		}
+		subArgs, _ := entry["args"].(map[string]any)
+		for _, k := range []string{"path", "pattern", "query", "url"} {
+			if v, _ := subArgs[k].(string); strings.TrimSpace(v) != "" {
+				targets = append(targets, filepath.Base(strings.TrimSpace(v)))
+				break
+			}
+		}
+	}
+	noun := "checks"
+	if allReads {
+		noun = "files"
+	}
+	if len(raw) == 1 {
+		noun = strings.TrimSuffix(noun, "s")
+	}
+	head := fmt.Sprintf("%d %s", len(raw), noun)
+	if len(targets) == 0 {
+		return head
+	}
+	if len(targets) > 3 {
+		targets = append(targets[:3], "…")
+	}
+	return head + " · " + strings.Join(targets, ", ")
 }
 
 func formatDuration(d time.Duration) string {

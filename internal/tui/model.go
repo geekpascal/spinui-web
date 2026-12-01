@@ -122,15 +122,20 @@ type model struct {
 	thinking  *block // reasoning arriving now
 	sawText   bool   // this run produced assistant text
 
-	running    bool
-	stopping   bool // the user asked the current run to stop
-	runID      int
-	cancel     context.CancelFunc
-	runStarted time.Time
-	step       int
-	activity   string
-	queue      []string
-	frameDue   bool
+	running       bool
+	stopping      bool // the user asked the current run to stop
+	runID         int
+	cancel        context.CancelFunc
+	runStarted    time.Time
+	step          int
+	activity      string
+	thinkingMode  bool      // true while waiting on model between tools/tokens
+	activitySince time.Time // when current thinking phase started
+	queue         []string
+	frameDue      bool
+
+	turnFiles    []touchedFile
+	sessionFiles []touchedFile
 
 	tokens int
 	cost   float64
@@ -593,7 +598,8 @@ func (m *model) startRun(task string) tea.Cmd {
 	m.running, m.stopping = true, false
 	m.runStarted = time.Now()
 	m.step = 0
-	m.activity = "Thinking…"
+	m.turnFiles = nil
+	m.setThinkingActivity()
 	m.streaming, m.thinking, m.sawText = nil, nil, false
 	m.refresh()
 
@@ -629,11 +635,15 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	case !m.sawText && strings.TrimSpace(msg.answer) != "":
 		m.push(&block{kind: kindAssistant, text: msg.answer})
 	}
+	if len(m.turnFiles) > 0 {
+		snapshot := append([]touchedFile(nil), m.turnFiles...)
+		m.push(&block{kind: kindFilesSummary, files: snapshot})
+	}
 	if m.cancel != nil {
 		m.cancel()
 	}
 	stopped := m.stopping
-	m.running, m.stopping, m.cancel, m.activity = false, false, nil, ""
+	m.running, m.stopping, m.cancel, m.activity, m.thinkingMode = false, false, nil, "", false
 
 	// After a stop, queued messages aren't sent: they go back in the box, to
 	// edit or send. Otherwise the next one runs.
@@ -697,18 +707,22 @@ func (m *model) applyEvent(e agent.Event) {
 		m.streaming.text += e.Content
 		m.streaming.invalidate()
 		m.sawText = true
-		m.activity = "Writing…"
+		m.thinkingMode = false
+		m.activity = "Writing response…"
 	case "reasoning":
 		if m.thinking == nil {
 			m.thinking = m.push(&block{kind: kindReasoning})
 		}
 		m.thinking.text += e.Content
 		m.thinking.invalidate()
-		m.activity = "Thinking…"
+		if !m.thinkingMode {
+			m.setThinkingActivity()
+		}
 	case "tool_call":
 		m.endStreams()
 		m.push(&block{kind: kindTool, tool: e.Name, detail: toolDetail(e.Name, e.Args), started: time.Now()})
-		m.activity = toolLabel(e.Name) + " " + oneLine(toolDetail(e.Name, e.Args), 40)
+		m.thinkingMode = false
+		m.activity = toolActivityVerb(e.Name, e.Args)
 	case "tool_result":
 		b := m.lastRunningTool(e.Name)
 		if b == nil {
@@ -716,6 +730,10 @@ func (m *model) applyEvent(e agent.Event) {
 		}
 		b.duration = time.Since(b.started)
 		b.added, b.removed, b.change = e.LinesAdded, e.LinesRemoved, e.Change
+		b.filePath, b.oldContent, b.newContent = e.Path, e.OldContent, e.NewContent
+		if b.detail == "" && e.Path != "" {
+			b.detail = e.Path
+		}
 		switch {
 		case strings.Contains(e.Error, "cancelled by user"), strings.Contains(e.Error, "dismissed"), strings.Contains(e.Error, "declined"):
 			b.status = toolSkipped
@@ -727,9 +745,12 @@ func (m *model) applyEvent(e agent.Event) {
 			if e.Name == "run_command" {
 				b.output = e.Output
 			}
+			if e.Path != "" && e.Change != "" && e.Change != "error" {
+				m.recordTouchedFile(e.Path, e.Change, e.LinesAdded, e.LinesRemoved)
+			}
 		}
 		b.invalidate()
-		m.activity = "Thinking…"
+		m.setThinkingActivity()
 	case "git_commit":
 		m.push(&block{kind: kindNotice, text: "Committed " + shortHash(e.Output) + " in " + e.Name})
 	case "test":
@@ -759,6 +780,50 @@ func (m *model) applyEvent(e agent.Event) {
 			m.push(&block{kind: kindNotice, tone: "warn", text: "Reached the step limit — send “continue” to keep going."})
 		}
 	}
+}
+
+var thinkingVerbs = []string{
+	"Thinking…",
+	"Analyzing…",
+	"Working through it…",
+	"Reasoning…",
+	"Mapping it out…",
+	"Synthesizing…",
+}
+
+func (m *model) setThinkingActivity() {
+	m.thinkingMode = true
+	m.activitySince = time.Now()
+	m.activity = thinkingVerbs[0]
+}
+
+func (m *model) currentActivity() string {
+	if !m.thinkingMode {
+		return m.activity
+	}
+	if m.activitySince.IsZero() {
+		return thinkingVerbs[0]
+	}
+	idx := int(time.Since(m.activitySince)/(4*time.Second)) % len(thinkingVerbs)
+	return thinkingVerbs[idx]
+}
+
+func (m *model) recordTouchedFile(path, change string, added, removed int) {
+	merge := func(list []touchedFile) []touchedFile {
+		for i := range list {
+			if list[i].Path == path {
+				list[i].Added += added
+				list[i].Removed += removed
+				if change == "deleted" || (list[i].Change != "created" && change != "") {
+					list[i].Change = change
+				}
+				return list
+			}
+		}
+		return append(list, touchedFile{Path: path, Change: change, Added: added, Removed: removed})
+	}
+	m.turnFiles = merge(m.turnFiles)
+	m.sessionFiles = merge(m.sessionFiles)
 }
 
 func (m *model) endStreams() {
@@ -1006,7 +1071,7 @@ func (m *model) resolve(approved bool, args string) {
 	m.input.Placeholder = "Ask SpinUI to build, fix or explain something…"
 	m.input.Focus()
 	if m.running {
-		m.activity = "Thinking…"
+		m.setThinkingActivity()
 	}
 	m.fitInput()
 	m.refresh()
@@ -1055,8 +1120,16 @@ func (m *model) command(line string) tea.Cmd {
 		}
 		m.sess.Reset()
 		m.blocks = nil
+		m.turnFiles, m.sessionFiles = nil, nil
 		m.tokens, m.cost = 0, 0
 		m.approvedPlan.Store("")
+	case "/files", "/diff":
+		if len(m.sessionFiles) == 0 {
+			m.push(&block{kind: kindNotice, text: "No files modified in this session yet."})
+		} else {
+			snapshot := append([]touchedFile(nil), m.sessionFiles...)
+			m.push(&block{kind: kindFilesSummary, files: snapshot})
+		}
 	case "/resume":
 		if m.running {
 			m.push(&block{kind: kindNotice, tone: "warn", text: "Wait for the current task to finish before resuming."})
@@ -1181,6 +1254,7 @@ const helpText = `**Commands**
 | ` + "`/auto`" + ` | toggle running shell commands without asking |
 | ` + "`/open`" + ` | open this folder in the browser IDE |
 | ` + "`/cost`" + ` | tokens and spend so far |
+| ` + "`/files`" + ` | files created, edited, or deleted this session |
 | ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |
 | ` + "`/restart`" + ` | switch to a newly installed SpinUI, keeping this conversation |
 | ` + "`/clear`" + ` | start a fresh conversation |
@@ -1618,9 +1692,12 @@ func (m *model) statusView() string {
 		left = sWarn.Render("◆ ") + sText.Render(m.activity)
 	case m.running:
 		elapsed := formatDuration(time.Since(m.runStarted).Truncate(100 * time.Millisecond))
-		left = m.spin.View() + " " + sText.Render(oneLine(m.activity, 50))
+		left = m.spin.View() + " " + sText.Render(oneLine(m.currentActivity(), 50))
 		if m.step > 0 {
 			left += sFaint.Render(fmt.Sprintf("  step %d", m.step))
+		}
+		if n := len(m.turnFiles); n > 0 {
+			left += sInfo.Render("  " + plural(n, "file", "files"))
 		}
 		left += sFaint.Render("  " + elapsed)
 		if n := len(m.queue); n > 0 {

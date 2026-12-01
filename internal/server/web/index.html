@@ -996,6 +996,17 @@
 
   <div class="explorer-context-menu" id="explorerContextMenu" role="menu" aria-hidden="true"></div>
 
+  <div class="palette-overlay hidden" id="commandPaletteOverlay" role="dialog" aria-modal="true" aria-label="Quick open and command palette">
+    <div class="palette-modal">
+      <div class="palette-input-wrap">
+        <span class="codicon codicon-search" aria-hidden="true"></span>
+        <input type="text" id="commandPaletteInput" class="palette-input" autocomplete="off" spellcheck="false" placeholder="Search project files (type > for commands)…" />
+        <kbd class="palette-kbd">Esc</kbd>
+      </div>
+      <div class="palette-list" id="commandPaletteList" role="listbox"></div>
+    </div>
+  </div>
+
   <div class="start-screen" id="startScreen" hidden>
     <div class="start-card">
       <div class="start-brand">
@@ -1069,6 +1080,7 @@
   <script src="/js/markdown.js"></script>
   <script src="/js/diff.js"></script>
   <script src="/js/editor-enhancements.js"></script>
+  <script src="/js/palette.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

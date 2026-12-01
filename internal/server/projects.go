@@ -338,7 +338,7 @@ func (s *Server) handleProjectMkdir(w http.ResponseWriter, r *http.Request) {
 		Project   string `json:"project"`
 		Path      string `json:"path"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
@@ -430,8 +430,8 @@ func isBinaryFile(path string) bool {
 
 func (s *Server) writeProjectFile(w http.ResponseWriter, r *http.Request) {
 	var req fileUpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": decodeErrorMessage(err, 4<<20)})
 		return
 	}
 

@@ -192,7 +192,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if !emit(Event{Type: "prefetch", Name: string(pt), Content: "Warming read-only tool cache"}) {
 				return "", ctx.Err()
 			}
-			go prefetch.Warm(a.tools)
+			go prefetch.WarmContext(ctx, a.tools)
 		}
 
 		if remaining := a.max - step + 1; remaining == 3 {

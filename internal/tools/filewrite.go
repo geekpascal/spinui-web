@@ -37,27 +37,60 @@ func (r *Registry) WriteFileAuto(path, content string) Result {
 	}
 
 	chunks := splitIntoChunks(content, chunkSize)
-	if err := os.WriteFile(abs, []byte(chunks[0]), 0o644); err != nil {
+	if err := writeFileAtomicChunks(abs, chunks, 0o644); err != nil {
 		return Result{Error: fmt.Sprintf("cannot write %s: %v", path, err)}
 	}
-	written := len(chunks[0])
 
-	for i := 1; i < len(chunks); i++ {
-		n, err := appendChunk(abs, chunks[i])
-		if err != nil {
-			return Result{
-				Error:  fmt.Sprintf("partial write to %s failed after %d bytes: %v", path, written, err),
-				Output: fmt.Sprintf("Wrote %d bytes before failure", written),
-			}
-		}
-		written += n
-	}
-
-	msg := fmt.Sprintf("Wrote %d bytes to %s%s", written, path, renameNote)
+	msg := fmt.Sprintf("Wrote %d bytes to %s%s", len(content), path, renameNote)
 	if len(chunks) > 1 {
-		msg += fmt.Sprintf(" (auto-split into %d chunks)", len(chunks))
+		msg = fmt.Sprintf("Wrote %d bytes to %s (auto-split into %d chunks)%s", len(content), path, len(chunks), renameNote)
 	}
 	return Result{Output: msg}
+}
+
+// writeFileAtomic writes data to a sibling temp file and atomically renames it
+// into place so a mid-write failure never leaves a truncated file and dev
+// server watchers never observe half-written content.
+func writeFileAtomic(abs string, data []byte, defaultPerm os.FileMode) error {
+	return writeFileAtomicChunks(abs, []string{string(data)}, defaultPerm)
+}
+
+func writeFileAtomicChunks(abs string, chunks []string, defaultPerm os.FileMode) error {
+	perm := defaultPerm
+	if info, err := os.Stat(abs); err == nil {
+		perm = info.Mode().Perm()
+	}
+	dir := filepath.Dir(abs)
+	tmp, err := os.CreateTemp(dir, ".spinui-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	for _, chunk := range chunks {
+		if _, err := tmp.WriteString(chunk); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, abs); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // AppendFileAuto appends content to a path, splitting into safe chunks when large.
