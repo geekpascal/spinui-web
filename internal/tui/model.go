@@ -72,7 +72,7 @@ const (
 	approvePlan
 	approveQuestion
 	approveTool     // an MCP tool from a server the user has not trusted
-	approveSettings // a change to SpinUI's own MCP servers or skills
+	approveSettings // a call that always asks: SpinUI's own settings, or files outside the project
 )
 
 type approvalRequest struct {
@@ -82,6 +82,7 @@ type approvalRequest struct {
 	tool      string // approveTool
 	title     string // approveSettings: what will change
 	detail    string // approveSettings: the details, secrets masked
+	label     string // approveSettings: what the call touches (tools.ApprovalLabel)
 	command   string
 	cwd       string
 	plan      string
@@ -140,7 +141,14 @@ type model struct {
 	tokens int
 	cost   float64
 
-	pending      *approvalRequest
+	pending *approvalRequest
+
+	// The header's face (face.go): when its blink cycle started, the current
+	// tick chain, and when the last task finished or failed.
+	faceEpoch    time.Time
+	faceSeq      int
+	faceDoneAt   time.Time
+	faceErrorAt  time.Time
 	mode         inputMode
 	answers      []tools.AskUserAnswer
 	autoApprove  atomic.Bool
@@ -196,6 +204,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 		input:     ta,
 		spin:      sp,
 		inputRows: 1,
+		faceEpoch: time.Now(),
 	}
 	m.approvedPlan.Store("")
 	if len(opts.Resumed) > 0 {
@@ -213,7 +222,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled())
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled(), m.kickFace())
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -270,6 +279,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quitDisarmMsg:
 		return m, nil // redraw: the "again to quit" hint has expired
 
+	case faceTickMsg:
+		return m, m.onFaceTick(msg)
+
 	case agentEventMsg:
 		if msg.run != m.runID {
 			return m, nil
@@ -286,7 +298,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.run != m.runID {
 			return m, nil
 		}
-		return m, m.finishRun(msg)
+		return m, tea.Batch(m.finishRun(msg), m.kickFace())
 
 	case newlineMsg:
 		m.newline()
@@ -619,11 +631,18 @@ func (m *model) startRun(task string) tea.Cmd {
 			out.Send(runDoneMsg{run: run, answer: answer, err: err})
 		}
 	}()
-	return m.spin.Tick
+	return tea.Batch(m.spin.Tick, m.kickFace())
 }
 
 func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	m.endStreams()
+	switch {
+	case errors.Is(msg.err, context.Canceled):
+	case msg.err != nil:
+		m.faceErrorAt, m.faceDoneAt = time.Now(), time.Time{}
+	default:
+		m.faceDoneAt, m.faceErrorAt = time.Now(), time.Time{}
+	}
 	if m.pending != nil {
 		m.resolve(false, "")
 	}
@@ -694,8 +713,7 @@ func (m *model) applyEvent(e agent.Event) {
 		m.endStreams()
 	case "token":
 		if m.thinking != nil {
-			m.thinking.done = true
-			m.thinking.invalidate()
+			m.thinking.finishReasoning()
 			m.thinking = nil
 		}
 		if m.streaming == nil {
@@ -711,7 +729,7 @@ func (m *model) applyEvent(e agent.Event) {
 		m.activity = "Writing response…"
 	case "reasoning":
 		if m.thinking == nil {
-			m.thinking = m.push(&block{kind: kindReasoning})
+			m.thinking = m.push(&block{kind: kindReasoning, started: time.Now()})
 		}
 		m.thinking.text += e.Content
 		m.thinking.invalidate()
@@ -720,33 +738,38 @@ func (m *model) applyEvent(e agent.Event) {
 		}
 	case "tool_call":
 		m.endStreams()
-		m.push(&block{kind: kindTool, tool: e.Name, detail: toolDetail(e.Name, e.Args), started: time.Now()})
+		m.push(&block{kind: kindTool, tool: e.Name, words: DescribeTool(e.Name, e.Args, m.projectName()), started: time.Now()})
 		m.thinkingMode = false
-		m.activity = toolActivityVerb(e.Name, e.Args)
+		m.activity = ToolActivity(e.Name, e.Args, m.projectName())
 	case "tool_result":
+		project := m.projectName()
 		b := m.lastRunningTool(e.Name)
 		if b == nil {
-			b = m.push(&block{kind: kindTool, tool: e.Name, detail: toolDetail(e.Name, e.Args)})
+			b = m.push(&block{kind: kindTool, tool: e.Name, words: DescribeTool(e.Name, e.Args, project)})
 		}
-		b.duration = time.Since(b.started)
+		if !b.started.IsZero() {
+			b.duration = time.Since(b.started)
+		}
 		b.added, b.removed, b.change = e.LinesAdded, e.LinesRemoved, e.Change
 		b.filePath, b.oldContent, b.newContent = e.Path, e.OldContent, e.NewContent
-		if b.detail == "" && e.Path != "" {
-			b.detail = e.Path
+		if b.words.Target == "" && e.Path != "" {
+			b.words.Target = RelPath(e.Path, project)
 		}
 		switch {
-		case strings.Contains(e.Error, "cancelled by user"), strings.Contains(e.Error, "dismissed"), strings.Contains(e.Error, "declined"):
+		case ToolSkipped(e.Error):
 			b.status = toolSkipped
 		case e.Error != "":
 			b.status = toolFailed
-			b.output = e.Error
+			b.summary = ToolFailureReason(e.Error)
+			b.output = toolFailureDetail(e.Name, e.Error, e.Output)
 		default:
 			b.status = toolOK
+			b.summary = ToolResultSummary(e.Name, e.Output)
 			if e.Name == "run_command" {
 				b.output = e.Output
 			}
 			if e.Path != "" && e.Change != "" && e.Change != "error" {
-				m.recordTouchedFile(e.Path, e.Change, e.LinesAdded, e.LinesRemoved)
+				m.recordTouchedFile(RelPath(e.Path, project), e.Change, e.LinesAdded, e.LinesRemoved)
 			}
 		}
 		b.invalidate()
@@ -828,8 +851,7 @@ func (m *model) recordTouchedFile(path, change string, added, removed int) {
 
 func (m *model) endStreams() {
 	if m.thinking != nil {
-		m.thinking.done = true
-		m.thinking.invalidate()
+		m.thinking.finishReasoning()
 		m.thinking = nil
 	}
 	m.streaming = nil
@@ -886,7 +908,7 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 			// adding an MCP server means running a new program.
 			if m.sess.Registry.NeedsApproval(toolName, args) {
 				title, detail := m.sess.Registry.Describe(toolName, args)
-				req = &approvalRequest{kind: approveSettings, title: title, detail: detail}
+				req = &approvalRequest{kind: approveSettings, title: title, detail: detail, label: m.sess.Registry.ApprovalLabel(toolName)}
 				break
 			}
 			if !tools.ExternalNeedsApproval(toolName) {
@@ -1476,9 +1498,11 @@ func (m *model) welcome(width int) string {
 	row := func(label, value string) string {
 		return sFaint.Render(fmt.Sprintf("%-10s", label)) + value
 	}
-	commands := sOK.Render("ask before each one")
+	// What SpinUI does before running a shell command (an install, a build, a
+	// test run): ask first, or, after /auto, just run it.
+	commands := sOK.Render("asks before each command") + sFaint.Render(" · /auto to skip")
 	if m.autoApprove.Load() {
-		commands = sWarn.Render("run without asking")
+		commands = sWarn.Render("runs commands without asking") + sFaint.Render(" · /auto to ask")
 	}
 	folder := sBold.Render(m.sess.Project) + "  " + sFaint.Render(shortenPath(tildePath(m.sess.Dir), col-len(m.sess.Project)-18))
 	card := lipgloss.NewStyle().
@@ -1489,7 +1513,7 @@ func (m *model) welcome(width int) string {
 		Render(strings.Join([]string{
 			row("folder", folder),
 			row("model", sText.Render(cfg.Provider+" · "+cfg.Model)),
-			row("commands", commands),
+			row("shell", commands),
 		}, "\n"))
 
 	parts := []string{mark, "", tagline, "", card}
@@ -1551,7 +1575,7 @@ func (m *model) View() string {
 
 func (m *model) headerView() string {
 	cfg := m.sess.Config()
-	left := " " + sBrand.Render("◆ SpinUI") + "  " + sBold.Render(m.sess.Project) + "  " + sFaint.Render(tildePath(m.sess.Dir))
+	left := " " + m.faceView(time.Now()) + " " + sBrand.Render("SpinUI") + "  " + sBold.Render(m.sess.Project) + "  " + sFaint.Render(tildePath(m.sess.Dir))
 	right := sMuted.Render(cfg.Provider+" · "+cfg.Model) + " "
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
@@ -1598,7 +1622,11 @@ func (m *model) panelView() string {
 			keys("y", "allow", "a", "always (this session)", "n", "deny")
 	case approveSettings:
 		title := sWarn.Bold(true).Render(req.title + "?")
-		body = title + "  " + sFaint.Render("changes SpinUI's settings, for every project") + "\n"
+		note := "changes SpinUI's settings, for every project"
+		if req.label == tools.ExternalFilesLabel {
+			note = "a file outside this project"
+		}
+		body = title + "  " + sFaint.Render(note) + "\n"
 		if req.detail != "" {
 			body += sMuted.Render(req.detail) + "\n"
 		}

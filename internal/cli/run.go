@@ -3,12 +3,10 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,6 +17,7 @@ import (
 	"spinui/internal/agent"
 	"spinui/internal/localrun"
 	"spinui/internal/tools"
+	"spinui/internal/tui"
 )
 
 var (
@@ -190,7 +189,7 @@ func runOnce(dir, task string, autoApprove bool) int {
 				return true, args, nil
 			}
 			if !interactive {
-				fmt.Fprintf(os.Stderr, "%s skipped: %s %s\n", warnStyle.Render("!"), title, mutedStyle.Render("(pass --yes to allow settings changes)"))
+				fmt.Fprintf(os.Stderr, "%s skipped: %s %s\n", warnStyle.Render("!"), title, mutedStyle.Render("(pass --yes to allow it)"))
 				return false, args, nil
 			}
 			if detail != "" {
@@ -231,6 +230,13 @@ func runOnce(dir, task string, autoApprove bool) int {
 	var totalCost float64
 	streamed := false
 
+	// Tool paths are shown relative to the open project, as the TUI shows them.
+	project := sess.Registry.ActiveProjectName()
+	if project == "" {
+		project = sess.Project
+	}
+	started := map[string][]time.Time{} // per tool: when each call in flight began
+
 	spin.Start("Thinking…")
 	onEvent := func(e agent.Event) bool {
 		switch e.Type {
@@ -239,7 +245,7 @@ func runOnce(dir, task string, autoApprove bool) int {
 			fmt.Print(e.Content)
 			streamed = true
 		case "reasoning":
-			spin.Set("Reasoning…")
+			spin.Set("Thinking…")
 		case "continue":
 			spin.Pause()
 			fmt.Fprintf(os.Stderr, "%s %s\n", mutedStyle.Render("↻"), mutedStyle.Render(e.Content))
@@ -250,21 +256,17 @@ func runOnce(dir, task string, autoApprove bool) int {
 				fmt.Println()
 				streamed = false
 			}
-			detail := toolSummary(e.Name, e.Args)
-			label := cliToolLabelStyled(e.Name)
-			if detail != "" {
-				fmt.Fprintf(os.Stderr, "%s %s %s\n", mutedStyle.Render("●"), label, mutedStyle.Render(detail))
-			} else {
-				fmt.Fprintf(os.Stderr, "%s %s\n", mutedStyle.Render("●"), label)
-			}
-			spin.Start(cliToolVerb(e.Name, detail))
+			started[e.Name] = append(started[e.Name], time.Now())
+			spin.Start(tui.ToolActivity(e.Name, e.Args, project))
 		case "tool_result":
 			spin.Pause()
-			if e.Error != "" {
-				fmt.Fprintf(os.Stderr, "  %s %s\n", errStyle.Render("✗"), errStyle.Render(firstLine(e.Error)))
-			} else if e.Path != "" && e.Change != "" && e.Change != "error" {
-				recordTouched(e.Path, e.Change, e.LinesAdded, e.LinesRemoved)
-				printCLIFileDelta(e.Path, e.Change, e.LinesAdded, e.LinesRemoved)
+			var took time.Duration
+			if q := started[e.Name]; len(q) > 0 {
+				took, started[e.Name] = time.Since(q[0]), q[1:]
+			}
+			fmt.Fprintln(os.Stderr, cliToolLine(e, project, took))
+			if e.Error == "" && e.Path != "" && e.Change != "" && e.Change != "error" {
+				recordTouched(tui.RelPath(e.Path, project), e.Change, e.LinesAdded, e.LinesRemoved)
 			}
 			spin.Start("Thinking…")
 		case "usage":
@@ -349,101 +351,70 @@ func printCLIFilesSummary(files []cliTouchedFile) {
 	}
 }
 
-func cliToolLabel(name string) string {
-	switch name {
-	case "write_file":
-		return "Write"
-	case "append_file":
-		return "Append"
-	case "edit_file":
-		return "Edit"
-	case "read_file":
-		return "Read"
-	case "delete_file", "delete_dir":
-		return "Delete"
-	case "list_dir":
-		return "List"
-	case "grep_files":
-		return "Search"
-	case "fan_out":
-		return "Inspect"
-	case "explore":
-		return "Explore"
-	case "diff_files":
-		return "Compare"
-	case "run_command":
-		return "Run"
-	case "manage_plan":
-		return "Plan"
-	case "web_search":
-		return "Web search"
-	case "fetch_url":
-		return "Fetch"
-	case "git_history":
-		return "Git log"
-	case "lint_code":
-		return "Lint"
+// cliToolLine is one finished tool call, worded as the terminal UI words it:
+// "● Read README.md · 120 lines", "● Edited app.go +3 −1", "✗ Run go test · exit 1".
+func cliToolLine(e agent.Event, project string, took time.Duration) string {
+	w := tui.DescribeTool(e.Name, e.Args, project)
+	icon, verb := mutedStyle.Render("●"), w.Finished(e.Change)
+	var extras []string
+	if w.Note != "" {
+		extras = append(extras, mutedStyle.Render(w.Note))
 	}
-	return strings.ReplaceAll(name, "_", " ")
+	switch {
+	case tui.ToolSkipped(e.Error):
+		icon, verb = mutedStyle.Render("○"), w.Base
+		extras = append(extras, mutedStyle.Render("skipped"))
+	case e.Error != "":
+		icon, verb = errStyle.Render("✗"), w.Base
+		if reason := tui.ToolFailureReason(e.Error); reason != "" {
+			extras = append(extras, errStyle.Render(reason))
+		}
+	default:
+		if s := tui.ToolResultSummary(e.Name, e.Output); s != "" {
+			extras = append(extras, mutedStyle.Render(s))
+		}
+	}
+	if took >= time.Second {
+		extras = append(extras, mutedStyle.Render(fmt.Sprintf("%.1fs", took.Seconds())))
+	}
+
+	line := icon + " " + cliVerbStyle(e.Name).Render(verb)
+	if w.Target != "" {
+		line += " " + w.Target
+	}
+	var stats []string
+	if e.Error == "" && e.LinesAdded > 0 {
+		stats = append(stats, cliAddStyle.Render(fmt.Sprintf("+%d", e.LinesAdded)))
+	}
+	if e.Error == "" && e.LinesRemoved > 0 {
+		stats = append(stats, cliDelStyle.Render(fmt.Sprintf("−%d", e.LinesRemoved)))
+	}
+	if len(stats) > 0 {
+		line += " " + strings.Join(stats, " ")
+	}
+	if len(extras) > 0 {
+		sep := mutedStyle.Render(" · ")
+		line += sep + strings.Join(extras, sep)
+	}
+	return line
 }
 
-func cliToolLabelStyled(name string) string {
-	label := cliToolLabel(name)
-	switch name {
-	case "read_file", "list_dir", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url":
-		return cliInfoStyle.Render(label)
-	case "write_file", "append_file":
-		return cliAddStyle.Bold(true).Render(label)
-	case "edit_file":
-		return cliModStyle.Render(label)
-	case "delete_file", "delete_dir":
-		return cliDelStyle.Bold(true).Render(label)
-	case "run_command":
-		return cliRunStyle.Render(label)
-	default:
-		return boldStyle.Render(label)
+// cliVerbStyle colours a tool's verb by what the tool does, with the same
+// groups as the terminal UI.
+func cliVerbStyle(name string) lipgloss.Style {
+	switch tui.ToolKind(name) {
+	case "read":
+		return cliInfoStyle
+	case "write":
+		return cliAddStyle.Bold(true)
+	case "edit":
+		return cliModStyle
+	case "delete":
+		return cliDelStyle.Bold(true)
+	case "run":
+		return cliRunStyle
 	}
-}
-
-func cliToolVerb(name, detail string) string {
-	var verb string
-	switch name {
-	case "read_file":
-		verb = "Reading"
-	case "edit_file":
-		verb = "Editing"
-	case "write_file":
-		verb = "Writing"
-	case "append_file":
-		verb = "Appending to"
-	case "delete_file", "delete_dir":
-		verb = "Deleting"
-	case "list_dir":
-		verb = "Listing"
-	case "grep_files":
-		verb = "Searching"
-	case "fan_out":
-		verb = "Inspecting"
-	case "explore":
-		verb = "Exploring"
-	case "run_command":
-		verb = "Running"
-	case "web_search":
-		verb = "Searching web"
-	case "fetch_url":
-		verb = "Fetching"
-	case "lint_code":
-		verb = "Linting"
-	default:
-		verb = cliToolLabel(name)
-	}
-	if detail == "" {
-		return verb + "…"
-	}
-	if len(detail) > 48 {
-		detail = detail[:47] + "…"
-	}
-	return verb + " " + detail + "…"
+	return boldStyle
 }
 
 func askYesNo(question string) bool {
@@ -454,62 +425,4 @@ func askYesNo(question string) bool {
 		return true
 	}
 	return false
-}
-
-func toolSummary(name, args string) string {
-	switch name {
-	case "run_command":
-		c, _ := localrun.CommandArgs(args)
-		return "$ " + c
-	case "fan_out":
-		var payload struct {
-			Calls []struct {
-				Tool string         `json:"tool"`
-				Args map[string]any `json:"args"`
-			} `json:"calls"`
-		}
-		if json.Unmarshal([]byte(args), &payload) == nil && len(payload.Calls) > 0 {
-			var names []string
-			for _, c := range payload.Calls {
-				for _, k := range []string{"path", "pattern", "query"} {
-					if v, _ := c.Args[k].(string); strings.TrimSpace(v) != "" {
-						names = append(names, filepath.Base(strings.TrimSpace(v)))
-						break
-					}
-				}
-			}
-			if len(names) > 3 {
-				names = append(names[:3], "…")
-			}
-			if len(names) > 0 {
-				return fmt.Sprintf("%d files · %s", len(payload.Calls), strings.Join(names, ", "))
-			}
-			return fmt.Sprintf("%d parallel checks", len(payload.Calls))
-		}
-		return "project files"
-	case "explore":
-		if g := jsonField(args, "goal"); g != "" {
-			return g
-		}
-	case "grep_files":
-		if q := jsonField(args, "pattern"); q != "" {
-			return fmt.Sprintf("%q", q)
-		}
-	case "web_search":
-		return jsonField(args, "query")
-	case "fetch_url":
-		return jsonField(args, "url")
-	}
-	if p := jsonField(args, "path"); p != "" {
-		return p
-	}
-	return ""
-}
-
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
 }

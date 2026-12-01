@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -52,7 +53,8 @@ type block struct {
 
 	// tool blocks
 	tool       string
-	detail     string
+	words      ToolWords // what the call does, in words: verbs and target
+	summary    string    // faint result after the line: "120 lines", or why it failed
 	status     toolStatus
 	output     string
 	filePath   string
@@ -67,7 +69,7 @@ type block struct {
 	// files-changed summary block
 	files []touchedFile
 
-	// reasoning blocks
+	// reasoning blocks: started and duration time the thought
 	done bool
 
 	// render cache
@@ -152,10 +154,15 @@ func (b *block) draw(r *renderer, width int) string {
 	}
 }
 
+// drawReasoning shows the live tail of the model's thinking while it streams,
+// then folds to one faint line saying how long it took.
 func drawReasoning(b *block, width int) string {
 	text := strings.TrimSpace(b.text)
-	if b.done || text == "" {
-		return sItalic.Render("∴ Thought it through")
+	if b.done {
+		return sFaint.Render(thoughtLabel(b.duration))
+	}
+	if text == "" {
+		return sItalic.Render("∴ Thinking…")
 	}
 	lines := strings.Split(wrap(text, width-4), "\n")
 	if len(lines) > 3 {
@@ -164,67 +171,79 @@ func drawReasoning(b *block, width int) string {
 	return sItalic.Render("∴ Thinking…") + "\n" + sFaint.Render(strings.Join(lines, "\n"))
 }
 
+// thoughtLabel is a finished reasoning block: "∴ Thought for 3s", or just
+// "∴ Thought" when it took under a second (or wasn't timed).
+func thoughtLabel(d time.Duration) string {
+	if d < time.Second {
+		return "∴ Thought"
+	}
+	d = d.Round(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("∴ Thought for %ds", int(d.Seconds()))
+	}
+	return fmt.Sprintf("∴ Thought for %dm %ds", int(d.Minutes()), int(d.Seconds())%60)
+}
+
+// finishReasoning marks a reasoning block done and records how long it ran.
+func (b *block) finishReasoning() {
+	b.done = true
+	if !b.started.IsZero() {
+		b.duration = time.Since(b.started)
+	}
+	b.invalidate()
+}
+
+// projectName is the open project. The agent's tool paths often start with
+// it ("spinui-web/README.md"), which the transcript leaves out.
+func (m *model) projectName() string {
+	if m.sess == nil {
+		return ""
+	}
+	if m.sess.Registry != nil {
+		if p := m.sess.Registry.ActiveProjectName(); p != "" {
+			return p
+		}
+	}
+	return m.sess.Project
+}
+
+// drawTool renders one tool call as a single line, then any output under it:
+//
+//	◐ Reading README.md…
+//	● Read README.md · 120 lines
+//	● Edited app.go +3 −1
+//	✗ Run go test ./... · exit 1
 func drawTool(b *block, width int) string {
-	var icon string
+	w := b.words
+	var icon, verb string
+	var tail []string // faint extras after the target, joined with " · "
 	switch b.status {
 	case toolRunning:
-		icon = sWarn.Render("◐")
+		icon, verb = sWarn.Render("◐"), w.Running
 	case toolOK:
-		icon = sOK.Render("●")
+		icon, verb = sOK.Render("●"), w.Finished(b.change)
 	case toolFailed:
-		icon = sErr.Render("✗")
+		icon, verb = sErr.Render("✗"), w.Base
 	case toolSkipped:
-		icon = sFaint.Render("○")
+		icon, verb = sFaint.Render("○"), w.Base
 	}
-
-	label := toolLabelStyle(b.tool).Render(toolLabel(b.tool))
-	var right []string
-	if b.change == "created" {
-		if b.added > 0 {
-			right = append(right, sBadgeAdd.Render("new")+" "+sAdd.Render(fmt.Sprintf("+%d", b.added)))
-		} else {
-			right = append(right, sBadgeAdd.Render("new"))
+	switch b.status {
+	case toolOK:
+		if b.summary != "" {
+			tail = append(tail, sFaint.Render(b.summary))
 		}
-	} else if b.change == "deleted" {
-		if b.removed > 0 {
-			right = append(right, sBadgeDel.Render("deleted")+" "+sDel.Render(fmt.Sprintf("−%d", b.removed)))
-		} else {
-			right = append(right, sBadgeDel.Render("deleted"))
+	case toolFailed:
+		if b.summary != "" {
+			tail = append(tail, sErr.Render(b.summary))
 		}
-	} else if b.added > 0 || b.removed > 0 {
-		var parts []string
-		if b.added > 0 {
-			parts = append(parts, sAdd.Render(fmt.Sprintf("+%d", b.added)))
-		}
-		if b.removed > 0 {
-			parts = append(parts, sDel.Render(fmt.Sprintf("−%d", b.removed)))
-		}
-		right = append(right, strings.Join(parts, " "))
+	case toolSkipped:
+		tail = append(tail, sFaint.Render("skipped"))
 	}
-	if b.status == toolSkipped {
-		right = append(right, sFaint.Render("skipped"))
+	if b.status != toolRunning && b.duration >= time.Second {
+		tail = append(tail, sFaint.Render(formatDuration(b.duration)))
 	}
-	if b.duration >= time.Second {
-		right = append(right, sFaint.Render(formatDuration(b.duration)))
-	}
-	rightText := strings.Join(right, sFaint.Render(" · "))
-
-	room := width - lipgloss.Width(icon) - lipgloss.Width(label) - lipgloss.Width(rightText) - 4
-	detail := ""
-	if b.detail != "" && room > 4 {
-		detail = sMuted.Render(ansi.Truncate(b.detail, room, "…"))
-	}
-	line := icon + " " + label
-	if detail != "" {
-		line += " " + detail
-	}
-	if rightText != "" {
-		gap := width - lipgloss.Width(line) - lipgloss.Width(rightText)
-		if gap < 1 {
-			gap = 1
-		}
-		line += strings.Repeat(" ", gap) + rightText
-	}
+	line := toolLine(icon, toolLabelStyle(b.tool).Render(verb), w.Target, w.Note,
+		diffStats(b.added, b.removed), tail, b.status == toolRunning, width)
 
 	// Render inline compact diff preview for successful file edits/creations.
 	if b.status == toolOK && isFileMutationToolName(b.tool) && (b.oldContent != "" || b.newContent != "") {
@@ -451,242 +470,626 @@ func compactDiffChanges(oldLines, newLines []string) []diffPreviewLine {
 	return rows
 }
 
+// toolLine lays out "icon verb target +a −r · note · summary", shortening the
+// target first so the result summary stays on screen. A running call ends in
+// an ellipsis.
+func toolLine(icon, verb, target, note, stats string, tail []string, running bool, width int) string {
+	sep := sFaint.Render(" · ")
+	extras := tail
+	if note != "" {
+		extras = append([]string{sFaint.Render(note)}, tail...)
+	}
+	ellipsis := ""
+	if running {
+		ellipsis = sMuted.Render("…")
+	}
+	used := func(extras []string) int {
+		n := lipgloss.Width(icon) + 1 + lipgloss.Width(verb) + lipgloss.Width(ellipsis)
+		if stats != "" {
+			n += 1 + lipgloss.Width(stats)
+		}
+		if len(extras) > 0 {
+			n += lipgloss.Width(sep + strings.Join(extras, sep))
+		}
+		return n
+	}
+	room := width - used(extras) - 1
+	if room < 16 && note != "" && target != "" {
+		extras = tail // the note is the first thing to go on a narrow screen
+		room = width - used(extras) - 1
+	}
+	if room < 6 {
+		room = 6
+	}
+
+	line := icon + " " + verb
+	if target != "" {
+		line += " " + sMuted.Render(ansi.Truncate(target, room, "…"))
+	}
+	if stats != "" {
+		line += " " + stats
+	}
+	if len(extras) > 0 {
+		line += sep + strings.Join(extras, sep)
+	}
+	return line + ellipsis
+}
+
+// diffStats is "+3 −1" for a file change, coloured, or "" when nothing moved.
+func diffStats(added, removed int) string {
+	var parts []string
+	if added > 0 {
+		parts = append(parts, sAdd.Render(fmt.Sprintf("+%d", added)))
+	}
+	if removed > 0 {
+		parts = append(parts, sDel.Render(fmt.Sprintf("−%d", removed)))
+	}
+	return strings.Join(parts, " ")
+}
+
+// ToolKind groups the agent's tools by what they do, which picks the colour
+// of their verb: "read", "write", "edit", "delete", "run", or "" for the rest
+// (MCP tools included). The terminal UI and `spinui run` share it.
+func ToolKind(name string) string {
+	switch name {
+	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs":
+		return "read"
+	case "write_file", "append_file", "import_file":
+		return "write"
+	case "edit_file":
+		return "edit"
+	case "delete_file", "delete_dir":
+		return "delete"
+	case "run_command":
+		return "run"
+	}
+	return ""
+}
+
 // toolLabelStyle assigns standard semantic colors by tool category so a long
 // transcript is instantly scannable.
 func toolLabelStyle(name string) lipgloss.Style {
-	switch name {
-	case "read_file", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs":
+	switch ToolKind(name) {
+	case "read":
 		return sInfo.Bold(true)
-	case "write_file", "append_file":
+	case "write":
 		return sAdd.Bold(true)
-	case "edit_file":
+	case "edit":
 		return sWarn.Bold(true)
-	case "delete_file", "delete_dir":
+	case "delete":
 		return sDel.Bold(true)
-	case "run_command":
+	case "run":
 		return sAccent.Bold(true)
 	default:
 		return sBold
 	}
 }
 
-// toolLabel gives the agent's tools short, plain-English names (never raw
-// internal jargon like "fan out").
-func toolLabel(name string) string {
-	if tools.IsExternalTool(name) || strings.HasPrefix(name, "mcp__") {
-		if _, tool := tools.DescribeExternal(name); tool != "" && tool != name {
-			return tool
+// ToolWords is how one tool call reads to a person: an action, then what it
+// acted on. The terminal UI and `spinui run` both build their tool lines from
+// it, so the two always describe work the same way.
+type ToolWords struct {
+	Base    string // a call that failed or was skipped: "Read", "Edit", "Run"
+	Running string // a call in flight: "Reading", "Editing", "Running"
+	Done    string // a call that finished: "Read", "Edited", "Ran"
+	Target  string // what it acted on, relative to the project: "README.md", "go test ./..."
+	Note    string // more from the call itself, shown faint: a batch's file names
+	tool    string
+}
+
+// Finished is the past-tense verb for a call that succeeded, given the file
+// change it reported: a write that made a new file reads "Created".
+func (w ToolWords) Finished(change string) string {
+	switch {
+	case change == "created" && (w.tool == "write_file" || w.tool == "append_file"):
+		return "Created"
+	case change == "deleted":
+		return "Deleted"
+	}
+	return w.Done
+}
+
+// toolVerbs gives each built-in tool its three verb forms: base, running, done.
+var toolVerbs = map[string][3]string{
+	"read_file":          {"Read", "Reading", "Read"},
+	"read_external_file": {"Read", "Reading", "Read"},
+	"import_file":        {"Copy", "Copying", "Copied"},
+	"view_image":         {"Look at", "Looking at", "Looked at"},
+	"write_file":         {"Write", "Writing", "Wrote"},
+	"append_file":        {"Append to", "Appending to", "Appended to"},
+	"edit_file":          {"Edit", "Editing", "Edited"},
+	"delete_file":        {"Delete", "Deleting", "Deleted"},
+	"delete_dir":         {"Delete", "Deleting", "Deleted"},
+	"list_dir":           {"List", "Listing", "Listed"},
+	"list_projects":      {"List projects", "Listing projects", "Listed projects"},
+	"grep_files":         {"Search", "Searching", "Searched"},
+	"fan_out":            {"Inspect", "Inspecting", "Inspected"},
+	"explore":            {"Explore", "Exploring", "Explored"},
+	"diff_files":         {"Compare", "Comparing", "Compared"},
+	"run_command":        {"Run", "Running", "Ran"},
+	"web_search":         {"Search the web", "Searching the web", "Searched the web"},
+	"fetch_url":          {"Fetch", "Fetching", "Fetched"},
+	"git_history":        {"Check git log", "Checking git log", "Checked git log"},
+	"lint_code":          {"Lint", "Linting", "Linted"},
+	"list_images":        {"List images", "Listing images", "Listed images"},
+	"read_dev_logs":      {"Read dev logs", "Reading dev logs", "Read dev logs"},
+	"rename_project":     {"Rename", "Renaming", "Renamed"},
+	"ask_user":           {"Ask", "Asking", "Asked"},
+	"remember":           {"Save to memory", "Saving to memory", "Saved to memory"},
+	"recall":             {"Search memory", "Searching memory", "Searched memory"},
+	"design_tool":        {"Check design guide", "Checking design guide", "Checked design guide"},
+	"use_skill":          {"Load skill", "Loading skill", "Loaded skill"},
+	"manage_plan":        {"Update plan", "Updating plan", "Updated plan"},
+	"undo":               {"Undo", "Undoing", "Undid"},
+}
+
+func verbs(name string, forms [3]string) ToolWords {
+	return ToolWords{Base: forms[0], Running: forms[1], Done: forms[2], tool: name}
+}
+
+// DescribeTool phrases one tool call from its JSON arguments. project is the
+// open project's name: paths that start with it are shown relative to it.
+// MCP and other external tools keep their own names.
+func DescribeTool(name, args, project string) ToolWords {
+	if server, tool := externalToolName(name); server != "" {
+		w := ToolWords{Base: tool, Running: tool, Done: tool, Target: "via " + server, tool: name}
+		if a := oneLine(args, 60); a != "" && a != "{}" {
+			w.Note = a
 		}
+		return w
 	}
-	switch name {
-	case "write_file":
-		return "Write"
-	case "append_file":
-		return "Append"
-	case "edit_file":
-		return "Edit"
-	case "read_file":
-		return "Read"
-	case "delete_file", "delete_dir":
-		return "Delete"
-	case "list_dir":
-		return "List"
-	case "list_projects":
-		return "Projects"
-	case "grep_files":
-		return "Search"
-	case "fan_out":
-		return "Inspect"
-	case "explore":
-		return "Explore"
-	case "diff_files":
-		return "Compare"
-	case "list_images":
-		return "Images"
-	case "read_dev_logs":
-		return "Dev logs"
-	case "run_command":
-		return "Run"
-	case "manage_plan":
-		return "Plan"
-	case "web_search":
-		return "Web search"
-	case "fetch_url":
-		return "Fetch"
-	case "git_history":
-		return "Git log"
-	case "rename_project":
-		return "Rename"
-	case "ask_user":
-		return "Question"
-	case "remember", "recall":
-		return "Memory"
-	case "design_tool":
-		return "Design"
-	case "use_skill":
-		return "Skill"
-	case "lint_code":
-		return "Lint"
-	case "undo":
-		return "Undo"
+	forms, known := toolVerbs[name]
+	if !known {
+		label := strings.ReplaceAll(name, "_", " ")
+		forms = [3]string{label, label, label}
 	}
-	return strings.ReplaceAll(name, "_", " ")
-}
+	w := verbs(name, forms)
 
-// toolActivityVerb returns a natural present-participle status string for the
-// live spinner while a tool is running (e.g. "Editing app.go", "Inspecting 3 files").
-func toolActivityVerb(name, args string) string {
-	detail := oneLine(toolDetail(name, args), 42)
-	var verb string
-	switch name {
-	case "read_file":
-		verb = "Reading"
-	case "edit_file":
-		verb = "Editing"
-	case "write_file":
-		verb = "Writing"
-	case "append_file":
-		verb = "Appending to"
-	case "delete_file", "delete_dir":
-		verb = "Deleting"
-	case "list_dir":
-		verb = "Listing"
-	case "list_projects":
-		verb = "Listing projects"
-	case "grep_files":
-		verb = "Searching"
-	case "fan_out":
-		verb = "Inspecting"
-	case "explore":
-		verb = "Exploring"
-	case "diff_files":
-		verb = "Comparing"
-	case "run_command":
-		verb = "Running"
-	case "manage_plan":
-		verb = "Planning"
-	case "web_search":
-		verb = "Searching web"
-	case "fetch_url":
-		verb = "Fetching"
-	case "git_history":
-		verb = "Checking git log"
-	case "lint_code":
-		verb = "Linting"
-	case "use_skill":
-		verb = "Loading skill"
-	case "remember", "recall":
-		verb = "Checking memory"
-	default:
-		verb = toolLabel(name)
-	}
-	if detail == "" {
-		return verb + "…"
-	}
-	return verb + " " + detail + "…"
-}
-
-// toolDetail picks the most useful argument to show next to a tool name.
-func toolDetail(name, args string) string {
-	if server, tool := tools.DescribeExternal(name); server != "" && tool != name {
-		return "via " + server + " · " + oneLine(args, 60)
-	}
 	var m map[string]any
-	if json.Unmarshal([]byte(args), &m) != nil {
-		return ""
-	}
+	_ = json.Unmarshal([]byte(args), &m)
 	get := func(k string) string {
 		s, _ := m[k].(string)
 		return strings.TrimSpace(s)
 	}
 	switch name {
-	case "fan_out":
-		return summarizeFanOut(m)
-	case "explore":
-		if g := get("goal"); g != "" {
-			return g
+	case "read_file", "write_file", "append_file", "edit_file", "delete_file", "lint_code":
+		if p := get("path"); p != "" {
+			w.Target = RelPath(p, project)
 		}
-		return summarizeFanOut(m)
-	case "diff_files":
-		if a, b := get("path_a"), get("path_b"); a != "" && b != "" {
-			return a + " ↔ " + b
+	case "list_dir", "delete_dir":
+		w.Target = dirPath(get("path"), project)
+	case "read_external_file":
+		w.Target = get("path") // outside the project: shown as given, "~/Desktop/brief.pdf"
+	case "view_image":
+		if p := get("path"); strings.HasPrefix(p, "~") || filepath.IsAbs(p) {
+			w.Target = p // elsewhere on the computer: shown as given
+		} else {
+			w.Target = RelPath(p, project)
 		}
-	case "run_command":
-		if c := get("command"); c != "" {
-			return "$ " + strings.ReplaceAll(c, "\n", " ⏎ ")
+	case "import_file":
+		w.Target = get("source")
+		if dest := get("path"); dest != "" {
+			w.Target += " → " + RelPath(dest, project)
 		}
 	case "grep_files":
 		q := get("pattern")
 		if q == "" {
 			q = get("query")
 		}
-		if p := get("path"); p != "" {
-			return fmt.Sprintf("%q in %s", q, p)
+		w.Target = quote(q)
+		if in := searchScope(get("path"), project); in != "" {
+			w.Target += " in " + in
 		}
-		return fmt.Sprintf("%q", q)
-	case "web_search":
-		return get("query")
+	case "fan_out":
+		return fanOutWords(m["calls"], project)
+	case "explore":
+		w.Target = get("query")
+		if w.Target == "" {
+			w.Target = get("goal")
+		}
+		calls, _ := m["investigations"].([]any)
+		if len(calls) == 0 {
+			calls, _ = m["calls"].([]any)
+		}
+		if len(calls) > 0 {
+			w.Note = countOf(len(calls), "check", "checks")
+		}
+	case "diff_files":
+		a, b := get("path"), get("other_path")
+		if a == "" {
+			a, b = get("path_a"), get("path_b")
+		}
+		switch {
+		case a != "" && b != "":
+			w.Target = RelPath(a, project) + " ↔ " + RelPath(b, project)
+		case a != "":
+			w.Target = RelPath(a, project)
+		}
+	case "run_command":
+		w.Target = strings.ReplaceAll(strings.TrimSpace(get("command")), "\n", " ⏎ ")
+		if cwd := get("cwd"); cwd != "" && RelPath(cwd, project) != "." {
+			w.Note = "in " + dirPath(cwd, project)
+		}
+	case "web_search", "recall":
+		w.Target = quote(get("query"))
 	case "fetch_url":
-		return get("url")
+		w.Target = shortURL(get("url"))
+	case "git_history":
+		if p := get("path"); p != "" {
+			w.Target = RelPath(p, project)
+		} else if p := get("project"); p != "" && RelPath(p, project) != "." {
+			w.Target = p
+		}
 	case "manage_plan":
-		return get("action")
+		switch strings.ToLower(get("action")) {
+		case "view", "get", "read", "show":
+			w = verbs(name, [3]string{"Check plan", "Checking plan", "Checked plan"})
+		case "clear":
+			w = verbs(name, [3]string{"Clear plan", "Clearing plan", "Cleared plan"})
+		}
 	case "use_skill":
-		if f := get("file"); f != "" {
-			return get("name") + " · " + f
-		}
-		return get("name")
+		w.Target, w.Note = get("name"), get("file")
 	case "rename_project":
-		return get("from") + " → " + get("to")
-	}
-	for _, k := range []string{"path", "project", "name", "query", "url"} {
-		if v := get(k); v != "" {
-			return v
+		w.Target = get("from") + " → " + get("to")
+	case "ask_user":
+		if parsed, err := tools.ParseAskUserArgsJSON(args); err == nil && len(parsed.Questions) > 0 {
+			w.Target = countOf(len(parsed.Questions), "question", "questions")
 		}
-	}
-	return ""
-}
-
-// summarizeFanOut turns a parallel read-only batch into plain English
-// (e.g. "3 files · app.go, index.html, styles.css") instead of showing "fan out".
-func summarizeFanOut(m map[string]any) string {
-	raw, _ := m["calls"].([]any)
-	if len(raw) == 0 {
-		return "project files"
-	}
-	var targets []string
-	allReads := true
-	for _, item := range raw {
-		entry, _ := item.(map[string]any)
-		tName, _ := entry["tool"].(string)
-		if tName == "" {
-			tName, _ = entry["name"].(string)
+	case "remember":
+		w.Target = oneLine(get("text"), 60)
+	case "design_tool":
+		w.Target = get("aspect")
+	case "undo":
+		if strings.EqualFold(get("action"), "redo") {
+			w = verbs(name, [3]string{"Redo", "Redoing", "Redid"})
 		}
-		if tName != "read_file" {
-			allReads = false
-		}
-		subArgs, _ := entry["args"].(map[string]any)
-		for _, k := range []string{"path", "pattern", "query", "url"} {
-			if v, _ := subArgs[k].(string); strings.TrimSpace(v) != "" {
-				targets = append(targets, filepath.Base(strings.TrimSpace(v)))
+		w.Target = "the last change"
+	case "list_projects", "list_images", "read_dev_logs":
+	default:
+		for _, k := range []string{"path", "project", "name", "query", "url"} {
+			if v := get(k); v != "" {
+				if k == "path" {
+					v = RelPath(v, project)
+				}
+				w.Target = v
 				break
 			}
 		}
 	}
-	noun := "checks"
-	if allReads {
-		noun = "files"
+	return w
+}
+
+// externalToolName splits an MCP tool into its server and the tool's own
+// name; server is "" for SpinUI's built-in tools.
+func externalToolName(name string) (server, tool string) {
+	if s, t := tools.DescribeExternal(name); s != "" && t != name {
+		return s, t
 	}
-	if len(raw) == 1 {
-		noun = strings.TrimSuffix(noun, "s")
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+		if s, t, ok := strings.Cut(rest, "__"); ok && s != "" && t != "" {
+			return s, t
+		}
 	}
-	head := fmt.Sprintf("%d %s", len(raw), noun)
-	if len(targets) == 0 {
-		return head
+	return "", name
+}
+
+// fanOutWords phrases a parallel batch of read-only calls by what it does:
+// "Read 3 files · app.go, index.html, styles.css". A batch of one reads like
+// that single call; a mix of kinds is "Inspected 4 items".
+func fanOutWords(raw any, project string) ToolWords {
+	calls, _ := raw.([]any)
+	if len(calls) == 0 {
+		w := verbs("fan_out", toolVerbs["fan_out"])
+		w.Target = "project files"
+		return w
 	}
-	if len(targets) > 3 {
-		targets = append(targets[:3], "…")
+	type sub struct {
+		name string
+		args map[string]any
 	}
-	return head + " · " + strings.Join(targets, ", ")
+	subs := make([]sub, 0, len(calls))
+	kind := ""
+	for i, item := range calls {
+		entry, _ := item.(map[string]any)
+		n, _ := entry["name"].(string)
+		if n == "" {
+			n, _ = entry["tool"].(string)
+		}
+		var a map[string]any
+		switch v := entry["args"].(type) {
+		case map[string]any:
+			a = v
+		case string:
+			_ = json.Unmarshal([]byte(v), &a)
+		}
+		subs = append(subs, sub{n, a})
+		if i == 0 {
+			kind = n
+		} else if n != kind {
+			kind = ""
+		}
+	}
+	if len(subs) == 1 {
+		args, _ := json.Marshal(subs[0].args)
+		w := DescribeTool(subs[0].name, string(args), project)
+		w.tool = "fan_out"
+		return w
+	}
+
+	var names []string
+	for _, s := range subs {
+		get := func(k string) string {
+			v, _ := s.args[k].(string)
+			return strings.TrimSpace(v)
+		}
+		switch s.name {
+		case "grep_files":
+			if q := get("pattern"); q != "" {
+				names = append(names, quote(q))
+			}
+		case "list_dir":
+			names = append(names, dirPath(get("path"), project))
+		default:
+			for _, k := range []string{"path", "query", "url"} {
+				if v := get(k); v != "" {
+					if k == "url" {
+						v = shortURL(v)
+					} else if k == "path" {
+						v = filepath.Base(RelPath(v, project))
+					}
+					names = append(names, v)
+					break
+				}
+			}
+		}
+	}
+
+	var w ToolWords
+	switch kind {
+	case "read_file":
+		w = verbs("fan_out", toolVerbs["read_file"])
+		w.Target = countOf(len(subs), "file", "files")
+	case "list_dir":
+		w = verbs("fan_out", toolVerbs["list_dir"])
+		w.Target = countOf(len(subs), "folder", "folders")
+	case "grep_files":
+		w = verbs("fan_out", toolVerbs["grep_files"])
+		w.Target = countOf(len(subs), "pattern", "patterns")
+	default:
+		w = verbs("fan_out", toolVerbs["fan_out"])
+		w.Target = countOf(len(subs), "item", "items")
+	}
+	if len(names) > 3 {
+		names = append(names[:3], "…")
+	}
+	w.Note = strings.Join(names, ", ")
+	return w
+}
+
+// ToolActivity is the short status for the live spinner while a tool runs:
+// "Reading README.md…", "Reading 3 files…".
+func ToolActivity(name, args, project string) string {
+	w := DescribeTool(name, args, project)
+	if w.Target == "" {
+		return w.Running + "…"
+	}
+	target := oneLine(w.Target, 42)
+	if strings.HasSuffix(target, "…") {
+		return w.Running + " " + target
+	}
+	return w.Running + " " + target + "…"
+}
+
+// ToolResultSummary reads a short result from a successful tool's output
+// where that is cheap and certain: the lines a read returned, the entries a
+// listing found, the matches a search found. It is "" when it can't tell.
+func ToolResultSummary(name, output string) string {
+	out := strings.TrimPrefix(output, "[cached] ")
+	switch name {
+	case "read_file":
+		if out == "" {
+			return "empty"
+		}
+		n := strings.Count(out, "\n")
+		if !strings.HasSuffix(out, "\n") {
+			n++
+		}
+		return countOf(n, "line", "lines")
+	case "list_dir":
+		if strings.TrimSpace(out) == "" {
+			return "empty"
+		}
+		n := 0
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "[dir] ") || strings.HasPrefix(l, "[file] ") {
+				n++
+			}
+		}
+		if n == 0 {
+			return ""
+		}
+		return countOf(n, "item", "items")
+	case "grep_files":
+		if strings.HasPrefix(out, "No matches for ") {
+			return "no matches"
+		}
+		n := len(grepMatchLine.FindAllString(out, -1))
+		if n == 0 {
+			return ""
+		}
+		if strings.Contains(out, "… truncated after ") {
+			return fmt.Sprintf("%d+ matches", n)
+		}
+		return countOf(n, "match", "matches")
+	case "read_external_file":
+		return externalReadSummary(out)
+	case "import_file":
+		if m := importedSize.FindStringSubmatch(out); m != nil {
+			return m[1]
+		}
+	case "view_image":
+		// "Showing you ~/a.png (PNG, 1600×900, 420 KB)." → "PNG, 1600×900"
+		if i, j := strings.LastIndex(out, "("), strings.LastIndex(out, ")"); i >= 0 && j > i {
+			parts := strings.Split(out[i+1:j], ", ")
+			if len(parts) > 1 {
+				parts = parts[:len(parts)-1] // drop the file size
+			}
+			return strings.Join(parts, ", ")
+		}
+	case "run_command":
+		// A command that exits non-zero comes back as an error ("exit
+		// status N"), so a successful result always exited 0.
+		return "exit 0"
+	}
+	return ""
+}
+
+var (
+	grepMatchLine  = regexp.MustCompile(`(?m)^[^\n]+?:\d+:`)
+	exitStatusLine = regexp.MustCompile(`^exit status (-?\d+)$`)
+	importedSize   = regexp.MustCompile(`^Copied .+ \(([^()]+)\) to `)
+)
+
+// externalReadSummary reads the header read_external_file starts its output
+// with, "~/Desktop/brief.pdf (PDF, 3 pages, 5120 characters)", and keeps the
+// kind and size: "PDF, 3 pages". A bare character count stays when that is
+// all there is.
+func externalReadSummary(out string) string {
+	header, _, _ := strings.Cut(out, "\n")
+	header = strings.TrimSpace(header)
+	open := strings.LastIndex(header, " (")
+	if open < 0 || !strings.HasSuffix(header, ")") {
+		return ""
+	}
+	parts := strings.Split(header[open+2:len(header)-1], ", ")
+	var keep []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" && !strings.HasSuffix(p, " characters") {
+			keep = append(keep, p)
+		}
+	}
+	if len(keep) == 0 {
+		return strings.Join(parts, ", ")
+	}
+	return strings.Join(keep, ", ")
+}
+
+// ToolFailureReason is the short reason shown after a failed tool:
+// "exit 1", "no such file or directory", or the error's first line.
+func ToolFailureReason(errText string) string {
+	line := strings.TrimSpace(errText)
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = strings.TrimSpace(line[:i])
+	}
+	if m := exitStatusLine.FindStringSubmatch(line); m != nil {
+		return "exit " + m[1]
+	}
+	for _, op := range []string{"open ", "stat ", "lstat ", "read ", "readdir "} {
+		if strings.HasPrefix(line, op) {
+			if i := strings.LastIndex(line, ": "); i > 0 {
+				line = line[i+2:]
+			}
+			break
+		}
+	}
+	return line
+}
+
+// toolFailureDetail is what a failed tool shows under its line: a failed
+// command's output, or an error too long for the line. It is "" when the
+// short reason already says it all.
+func toolFailureDetail(name, errText, output string) string {
+	if name == "run_command" && strings.TrimSpace(output) != "" {
+		return output
+	}
+	errText = strings.TrimSpace(errText)
+	if strings.Contains(errText, "\n") || len(errText) > 72 {
+		return errText
+	}
+	return ""
+}
+
+// ToolSkipped reports whether a tool error means the user turned the call
+// down rather than the tool failing.
+func ToolSkipped(errText string) bool {
+	return strings.Contains(errText, "cancelled by user") ||
+		strings.Contains(errText, "dismissed") ||
+		strings.Contains(errText, "declined")
+}
+
+// RelPath shows a tool path relative to the open project: the agent often
+// writes "spinui-web/internal/app.go", and the project root reads ".".
+func RelPath(p, project string) string {
+	p = strings.TrimSpace(filepath.ToSlash(p))
+	for strings.HasPrefix(p, "./") {
+		p = p[2:]
+	}
+	if project != "" {
+		if p == project || p == project+"/" || p == project+"/." {
+			return "."
+		}
+		p = strings.TrimPrefix(p, project+"/")
+	}
+	if p != "/" {
+		p = strings.TrimSuffix(p, "/")
+	}
+	if p == "" {
+		return "."
+	}
+	return p
+}
+
+// dirPath is a folder for display: "internal/", or "." for the project root.
+func dirPath(p, project string) string {
+	r := RelPath(p, project)
+	if r == "." || strings.HasSuffix(r, "/") {
+		return r
+	}
+	return r + "/"
+}
+
+// searchScope is where a search looked, or "" for the whole project. A path
+// without an extension is taken to be a folder.
+func searchScope(p, project string) string {
+	if strings.TrimSpace(p) == "" {
+		return ""
+	}
+	r := RelPath(p, project)
+	if r == "." {
+		return ""
+	}
+	if filepath.Ext(r) == "" {
+		return r + "/"
+	}
+	return r
+}
+
+// shortURL drops the scheme and "www." from a link: "example.com/docs".
+func shortURL(u string) string {
+	u = strings.TrimSpace(u)
+	for _, p := range []string{"https://", "http://"} {
+		u = strings.TrimPrefix(u, p)
+	}
+	u = strings.TrimPrefix(u, "www.")
+	if strings.Count(u, "/") == 1 {
+		u = strings.TrimSuffix(u, "/")
+	}
+	return u
+}
+
+func quote(s string) string {
+	if s == "" {
+		return ""
+	}
+	return `"` + s + `"`
+}
+
+// countOf is "1 file" or "3 files".
+func countOf(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 func formatDuration(d time.Duration) string {

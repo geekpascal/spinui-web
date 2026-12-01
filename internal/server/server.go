@@ -627,16 +627,21 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			return true, rebuildManagePlanArgs("set", approvedContent), nil
 		}
 
-		// Changes to SpinUI's own MCP servers and skills always wait for a
-		// yes, even in YOLO mode: adding a server means running a new program.
+		// Changes to SpinUI's own MCP servers and skills, and files outside
+		// the project, always wait for a yes, even in YOLO mode: adding a
+		// server means running a new program, and outside files may be private.
 		if registry.NeedsApproval(toolName, args) {
 			title, detail := registry.Describe(toolName, args)
+			label := registry.ApprovalLabel(toolName)
+			if label == "" {
+				label = manage.Label
+			}
 			approvalID := newApprovalID()
 			if err := enc.Encode(agent.Event{
 				Type:       "tool_approval",
 				ApprovalID: approvalID,
 				Name:       title,
-				Content:    manage.Label,
+				Content:    label,
 				Args:       detail,
 			}); err != nil {
 				return false, args, err

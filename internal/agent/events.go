@@ -48,8 +48,11 @@ type Event struct {
 	NewContent   string `json:"newContent,omitempty"`
 	LinesAdded   int    `json:"linesAdded,omitempty"`
 	LinesRemoved int    `json:"linesRemoved,omitempty"`
-	ApprovalID   string `json:"approvalId,omitempty"`
-	Command      string `json:"command,omitempty"`
+	// ExitCode is a command's exit status (Type == "tool_result" for
+	// run_command); a non-zero one also sets Error, so every UI marks it failed.
+	ExitCode   int    `json:"exitCode,omitempty"`
+	ApprovalID string `json:"approvalId,omitempty"`
+	Command    string `json:"command,omitempty"`
 
 	// RolledBack reports that a failed auto-test reset the project
 	// (Type == "test_failure"). The UI warns about it, so it must be

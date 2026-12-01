@@ -89,6 +89,7 @@ func mcpTool() tools.Tool {
 		},
 		Execute:       mcpRun,
 		NeedsApproval: func(args map[string]any) bool { return action(args) != "list" },
+		ApprovalLabel: Label,
 		Describe:      mcpDescribe,
 	}
 }
@@ -309,6 +310,7 @@ func skillsTool(projectDir func() string) tools.Tool {
 			return tools.Result{Error: "action must be list, install or remove"}
 		},
 		NeedsApproval: func(args map[string]any) bool { return action(args) != "list" },
+		ApprovalLabel: Label,
 		Describe: func(args map[string]any) (string, string) {
 			switch action(args) {
 			case "install":
