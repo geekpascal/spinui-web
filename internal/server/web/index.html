@@ -10,13 +10,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/images/favicon/apple-touch-icon.png" />
   <link rel="manifest" href="/images/favicon/site.webmanifest" />
   <link rel="shortcut icon" href="/images/favicon/favicon.ico" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:FILL@0..1" rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="preload" href="/fonts/codicon.ttf" as="font" type="font/ttf" crossorigin />
   <link rel="stylesheet" href="/vendors/codicon.css" />
-  <link id="hljsTheme" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+  <link id="hljsTheme" rel="stylesheet" href="/vendors/highlight/styles/github-dark.min.css" />
   <!-- CSS modules — edit individual files in web/css/ -->
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/base.css" />
@@ -251,7 +247,7 @@
               </button>
               <div class="toolbar-action-group">
                 <button class="preview-external-btn hidden" id="openPreviewButton" type="button" title="Open preview in new tab" aria-label="Open preview in new tab">
-                  <span class="material-icon">open_in_new</span>
+                  <span class="codicon codicon-link-external" aria-hidden="true"></span>
                 </button>
               </div>
             </div>
@@ -570,7 +566,7 @@
                     <span class="composer-hint hidden" id="composerHint" hidden></span>
                   </div>
                   <button class="composer-send" id="sendButton" type="submit" disabled aria-label="Send message">
-                    <span class="material-icon">arrow_upward</span>
+                    <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
                   </button>
                 </div>
               </div>
@@ -599,7 +595,7 @@
           </div>
         </div>
         <button class="settings-close" id="githubCloseButton" type="button" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
       <div class="github-body" id="githubBody">
@@ -624,7 +620,7 @@
           </div>
         </div>
         <button class="settings-close" id="cloneCloseButton" type="button" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
       <div class="github-body">
@@ -653,7 +649,7 @@
           <h2 id="settingsTitle">Settings</h2>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
 
@@ -821,7 +817,7 @@
           </div>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
       <div class="confirm-body" id="confirmDialogBody"></div>
@@ -847,7 +843,7 @@
           </div>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
       <div class="confirm-body">
@@ -873,7 +869,7 @@
           </div>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
       <div class="confirm-body">
@@ -900,7 +896,7 @@
           </div>
         </div>
         <button class="settings-close" value="cancel" type="submit" aria-label="Close">
-          <span class="material-icon">close</span>
+          <span class="codicon codicon-close" aria-hidden="true"></span>
         </button>
       </div>
       <div class="confirm-body">
@@ -927,7 +923,7 @@
                   </div>
                 </div>
                 <button class="settings-close" id="promptCloseButton" type="button" aria-label="Close">
-                  <span class="material-icon">close</span>
+                  <span class="codicon codicon-close" aria-hidden="true"></span>
                 </button>
               </div>
               <div class="confirm-body prompt-body">
@@ -1064,8 +1060,8 @@
       </form>
     </div>
   </div>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.1/marked.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="/vendors/marked/marked.min.js"></script>
+  <script src="/vendors/highlight/highlight.min.js"></script>
   <!-- JS modules — loaded before app.js so their globals are available -->
   <script src="/js/utils.js"></script>
   <script src="/js/shell-highlight.js"></script>

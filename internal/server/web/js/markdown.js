@@ -5,9 +5,18 @@
  * Loaded before app.js so all helpers are available as globals.
  */
 
-const HLJS_LANG_CDN = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages";
+// Grammars beyond highlight.js's common build, served from the binary
+// (web/vendors/highlight/languages, listed in web/vendors/README.md) so the
+// IDE works offline. Other languages stay plain text instead of being fetched.
+const HLJS_LANG_BASE = "/vendors/highlight/languages";
+const HLJS_VENDORED_LANGS = new Set([
+  "apache", "arduino", "asciidoc", "awk", "clojure", "cmake", "coffeescript", "dart", "dockerfile",
+  "dos", "elixir", "elm", "erlang", "fsharp", "glsl", "gradle", "groovy", "haskell", "http",
+  "julia", "latex", "lisp", "nginx", "nix", "ocaml", "pgsql", "powershell", "properties",
+  "protobuf", "scala", "scheme", "stylus", "tcl", "thrift", "verilog", "vhdl", "vim",
+]);
 
-/** Extension -> highlight.js language id (CDN filename matches these ids). */
+/** Extension -> highlight.js language id (grammar filenames match these ids). */
 const HLJS_EXT_LANG = {
   // Web
   html: "xml",
@@ -279,6 +288,7 @@ function ensureHljsLanguage(lang) {
   if (ready) return Promise.resolve(ready);
 
   if (hljsLangLoads.has(wanted)) return hljsLangLoads.get(wanted);
+  if (!HLJS_VENDORED_LANGS.has(wanted)) return Promise.resolve(null);
 
   const loadPromise = new Promise((resolve) => {
     const again = resolveHljsLanguage(wanted);
@@ -287,7 +297,7 @@ function ensureHljsLanguage(lang) {
       return;
     }
     const script = document.createElement("script");
-    script.src = `${HLJS_LANG_CDN}/${encodeURIComponent(wanted)}.min.js`;
+    script.src = `${HLJS_LANG_BASE}/${encodeURIComponent(wanted)}.min.js`;
     script.async = true;
     script.onload = () => resolve(resolveHljsLanguage(wanted));
     script.onerror = () => resolve(null);

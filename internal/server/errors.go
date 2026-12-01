@@ -1,12 +1,18 @@
 package server
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 )
 
 const brandMarkHTML = `<img class="brand-mark-img" src="/images/spinui_logo.svg" alt="SpinUI Logo" width="25" height="28" decoding="async" />`
@@ -155,7 +161,7 @@ type notFoundStaticFS struct {
 func (s *notFoundStaticFS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	if path == "" {
-		serveIndex(w)
+		serveIndex(w, r)
 		return
 	}
 
@@ -174,20 +180,44 @@ func (s *notFoundStaticFS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setStaticCacheHeaders(w, path, f)
 	http.ServeContent(w, r, path, stat.ModTime(), f)
 }
 
-func serveIndex(w http.ResponseWriter) {
-	path := "web/index.html"
-	if bundleMode {
-		path = "web/dist/index.html"
-	}
-	data, err := webFS.ReadFile(path)
+func serveIndex(w http.ResponseWriter, r *http.Request) {
+	data, err := webFS.ReadFile("web/index.html")
 	if err != nil {
 		serveErrorPage(w, http.StatusNotFound, "404", "Page not found",
 			"The SpinUI home page could not be loaded.", false)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(data)
+	content := bytes.NewReader(data)
+	setStaticCacheHeaders(w, "index.html", content)
+	http.ServeContent(w, r, "index.html", time.Time{}, content)
+}
+
+// staticETags caches each embedded file's ETag. The files are compiled into
+// the binary, so a file's content (and its tag) only changes with an update.
+var staticETags sync.Map
+
+// setStaticCacheHeaders lets the browser keep the IDE's files and check them
+// with one cheap request: an unchanged file comes back as 304 Not Modified,
+// and a file changed by an update is fetched again. Embedded files have no
+// modification time, so without an ETag every load downloaded everything.
+func setStaticCacheHeaders(w http.ResponseWriter, name string, content io.ReadSeeker) {
+	tag, ok := staticETags.Load(name)
+	if !ok {
+		h := sha256.New()
+		if _, err := io.Copy(h, content); err != nil {
+			return
+		}
+		if _, err := content.Seek(0, io.SeekStart); err != nil {
+			return
+		}
+		tag = `"` + hex.EncodeToString(h.Sum(nil))[:20] + `"`
+		staticETags.Store(name, tag)
+	}
+	w.Header().Set("ETag", tag.(string))
+	w.Header().Set("Cache-Control", "no-cache")
 }
