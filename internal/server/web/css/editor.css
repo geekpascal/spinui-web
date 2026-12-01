@@ -296,10 +296,21 @@
 }
 
 /* ── Diff button active state ── */
-.toolbar-btn.active {
+.toolbar-btn.active,
+[data-theme="dark"] .toolbar-btn.active:not(:disabled) {
   color: var(--accent-text);
-  background: var(--hover-overlay-strong);
-  border-color: var(--accent);
+  background: rgba(0, 122, 204, 0.16);
+  border-color: rgba(79, 193, 255, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(79, 193, 255, 0.08);
+}
+
+#diffToggleButton {
+  border-radius: 8px;
+}
+
+.toolbar-btn.active:not(:disabled):hover,
+[data-theme="dark"] .toolbar-btn.active:not(:disabled):hover {
+  background: rgba(0, 122, 204, 0.24);
 }
 
 /* ── Floating In-Editor Find & Replace bar ── */
@@ -402,31 +413,86 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--outline);
   background: var(--toolbar-bg);
   flex-shrink: 0;
 }
 
+/* HEAD → Working copy  +5 −1  ■■■■□ */
 .editor-diff-stats {
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 500 12px/1 var(--font-mono);
   min-width: 0;
 }
 
 .editor-diff-base {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-right: 4px;
+  color: var(--text-secondary);
+  font: 500 12px/1 var(--font-body);
+  white-space: nowrap;
+}
+
+.editor-diff-base .codicon {
+  font-size: 14px;
   color: var(--muted);
 }
 
-.editor-diff-stat.add {
-  color: #34d399;
+.editor-diff-base strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
-.editor-diff-stat.del {
-  color: #f87171;
+.editor-diff-arrow {
+  color: var(--muted);
+}
+
+.editor-diff-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font: 600 11px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-diff-chip.add {
+  color: #3fb950;
+  background: rgba(46, 160, 67, 0.16);
+}
+
+.editor-diff-chip.del {
+  color: #f85149;
+  background: rgba(248, 81, 73, 0.16);
+}
+
+.editor-diff-bar {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.editor-diff-bar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+
+.editor-diff-bar i.add {
+  background: #3fb950;
+}
+
+.editor-diff-bar i.del {
+  background: #f85149;
 }
 
 .editor-diff-controls {
@@ -436,56 +502,88 @@
   flex-shrink: 0;
 }
 
-.editor-diff-select {
-  height: 28px;
-  padding: 0 8px;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--outline);
-  border-radius: 6px;
-  font: 500 11px/1 var(--font-body);
-  cursor: pointer;
-}
-
+/* Unified | Split, styled like the Editor / Preview / Terminal tabs. */
 .editor-diff-mode-group {
   display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 30px;
+  padding: 3px;
+  box-sizing: border-box;
+  background: var(--surface-3);
   border: 1px solid var(--outline);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--surface-2);
+  border-radius: 8px;
 }
 
 .editor-diff-mode-btn {
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 0 10px;
-  color: var(--muted);
+  color: rgba(255, 255, 255, 0.55);
   background: transparent;
   border: 0;
-  font: 500 11px/1 var(--font-body);
+  border-radius: 6px;
+  font: 500 11px/1 var(--font-display);
   cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+}
+
+.editor-diff-mode-btn .codicon {
+  font-size: 13px;
+}
+
+.editor-diff-mode-btn:hover:not(.active) {
+  color: rgba(255, 255, 255, 0.82);
+  background: var(--hover-overlay);
 }
 
 .editor-diff-mode-btn.active {
-  color: var(--text);
-  background: var(--hover-overlay-strong);
+  color: #ffffff;
+  background: var(--surface-2);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
+.editor-diff-mode-btn:focus-visible,
+.editor-diff-close-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Back to the editor, with its Esc shortcut. */
 .editor-diff-close-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  box-sizing: border-box;
   color: var(--text);
-  background: var(--surface-2);
+  background: transparent;
   border: 1px solid var(--outline);
-  border-radius: 6px;
-  font: 500 11px/1 var(--font-body);
+  border-radius: 8px;
+  font: 500 11px/1 var(--font-display);
   cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.editor-diff-close-btn .codicon {
+  font-size: 13px;
 }
 
 .editor-diff-close-btn:hover {
-  background: var(--hover-overlay-strong);
+  background: var(--hover-overlay);
+  border-color: var(--outline-strong);
+}
+
+.editor-diff-close-btn kbd {
+  margin-left: 2px;
+  padding: 3px 5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  font: 500 10px/1 var(--font-mono);
 }
 
 .editor-diff-body {
@@ -498,11 +596,21 @@
 }
 
 .editor-diff-empty {
-  padding: 36px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 72px 20px 36px;
+  box-sizing: border-box;
   text-align: center;
   color: var(--muted);
   font-family: var(--font-body);
   font-size: 13px;
+}
+
+.editor-diff-empty .codicon {
+  font-size: 22px;
+  color: #3fb950;
 }
 
 .editor-diff-unified {
@@ -520,12 +628,24 @@
 
 .editor-diff-row.add,
 .editor-diff-cell.add {
-  background: rgba(46, 160, 67, 0.16);
+  background: rgba(46, 160, 67, 0.13);
 }
 
 .editor-diff-row.del,
 .editor-diff-cell.del {
-  background: rgba(248, 81, 73, 0.16);
+  background: rgba(248, 81, 73, 0.13);
+}
+
+.editor-diff-row.add .editor-diff-ln,
+.editor-diff-cell.add .editor-diff-ln {
+  background: rgba(46, 160, 67, 0.18);
+  color: rgba(63, 185, 80, 0.85);
+}
+
+.editor-diff-row.del .editor-diff-ln,
+.editor-diff-cell.del .editor-diff-ln {
+  background: rgba(248, 81, 73, 0.18);
+  color: rgba(248, 81, 73, 0.85);
 }
 
 .editor-diff-cell.empty {
@@ -533,6 +653,7 @@
 }
 
 .editor-diff-ln {
+  align-self: stretch; /* an empty number cell still shows its tint */
   padding: 0 8px 0 4px;
   color: var(--line-number);
   text-align: right;
@@ -547,12 +668,12 @@
 
 .editor-diff-row.add .editor-diff-sign,
 .editor-diff-cell.add .editor-diff-sign {
-  color: #34d399;
+  color: #3fb950;
 }
 
 .editor-diff-row.del .editor-diff-sign,
 .editor-diff-cell.del .editor-diff-sign {
-  color: #f87171;
+  color: #f85149;
 }
 
 .editor-diff-row code,

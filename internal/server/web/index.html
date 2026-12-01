@@ -356,17 +356,20 @@
             <header class="editor-diff-toolbar">
               <div class="editor-diff-stats" id="editorDiffStats"></div>
               <div class="editor-diff-controls">
-                <select class="editor-diff-select" id="editorDiffCompare" aria-label="Compare against">
-                  <option value="head">vs HEAD</option>
-                  <option value="saved">vs Saved</option>
-                </select>
                 <div class="editor-diff-mode-group" role="group" aria-label="Diff layout">
-                  <button type="button" class="editor-diff-mode-btn active" id="editorDiffUnifiedBtn" aria-pressed="true">Unified</button>
-                  <button type="button" class="editor-diff-mode-btn" id="editorDiffSplitBtn" aria-pressed="false">Split</button>
+                  <button type="button" class="editor-diff-mode-btn active" id="editorDiffUnifiedBtn" aria-pressed="true" title="One column">
+                    <span class="codicon codicon-list-flat" aria-hidden="true"></span>
+                    <span>Unified</span>
+                  </button>
+                  <button type="button" class="editor-diff-mode-btn" id="editorDiffSplitBtn" aria-pressed="false" title="Side by side">
+                    <span class="codicon codicon-split-horizontal" aria-hidden="true"></span>
+                    <span>Split</span>
+                  </button>
                 </div>
-                <button type="button" class="editor-diff-close-btn" id="editorDiffCloseBtn" title="Back to Editor (Escape)">
+                <button type="button" class="editor-diff-close-btn" id="editorDiffCloseBtn" title="Back to the editor">
                   <span class="codicon codicon-edit" aria-hidden="true"></span>
                   <span>Edit</span>
+                  <kbd>Esc</kbd>
                 </button>
               </div>
             </header>
