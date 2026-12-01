@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -389,6 +390,18 @@ func (s *Server) readProjectFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The editor opens files by extension, and asks here about one it doesn't
+	// know (.env.example, .sample, a dotfile): a binary file is reported as
+	// such, without its content.
+	if isBinaryFile(abs) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"project": project,
+			"path":    filepath.ToSlash(resolvedRel),
+			"binary":  true,
+		})
+		return
+	}
+
 	data, err := os.ReadFile(abs)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -400,6 +413,19 @@ func (s *Server) readProjectFile(w http.ResponseWriter, r *http.Request) {
 		"path":    filepath.ToSlash(resolvedRel),
 		"content": string(data),
 	})
+}
+
+// isBinaryFile reports whether a file looks binary: a NUL byte in its first
+// 8000 bytes, the same test git uses.
+func isBinaryFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 8000)
+	n, _ := io.ReadFull(f, head)
+	return bytes.IndexByte(head[:n], 0) >= 0
 }
 
 func (s *Server) writeProjectFile(w http.ResponseWriter, r *http.Request) {

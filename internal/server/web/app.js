@@ -283,6 +283,11 @@ let inlineRenameState = null;
 let currentFilePath = null;
 let currentFileContent = "";
 let isDirty = false;
+// Autosave state (see saveCurrentFile).
+const AUTOSAVE_DELAY_MS = 800;
+let autosaveTimer = 0;
+let saveInFlight = null;
+let saveFailed = false;
 let projects = [];
 let explorerRenderId = 0;
 function deduplicateProjects(projList) {
@@ -717,8 +722,8 @@ async function restartSpinUI() {
     showToast("The agent is still working. Restart when it has finished.", "info");
     return;
   }
-  if (typeof isDirty !== "undefined" && isDirty
-    && !window.confirm("You have unsaved changes in the editor. Restart anyway? They will be lost.")) {
+  if (typeof isDirty !== "undefined" && isDirty && !(await flushAutosave())
+    && !window.confirm("Your last edits couldn't be saved. Restart anyway? They will be lost.")) {
     return;
   }
   const button = els.updateCardInstall;
@@ -1624,6 +1629,7 @@ function primeProjectSelection(projectName) {
 }
 
 async function switchToSession(sessionId) {
+  await flushAutosave();
   currentSessionId = sessionId;
   localStorage.setItem(storage.sessionId, currentSessionId);
   projectTreeCache = {};
@@ -2460,6 +2466,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   const { skipAgentSwitch = false } = options;
   const switching = forceSwitch || currentProject !== name;
   if (switching) {
+    await flushAutosave();
     if (currentProject) {
       void stopDevPreview(currentSessionId, currentProject);
     }
@@ -2677,12 +2684,33 @@ const TEXT_FILE_EXTENSIONS = new Set([
   "cfg", "conf", "log", "csv", "vue", "svelte", "scss", "sass", "less", "graphql",
   "lua", "swift", "kt", "r", "pl", "ex", "exs", "erl", "clj", "fs", "fsx", "dart",
   "zig", "v", "mod", "sum", "lock", "gitignore", "dockerignore", "editorconfig",
+  "example", "sample", "template", "tpl", "local", "properties", "prettierrc",
+  "eslintrc", "npmrc", "nvmrc", "tf", "hcl", "proto", "gradle", "cmake", "mk",
 ]);
 
 const TEXT_FILE_BASENAMES = new Set([
   "dockerfile", "makefile", "license", "readme", "changelog", "procfile", "gemfile",
 ]);
 
+// Extensions that are never text, so the editor shows the download card
+// without asking the server.
+const BINARY_FILE_EXTENSIONS = new Set([
+  "zip", "gz", "tgz", "tar", "bz2", "xz", "7z", "rar", "jar", "war", "exe", "dll",
+  "so", "dylib", "a", "o", "obj", "class", "pyc", "wasm", "bin", "dat", "db",
+  "sqlite", "sqlite3", "dmg", "iso", "pkg", "deb", "rpm", "apk", "ipa", "woff",
+  "woff2", "ttf", "otf", "eot", "psd", "ai", "sketch", "fig", "xls", "xlsx", "doc",
+  "docx", "ppt", "pptx", "odt", "ods", "heic", "tif", "tiff", "mkv", "avi", "wmv",
+]);
+
+// Files with an extension we don't recognise that the server found to be text
+// ("project/path"), so they open in the editor and save like any other.
+const sniffedTextFiles = new Set();
+
+/**
+ * How the editor shows a file: "text", a preview kind, "binary" (a download
+ * card), or "unknown" when only the file's content can tell (openFile asks the
+ * server, which reports binary files).
+ */
 function getFileViewMode(path) {
   const ext = fileExtension(path);
   if (FILE_PREVIEW_KINDS.image.has(ext)) return "image";
@@ -2695,7 +2723,9 @@ function getFileViewMode(path) {
     return "text";
   }
   if (!ext) return "text";
-  return "binary";
+  if (currentProject && sniffedTextFiles.has(`${currentProject}/${path}`)) return "text";
+  if (BINARY_FILE_EXTENSIONS.has(ext)) return "binary";
+  return "unknown";
 }
 
 function isEditableTextFile(path) {
@@ -3091,9 +3121,11 @@ async function openFileFromWorkspacePath(workspacePath) {
 }
 
 async function openFile(path, force = false, { silent = false, source = "system" } = {}) {
-  if (!force && isDirty) {
-    const confirmed = await confirmUnsavedChanges(currentFilePath);
-    if (!confirmed) {
+  // Save the open file's edits before replacing it. A forced reload of the same
+  // file (the agent just changed it) keeps the agent's version instead.
+  if (isDirty && !(force && path === currentFilePath)) {
+    const saved = await flushAutosave();
+    if (!saved && !force && !(await confirmUnsavedChanges(currentFilePath))) {
       return false;
     }
   }
@@ -3105,7 +3137,7 @@ async function openFile(path, force = false, { silent = false, source = "system"
   }
 
   const viewMode = getFileViewMode(path);
-  if (viewMode !== "text") {
+  if (viewMode !== "text" && viewMode !== "unknown") {
     displayFilePreview(path, viewMode);
     if (source !== "system") {
     }
@@ -3119,6 +3151,12 @@ async function openFile(path, force = false, { silent = false, source = "system"
     );
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to open file");
+    if (data.binary) {
+      displayFilePreview(path, "binary");
+      updateExplorerSelection();
+      return true;
+    }
+    if (viewMode === "unknown") sniffedTextFiles.add(`${currentProject}/${path}`);
 
     displayFileInEditor(path, data.content || "");
     if (source !== "system") {
@@ -3790,8 +3828,8 @@ async function closeTab(path) {
   if (index < 0) return;
 
   if (path === currentFilePath && isDirty) {
-    const confirmed = await confirmUnsavedChanges(path);
-    if (!confirmed) {
+    const saved = await flushAutosave();
+    if (!saved && !(await confirmUnsavedChanges(path))) {
       return;
     }
   }
@@ -3892,13 +3930,100 @@ function renderTabs() {
   }
 }
 
-async function saveCurrentFile() {
-  if (!currentProject || !currentFilePath || !isEditableTextFile(currentFilePath)) return;
+// Autosave: the editor saves on its own shortly after typing stops, and at
+// once before anything replaces the open file (another file or tab, another
+// project or session, a restart, leaving the page). Ctrl/Cmd+S saves at once.
+// The discard prompt is left only for a save that failed.
+function scheduleAutosave() {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    autosaveTimer = 0;
+    void saveCurrentFile();
+  }, AUTOSAVE_DELAY_MS);
+}
 
+function cancelAutosave() {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = 0;
+}
+
+/** Save pending edits now. Resolves true once nothing is left unsaved. */
+async function flushAutosave() {
+  cancelAutosave();
+  if (saveInFlight) await saveInFlight;
+  if (!isDirty) return true;
+  return saveCurrentFile();
+}
+
+function showSaveFailed(path, message) {
+  els.saveStatus.textContent = "Not saved";
+  els.saveStatus.className = "save-status error";
+  els.saveStatus.title = message;
+  if (!saveFailed) {
+    // Once per failure streak: autosave retries on the next edit or switch.
+    showToast(`Couldn't save ${fileNameFromPath(path)}: ${message}`, "error");
+  }
+  saveFailed = true;
+}
+
+async function saveCurrentFile() {
+  if (!currentProject || !currentFilePath || !isEditableTextFile(currentFilePath)) return true;
+  cancelAutosave();
+  // One save at a time; a later one picks up whatever was typed meanwhile.
+  while (saveInFlight) await saveInFlight;
+  if (!isDirty) return true;
+
+  const project = currentProject;
+  const path = currentFilePath;
+  const content = els.codeEditor.value;
+  const run = (async () => {
+    try {
+      const res = await fetch("/api/project/file", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: currentSessionId,
+          project,
+          path,
+          content,
+          agentId: currentAgentId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Save failed (${res.status})`);
+
+      saveFailed = false;
+      els.saveStatus.title = "";
+      if (currentProject === project && currentFilePath === path) {
+        currentFileContent = content;
+        setDirty(els.codeEditor.value !== content);
+      }
+      window.SpinDiff?.onFileSaved?.();
+      void refreshGitFileStatus();
+      void maybeRefreshPreview(project, path);
+      return true;
+    } catch (error) {
+      showSaveFailed(path, error.message || "Save failed");
+      return false;
+    }
+  })();
+  saveInFlight = run;
   try {
-    const res = await fetch("/api/project/file", {
+    return await run;
+  } finally {
+    if (saveInFlight === run) saveInFlight = null;
+  }
+}
+
+/** Last-chance save while the page goes away; a keepalive request outlives it. */
+function saveOnLeave() {
+  if (!isDirty || !currentProject || !currentFilePath || !isEditableTextFile(currentFilePath)) return;
+  cancelAutosave();
+  try {
+    void fetch("/api/project/file", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
+      keepalive: true,
       body: JSON.stringify({
         sessionId: currentSessionId,
         project: currentProject,
@@ -3907,20 +4032,8 @@ async function saveCurrentFile() {
         agentId: currentAgentId,
       }),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Save failed");
-
-    currentFileContent = els.codeEditor.value;
-    setDirty(false);
-    window.SpinDiff?.onFileSaved?.();
-    addSystemNotice({ kind: "save", path: currentFilePath, project: currentProject }, "success");
-    await maybeRefreshPreview(currentProject, currentFilePath);
-    await syncProjectListCounts();
-    await refreshProjectTreeInExplorer(currentProject, { preserveScroll: true, expandPath: currentFilePath });
-  } catch (error) {
-    els.saveStatus.textContent = "Save failed";
-    els.saveStatus.className = "save-status error";
-    addSystemNotice(error.message, "error");
+  } catch {
+    /* too large for a keepalive request; the 0.8s autosave normally got there first */
   }
 }
 
@@ -4376,19 +4489,20 @@ async function promptNewFolder() {
   await renderExplorer({ preserveScroll: true });
 }
 
+// setDirty records whether the editor holds edits that aren't on disk yet and
+// schedules the autosave for them. The explorer's M/U/D badges come from git
+// status alone (refreshGitFileStatus), so an unsaved edit doesn't mark a file,
+// and an ignored file such as .env never gets a badge.
 function setDirty(dirty) {
-  const wasDirty = isDirty;
   isDirty = dirty;
   const hasFile = Boolean(currentProject && currentFilePath);
-  if (!hasFile || !dirty) {
-    els.saveStatus.textContent = "";
-    els.saveStatus.className = "save-status hidden";
+  if (hasFile && dirty) {
+    scheduleAutosave();
   } else {
-    els.saveStatus.textContent = "Unsaved";
-    els.saveStatus.className = "save-status dirty";
-    if (!wasDirty) {
-      markFileState(workspacePathFor(currentProject, currentFilePath), "modified");
-      updateExplorerFileBadge(currentProject, currentFilePath);
+    cancelAutosave();
+    if (!saveFailed) {
+      els.saveStatus.textContent = "";
+      els.saveStatus.className = "save-status hidden";
     }
   }
   updateSaveButtonState();
@@ -4604,7 +4718,7 @@ function bindEvents() {
   els.codeEditor.addEventListener("keydown", (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      saveCurrentFile();
+      void saveCurrentFile();
     }
     if (event.key === "Tab") {
       event.preventDefault();
@@ -4626,7 +4740,8 @@ function bindEvents() {
   els.previewRetryButton?.addEventListener("click", () => refreshPreview());
   els.previewDevButton?.addEventListener("click", () => startDevPreview());
   els.previewOpenExternalButton?.addEventListener("click", openPreviewInNewTab);
-  els.saveFileButton.addEventListener("click", saveCurrentFile);
+  els.saveFileButton?.addEventListener("click", () => void saveCurrentFile());
+  window.addEventListener("pagehide", saveOnLeave);
   els.newTerminalButton?.addEventListener("click", () => void createNewTerminal());
 
   els.toggleAgentPanel?.addEventListener("click", toggleAgentPanel);
