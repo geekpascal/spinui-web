@@ -783,14 +783,8 @@ func (r *Registry) runCommand(ctx context.Context, args map[string]any) Result {
 	command, _ := args["command"].(string)
 	cwd, _ := args["cwd"].(string)
 	res := runShellCommand(ctx, r.workspace, command, cwd, r.ActiveProjectName(), false)
-	if res.Error == "" && res.ExitCode == 0 && isBuildLikeCommand(command) {
-		where := strings.TrimSpace(cwd)
-		if where == "" {
-			where = r.ActiveProjectName()
-		}
-		r.captureLesson("build-command",
-			fmt.Sprintf("command %q (cwd: %s) succeeded", strings.TrimSpace(command), where),
-			[]string{"build", "command"})
+	if res.Error == "" && res.ExitCode == 0 {
+		r.captureCommands(command, cwd)
 	}
 	return res
 }

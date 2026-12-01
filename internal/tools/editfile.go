@@ -102,9 +102,6 @@ func (r *Registry) EditFile(path, oldStr, newStr string, replaceAll bool) Result
 
 	updated, count, strategy, editErr := applyEdit(content, oldStr, newStr, replaceAll)
 	if editErr != nil {
-		r.captureLesson("edit-anchor",
-			fmt.Sprintf("edit_file on %s missed its anchor: %s (old_str: %.160s)", path, editErr.Error(), strings.TrimSpace(oldStr)),
-			[]string{"edit", "anchor-miss", path})
 		return Result{Error: editErr.Error()}
 	}
 

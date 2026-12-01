@@ -3,6 +3,8 @@ package tools
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 
 	"spinui/internal/memory"
@@ -35,38 +37,70 @@ func (r *Registry) MemoryStoreFor(project string) (*memory.Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Files written by older versions hold raw command lines and failed edit
+	// anchors; turn them into clean commands once. This writes the file only
+	// when it changes anything.
+	_, _ = store.Rewrite(func(lessons []memory.Lesson) []memory.Lesson {
+		return convertLegacyLessons(project, lessons)
+	})
 	store.SetEmbedder(memory.NewEmbedder())
 	return store, nil
 }
 
-// captureLesson records a lesson for the active project, silently ignoring
-// errors so memory capture never breaks the primary tool result.
-func (r *Registry) captureLesson(kind, text string, tags []string) {
-	project := r.ActiveProjectName()
-	if project == "" {
-		return
+// noteKinds are the kinds of note the agent and the user write. Commands are
+// remembered by SpinUI itself (memory_commands.go).
+var noteKinds = []string{"preference", "convention", "gotcha", "decision", "note"}
+
+// secretLikeRe matches strings that look like credentials, which must never
+// be written to memory: memory.json sits in the project and its notes go into
+// every prompt.
+var secretLikeRe = regexp.MustCompile(`(?i)(\bsk-[a-z0-9_-]{16,}|\bsk_(live|test)_[a-z0-9]{16,}|\bghp_[a-z0-9]{20,}|\bgithub_pat_[a-z0-9_]{20,}|\bxox[abprs]-[a-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
+
+// LooksSecret reports whether text appears to contain a credential.
+func LooksSecret(text string) bool { return secretLikeRe.MatchString(text) }
+
+// NormalizeNoteKind maps a kind to one of noteKinds ("note" if unknown).
+func NormalizeNoteKind(kind string) string {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	for _, k := range noteKinds {
+		if kind == k || kind == k+"s" {
+			return k
+		}
 	}
-	store, err := r.memoryStore()
-	if err != nil {
-		return
+	switch kind {
+	case "pref", "user-preference", "style":
+		return "preference"
+	case "rule", "pattern":
+		return "convention"
+	case "pitfall", "warning", "caveat", "bug":
+		return "gotcha"
 	}
-	_ = store.Add(memory.Lesson{Kind: kind, Text: text, Tags: tags, Project: project})
+	return "note"
 }
 
 func (r *Registry) rememberTool() Tool {
 	return Tool{
-		Name:        "remember",
-		Description: "Persist a durable note, lesson, or convention into the active project's memory so it can be recalled in later turns or sessions.",
+		Name: "remember",
+		Description: "Save something worth knowing in later sessions to this project's memory, as one clear, self-contained sentence. " +
+			"Remember: the user's preferences and corrections (\"the user wants plain CSS, no Tailwind\"), project conventions, " +
+			"gotchas you found the hard way, and decisions with their reason. Don't remember task progress, what the code or README " +
+			"already says, or anything secret. Commands that work (tests, build, lint) are remembered automatically. " +
+			"To correct a note, remember it again with the same key.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"kind": map[string]any{
 					"type":        "string",
-					"description": "Category, e.g. convention, build-command, edit-anchor, gotcha, decision",
+					"enum":        noteKinds,
+					"description": "preference (what the user wants), convention (how this project does things), gotcha (a trap and how to avoid it), decision (a choice and why), or note",
 				},
 				"text": map[string]any{
 					"type":        "string",
-					"description": "The fact to remember, written as a complete, self-contained sentence.",
+					"description": "The fact, as one complete sentence someone new to the project would understand.",
+				},
+				"key": map[string]any{
+					"type":        "string",
+					"description": "Optional short id such as \"css-framework\". Remembering again with the same key replaces that note instead of adding another.",
 				},
 				"tags": map[string]any{
 					"type":        "array",
@@ -79,8 +113,13 @@ func (r *Registry) rememberTool() Tool {
 		Execute: func(args map[string]any) Result {
 			kind, _ := args["kind"].(string)
 			text, _ := args["text"].(string)
-			if strings.TrimSpace(kind) == "" || strings.TrimSpace(text) == "" {
+			key, _ := args["key"].(string)
+			text = strings.TrimSpace(text)
+			if strings.TrimSpace(kind) == "" || text == "" {
 				return Result{Error: "kind and text are required"}
+			}
+			if LooksSecret(text) {
+				return Result{Error: "that looks like it contains a credential; memory is saved in the project and shown to the model every run, so secrets can't go there"}
 			}
 			store, err := r.memoryStore()
 			if err != nil {
@@ -94,25 +133,53 @@ func (r *Registry) rememberTool() Tool {
 					}
 				}
 			}
-			lesson := memory.Lesson{Kind: strings.TrimSpace(kind), Text: strings.TrimSpace(text), Tags: tags, Project: r.ActiveProjectName()}
-			if err := store.Add(lesson); err != nil {
+			lesson := memory.Lesson{
+				Kind:    NormalizeNoteKind(kind),
+				Key:     noteKey(key),
+				Text:    text,
+				Tags:    tags,
+				Project: r.ActiveProjectName(),
+				Source:  memory.SourceAgent,
+			}
+			before := len(store.All())
+			saved, err := store.Put(lesson)
+			if err != nil {
 				return Result{Error: err.Error()}
 			}
-			return Result{Output: "Remembered [" + lesson.Kind + "] " + lesson.Text}
+			verb := "Remembered"
+			if len(store.All()) == before {
+				verb = "Updated"
+			}
+			return Result{Output: verb + " [" + saved.Kind + "] " + saved.Text}
 		},
 	}
+}
+
+// noteKey normalizes a note key the agent chose; "" stays "".
+func noteKey(key string) string {
+	key = strings.ToLower(strings.TrimSpace(key))
+	if key == "" {
+		return ""
+	}
+	key = strings.Join(strings.FieldsFunc(key, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
+	}), "-")
+	if key == "" {
+		return ""
+	}
+	return "note:" + key
 }
 
 func (r *Registry) recallTool() Tool {
 	return Tool{
 		Name:        "recall",
-		Description: "Search the active project's memory for previously remembered lessons (build commands, edit anchors, conventions, decisions).",
+		Description: "Search this project's memory: commands that worked, the user's preferences, conventions, gotchas and decisions.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query": map[string]any{
 					"type":        "string",
-					"description": "What to search for, e.g. 'build command' or 'edit anchor misses'.",
+					"description": "What to search for, e.g. 'test command' or 'styling preference'.",
 				},
 				"limit": map[string]any{
 					"type":        "integer",
@@ -147,13 +214,14 @@ func (r *Registry) recallTool() Tool {
 	}
 }
 
-// MemoryDigest returns a system-prompt fragment with the most relevant lessons
-// for the active project, or "" when there is nothing to surface.
+// MemoryDigest returns the system-prompt section for the active project's
+// memory, or "" when there is nothing in it: the commands that work, then the
+// user's own and pinned notes (always), then the notes most relevant to the
+// task.
 func (r *Registry) MemoryDigest(query string, limit int) string {
 	if r == nil {
 		return ""
 	}
-	project := r.ActiveProjectName()
 	store, err := r.memoryStore()
 	if err != nil {
 		return ""
@@ -161,67 +229,78 @@ func (r *Registry) MemoryDigest(query string, limit int) string {
 	if limit <= 0 {
 		limit = memoryMaxLessons
 	}
+	all := store.All() // newest first
 
-	lessons := store.Search(query, limit*2)
-	// Prefer project-scoped lessons first, then fill with any others.
-	var picked []memory.Lesson
-	for _, l := range lessons {
-		if l.Project == project {
-			picked = append(picked, l)
+	var commands, always []memory.Lesson
+	for _, l := range all {
+		switch {
+		case l.Kind == memory.KindCommand:
+			commands = append(commands, l)
+		case l.Pinned || l.Source == memory.SourceYou:
+			always = append(always, l)
 		}
 	}
-	for _, l := range lessons {
-		if len(picked) >= limit {
+	sort.SliceStable(commands, func(i, j int) bool {
+		return CommandRoleOrder(roleOf(commands[i])) < CommandRoleOrder(roleOf(commands[j]))
+	})
+	if len(commands) > 10 {
+		commands = commands[:10]
+	}
+	if len(always) > 12 {
+		always = always[:12]
+	}
+	seen := map[string]bool{}
+	for _, l := range always {
+		seen[l.ID] = true
+	}
+	var relevant []memory.Lesson
+	for _, l := range store.Search(query, limit*2) {
+		if len(relevant) >= limit {
 			break
 		}
-		if l.Project != project {
-			picked = append(picked, l)
+		if l.Kind == memory.KindCommand || seen[l.ID] {
+			continue
 		}
+		relevant = append(relevant, l)
 	}
-	if len(picked) == 0 {
+	if len(commands)+len(always)+len(relevant) == 0 {
 		return ""
 	}
 
 	var b strings.Builder
-	b.WriteString("## Relevant project memory (.spinui/memory.json)\n")
-	b.WriteString("These are facts you previously remembered for this project. Use them; do not re-discover them.\n")
-	for _, l := range picked {
-		b.WriteString("- [" + l.Kind + "] " + l.Text + "\n")
+	b.WriteString("## Project memory (.spinui/memory.json)\n")
+	b.WriteString("What earlier sessions learned about this project. Use it instead of rediscovering it, and save new lessons with `remember`.\n")
+	if len(commands) > 0 {
+		b.WriteString("\nCommands that worked here:\n")
+		for _, l := range commands {
+			line := "- " + roleOf(l) + ": `" + l.Command + "`"
+			if l.Cwd != "" {
+				line += " (in " + l.Cwd + ")"
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	if len(always) > 0 {
+		b.WriteString("\nThe user's notes (always follow these):\n")
+		for _, l := range always {
+			b.WriteString("- [" + l.Kind + "] " + l.Text + "\n")
+		}
+	}
+	if len(relevant) > 0 {
+		b.WriteString("\nNotes relevant to this task:\n")
+		for _, l := range relevant {
+			b.WriteString("- [" + l.Kind + "] " + l.Text + "\n")
+		}
 	}
 	return b.String()
 }
 
-// isBuildLikeCommand reports whether a shell command is a build/test/install
-// command whose success is worth remembering.
-func isBuildLikeCommand(command string) bool {
-	lower := strings.ToLower(strings.TrimSpace(command))
-	if lower == "" {
-		return false
+// roleOf is a command lesson's role: "test" for "command:test@sub".
+func roleOf(l memory.Lesson) string {
+	role := strings.TrimPrefix(l.Key, "command:")
+	role, _, _ = strings.Cut(role, "@")
+	if role == "" && len(l.Tags) > 0 {
+		role = l.Tags[0]
 	}
-	if strings.Contains(lower, "pytest") {
-		return true
-	}
-	if strings.HasPrefix(lower, "make") {
-		return true
-	}
-
-	tool := false
-	for _, p := range []string{
-		"go ", "npm ", "npx ", "pnpm ", "yarn ", "bun ", "cargo ",
-		"pip ", "pip3 ", "cmake ", "gradle", "mvn ", "mvnw ",
-	} {
-		if strings.HasPrefix(lower, p) {
-			tool = true
-			break
-		}
-	}
-	if !tool {
-		return false
-	}
-	for _, v := range []string{"build", "test", "vet", "install", "ci", "check", "compile", "run"} {
-		if strings.Contains(lower, v) {
-			return true
-		}
-	}
-	return false
+	return role
 }
