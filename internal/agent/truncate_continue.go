@@ -3,6 +3,7 @@ package agent
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"spinui/internal/tools"
 )
@@ -96,14 +97,15 @@ func incompleteResumePrompt(openPlan bool) string {
 // that says "I'll" somewhere in an explanation is finished, and so is one that
 // ends by asking the user something or offering "let me know".
 func looksLikePrematureStop(text string) bool {
-	s := strings.ToLower(strings.TrimSpace(text))
-	if s == "" {
+	all := trimDecoration(strings.ToLower(strings.TrimSpace(text)))
+	if all == "" {
 		return true
 	}
+	s := all
 	if i := strings.LastIndex(s, "\n\n"); i >= 0 {
 		s = strings.TrimSpace(s[i+2:])
 	}
-	if strings.HasSuffix(s, "?") {
+	if strings.HasSuffix(s, "?") || waitsOnUser(all, s) {
 		return false // waiting on the user, not stalled
 	}
 	for _, polite := range []string{"let me know", "let me explain", "let me clarify"} {
@@ -124,6 +126,85 @@ func looksLikePrematureStop(text string) bool {
 		}
 	}
 	return strings.HasSuffix(s, "...") || strings.HasSuffix(s, "…") || strings.HasSuffix(s, ":")
+}
+
+// trimDecoration drops what a reply may end with after its last word or
+// punctuation: spaces and emoji ("…and I'll go from there. 🚀").
+func trimDecoration(s string) string {
+	return strings.TrimRightFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.In(r, unicode.So, unicode.Sk, unicode.Cf) || r == '\ufe0f'
+	})
+}
+
+// userInvites are phrases that hand the turn back to the user.
+var userInvites = []string{
+	"tell me", "let me know", "would you like", "do you want", "want me to",
+	"should i ", "shall i ", "your call", "up to you", "if you'd like",
+	"if you want", "when you're ready", "once you", "which one", "what would you",
+	"what do you", "how would you",
+}
+
+// waitsOnUser reports a reply that ends by asking the user something, even when
+// its last sentence isn't the question: "What would you like to build? …
+// Tell me what it's for, and I'll go from there." all is the whole reply,
+// last its final paragraph (both lower case).
+func waitsOnUser(all, last string) bool {
+	for _, phrase := range userInvites {
+		if strings.Contains(last, phrase) {
+			return true
+		}
+	}
+	// A question to the user ("…you…?") in the last two paragraphs.
+	tail := all
+	if i := strings.LastIndex(all, "\n\n"); i >= 0 {
+		if j := strings.LastIndex(all[:i], "\n\n"); j >= 0 {
+			tail = all[j+2:]
+		}
+	}
+	for {
+		q := strings.IndexByte(tail, '?')
+		if q < 0 {
+			return false
+		}
+		sentence := tail[:q]
+		if k := strings.LastIndexAny(sentence, ".!\n"); k >= 0 {
+			sentence = sentence[k+1:]
+		}
+		if strings.Contains(sentence, "you") {
+			return true
+		}
+		tail = tail[q+1:]
+	}
+}
+
+// smallTalk is a message that is only a greeting or thanks. It sets no task,
+// so the agent's reply to it is never pushed into "keep going".
+var smallTalk = map[string]bool{
+	"hi": true, "hey": true, "hello": true, "hiya": true, "yo": true, "sup": true,
+	"howdy": true, "hi there": true, "hey there": true, "hello there": true,
+	"good morning": true, "good afternoon": true, "good evening": true, "gm": true,
+	"thanks": true, "thank you": true, "thanks a lot": true, "thank you so much": true,
+	"thx": true, "ty": true, "cool": true, "nice": true, "great": true, "awesome": true,
+}
+
+func isSmallTalk(task string) bool {
+	s := strings.ToLower(userTextOf(task))
+	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r)
+	}), " ")
+	return smallTalk[s]
+}
+
+// userTextOf strips the workspace context SpinUI puts in front of the user's
+// message.
+func userTextOf(task string) string {
+	s := strings.TrimSpace(task)
+	if strings.HasPrefix(strings.ToLower(s), "[workspace context:") {
+		if idx := strings.Index(s, "]\n\n"); idx >= 0 {
+			s = strings.TrimSpace(s[idx+3:])
+		}
+	}
+	return s
 }
 
 // announcementOnly is the longest reply that can be a bare "Let me look at

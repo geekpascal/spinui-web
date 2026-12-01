@@ -290,7 +290,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 			replyText := llm.MessageString(reply)
 			openPlan := planHasOpenTodos(a.tools)
-			if resumeMsg, ok := trunc.tryIncompleteResume(replyText, openPlan, sawToolsThisRun, userAskedToContinue(taskMsg)); ok {
+			// A greeting sets no task: never push the reply to it into work.
+			smallTalkOnly := isSmallTalk(taskMsg) && !openPlan
+			if resumeMsg, ok := trunc.tryIncompleteResume(replyText, openPlan, sawToolsThisRun, userAskedToContinue(taskMsg)); ok && !smallTalkOnly {
 				emit(Event{Type: "continue", Step: step, Content: "The reply stopped mid-task — continuing"})
 				messages = append(messages, llm.Message{
 					Role:    "user",

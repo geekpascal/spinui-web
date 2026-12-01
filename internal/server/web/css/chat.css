@@ -1087,12 +1087,20 @@
   padding: 3px 8px;
   border-radius: 6px;
   font: 500 10px/1 var(--font-body);
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 
+/* Cancel / Deny: a quiet outline in the theme's own grey (it had a light-theme
+   #e0e0e0 border, which read as a white box on the dark UI). */
 .cmd-inline.cancel {
-  color: var(--muted);
+  color: var(--text-secondary);
   background: transparent;
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--outline-strong);
+}
+
+.cmd-inline.cancel:hover {
+  color: var(--text);
+  background: var(--hover-overlay);
 }
 
 .cmd-inline.run {
@@ -1101,8 +1109,14 @@
   border: 1px solid var(--accent);
 }
 
-.cmd-inline:hover {
-  filter: brightness(0.97);
+.cmd-inline.run:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.cmd-inline:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .command-card-cwd {

@@ -186,3 +186,59 @@ func TestConversationalAnswerIsNotAStall(t *testing.T) {
 		t.Fatal("a bare announcement with no tool call should still be nudged on")
 	}
 }
+
+// The reply to "hi" in an empty project ended with "…and I'll go from there.
+// 🚀". The "I'll" and the emoji made it look like a stall, the agent was told
+// to resume with a tool call, and it started building an app nobody asked for.
+func TestReplyThatAsksTheUserIsNotAStall(t *testing.T) {
+	t.Parallel()
+	greeting := "Hey! 👋 You've got an empty project open (`uuu` — just a `.git` folder so far), so we're starting from a clean slate.\n\n" +
+		"What would you like to build? A few directions I can take it:\n\n" +
+		"- **A product/app UI** — dashboard, kanban, chat, tracker, landing page\n" +
+		"- **Something else** — a portfolio, a game, a data visualizer, a docs site\n" +
+		"- **Or just describe the idea loosely** — I'll sketch the plan and start building immediately\n\n" +
+		"Tell me what it does and who it's for, and I'll go from there. 🚀"
+	for _, text := range []string{
+		greeting,
+		"Which framework do you prefer? Once you pick, I'll scaffold it.",
+		"All set. Would you like me to add tests as well 🙂",
+	} {
+		if looksLikePrematureStop(text) {
+			t.Errorf("a reply waiting on the user was treated as a stall: %q", text)
+		}
+	}
+	var tr truncRecovery
+	if _, ok := tr.tryIncompleteResume(greeting, false, true, false); ok {
+		t.Fatal("the reply to a greeting was auto-continued after a directory listing")
+	}
+
+	// Announcements still count, emoji or not, and a question that isn't
+	// addressed to the user doesn't hide one.
+	for _, text := range []string{
+		"Let me fix that. 🚀",
+		"Why does the build fail? Let me check the logs.",
+	} {
+		if !looksLikePrematureStop(text) {
+			t.Errorf("a stalled announcement was missed: %q", text)
+		}
+	}
+}
+
+func TestIsSmallTalk(t *testing.T) {
+	t.Parallel()
+	for task, want := range map[string]bool{
+		"hi":          true,
+		"Hi!":         true,
+		"hey there 👋": true,
+		"Thanks!":     true,
+		"[Workspace context: the user has project \"uuu\" open.]\n\nhello": true,
+		"hi, fix the header":   false,
+		"ok":                   false,
+		"continue":             false,
+		"build a kanban board": false,
+	} {
+		if got := isSmallTalk(task); got != want {
+			t.Errorf("isSmallTalk(%q) = %v, want %v", task, got, want)
+		}
+	}
+}
