@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"spinui/internal/llm"
 	"spinui/internal/localrun"
 	"spinui/internal/mcp"
+	"spinui/internal/memory"
 	"spinui/internal/skills"
 	"spinui/internal/tools"
 )
@@ -1201,6 +1203,12 @@ func (m *model) command(line string) tea.Cmd {
 		} else {
 			m.push(&block{kind: kindNotice, tone: "ok", text: "Opened this folder in the browser IDE."})
 		}
+	case "/memory":
+		m.push(&block{kind: kindAssistant, text: m.memorySummary()})
+	case "/remember":
+		m.rememberCommand(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), fields[0])))
+	case "/forget":
+		m.forgetCommand(args)
 	case "/mcp":
 		m.push(&block{kind: kindAssistant, text: mcpSummary()})
 	case "/skills":
@@ -1226,6 +1234,206 @@ func (m *model) command(line string) tea.Cmd {
 	}
 	m.refresh()
 	return nil
+}
+
+// ── Memory ──────────────────────────────────────────────────────────────────
+
+var memoryRoleLabels = map[string]string{
+	"install": "Install", "build": "Build", "test": "Tests", "lint": "Lint",
+	"typecheck": "Types", "format": "Format", "run": "Run",
+}
+
+// orderedMemory lists the project's memory as /memory numbers it: commands
+// by role, then notes (pinned, then the user's, then newest).
+func (m *model) orderedMemory() ([]memory.Lesson, error) {
+	store, err := m.sess.Registry.MemoryStoreFor(m.sess.Project)
+	if err != nil {
+		return nil, err
+	}
+	var commands, notes []memory.Lesson
+	for _, l := range store.All() { // newest first
+		if l.Kind == memory.KindCommand {
+			commands = append(commands, l)
+		} else {
+			notes = append(notes, l)
+		}
+	}
+	sort.SliceStable(commands, func(i, j int) bool {
+		return tools.CommandRoleOrder(memoryRole(commands[i])) < tools.CommandRoleOrder(memoryRole(commands[j]))
+	})
+	rank := func(l memory.Lesson) int {
+		switch {
+		case l.Pinned:
+			return 0
+		case l.Source == memory.SourceYou:
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(notes, func(i, j int) bool { return rank(notes[i]) < rank(notes[j]) })
+	return append(commands, notes...), nil
+}
+
+func memoryRole(l memory.Lesson) string {
+	role := strings.TrimPrefix(l.Key, "command:")
+	role, _, _ = strings.Cut(role, "@")
+	return role
+}
+
+// memoryAgo is "just now", "5 min ago", "3 h ago", "2 days ago" or a date.
+func memoryAgo(iso string) string {
+	t, err := time.Parse(time.RFC3339, iso)
+	if err != nil {
+		return ""
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d.Hours()))
+	case d < 48*time.Hour:
+		return "yesterday"
+	case d < 14*24*time.Hour:
+		return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+	}
+	return t.Local().Format("Jan 2")
+}
+
+func (m *model) memorySummary() string {
+	lessons, err := m.orderedMemory()
+	if err != nil {
+		return "Memory isn't available here: " + err.Error()
+	}
+	commands, notes := 0, 0
+	for _, l := range lessons {
+		if l.Kind == memory.KindCommand {
+			commands++
+		} else {
+			notes++
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "**Project memory** · %s · %s · the agent sees it every run\n\n",
+		plural(commands, "command", "commands"), plural(notes, "note", "notes"))
+	if commands == 0 {
+		b.WriteString("**Commands** — none yet. The first time the agent runs the tests, build, lint or dev server successfully, the command is saved here.\n\n")
+	}
+	for i, l := range lessons {
+		if i == 0 && l.Kind == memory.KindCommand {
+			b.WriteString("**Commands**\n\n")
+		}
+		if l.Kind != memory.KindCommand && (i == 0 || lessons[i-1].Kind == memory.KindCommand) {
+			b.WriteString("\n**Notes**\n\n")
+		}
+		var meta []string
+		line := ""
+		if l.Kind == memory.KindCommand {
+			label := memoryRoleLabels[memoryRole(l)]
+			if label == "" {
+				label = "Command"
+			}
+			line = fmt.Sprintf("%d. %s — `%s`", i+1, label, l.Command)
+			if l.Cwd != "" {
+				meta = append(meta, "in "+l.Cwd)
+			}
+			if l.Uses > 1 {
+				meta = append(meta, fmt.Sprintf("worked %d×", l.Uses))
+			}
+			if ago := memoryAgo(firstNonEmptyString(l.LastUsed, l.Created)); ago != "" {
+				meta = append(meta, "last "+ago)
+			}
+		} else {
+			line = fmt.Sprintf("%d. %s — %s", i+1, capitalizeFirst(l.Kind), l.Text)
+			switch l.Source {
+			case memory.SourceYou:
+				meta = append(meta, "by you")
+			case memory.SourceAgent:
+				meta = append(meta, "by the agent")
+			}
+			if l.Pinned {
+				meta = append(meta, "pinned")
+			}
+		}
+		if len(meta) > 0 {
+			line += " · " + strings.Join(meta, " · ")
+		}
+		b.WriteString(line + "\n")
+	}
+	if notes == 0 {
+		b.WriteString("\n**Notes** — none yet. Tell the agent how you like things done and it will remember, or add one yourself.\n")
+	}
+	b.WriteString("\n`/remember <text>` adds a note the agent follows every run · `/forget <n>` removes one")
+	return b.String()
+}
+
+func (m *model) rememberCommand(text string) {
+	if text == "" {
+		m.push(&block{kind: kindNotice, text: "Usage: /remember <note>, e.g. /remember Use pnpm, not npm."})
+		return
+	}
+	if tools.LooksSecret(text) {
+		m.push(&block{kind: kindError, text: "That looks like a credential. Memory goes into every prompt, so keep secrets out of it."})
+		return
+	}
+	store, err := m.sess.Registry.MemoryStoreFor(m.sess.Project)
+	if err == nil {
+		_, err = store.Put(memory.Lesson{Kind: "preference", Text: text, Project: m.sess.Project, Source: memory.SourceYou})
+	}
+	if err != nil {
+		m.push(&block{kind: kindError, text: "Couldn't save that: " + err.Error()})
+		return
+	}
+	m.push(&block{kind: kindNotice, tone: "ok", text: "Remembered. The agent will follow this in every run here."})
+}
+
+func (m *model) forgetCommand(args []string) {
+	n, err := strconv.Atoi(strings.TrimPrefix(strings.Join(args, ""), "#"))
+	if len(args) != 1 || err != nil || n < 1 {
+		m.push(&block{kind: kindNotice, text: "Usage: /forget <n>, with n from /memory."})
+		return
+	}
+	lessons, err := m.orderedMemory()
+	if err != nil {
+		m.push(&block{kind: kindError, text: err.Error()})
+		return
+	}
+	if n > len(lessons) {
+		m.push(&block{kind: kindNotice, text: fmt.Sprintf("There's no memory %d; /memory lists %d.", n, len(lessons))})
+		return
+	}
+	l := lessons[n-1]
+	store, err := m.sess.Registry.MemoryStoreFor(m.sess.Project)
+	if err == nil {
+		_, err = store.DeleteID(l.ID)
+	}
+	if err != nil {
+		m.push(&block{kind: kindError, text: "Couldn't forget that: " + err.Error()})
+		return
+	}
+	what := l.Text
+	if l.Kind == memory.KindCommand {
+		what = l.Command
+	}
+	m.push(&block{kind: kindNotice, tone: "ok", text: "Forgot: " + what})
+}
+
+func capitalizeFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func (m *model) modelCommand(args []string) {
@@ -1281,6 +1489,9 @@ const helpText = `**Commands**
 | ` + "`/model [provider] [model]`" + ` | show or switch the model |
 | ` + "`/mcp`" + ` | MCP servers and their tools |
 | ` + "`/skills`" + ` | installed skills |
+| ` + "`/memory`" + ` | what SpinUI remembers about this project |
+| ` + "`/remember <text>`" + ` | add a note the agent follows every run |
+| ` + "`/forget <n>`" + ` | remove memory number n from /memory |
 | ` + "`/auto`" + ` | toggle running shell commands without asking |
 | ` + "`/open`" + ` | open this folder in the browser IDE |
 | ` + "`/cost`" + ` | tokens and spend so far |

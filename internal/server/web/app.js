@@ -12369,25 +12369,110 @@ function updateMemoryBadge() {
   badge.classList.toggle("hidden", projectMemory.length === 0);
 }
 
+const MEMORY_ROLE_LABELS = {
+  install: "Install",
+  build: "Build",
+  test: "Tests",
+  lint: "Lint",
+  typecheck: "Types",
+  format: "Format",
+  run: "Run",
+};
+const MEMORY_ROLE_ORDER = Object.keys(MEMORY_ROLE_LABELS);
+const MEMORY_KIND_LABELS = {
+  preference: "Preference",
+  convention: "Convention",
+  gotcha: "Gotcha",
+  decision: "Decision",
+  note: "Note",
+};
+let memoryEditingId = null;
+let memoryAdding = false;
+
+/** A command lesson's role: "test" for key "command:test@web". */
+function memoryRole(lesson) {
+  const key = String(lesson.key || "");
+  const role = key.startsWith("command:") ? key.slice("command:".length) : lesson.tags?.[0] || "";
+  return role.split("@")[0];
+}
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago", or a date. */
+function memoryTimeAgo(iso) {
+  const when = iso ? new Date(iso) : null;
+  if (!when || Number.isNaN(when.getTime())) return "";
+  const secs = Math.max(0, (Date.now() - when.getTime()) / 1000);
+  if (secs < 60) return "just now";
+  if (secs < 3600) return `${Math.floor(secs / 60)} min ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
+  if (secs < 86400 * 14) {
+    const days = Math.floor(secs / 86400);
+    return days === 1 ? "yesterday" : `${days} days ago`;
+  }
+  return when.toLocaleDateString();
+}
+
+async function memoryRequest(method, body) {
+  const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
+  const res = await fetch(`/api/memory?${params}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Memory request failed");
+  return data;
+}
+
 async function forgetMemory(lesson) {
   try {
-    const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
-    const res = await fetch(`/api/memory?${params}`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: lesson.kind, text: lesson.text }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      showToast(data.error || "Could not forget that memory", "error");
-      return;
-    }
-    showToast("Memory forgotten", "success");
+    await memoryRequest("DELETE", lesson.id ? { id: lesson.id } : { kind: lesson.kind, text: lesson.text });
+    showToast("Forgotten", "success");
   } catch (err) {
     showToast(err.message || "Could not forget that memory", "error");
     return;
   }
   await refreshMemory();
+}
+
+async function addMemoryNote(text) {
+  try {
+    await memoryRequest("POST", { text, kind: "preference" });
+  } catch (err) {
+    showToast(err.message || "Could not save the note", "error");
+    return false;
+  }
+  memoryAdding = false;
+  await refreshMemory();
+  return true;
+}
+
+async function updateMemoryLesson(id, patch) {
+  try {
+    await memoryRequest("PATCH", { id, ...patch });
+  } catch (err) {
+    showToast(err.message || "Could not update the memory", "error");
+    return false;
+  }
+  await refreshMemory();
+  return true;
+}
+
+/** Runs a remembered command in the Terminal tab, in the folder it ran in. */
+async function runMemoryCommand(lesson) {
+  setPanelTab("terminal");
+  const term = getActiveTerminal();
+  if (!term) return;
+  if (term.busy) {
+    showToast("A command is already running in the terminal", "error");
+    return;
+  }
+  term.cwd = lesson.cwd || "";
+  renderActiveTerminal();
+  const inputEl = els.terminalContainerView?.querySelector(".terminal-input");
+  if (!inputEl) return;
+  inputEl.value = lesson.command || "";
+  syncTerminalInputHighlight(inputEl);
+  await onTerminalInputKeydown({ key: "Enter", ctrlKey: false, preventDefault() {} }, term, inputEl);
 }
 
 async function clearProjectMemory() {
@@ -12432,51 +12517,192 @@ function renderMemory() {
   if (!host) return;
 
   if (!currentProject) {
-    host.innerHTML = `<div class="panel-empty">Open a project to see what the agent has remembered about it.</div>`;
+    host.innerHTML = `<div class="panel-empty">Open a project to see what SpinUI remembers about it.</div>`;
     return;
   }
-  if (projectMemory.length === 0) {
-    host.innerHTML = `<div class="panel-empty">Nothing remembered yet for <strong>${escapeHTML(
-      currentProject
-    )}</strong>. The agent writes here when it learns a build command, a convention or a gotcha worth keeping.</div>`;
-    return;
-  }
+
+  const commands = projectMemory
+    .filter((l) => l.kind === "command")
+    .sort((a, b) => MEMORY_ROLE_ORDER.indexOf(memoryRole(a)) - MEMORY_ROLE_ORDER.indexOf(memoryRole(b)));
+  const notes = projectMemory
+    .filter((l) => l.kind !== "command")
+    .sort((a, b) => {
+      const rank = (l) => (l.pinned ? 0 : l.source === "you" ? 1 : 2);
+      return rank(a) - rank(b) || String(b.created || "").localeCompare(String(a.created || ""));
+    });
 
   host.innerHTML = "";
-  const list = document.createElement("div");
-  list.className = "memory-list";
+  const view = document.createElement("div");
+  view.className = "memory-view";
 
-  for (const lesson of projectMemory) {
-    const item = document.createElement("div");
-    item.className = "memory-item";
+  const toolbar = document.createElement("div");
+  toolbar.className = "memory-toolbar";
+  toolbar.innerHTML = `
+    <span class="memory-summary"></span>
+    <button type="button" class="memory-add-btn"><span class="codicon codicon-add" aria-hidden="true"></span>Add note</button>
+  `;
+  toolbar.querySelector(".memory-summary").textContent =
+    `${commands.length} ${commands.length === 1 ? "command" : "commands"} · ${notes.length} ${notes.length === 1 ? "note" : "notes"} · used by the agent every run`;
+  toolbar.querySelector(".memory-add-btn").addEventListener("click", () => {
+    memoryAdding = true;
+    memoryEditingId = null;
+    renderMemory();
+  });
+  view.appendChild(toolbar);
 
-    const created = lesson.created ? new Date(lesson.created) : null;
-    const when = created && !isNaN(created) ? created.toLocaleString() : "";
+  if (memoryAdding) view.appendChild(memoryEditor("", "Save note", (text) => addMemoryNote(text), () => {
+    memoryAdding = false;
+    renderMemory();
+  }, "Something the agent should always know, e.g. “Use pnpm, not npm” or “Keep the API backwards compatible.”"));
 
-    item.innerHTML = `
-      <div class="memory-item-head">
-        <span class="memory-kind">${escapeHTML(lesson.kind || "note")}</span>
-        ${when ? `<span class="memory-when">${escapeHTML(when)}</span>` : ""}
-        <button type="button" class="panel-icon-btn memory-forget" title="Forget this">
-          <span class="codicon codicon-trash" aria-hidden="true"></span>
-        </button>
-      </div>
-      <div class="memory-text"></div>
-      ${
-        Array.isArray(lesson.tags) && lesson.tags.length
-          ? `<div class="memory-tags">${lesson.tags
-              .map((t) => `<span class="memory-tag">${escapeHTML(t)}</span>`)
-              .join("")}</div>`
-          : ""
-      }
-    `;
-    // Lesson text is model-authored; never inject it as markup.
-    item.querySelector(".memory-text").textContent = lesson.text || "";
-    item.querySelector(".memory-forget").addEventListener("click", () => void forgetMemory(lesson));
-    list.appendChild(item);
+  // Commands
+  const cmdSection = memorySection("Commands", "terminal", "Saved automatically when they work");
+  if (commands.length === 0) {
+    cmdSection.appendChild(memoryEmpty("None yet. The first time the agent runs this project's tests, build, lint or dev server successfully, the command shows up here."));
   }
+  for (const lesson of commands) {
+    const row = document.createElement("div");
+    row.className = "memory-row memory-cmd";
+    const role = memoryRole(lesson);
+    row.innerHTML = `
+      <span class="memory-role memory-role-${escapeHTML(role)}"></span>
+      <div class="memory-main">
+        <code class="memory-command"></code>
+        <div class="memory-meta"></div>
+      </div>
+      <div class="memory-actions">
+        <button type="button" class="panel-icon-btn" data-act="run" title="Run in terminal"><span class="codicon codicon-play" aria-hidden="true"></span></button>
+        <button type="button" class="panel-icon-btn" data-act="copy" title="Copy command"><span class="codicon codicon-copy" aria-hidden="true"></span></button>
+        <button type="button" class="panel-icon-btn" data-act="forget" title="Forget"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+      </div>
+    `;
+    row.querySelector(".memory-role").textContent = MEMORY_ROLE_LABELS[role] || role || "Command";
+    row.querySelector(".memory-command").textContent = lesson.command || lesson.text || "";
+    const meta = [];
+    if (lesson.cwd) meta.push(`in ${lesson.cwd}`);
+    if (lesson.uses) meta.push(lesson.uses === 1 ? "worked once" : `worked ${lesson.uses}×`);
+    const last = memoryTimeAgo(lesson.lastUsed || lesson.created);
+    if (last) meta.push(`last ${last}`);
+    row.querySelector(".memory-meta").textContent = meta.join(" · ");
+    row.querySelector('[data-act="run"]').addEventListener("click", () => void runMemoryCommand(lesson));
+    row.querySelector('[data-act="copy"]').addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(lesson.command || "");
+        showToast("Command copied", "success");
+      } catch {
+        showToast("Could not copy", "error");
+      }
+    });
+    row.querySelector('[data-act="forget"]').addEventListener("click", () => void forgetMemory(lesson));
+    cmdSection.appendChild(row);
+  }
+  view.appendChild(cmdSection);
 
-  host.appendChild(list);
+  // Notes
+  const noteSection = memorySection("Notes", "note", "Preferences, conventions, gotchas and decisions");
+  if (notes.length === 0) {
+    noteSection.appendChild(memoryEmpty("None yet. Add one, or tell the agent how you like things done and it will remember."));
+  }
+  for (const lesson of notes) {
+    if (memoryEditingId === lesson.id) {
+      noteSection.appendChild(memoryEditor(lesson.text || "", "Save", (text) => updateMemoryLesson(lesson.id, { text }).then((ok) => {
+        if (ok) memoryEditingId = null;
+        return ok;
+      }), () => {
+        memoryEditingId = null;
+        renderMemory();
+      }));
+      continue;
+    }
+    const row = document.createElement("div");
+    row.className = "memory-row memory-note" + (lesson.pinned ? " pinned" : "");
+    const kind = MEMORY_KIND_LABELS[lesson.kind] ? lesson.kind : "note";
+    row.innerHTML = `
+      <span class="memory-kind-chip memory-kind-${kind}"></span>
+      <div class="memory-main">
+        <div class="memory-text"></div>
+        <div class="memory-meta"></div>
+      </div>
+      <div class="memory-actions">
+        <button type="button" class="panel-icon-btn${lesson.pinned ? " active" : ""}" data-act="pin" title="${lesson.pinned ? "Unpin" : "Pin: always include it"}"><span class="codicon ${lesson.pinned ? "codicon-pinned" : "codicon-pin"}" aria-hidden="true"></span></button>
+        <button type="button" class="panel-icon-btn" data-act="edit" title="Edit"><span class="codicon codicon-edit" aria-hidden="true"></span></button>
+        <button type="button" class="panel-icon-btn" data-act="forget" title="Forget"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+      </div>
+    `;
+    row.querySelector(".memory-kind-chip").textContent = MEMORY_KIND_LABELS[kind];
+    // Lesson text is model-authored; never inject it as markup.
+    row.querySelector(".memory-text").textContent = lesson.text || "";
+    const meta = [lesson.source === "you" ? "by you" : lesson.source === "agent" ? "by the agent" : "saved automatically"];
+    const when = memoryTimeAgo(lesson.created);
+    if (when) meta.push(when);
+    if (lesson.pinned || lesson.source === "you") meta.push("always included");
+    row.querySelector(".memory-meta").textContent = meta.join(" · ");
+    row.querySelector('[data-act="pin"]').addEventListener("click", () => void updateMemoryLesson(lesson.id, { pinned: !lesson.pinned }));
+    row.querySelector('[data-act="edit"]').addEventListener("click", () => {
+      memoryEditingId = lesson.id;
+      memoryAdding = false;
+      renderMemory();
+    });
+    row.querySelector('[data-act="forget"]').addEventListener("click", () => void forgetMemory(lesson));
+    noteSection.appendChild(row);
+  }
+  view.appendChild(noteSection);
+
+  host.appendChild(view);
+  host.querySelector(".memory-editor textarea")?.focus();
+}
+
+function memorySection(title, icon, hint) {
+  const section = document.createElement("section");
+  section.className = "memory-section";
+  section.innerHTML = `<h4 class="memory-section-title"><span class="codicon codicon-${icon}" aria-hidden="true"></span><span></span><small></small></h4>`;
+  section.querySelector("h4 span:not(.codicon)").textContent = title;
+  section.querySelector("h4 small").textContent = hint;
+  return section;
+}
+
+function memoryEmpty(text) {
+  const el = document.createElement("div");
+  el.className = "memory-empty";
+  el.textContent = text;
+  return el;
+}
+
+/** An inline editor for a note: Enter saves (Shift+Enter for a new line), Esc cancels. */
+function memoryEditor(value, saveLabel, onSave, onCancel, placeholder = "") {
+  const box = document.createElement("div");
+  box.className = "memory-editor";
+  box.innerHTML = `
+    <textarea rows="2" spellcheck="true"></textarea>
+    <div class="memory-editor-actions">
+      <button type="button" class="cmd-inline cancel">Cancel</button>
+      <button type="button" class="cmd-inline run"></button>
+    </div>
+  `;
+  const input = box.querySelector("textarea");
+  input.value = value;
+  input.placeholder = placeholder;
+  const save = box.querySelector(".run");
+  save.textContent = saveLabel;
+  const submit = async () => {
+    const text = input.value.trim();
+    if (!text) return;
+    save.disabled = true;
+    const ok = await onSave(text);
+    if (!ok) save.disabled = false;
+  };
+  save.addEventListener("click", () => void submit());
+  box.querySelector(".cancel").addEventListener("click", onCancel);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void submit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+    }
+  });
+  return box;
 }
 
 // ── Usage ────────────────────────────────────────────────────────────────────

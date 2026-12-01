@@ -14,6 +14,7 @@ import (
 
 	"spinui/internal/agent"
 	"spinui/internal/localrun"
+	"spinui/internal/memory"
 	"spinui/internal/tools"
 )
 
@@ -692,5 +693,55 @@ func TestAutoStillAsksAboutUncheckedCommands(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("handler never returned")
+	}
+}
+
+// /memory lists commands and notes with numbers, /remember adds the user's
+// own note, and /forget removes one by its number.
+func TestMemoryCommands(t *testing.T) {
+	m := newTestModel(t)
+	store, err := m.sess.Registry.MemoryStoreFor(m.sess.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordCommand(memory.Lesson{Key: "command:test", Command: "go test ./...", Text: "Run the tests: `go test ./...`", Tags: []string{"test"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordCommand(memory.Lesson{Key: "command:test", Command: "go test ./...", Text: "Run the tests: `go test ./...`", Tags: []string{"test"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Add(memory.Lesson{Kind: "gotcha", Text: "Port 5173 is taken by the docs site; use 5174.", Source: memory.SourceAgent})
+
+	m.input.SetValue("/remember Use pnpm, not npm.")
+	m.Update(key("enter"))
+	m.input.SetValue("/remember key ghp_abcdefghijklmnopqrstuvwxyz0123")
+	m.Update(key("enter"))
+	m.input.SetValue("/memory")
+	m.Update(key("enter"))
+
+	v := strings.Join(strings.Fields(view(m)), " ")
+	for _, want := range []string{
+		"Remembered. The agent will follow this in every run here.",
+		"That looks like a credential",
+		"Project memory · 1 command · 2 notes",
+		"1. Tests — go test ./... · worked 2×",
+		"2. Preference — Use pnpm, not npm. · by you",
+		"3. Gotcha — Port 5173 is taken by the docs site; use 5174. · by the agent",
+	} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view lacks %q:\n%s", want, v)
+		}
+	}
+
+	m.input.SetValue("/forget 3")
+	m.Update(key("enter"))
+	if v := strings.Join(strings.Fields(view(m)), " "); !strings.Contains(v, "Forgot: Port 5173") {
+		t.Fatalf("forget not confirmed:\n%s", v)
+	}
+	again, _ := m.sess.Registry.MemoryStoreFor(m.sess.Project)
+	for _, l := range again.All() {
+		if strings.Contains(l.Text, "5173") {
+			t.Fatal("the note is still saved")
+		}
 	}
 }

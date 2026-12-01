@@ -239,11 +239,11 @@ func (a *Agent) runAutoTests(ctx context.Context, projects map[string]bool, appr
 			outcome.output = res.Output
 		}
 
+		// A passing run is remembered as the project's test command by
+		// run_command itself. A failure is not remembered: it is stale as
+		// soon as the code changes.
 		if !outcome.passed {
 			outcome.rolledBack = rollbackFailedTest(a.tools, project)
-			captureTestLesson(a.tools, project, command, false, outcome.rolledBack, outcome.output)
-		} else {
-			captureTestLesson(a.tools, project, command, true, false, "")
 		}
 
 		outcomes = append(outcomes, outcome)
@@ -277,25 +277,6 @@ func rollbackFailedTest(reg *tools.Registry, project string) bool {
 	}
 	_, err = gitSvc.Rollback(abs, "HEAD")
 	return err == nil
-}
-
-// captureTestLesson persists a test outcome to the active project's memory,
-// ignoring errors so memory capture can never break the primary flow.
-func captureTestLesson(reg *tools.Registry, project, command string, passed, rolledBack bool, output string) {
-	kind := "test-failure"
-	text := fmt.Sprintf("%s in project %q failed: %s", command, project, firstLine(output))
-	if passed {
-		kind = "build-command"
-		text = fmt.Sprintf("%s in project %q passed", command, project)
-	} else if rolledBack {
-		text = fmt.Sprintf("%s in project %q failed and the project was rolled back to the last commit", command, project)
-	}
-	args, _ := json.Marshal(map[string]any{
-		"kind": kind,
-		"text": text,
-		"tags": []string{"test", command, project},
-	})
-	_ = reg.Run("remember", string(args))
 }
 
 // formatTestFeedback renders test outcomes for the model's context, mirroring

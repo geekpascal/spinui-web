@@ -978,58 +978,120 @@
 }
 
 /* ── Memory panel ─────────────────────────────────────────────────────────
-   The lessons the agent wrote with `remember`, read back by `recall`. These
-   steer later turns, so they are listed here to be reviewed and deleted. */
-.memory-list {
+   What SpinUI remembers about a project: commands that worked (saved
+   automatically) and notes (the user's, and the agent's from `remember`).
+   All of it goes into the agent's prompt, so it is listed here to review,
+   correct, pin, run and forget. */
+.memory-view {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-}
-
-.memory-item {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-muted);
+  padding: 4px 0 12px;
   font-family: var(--font-body);
   font-size: 12px;
 }
 
-.memory-item:hover {
+.memory-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 8px;
+}
+
+.memory-summary {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.memory-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 3px 9px 3px 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.memory-add-btn:hover {
+  background: var(--surface-3);
+}
+
+.memory-add-btn .codicon {
+  font-size: 13px;
+}
+
+.memory-section {
+  margin-top: 4px;
+}
+
+.memory-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 6px 12px 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.memory-section-title .codicon {
+  align-self: center;
+  font-size: 13px;
+}
+
+.memory-section-title small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.memory-empty {
+  margin: 2px 12px 6px;
+  padding: 8px 10px;
+  color: var(--muted);
+  line-height: 1.5;
+  border: 1px dashed var(--border-muted);
+  border-radius: 6px;
+}
+
+.memory-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 12px;
+  border-left: 2px solid transparent;
+}
+
+.memory-row:hover {
   background: var(--hover-overlay);
 }
 
-.memory-item-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+.memory-row.pinned {
+  border-left-color: var(--accent);
 }
 
-.memory-kind {
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--accent-text);
-  background: var(--blue-container);
-  border-radius: var(--radius);
+.memory-main {
+  flex: 1;
+  min-width: 0;
 }
 
-.memory-when {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-/* Keep the row height stable — the button only appears on hover but must
-   never reflow the text when it does. */
-.memory-forget {
-  margin-left: auto;
-  visibility: hidden;
-}
-
-.memory-item:hover .memory-forget,
-.memory-forget:focus-visible {
-  visibility: visible;
+.memory-command {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .memory-text {
@@ -1039,19 +1101,125 @@
   word-break: break-word;
 }
 
-.memory-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 5px;
+.memory-meta {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
-.memory-tag {
-  padding: 1px 6px;
+/* Role and kind chips: fixed width so commands and notes line up. */
+.memory-role,
+.memory-kind-chip {
+  flex-shrink: 0;
+  width: 74px;
+  margin-top: 1px;
+  padding: 1px 0;
   font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  border-radius: 4px;
+}
+
+.memory-role {
+  color: var(--accent-text);
+  background: var(--blue-container);
+}
+
+.memory-role-test {
+  color: var(--green);
+  background: rgba(137, 209, 133, 0.14);
+}
+
+.memory-role-run {
+  color: #c5a5ff;
+  background: rgba(197, 165, 255, 0.14);
+}
+
+.memory-role-lint,
+.memory-role-typecheck,
+.memory-role-format {
+  color: var(--yellow);
+  background: rgba(204, 167, 0, 0.14);
+}
+
+.memory-kind-chip {
   color: var(--text-secondary);
   background: var(--surface-2);
-  border-radius: var(--radius);
+}
+
+.memory-kind-preference {
+  color: var(--accent-text);
+  background: var(--blue-container);
+}
+
+.memory-kind-gotcha {
+  color: var(--red);
+  background: rgba(241, 76, 76, 0.14);
+}
+
+.memory-kind-decision {
+  color: #c5a5ff;
+  background: rgba(197, 165, 255, 0.14);
+}
+
+.memory-kind-convention {
+  color: var(--green);
+  background: rgba(137, 209, 133, 0.14);
+}
+
+/* Actions keep their space so the row never reflows; they fade in on hover.
+   A pinned note's pin stays visible. */
+.memory-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  opacity: 0;
+}
+
+.memory-row:hover .memory-actions,
+.memory-actions:focus-within {
+  opacity: 1;
+}
+
+.memory-actions .panel-icon-btn.active {
+  color: var(--accent-text);
+}
+
+.memory-row.pinned .memory-actions {
+  opacity: 1;
+}
+
+.memory-row.pinned:not(:hover) .memory-actions .panel-icon-btn:not(.active) {
+  visibility: hidden;
+}
+
+.memory-editor {
+  margin: 4px 12px 8px;
+  padding: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+}
+
+.memory-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 6px;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: vertical;
+}
+
+.memory-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 /* ── Usage panel ──────────────────────────────────────────────────────────
