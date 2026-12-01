@@ -157,31 +157,19 @@ func (b *block) draw(r *renderer, width int) string {
 // drawReasoning shows the live tail of the model's thinking while it streams,
 // then folds to one faint line saying how long it took.
 func drawReasoning(b *block, width int) string {
-	text := strings.TrimSpace(b.text)
 	if b.done {
-		return sFaint.Render(thoughtLabel(b.duration))
+		return sThought.Render(thoughtLine(b.duration))
 	}
+	line := sThought.Render("✻ Thinking…")
+	text := strings.TrimSpace(b.text)
 	if text == "" {
-		return sItalic.Render("∴ Thinking…")
+		return line
 	}
-	lines := strings.Split(wrap(text, width-4), "\n")
+	lines := strings.Split(wrap(text, width-callIndent-1), "\n")
 	if len(lines) > 3 {
 		lines = lines[len(lines)-3:]
 	}
-	return sItalic.Render("∴ Thinking…") + "\n" + sFaint.Render(strings.Join(lines, "\n"))
-}
-
-// thoughtLabel is a finished reasoning block: "∴ Thought for 3s", or just
-// "∴ Thought" when it took under a second (or wasn't timed).
-func thoughtLabel(d time.Duration) string {
-	if d < time.Second {
-		return "∴ Thought"
-	}
-	d = d.Round(time.Second)
-	if d < time.Minute {
-		return fmt.Sprintf("∴ Thought for %ds", int(d.Seconds()))
-	}
-	return fmt.Sprintf("∴ Thought for %dm %ds", int(d.Minutes()), int(d.Seconds())%60)
+	return line + "\n" + HangUnder(lines, width, sItalic)
 }
 
 // finishReasoning marks a reasoning block done and records how long it ran.
@@ -207,68 +195,80 @@ func (m *model) projectName() string {
 	return m.sess.Project
 }
 
-// drawTool renders one tool call as a single line, then any output under it:
+// drawTool renders one tool call as a call with its result underneath, then
+// any output:
 //
-//	◐ Reading README.md…
-//	● Read README.md · 120 lines
-//	● Edited app.go +3 −1
-//	✗ Run go test ./... · exit 1
+//	● Read(README.md)
+//	  ⎿ 120 lines
+//	✗ Bash(go test ./...)
+//	  ⎿ exit 1 · 4.2s
+//	    --- FAIL: TestParse
 func drawTool(b *block, width int) string {
-	w := b.words
-	var icon, verb string
-	var tail []string // faint extras after the target, joined with " · "
+	name, args := StepCall(b.tool, b.words)
+	e := CallEntry{Name: name, NameStyle: toolLabelStyle(b.tool), Args: args}
 	switch b.status {
 	case toolRunning:
-		icon, verb = sWarn.Render("◐"), w.Running
+		e.Icon = sWarn.Render("◐")
 	case toolOK:
-		icon, verb = sOK.Render("●"), w.Finished(b.change)
-	case toolFailed:
-		icon, verb = sErr.Render("✗"), w.Base
-	case toolSkipped:
-		icon, verb = sFaint.Render("○"), w.Base
-	}
-	switch b.status {
-	case toolOK:
-		if b.summary != "" {
-			tail = append(tail, sFaint.Render(b.summary))
+		e.Icon = sOK.Render("●")
+		var what string
+		switch {
+		case b.change == "created" && (b.added > 0 || b.removed > 0):
+			what = sFaint.Render("new file ") + diffStats(b.added, b.removed)
+		case b.added > 0 || b.removed > 0:
+			what = diffStats(b.added, b.removed)
+		case b.summary == "exit 0":
+			what = sOK.Render(b.summary)
+		case b.summary != "":
+			what = sFaint.Render(b.summary)
+		case b.tool == "fan_out" || b.tool == "explore":
+			what = sFaint.Render(b.words.Target)
+		}
+		e.Result = joinResult(what, stepDuration(b.duration))
+		if e.Result == "" {
+			e.Result = sFaint.Render("done")
 		}
 	case toolFailed:
-		if b.summary != "" {
-			tail = append(tail, sErr.Render(b.summary))
+		e.Icon, e.NameStyle = sErr.Render("✗"), sErr.Bold(true)
+		reason := b.summary
+		if reason == "" {
+			reason = "failed"
 		}
+		e.Result = joinResult(sErr.Render(reason), stepDuration(b.duration))
 	case toolSkipped:
-		tail = append(tail, sFaint.Render("skipped"))
+		e.Icon, e.NameStyle = sFaint.Render("○"), sFaint
+		e.Result = sFaint.Render("skipped")
 	}
-	if b.status != toolRunning && b.duration >= time.Second {
-		tail = append(tail, sFaint.Render(formatDuration(b.duration)))
-	}
-	line := toolLine(icon, toolLabelStyle(b.tool).Render(verb), w.Target, w.Note,
-		diffStats(b.added, b.removed), tail, b.status == toolRunning, width)
+	line := e.Render(width)
 
-	// Render inline compact diff preview for successful file edits/creations.
+	// An inline, compact diff for a file the step wrote or edited.
 	if b.status == toolOK && isFileMutationToolName(b.tool) && (b.oldContent != "" || b.newContent != "") {
-		if diffPreview := renderInlineDiffPreview(b.oldContent, b.newContent, b.change, width-6, 8); diffPreview != "" {
-			return line + "\n" + sOutput.Render(diffPreview)
+		if preview := renderInlineDiffPreview(b.oldContent, b.newContent, b.change, width-callIndent-1, 8); preview != "" {
+			pad := strings.Repeat(" ", callIndent)
+			return line + "\n" + pad + strings.ReplaceAll(preview, "\n", "\n"+pad)
 		}
 	}
 
 	out := strings.TrimRight(b.output, "\n")
-	if out == "" {
+	if out == "" || b.status == toolRunning {
 		return line
 	}
 	lines := strings.Split(out, "\n")
 	const keep = 6
+	more := 0
 	if len(lines) > keep {
-		lines = append([]string{fmt.Sprintf("… %d more lines", len(lines)-keep)}, lines[len(lines)-keep:]...)
+		more = len(lines) - keep
+		lines = lines[len(lines)-keep:]
 	}
-	for i, l := range lines {
-		lines[i] = ansi.Truncate(ansi.Strip(l), width-6, "…")
-	}
-	style := sOutput
+	style := sFaint
 	if b.status == toolFailed {
-		style = style.Foreground(cErr)
+		style = sErr
 	}
-	return line + "\n" + style.Render(strings.Join(lines, "\n"))
+	hung := HangUnder(lines, width, style)
+	if more > 0 {
+		hung = strings.Repeat(" ", callIndent) + sFaint.Render(fmt.Sprintf("… +%d earlier lines", more)) + "\n" + hung
+	}
+	return line + "\n" + hung
 }
 
 func drawFilesSummary(b *block, width int) string {
@@ -468,51 +468,6 @@ func compactDiffChanges(oldLines, newLines []string) []diffPreviewLine {
 		rows = append(rows, diffPreviewLine{kind: '+', text: b[j]})
 	}
 	return rows
-}
-
-// toolLine lays out "icon verb target +a −r · note · summary", shortening the
-// target first so the result summary stays on screen. A running call ends in
-// an ellipsis.
-func toolLine(icon, verb, target, note, stats string, tail []string, running bool, width int) string {
-	sep := sFaint.Render(" · ")
-	extras := tail
-	if note != "" {
-		extras = append([]string{sFaint.Render(note)}, tail...)
-	}
-	ellipsis := ""
-	if running {
-		ellipsis = sMuted.Render("…")
-	}
-	used := func(extras []string) int {
-		n := lipgloss.Width(icon) + 1 + lipgloss.Width(verb) + lipgloss.Width(ellipsis)
-		if stats != "" {
-			n += 1 + lipgloss.Width(stats)
-		}
-		if len(extras) > 0 {
-			n += lipgloss.Width(sep + strings.Join(extras, sep))
-		}
-		return n
-	}
-	room := width - used(extras) - 1
-	if room < 16 && note != "" && target != "" {
-		extras = tail // the note is the first thing to go on a narrow screen
-		room = width - used(extras) - 1
-	}
-	if room < 6 {
-		room = 6
-	}
-
-	line := icon + " " + verb
-	if target != "" {
-		line += " " + sMuted.Render(ansi.Truncate(target, room, "…"))
-	}
-	if stats != "" {
-		line += " " + stats
-	}
-	if len(extras) > 0 {
-		line += sep + strings.Join(extras, sep)
-	}
-	return line + ellipsis
 }
 
 // diffStats is "+3 −1" for a file change, coloured, or "" when nothing moved.

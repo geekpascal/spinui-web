@@ -12,13 +12,20 @@ import (
 
 const testProject = "spinui-web"
 
-// toolLineAt80 renders a tool block at width 80 and returns its first line,
-// without colour.
+// toolLineAt80 renders a tool block at width 80 and returns its call line and
+// result line (if any) without colour, joined by a space.
 func toolLineAt80(b *block) string {
 	b.kind = kindTool
-	line, _, _ := strings.Cut(ansi.Strip(drawTool(b, 80)), "\n")
-	return line
+	lines := strings.Split(ansi.Strip(drawTool(b, 80)), "\n")
+	if len(lines) > 2 {
+		lines = lines[:2]
+	}
+	return strings.Join(lines, " ")
 }
+
+// squash collapses runs of spaces, so a test reads a log line's columns
+// without depending on their exact widths.
+func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // finished is a successful call as model.go records it.
 func finished(name, args, output string) *block {
@@ -59,26 +66,26 @@ func TestToolLinesReadAsPastTenseActions(t *testing.T) {
 		b    *block
 		want string
 	}{
-		{finished("read_file", `{"path":"spinui-web/README.md"}`, strings.Repeat("line\n", 120)), "● Read README.md · 120 lines"},
-		{finished("list_dir", `{"path":"spinui-web/internal"}`, "[dir] agent\n[dir] tui\n[file] doc.go"), "● Listed internal/ · 3 items"},
-		{finished("list_dir", `{"path":"spinui-web"}`, "[file] go.mod"), "● Listed . · 1 item"},
+		{finished("read_file", `{"path":"spinui-web/README.md"}`, strings.Repeat("line\n", 120)), "● Read(README.md) ⎿ 120 lines"},
+		{finished("list_dir", `{"path":"spinui-web/internal"}`, "[dir] agent\n[dir] tui\n[file] doc.go"), "● List(internal/) ⎿ 3 items"},
+		{finished("list_dir", `{"path":"spinui-web"}`, "[file] go.mod"), "● List(.) ⎿ 1 item"},
 		{finished("fan_out", `{"calls":[{"name":"read_file","args":{"path":"spinui-web/app.go"}},{"name":"read_file","args":{"path":"spinui-web/web/index.html"}},{"name":"read_file","args":{"path":"spinui-web/web/styles.css"}}]}`, "…"),
-			"● Read 3 files · app.go, index.html, styles.css"},
-		{finished("grep_files", `{"pattern":"TODO","path":"spinui-web/internal"}`, numberedMatches(7)), `● Searched "TODO" in internal/ · 7 matches`},
-		{ran, "● Ran go test ./... · exit 0 · 4.2s"},
-		{edited, "● Edited app.go +3 −1"},
-		{created, "● Created index.html +161"},
-		{finished("fetch_url", `{"url":"https://example.com/docs"}`, "<html>"), "● Fetched example.com/docs"},
-		{finished("web_search", `{"query":"bubble tea viewport"}`, "1. …"), `● Searched the web "bubble tea viewport"`},
+			"● Read(app.go, index.html, styles.css) ⎿ 3 files"},
+		{finished("grep_files", `{"pattern":"TODO","path":"spinui-web/internal"}`, numberedMatches(7)), `● Grep("TODO", internal/) ⎿ 7 matches`},
+		{ran, "● Bash(go test ./...) ⎿ exit 0 · 4.2s"},
+		{edited, "● Edit(app.go) ⎿ +3 −1"},
+		{created, "● Write(index.html) ⎿ new file +161"},
+		{finished("fetch_url", `{"url":"https://example.com/docs"}`, "<html>"), "● Fetch(example.com/docs) ⎿ done"},
+		{finished("web_search", `{"query":"bubble tea viewport"}`, "1. …"), `● WebSearch("bubble tea viewport") ⎿ done`},
 		{finished("import_file", `{"source":"~/Downloads/hero.jpg","path":"spinui-web/public/hero.jpg"}`, "Copied ~/Downloads/hero.jpg (2.1 MB) to spinui-web/public/hero.jpg"),
-			"● Copied ~/Downloads/hero.jpg → public/hero.jpg · 2.1 MB"},
+			"● Copy(~/Downloads/hero.jpg → public/hero.jpg) ⎿ 2.1 MB"},
 		{finished("read_external_file", `{"path":"~/Desktop/brief.pdf"}`, "~/Desktop/brief.pdf (PDF, 3 pages, 5120 characters)\n\nPage 1…"),
-			"● Read ~/Desktop/brief.pdf · PDF, 3 pages"},
-		{reading, "◐ Reading README.md…"},
-		{failed, "✗ Edit app.go · old_str not found in app.go"},
-		{skipped, "○ Run rm -rf build · skipped"},
+			"● Read(~/Desktop/brief.pdf) ⎿ PDF, 3 pages"},
+		{reading, "◐ Read(README.md)"},
+		{failed, "✗ Edit(app.go) ⎿ old_str not found in app.go"},
+		{skipped, "○ Bash(rm -rf build) ⎿ skipped"},
 	} {
-		if got := toolLineAt80(tc.b); got != tc.want {
+		if got := squash(toolLineAt80(tc.b)); got != tc.want {
 			t.Errorf("tool line = %q\n          want %q", got, tc.want)
 		}
 	}
@@ -88,7 +95,8 @@ func TestToolLineKeepsSummaryWhenTargetIsLong(t *testing.T) {
 	b := finished("run_command", `{"command":"go test ./internal/tui/ ./internal/cli/ ./internal/agent/ ./internal/tools/ -run TestSomethingVeryLong -count=1"}`, "")
 	b.duration = 12 * time.Second
 	got := toolLineAt80(b)
-	if ansi.StringWidth(got) > 80 || !strings.HasSuffix(got, "· exit 0 · 12.0s") || !strings.Contains(got, "…") {
+	call, result, _ := strings.Cut(ansi.Strip(drawTool(b, 80)), "\n")
+	if ansi.StringWidth(call) > 80 || !strings.Contains(call, "…") || squash(result) != "⎿ exit 0 · 12.0s" {
 		t.Fatalf("long command line = %q (width %d), want it shortened to 80 with its summary kept", got, ansi.StringWidth(got))
 	}
 }
@@ -178,19 +186,20 @@ func TestThoughtLineShowsHowLongItTook(t *testing.T) {
 		d    time.Duration
 		want string
 	}{
-		{0, "∴ Thought"},
-		{400 * time.Millisecond, "∴ Thought"},
-		{3200 * time.Millisecond, "∴ Thought for 3s"},
-		{75 * time.Second, "∴ Thought for 1m 15s"},
+		{0, "✻ Thought"},
+		{400 * time.Millisecond, "✻ Thought"},
+		{3200 * time.Millisecond, "✻ Thought for 3s"},
+		{75 * time.Second, "✻ Thought for 1m15s"},
 	} {
 		b := &block{kind: kindReasoning, text: "Check the router.", done: true, duration: tc.d}
-		if got := ansi.Strip(drawReasoning(b, 80)); got != tc.want {
+		if got := squash(ansi.Strip(drawReasoning(b, 80))); got != tc.want {
 			t.Errorf("thought after %s = %q, want %q", tc.d, got, tc.want)
 		}
 	}
 	live := &block{kind: kindReasoning, text: "Check the router first."}
-	if got := ansi.Strip(drawReasoning(live, 80)); !strings.HasPrefix(got, "∴ Thinking…\n") || !strings.Contains(got, "Check the router") {
-		t.Fatalf("live reasoning = %q, want the Thinking… label over its tail", got)
+	got := ansi.Strip(drawReasoning(live, 80))
+	if first, _, _ := strings.Cut(got, "\n"); first != "✻ Thinking…" || !strings.Contains(got, "Check the router") {
+		t.Fatalf("live reasoning = %q, want a running think line over its tail", got)
 	}
 }
 
@@ -209,13 +218,13 @@ func TestTranscriptShowsRelativePathsSummariesAndThoughtTime(t *testing.T) {
 	if got := m.currentActivity(); got != "Reading README.md…" {
 		t.Fatalf("activity = %q, want Reading README.md…", got)
 	}
-	if v := view(m); !strings.Contains(v, "◐ Reading README.md…") {
+	if v := view(m); !strings.Contains(v, "◐ Read(README.md)") {
 		t.Fatalf("running read missing:\n%s", v)
 	}
 	event(m, agent.Event{Type: "tool_result", Name: "read_file", Args: args, Output: "# SpinUI\n\nA coding agent.\n"})
 
-	v := view(m)
-	for _, want := range []string{"∴ Thought for 3s", "● Read README.md · 3 lines"} {
+	v := squash(view(m))
+	for _, want := range []string{"✻ Thought for 3s", "● Read(README.md) ⎿ 3 lines"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("transcript lacks %q:\n%s", want, v)
 		}
@@ -246,9 +255,10 @@ func TestInlineDiffPreviewAndFilesSummaryRenderInTUI(t *testing.T) {
 	})
 	m.Update(runDoneMsg{run: m.runID, answer: "Updated main."})
 
-	rendered := ansi.Strip(m.View())
+	raw := ansi.Strip(m.View())
+	rendered := raw + "\n" + squash(raw)
 	for _, want := range []string{
-		"● Edited src/app.go +1 −1",
+		"● Edit(src/app.go) ⎿ +1 −1",
 		`−   println("old")`,
 		`+   println("new")`,
 		"Files changed (1)",
