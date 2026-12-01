@@ -20,6 +20,8 @@ type Result struct {
 	// tools that don't run a process, and lets the UI tell a command that
 	// merely printed to stderr apart from one that actually failed.
 	ExitCode int
+	// Images are pictures for the model to look at (view_image).
+	Images []Image
 }
 
 // Tool is one capability the agent can invoke.
@@ -174,6 +176,7 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.fetchURLTool())
 	r.register(r.importFileTool())
 	r.register(r.readExternalFileTool())
+	r.register(r.viewImageTool())
 	r.register(r.lintCodeTool())
 	r.register(r.diffFilesTool())
 	r.register(r.readDevLogsTool())

@@ -141,7 +141,14 @@ type model struct {
 	tokens int
 	cost   float64
 
-	pending      *approvalRequest
+	pending *approvalRequest
+
+	// The header's face (face.go): when its blink cycle started, the current
+	// tick chain, and when the last task finished or failed.
+	faceEpoch    time.Time
+	faceSeq      int
+	faceDoneAt   time.Time
+	faceErrorAt  time.Time
 	mode         inputMode
 	answers      []tools.AskUserAnswer
 	autoApprove  atomic.Bool
@@ -197,6 +204,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 		input:     ta,
 		spin:      sp,
 		inputRows: 1,
+		faceEpoch: time.Now(),
 	}
 	m.approvedPlan.Store("")
 	if len(opts.Resumed) > 0 {
@@ -214,7 +222,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled())
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled(), m.kickFace())
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -271,6 +279,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quitDisarmMsg:
 		return m, nil // redraw: the "again to quit" hint has expired
 
+	case faceTickMsg:
+		return m, m.onFaceTick(msg)
+
 	case agentEventMsg:
 		if msg.run != m.runID {
 			return m, nil
@@ -287,7 +298,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.run != m.runID {
 			return m, nil
 		}
-		return m, m.finishRun(msg)
+		return m, tea.Batch(m.finishRun(msg), m.kickFace())
 
 	case newlineMsg:
 		m.newline()
@@ -620,11 +631,18 @@ func (m *model) startRun(task string) tea.Cmd {
 			out.Send(runDoneMsg{run: run, answer: answer, err: err})
 		}
 	}()
-	return m.spin.Tick
+	return tea.Batch(m.spin.Tick, m.kickFace())
 }
 
 func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	m.endStreams()
+	switch {
+	case errors.Is(msg.err, context.Canceled):
+	case msg.err != nil:
+		m.faceErrorAt, m.faceDoneAt = time.Now(), time.Time{}
+	default:
+		m.faceDoneAt, m.faceErrorAt = time.Now(), time.Time{}
+	}
 	if m.pending != nil {
 		m.resolve(false, "")
 	}
@@ -1557,7 +1575,7 @@ func (m *model) View() string {
 
 func (m *model) headerView() string {
 	cfg := m.sess.Config()
-	left := " " + sBrand.Render("◆ SpinUI") + "  " + sBold.Render(m.sess.Project) + "  " + sFaint.Render(tildePath(m.sess.Dir))
+	left := " " + m.faceView(time.Now()) + " " + sBrand.Render("SpinUI") + "  " + sBold.Render(m.sess.Project) + "  " + sFaint.Render(tildePath(m.sess.Dir))
 	right := sMuted.Render(cfg.Provider+" · "+cfg.Model) + " "
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {

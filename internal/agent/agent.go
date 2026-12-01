@@ -347,6 +347,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			continue
 		}
 
+		var stepImages []llm.StoredImage // pictures view_image asked to see, passed on after the step
 		for _, call := range reply.ToolCalls {
 			toolName := call.Function.Name
 			args := call.Function.Arguments
@@ -502,6 +503,19 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if changesFiles(toolName) {
 				invalidateToolCache(a.tools)
 			}
+			if len(result.Images) > 0 {
+				if a.llm != nil && llm.SupportsVision(a.llm.Config()) {
+					for _, img := range result.Images {
+						stepImages = append(stepImages, llm.StoredImage{Path: img.Path, DataURL: img.DataURL, MimeType: img.MimeType})
+					}
+				} else {
+					model := "this model"
+					if a.llm != nil {
+						model = a.llm.Config().Model
+					}
+					result = tools.Result{Error: fmt.Sprintf("the current model (%s) can't see images. Tell the user, and suggest switching to a model that can with /model (or the model picker in the IDE).", model)}
+				}
+			}
 			toolMessage := formatToolResult(result)
 			if planJustApproved && result.Error == "" {
 				toolMessage += "\n\n[SYSTEM — PLAN APPROVED] The user clicked Build and approved this plan. " +
@@ -556,6 +570,16 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				Name:       toolName,
 				Content:    toolMessage,
 			})
+		}
+
+		// The images view_image fetched go to the model as a picture message
+		// right after the tool results (tool results themselves are text).
+		if len(stepImages) > 0 {
+			var names []string
+			for _, img := range stepImages {
+				names = append(names, img.Path)
+			}
+			messages = append(messages, llm.BuildVisionMessage("[view_image] Here is what you asked to see: "+strings.Join(names, ", "), stepImages))
 		}
 
 		// Self-healing: run lint on mutated files and inject feedback

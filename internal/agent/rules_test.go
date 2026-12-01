@@ -68,6 +68,7 @@ func TestSystemPromptCoversGreetingsAndOutsideFiles(t *testing.T) {
 		"Do NOT pitch unrelated new apps",
 		"import_file",
 		"read_external_file",
+		"view_image",
 	} {
 		if !strings.Contains(systemPrompt, want) {
 			t.Errorf("system prompt lacks %q", want)

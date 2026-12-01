@@ -532,7 +532,7 @@ func diffStats(added, removed int) string {
 // (MCP tools included). The terminal UI and `spinui run` share it.
 func ToolKind(name string) string {
 	switch name {
-	case "read_file", "read_external_file", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs":
+	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs":
 		return "read"
 	case "write_file", "append_file", "import_file":
 		return "write"
@@ -594,6 +594,7 @@ var toolVerbs = map[string][3]string{
 	"read_file":          {"Read", "Reading", "Read"},
 	"read_external_file": {"Read", "Reading", "Read"},
 	"import_file":        {"Copy", "Copying", "Copied"},
+	"view_image":         {"Look at", "Looking at", "Looked at"},
 	"write_file":         {"Write", "Writing", "Wrote"},
 	"append_file":        {"Append to", "Appending to", "Appended to"},
 	"edit_file":          {"Edit", "Editing", "Edited"},
@@ -659,6 +660,12 @@ func DescribeTool(name, args, project string) ToolWords {
 		w.Target = dirPath(get("path"), project)
 	case "read_external_file":
 		w.Target = get("path") // outside the project: shown as given, "~/Desktop/brief.pdf"
+	case "view_image":
+		if p := get("path"); strings.HasPrefix(p, "~") || filepath.IsAbs(p) {
+			w.Target = p // elsewhere on the computer: shown as given
+		} else {
+			w.Target = RelPath(p, project)
+		}
 	case "import_file":
 		w.Target = get("source")
 		if dest := get("path"); dest != "" {
@@ -919,6 +926,15 @@ func ToolResultSummary(name, output string) string {
 	case "import_file":
 		if m := importedSize.FindStringSubmatch(out); m != nil {
 			return m[1]
+		}
+	case "view_image":
+		// "Showing you ~/a.png (PNG, 1600×900, 420 KB)." → "PNG, 1600×900"
+		if i, j := strings.LastIndex(out, "("), strings.LastIndex(out, ")"); i >= 0 && j > i {
+			parts := strings.Split(out[i+1:j], ", ")
+			if len(parts) > 1 {
+				parts = parts[:len(parts)-1] // drop the file size
+			}
+			return strings.Join(parts, ", ")
 		}
 	case "run_command":
 		// A command that exits non-zero comes back as an error ("exit
