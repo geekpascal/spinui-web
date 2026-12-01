@@ -34,6 +34,18 @@ func TestCostUSDFor(t *testing.T) {
 	if unknown < 1.19 || unknown > 1.21 {
 		t.Fatalf("unknown model cost wrong: got %v", unknown)
 	}
+
+	// Prompt cache discounts: claude-sonnet-5-5 input=$2.00/1M, output=$10.00/1M.
+	// 100k uncached ($0.20) + 100k cache_write @1.25x ($0.25) + 800k cache_read @0.10x ($0.16) = $0.61.
+	cached := costUSDFor("anthropic", "claude-sonnet-5-5", &Usage{
+		PromptTokens:             1_000_000,
+		CacheCreationInputTokens: 100_000,
+		CacheReadInputTokens:     800_000,
+		CompletionTokens:         0,
+	})
+	if cached < 0.60 || cached > 0.62 {
+		t.Fatalf("cached input cost = %v, want ~0.61", cached)
+	}
 }
 
 func TestMeterRecordAndTotal(t *testing.T) {

@@ -119,7 +119,19 @@ func TestSameOriginPreviewIsSandboxed(t *testing.T) {
 	if strings.Contains(csp, "allow-same-origin") {
 		t.Fatal("sandbox must not grant allow-same-origin")
 	}
+	if strings.Contains(csp, "allow-popups-to-escape-sandbox") {
+		t.Fatal("same-origin preview sandbox must not grant allow-popups-to-escape-sandbox")
+	}
 	if strings.Contains(previewDocumentCSP(true), "sandbox") {
 		t.Fatal("previews on their own origin do not need the sandbox")
+	}
+}
+
+func TestRawProjectFileIsSandboxedAndBlocksScripts(t *testing.T) {
+	if !strings.Contains(rawProjectFileCSP, "sandbox") {
+		t.Fatalf("rawProjectFileCSP lacks sandbox: %s", rawProjectFileCSP)
+	}
+	if strings.Contains(rawProjectFileCSP, "allow-scripts") || strings.Contains(rawProjectFileCSP, "allow-same-origin") {
+		t.Fatalf("rawProjectFileCSP must not allow scripts or same-origin: %s", rawProjectFileCSP)
 	}
 }

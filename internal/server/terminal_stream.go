@@ -48,6 +48,7 @@ type terminalRun struct {
 	exitCode int
 	errText  string
 	endedAt  time.Time
+	notify   chan struct{}
 }
 
 type terminalRunRegistry struct {
@@ -144,6 +145,14 @@ func (run *terminalRun) append(chunk tools.ShellChunk) {
 	if len(run.chunks) > terminalRunRetention {
 		run.chunks = append([]terminalChunk(nil), run.chunks[len(run.chunks)-terminalRunRetention:]...)
 	}
+	run.broadcastLocked()
+}
+
+func (run *terminalRun) broadcastLocked() {
+	if run.notify != nil {
+		close(run.notify)
+		run.notify = nil
+	}
 }
 
 func (run *terminalRun) finish(res tools.Result) {
@@ -152,7 +161,29 @@ func (run *terminalRun) finish(res tools.Result) {
 	run.exitCode = res.ExitCode
 	run.errText = res.Error
 	run.endedAt = time.Now()
+	run.broadcastLocked()
 	run.mu.Unlock()
+}
+
+func (run *terminalRun) snapshot(seq int64) (chunks []terminalChunk, next int64, running bool, exitCode int, errText string, wait <-chan struct{}) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	for _, chunk := range run.chunks {
+		if chunk.Seq > seq {
+			chunks = append(chunks, chunk)
+		}
+	}
+	next = run.seq
+	running = run.running
+	exitCode = run.exitCode
+	errText = run.errText
+	if running && len(chunks) == 0 {
+		if run.notify == nil {
+			run.notify = make(chan struct{})
+		}
+		wait = run.notify
+	}
+	return chunks, next, running, exitCode, errText, wait
 }
 
 func (run *terminalRun) since(seq int64) ([]terminalChunk, int64) {
@@ -262,6 +293,84 @@ func (s *Server) handleTerminalOutput(w http.ResponseWriter, r *http.Request) {
 		"exitCode": exitCode,
 		"error":    errText,
 	})
+}
+
+// handleTerminalStream streams terminal output in real time over Server-Sent
+// Events (SSE), eliminating polling latency while keeping /api/terminal/output
+// available as a fallback.
+func (s *Server) handleTerminalStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+
+	run := s.terminalRuns.get(strings.TrimSpace(r.URL.Query().Get("run")))
+	if run == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"state": "gone"})
+		return
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	keepalive := time.NewTicker(15 * time.Second)
+	defer keepalive.Stop()
+
+	writeEvent := func(name string, payload any) bool {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return false
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+
+	for {
+		chunks, next, running, exitCode, errText, wait := run.snapshot(since)
+		if len(chunks) > 0 {
+			since = next
+			if !writeEvent("chunk", map[string]any{
+				"chunks":  chunks,
+				"nextSeq": next,
+			}) {
+				return
+			}
+		}
+		if !running {
+			writeEvent("done", map[string]any{
+				"state":    "done",
+				"nextSeq":  next,
+				"exitCode": exitCode,
+				"error":    errText,
+			})
+			return
+		}
+		if wait == nil {
+			continue
+		}
+		select {
+		case <-wait:
+		case <-keepalive.C:
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
 }
 
 // handleTerminalStop kills a running command — the pane's Ctrl+C.

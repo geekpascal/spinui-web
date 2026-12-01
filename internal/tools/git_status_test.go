@@ -96,3 +96,49 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// A project can be a folder inside a larger repository. Its status keys and
+// RestoreFile paths are relative to the project folder, like the explorer's,
+// and nothing outside the folder shows up or can be read.
+func TestStatusMapAndRestoreFileInSubfolderOfRepo(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := t.TempDir()
+	runGit(t, repo, "init", "-q")
+	runGit(t, repo, "config", "user.email", "test@example.com")
+	runGit(t, repo, "config", "user.name", "Test")
+	writeNested(t, repo, "README.md", "root\n")
+	writeNested(t, repo, "outside.txt", "one\n")
+	writeNested(t, repo, "app/README.md", "app\n")
+	runGit(t, repo, "add", ".")
+	runGit(t, repo, "commit", "-qm", "initial")
+	writeNested(t, repo, "app/README.md", "app, edited\n")
+	writeNested(t, repo, "app/new.txt", "new\n")
+	writeNested(t, repo, "outside.txt", "one, edited\n")
+
+	project := filepath.Join(repo, "app")
+	g := NewGitService(repo)
+
+	status, err := g.StatusMap(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"README.md": "M", "new.txt": "U"}
+	if len(status) != len(want) {
+		t.Fatalf("status = %v, want %v", status, want)
+	}
+	for path, state := range want {
+		if status[path] != state {
+			t.Fatalf("status[%q] = %q, want %q (full: %v)", path, status[path], state, status)
+		}
+	}
+
+	got, err := g.RestoreFile(project, "HEAD", "README.md")
+	if err != nil || got != "app\n" {
+		t.Fatalf("RestoreFile(README.md) = %q, %v; want the project's own copy", got, err)
+	}
+	if got, err := g.RestoreFile(project, "HEAD", "outside.txt"); err == nil {
+		t.Fatalf("RestoreFile read a file outside the project: %q", got)
+	}
+}

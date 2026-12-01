@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 
@@ -125,6 +126,55 @@ func (s *Server) handleGitRollback(w http.ResponseWriter, r *http.Request) {
 		"head":   head,
 		"saved":  saved,
 		"commit": commit,
+	})
+}
+
+// handleGitDiff returns the HEAD contents and git status of a single project
+// file so the browser editor can render an inline or side-by-side diff.
+func (s *Server) handleGitDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+
+	sessionID := firstNonEmpty(r.URL.Query().Get("session"), "default")
+	project := strings.TrimSpace(r.URL.Query().Get("project"))
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if project == "" || rawPath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project and path are required"})
+		return
+	}
+
+	relPath := path.Clean(strings.ReplaceAll(rawPath, "\\", "/"))
+	relPath = strings.TrimPrefix(relPath, "./")
+	if relPath == "" || relPath == "." || strings.HasPrefix(relPath, "/") || relPath == ".." || strings.HasPrefix(relPath, "../") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid file path"})
+		return
+	}
+
+	absPath, gitSvc, err := s.projectGit(sessionID, project)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	status := ""
+	if statusMap, err := gitSvc.StatusMap(absPath); err == nil {
+		status = statusMap[relPath]
+	}
+
+	headContent, err := gitSvc.RestoreFile(absPath, "HEAD", relPath)
+	hasHead := err == nil
+	if !hasHead {
+		headContent = ""
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":     project,
+		"path":        relPath,
+		"hasHead":     hasHead,
+		"headContent": headContent,
+		"status":      status,
 	})
 }
 

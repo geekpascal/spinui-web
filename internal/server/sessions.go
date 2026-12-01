@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -378,67 +379,30 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	if numRounds > len(events) {
 		numRounds = len(events)
 	}
-	newEvents := events[:numRounds]
+	// Always allocate a non-nil slice so SaveAgent clears event_rounds when
+	// reverting all the way back to turn 0.
+	newEvents := make([][]agent.Event, numRounds)
+	copy(newEvents, events[:numRounds])
 
 	deletedEvents := events[numRounds:]
 	projectCommits, projectTurns := undoTargets(deletedEvents)
 
-	// Phase 1: Perform Git rollbacks and collect any errors.
-	var rollbackErrors []string
-	var skipped []string
+	// Phase 1: put the projects' files back. Only a missing registry stops the
+	// revert (nothing has been touched then, and a retry can work); a project
+	// or file that can't be put back is reported and the chat is reverted
+	// anyway, so one bad turn can never block revert for good.
 	registry, err := s.getRegistry(sessionID)
-	if err == nil {
-		_ = registry.ReloadMounts()
-		gitSvc := registry.Git()
-		for project, hash := range projectCommits {
-			if absPath, err := registry.ProjectAbsPath(project); err == nil {
-				if _, err := gitSvc.RollbackBefore(absPath, hash); err != nil {
-					// A commit the history references can vanish — the folder was
-					// replaced, or its history rewritten outside SpinUI. Skip that
-					// project rather than wedging the chat: refusing forever would
-					// leave no way to move past the bad turn.
-					if strings.Contains(err.Error(), "unknown commit") {
-						slog.Warn("revert: commit no longer exists, skipping project", "project", project, "hash", hash)
-						skipped = append(skipped, project)
-						continue
-					}
-					slog.Error("revert: failed to rollback", "project", project, "hash", hash, "error", err)
-					rollbackErrors = append(rollbackErrors, fmt.Sprintf("failed to rollback project %s: %v", project, err))
-				}
-			}
-		}
-		// The user's own repositories (and any turn that ended before its
-		// commit): their files go back from the turns' checkpoints, the branch
-		// stays where it is.
-		for project, spans := range projectTurns {
-			if _, committed := projectCommits[project]; committed {
-				continue
-			}
-			if absPath, err := registry.ProjectAbsPath(project); err == nil {
-				if err := gitSvc.UndoTurns(absPath, spans); err != nil {
-					if strings.Contains(err.Error(), "unknown commit") {
-						slog.Warn("revert: checkpoint no longer exists, skipping project", "project", project)
-						skipped = append(skipped, project)
-						continue
-					}
-					slog.Error("revert: failed to undo turns", "project", project, "error", err)
-					rollbackErrors = append(rollbackErrors, fmt.Sprintf("failed to undo changes in project %s: %v", project, err))
-				}
-			}
-		}
-	} else {
-		rollbackErrors = append(rollbackErrors, fmt.Sprintf("failed to get tool registry: %v", err))
-	}
-
-	if len(rollbackErrors) > 0 {
+	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"status": "error",
-			"error":  fmt.Sprintf("Failed to revert some project files: %s", strings.Join(rollbackErrors, "; ")),
+			"error":  fmt.Sprintf("Failed to revert some project files: failed to get tool registry: %v", err),
 		})
 		return
 	}
+	_ = registry.ReloadMounts()
+	skipped, problems := undoProjectFiles(registry.Git(), registry.ProjectAbsPath, projectCommits, projectTurns)
 
-	// Phase 2: If all Git rollbacks were successful, update in-memory session and persist to disk.
+	// Phase 2: update the in-memory session and persist it to disk.
 	s.mu.Lock()
 	sess := s.getSessionLocked(sessionID)
 	s.mu.Unlock()
@@ -450,11 +414,87 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 
 	s.persistAgentWithEvents(sessionID, agentID, meta.Project, meta.Title, newMsgs, newEvents)
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"status":       "success",
 		"revertedText": revertedText,
 		"skipped":      skipped,
-	})
+	}
+	if len(problems) > 0 {
+		resp["status"] = "partial"
+		resp["problems"] = problems
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// undoProjectFiles puts back the files the undone turns changed, project by
+// project, and never stops at one that fails. A repository SpinUI created goes
+// back to just before the turns' first commit (RollbackBefore); the user's own
+// repository has the turns' files put back from their checkpoints
+// (UndoTurns). skipped names the projects where nothing could be done because
+// the commit or checkpoints no longer exist; problems says, per project and
+// file, what was left as it was and why.
+func undoProjectFiles(gitSvc *tools.GitService, resolve func(string) (string, error), commits map[string]string, turns map[string][]tools.TurnSpan) (skipped, problems []string) {
+	for _, project := range sortedKeys(commits) {
+		hash := commits[project]
+		absPath, err := resolve(project)
+		if err != nil {
+			continue
+		}
+		if _, err := gitSvc.RollbackBefore(absPath, hash); err != nil {
+			// A commit the history references can vanish — the folder was
+			// replaced, or its history rewritten outside SpinUI.
+			if strings.Contains(err.Error(), "unknown commit") {
+				slog.Warn("revert: commit no longer exists, skipping project", "project", project, "hash", hash)
+				skipped = append(skipped, project)
+				continue
+			}
+			slog.Error("revert: failed to rollback", "project", project, "hash", hash, "error", err)
+			problems = append(problems, fmt.Sprintf("%s: files not rolled back: %v", project, err))
+		}
+	}
+	// The user's own repositories (and any turn that ended before its
+	// commit): their files go back from the turns' checkpoints, the branch
+	// stays where it is.
+	for _, project := range sortedKeys(turns) {
+		if _, committed := commits[project]; committed {
+			continue
+		}
+		absPath, err := resolve(project)
+		if err != nil {
+			continue
+		}
+		left, err := gitSvc.UndoTurns(absPath, turns[project])
+		if err != nil {
+			if strings.Contains(err.Error(), "unknown commit") {
+				slog.Warn("revert: checkpoints no longer exist, skipping project", "project", project)
+				skipped = append(skipped, project)
+				continue
+			}
+			slog.Error("revert: failed to undo turns", "project", project, "error", err)
+			problems = append(problems, fmt.Sprintf("%s: files not put back: %v", project, err))
+			continue
+		}
+		for _, p := range left {
+			if p.Path == "" {
+				problems = append(problems, fmt.Sprintf("%s: %s", project, p.Reason))
+			} else {
+				problems = append(problems, fmt.Sprintf("%s/%s: %s", project, p.Path, p.Reason))
+			}
+		}
+		if len(left) > 0 {
+			slog.Warn("revert: some files were left as they were", "project", project, "count", len(left))
+		}
+	}
+	return skipped, problems
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // pruneOldSessions deletes session workspaces untouched for longer than

@@ -1,7 +1,11 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"spinui/internal/tools"
 )
@@ -129,5 +133,38 @@ func TestTerminalRunRetentionDropsOldestLines(t *testing.T) {
 	}
 	if len(run.chunks) != terminalRunRetention {
 		t.Errorf("buffer holds %d lines, want it capped at %d", len(run.chunks), terminalRunRetention)
+	}
+}
+
+func TestHandleTerminalStreamStreamsLiveChunksAndDone(t *testing.T) {
+	t.Parallel()
+
+	s := &Server{terminalRuns: &terminalRunRegistry{runs: make(map[string]*terminalRun)}}
+	run := &terminalRun{running: true}
+	s.terminalRuns.add(run)
+
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		run.append(tools.ShellChunk{Stream: "stdout", Text: "hello sse"})
+		time.Sleep(15 * time.Millisecond)
+		run.finish(tools.Result{ExitCode: 0})
+	}()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/terminal/stream?run="+run.id+"&since=0", nil)
+	rec := httptest.NewRecorder()
+	s.handleTerminalStream(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("Content-Type = %q, want text/event-stream", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: chunk") || !strings.Contains(body, "hello sse") {
+		t.Fatalf("expected live chunk event in SSE stream, got:\n%s", body)
+	}
+	if !strings.Contains(body, "event: done") || !strings.Contains(body, `"exitCode":0`) {
+		t.Fatalf("expected done event in SSE stream, got:\n%s", body)
 	}
 }

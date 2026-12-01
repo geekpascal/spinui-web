@@ -20,15 +20,26 @@ import (
 	"spinui/internal/agent"
 	"spinui/internal/llm"
 	"spinui/internal/manage"
+	"spinui/internal/store"
 	"spinui/internal/tools"
 )
+
+const terminalAgentID = "terminal"
+
+// savedChatID is the store ID for this folder's terminal conversation. Agent
+// IDs are unique across the whole database, so each folder needs its own: a
+// shared "terminal" ID let one folder's chat overwrite another's.
+func (s *Session) savedChatID() string {
+	return terminalAgentID + "-" + s.sessionID
+}
 
 // Session is one folder opened in the terminal: its tool registry, model
 // client and the conversation so far.
 type Session struct {
-	Dir      string // absolute folder path
-	Project  string // the folder's project name inside the workspace
-	Registry *tools.Registry
+	Dir       string // absolute folder path
+	Project   string // the folder's project name inside the workspace
+	Registry  *tools.Registry
+	sessionID string
 
 	mu      sync.Mutex
 	client  *llm.Client
@@ -70,10 +81,10 @@ func Open(dir string) (*Session, error) {
 		return nil, err
 	}
 	reg.SetActiveProject(name)
-	reg.SetActiveAgent("terminal")
+	reg.SetActiveAgent(terminalAgentID)
 	manage.Register(reg)
 
-	s := &Session{Dir: abs, Project: name, Registry: reg}
+	s := &Session{Dir: abs, Project: name, Registry: reg, sessionID: sessionID}
 	cfg, err := DefaultConfig()
 	if err != nil {
 		return nil, err
@@ -157,11 +168,73 @@ func (s *Session) SetModel(provider, model string) error {
 	return nil
 }
 
-// Reset forgets the conversation (files on disk are untouched).
+// Reset forgets the conversation (files on disk are untouched) and clears
+// any persisted terminal chat history for this folder.
 func (s *Session) Reset() {
 	s.mu.Lock()
 	s.history = nil
 	s.mu.Unlock()
+	if s.sessionID != "" && store.EnsureOpen() == nil {
+		_ = store.DeleteAgent(s.sessionID, s.savedChatID())
+	}
+}
+
+// HasSaved reports whether a previous terminal conversation is saved in SQLite
+// for this folder.
+func (s *Session) HasSaved() bool {
+	if s.sessionID == "" || store.EnsureOpen() != nil {
+		return false
+	}
+	_, msgs, _, err := store.LoadAgent(s.sessionID, s.savedChatID())
+	return err == nil && len(msgs) > 0
+}
+
+// LoadSaved restores the last saved terminal conversation for this folder from
+// SQLite into memory and returns its turns.
+func (s *Session) LoadSaved() ([]llm.Message, error) {
+	if s.sessionID == "" {
+		return nil, nil
+	}
+	if err := store.EnsureOpen(); err != nil {
+		return nil, err
+	}
+	_, loaded, _, err := store.LoadAgent(s.sessionID, s.savedChatID())
+	if err != nil {
+		return nil, err
+	}
+	msgs := make([]llm.Message, 0, len(loaded))
+	for _, m := range loaded {
+		if m.Role == "user" || m.Role == "assistant" {
+			msgs = append(msgs, llm.Message{Role: m.Role, Content: llm.MessageString(m)})
+		}
+	}
+	s.mu.Lock()
+	s.history = msgs
+	s.mu.Unlock()
+	return msgs, nil
+}
+
+func (s *Session) persistHistory(history []llm.Message) {
+	if s.sessionID == "" || len(history) == 0 {
+		return
+	}
+	if err := store.EnsureOpen(); err != nil {
+		return
+	}
+	title := "Terminal chat"
+	for _, m := range history {
+		if m.Role == "user" {
+			if txt := strings.TrimSpace(llm.MessageString(m)); txt != "" {
+				txt = strings.Join(strings.Fields(txt), " ")
+				if len(txt) > 48 {
+					txt = txt[:47] + "…"
+				}
+				title = txt
+				break
+			}
+		}
+	}
+	_ = store.SaveAgent(s.sessionID, s.savedChatID(), s.Project, title, history, nil)
 }
 
 // Turns reports how many user turns the conversation holds.
@@ -201,7 +274,9 @@ func (s *Session) RunWithImages(ctx context.Context, task string, images []llm.S
 			llm.Message{Role: "user", Content: task},
 			llm.Message{Role: "assistant", Content: answer},
 		)
+		snapshot := append([]llm.Message(nil), s.history...)
 		s.mu.Unlock()
+		s.persistHistory(snapshot)
 	}
 	return answer, err
 }

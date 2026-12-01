@@ -103,6 +103,8 @@ func Run(args []string) int {
 		return cmdOpen(args[1:])
 	case "tui", "chat":
 		return cmdTUI(args[1:])
+	case "--resume", "-r":
+		return cmdTUI(args)
 	case "run", "--cli", "-c":
 		return cmdRun(args[1:])
 	case "setup", "config":
@@ -158,6 +160,7 @@ func printHelp(w io.Writer) {
 	}
 	b.WriteString("  " + boldStyle.Render("Usage") + "\n")
 	b.WriteString(row("spinui", "Chat with the agent about this folder (terminal UI)"))
+	b.WriteString(row("spinui --resume", "Resume the last terminal chat in this folder"))
 	b.WriteString(row("spinui <folder>", "Terminal UI for another folder"))
 	b.WriteString(row("spinui open [folder]", "Open a folder in the browser IDE"))
 	b.WriteString(row("spinui web", "Start the browser IDE"))
@@ -184,7 +187,7 @@ func printHelp(w io.Writer) {
 // file for the full-screen UI, which owns the terminal.
 func configureLogging(args []string) {
 	tui := (len(args) == 0 && isTerminal(os.Stdin) && isTerminal(os.Stdout)) ||
-		(len(args) > 0 && (args[0] == "tui" || args[0] == "chat"))
+		(len(args) > 0 && (args[0] == "tui" || args[0] == "chat" || args[0] == "--resume" || args[0] == "-r"))
 	if len(args) == 1 && !tui {
 		if info, err := os.Stat(args[0]); err == nil && info.IsDir() {
 			tui = true

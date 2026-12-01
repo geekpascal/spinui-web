@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"spinui/internal/llm"
 	"spinui/internal/localrun"
@@ -12,11 +13,28 @@ import (
 // resumeEnv passes a saved conversation to the spinui that /restart starts.
 const resumeEnv = "SPINUI_RESUME_CONVERSATION"
 
+func parseTUIArgs(args []string) (dir string, resume bool, err error) {
+	dir = "."
+	for _, a := range args {
+		switch a {
+		case "--resume", "-r":
+			resume = true
+		default:
+			if strings.HasPrefix(a, "-") {
+				return "", false, fmt.Errorf("unknown flag %s", a)
+			}
+			dir = a
+		}
+	}
+	return dir, resume, nil
+}
+
 // cmdTUI opens the terminal UI on a folder (default: the current one).
 func cmdTUI(args []string) int {
-	dir := "."
-	if len(args) > 0 {
-		dir = args[0]
+	dir, wantResume, err := parseTUIArgs(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s %v\n", errStyle.Render("✗"), err)
+		return 2
 	}
 	if len(localrun.ConfiguredProviders()) == 0 && os.Getenv("SPINUI_PROVIDER") == "" {
 		fmt.Fprintf(os.Stderr, "\n  %s No model provider is configured yet.\n  Run %s to add an API key, then start %s again.\n\n",
@@ -33,6 +51,10 @@ func cmdTUI(args []string) int {
 	if file := os.Getenv(resumeEnv); file != "" {
 		os.Unsetenv(resumeEnv)
 		if msgs, err := sess.RestoreConversation(file); err == nil {
+			resumed = msgs
+		}
+	} else if wantResume {
+		if msgs, err := sess.LoadSaved(); err == nil && len(msgs) > 0 {
 			resumed = msgs
 		}
 	}

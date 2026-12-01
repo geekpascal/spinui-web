@@ -219,7 +219,7 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 		fileChange := changes[i]
 		if fileChange.Path != "" {
 			a.healer.Tracker().RecordMutation(fileChange.Path)
-			trackProject(mutatedProjects, fileChange.Path)
+			a.trackProject(mutatedProjects, fileChange.Path)
 			switch toolName {
 			case "write_file", "append_file":
 				scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)

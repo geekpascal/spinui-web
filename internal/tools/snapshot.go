@@ -102,7 +102,8 @@ func (g *GitService) snapshotLocked(projectPath, prefix, label string) (string, 
 
 // pendingUntouched lists the paths the user had changed when the turn began
 // (snapshot vs the HEAD it was taken on) that still look exactly as they did
-// then — i.e. the agent has not touched them. Caller holds g.mu.
+// then — i.e. the agent has not touched them. Paths are relative to
+// projectPath, which may be a folder inside the repository. Caller holds g.mu.
 func (g *GitService) pendingUntouched(projectPath string) []string {
 	snap := g.turnBase[filepath.Clean(projectPath)]
 	if snap == "" {
@@ -111,7 +112,7 @@ func (g *GitService) pendingUntouched(projectPath string) []string {
 	base := gitQuiet(projectPath, "rev-parse", "--verify", "-q", snap+"^")
 	var changed string
 	if base != "" {
-		changed, _ = gitExec(projectPath, nil, "diff", "--no-renames", "--name-only", "-z", base, snap)
+		changed, _ = gitExec(projectPath, nil, "diff", "--no-renames", "--relative", "--name-only", "-z", base, snap)
 	} else {
 		changed, _ = gitExec(projectPath, nil, "ls-tree", "-r", "--name-only", "-z", snap)
 	}
@@ -120,7 +121,7 @@ func (g *GitService) pendingUntouched(projectPath string) []string {
 		if path == "" {
 			continue
 		}
-		then := gitQuiet(projectPath, "rev-parse", "--verify", "-q", snap+":"+path)
+		then := gitQuiet(projectPath, "rev-parse", "--verify", "-q", snap+":./"+path)
 		now := ""
 		if info, err := os.Lstat(filepath.Join(projectPath, filepath.FromSlash(path))); err == nil && !info.IsDir() {
 			now, _ = gitExec(projectPath, nil, "hash-object", "--", path)
@@ -217,14 +218,17 @@ func addAll(dir string, env []string) error {
 
 // addAllExcept is addAll leaving out patterns, through an excludes file given
 // to this one command: the user's own git is unaffected.
+//
+// It stages dir and what is under it, nothing else: for a project that is a
+// folder inside a larger repository, the rest of that repository is not the
+// project's to stage.
 func addAllExcept(dir string, env []string, patterns []string) error {
 	var args []string
 	if excludes, cleanup := stagingExcludes(dir, patterns); excludes != "" {
 		defer cleanup()
 		args = append(args, "-c", "core.excludesFile="+excludes)
 	}
-	args = append(args, "add", "-A")
-	plain := len(args)
+	args = append(args, "add", "-A", "--", ".")
 	excluded := map[string]bool{}
 	for {
 		_, err := gitExec(dir, env, args...)
@@ -238,10 +242,8 @@ func addAllExcept(dir string, env []string, patterns []string) error {
 			}
 			excluded[m[1]] = true
 			progress = true
-			if len(args) == plain {
-				args = append(args, "--", ".")
-			}
-			args = append(args, ":(exclude,literal)"+m[1])
+			// git names the folder from the top of the repository.
+			args = append(args, ":(top,exclude,literal)"+m[1])
 		}
 		if !progress {
 			return err

@@ -172,3 +172,26 @@ func readOr(dir, name string) string {
 	data, _ := os.ReadFile(filepath.Join(dir, name))
 	return string(data)
 }
+
+// A project the agent creates in a turn that began with no project open has
+// no repository yet. Like every project SpinUI makes, it gets one, becomes
+// SpinUI's, and the task is committed there, so undo can take it back.
+func TestANewProjectInATurnWithNoneOpenIsCommitted(t *testing.T) {
+	root := t.TempDir()
+	tg, events := newTurn(t, root, false)
+	tg.start("")
+	app := filepath.Join(root, "todo")
+	put(t, app, "index.html", "<h1>todo</h1>\n")
+	tg.stepChanged(map[string]bool{"todo": true})
+	tg.finish()
+
+	if !tg.git.OwnsRepo(app) {
+		t.Fatal("the new project should have a repository of SpinUI's")
+	}
+	if n := len(eventsOf(*events, "git_commit")); n != 1 {
+		t.Fatalf("%d git_commit events, want 1", n)
+	}
+	if files := gitOut(t, app, "show", "--name-only", "--format=", "HEAD"); !strings.Contains(files, "index.html") {
+		t.Fatalf("the task's commit holds:\n%s", files)
+	}
+}

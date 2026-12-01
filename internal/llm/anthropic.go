@@ -13,10 +13,22 @@ import (
 
 const anthropicAPIVersion = "2023-06-01"
 
+type anthropicCacheControl struct {
+	Type string `json:"type"`
+}
+
+var ephemeralCacheControl = &anthropicCacheControl{Type: "ephemeral"}
+
+type anthropicSystemBlock struct {
+	Type         string                 `json:"type"`
+	Text         string                 `json:"text"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
+}
+
 type anthropicRequest struct {
 	Model        string                 `json:"model"`
 	MaxTokens    int                    `json:"max_tokens"`
-	System       string                 `json:"system,omitempty"`
+	System       []anthropicSystemBlock `json:"system,omitempty"`
 	Messages     []anthropicMessage     `json:"messages"`
 	Tools        []anthropicTool        `json:"tools,omitempty"`
 	Stream       bool                   `json:"stream,omitempty"`
@@ -47,14 +59,15 @@ type anthropicMessage struct {
 }
 
 type anthropicContentBlock struct {
-	Type      string                `json:"type"`
-	Text      string                `json:"text,omitempty"`
-	Source    *anthropicImageSource `json:"source,omitempty"`
-	ID        string                `json:"id,omitempty"`
-	Name      string                `json:"name,omitempty"`
-	Input     json.RawMessage       `json:"input,omitempty"`
-	ToolUseID string                `json:"tool_use_id,omitempty"`
-	Content   string                `json:"content,omitempty"`
+	Type         string                 `json:"type"`
+	Text         string                 `json:"text,omitempty"`
+	Source       *anthropicImageSource  `json:"source,omitempty"`
+	ID           string                 `json:"id,omitempty"`
+	Name         string                 `json:"name,omitempty"`
+	Input        json.RawMessage        `json:"input,omitempty"`
+	ToolUseID    string                 `json:"tool_use_id,omitempty"`
+	Content      string                 `json:"content,omitempty"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
 
 	// raw is the block exactly as the API sent it. Blocks SpinUI does not
 	// build itself (thinking, redacted_thinking, fallback) are sent back
@@ -89,14 +102,17 @@ type anthropicImageSource struct {
 }
 
 type anthropicTool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitempty"`
-	InputSchema map[string]any `json:"input_schema"`
+	Name         string                 `json:"name"`
+	Description  string                 `json:"description,omitempty"`
+	InputSchema  map[string]any         `json:"input_schema"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
 }
 
 type anthropicUsage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
 }
 
 type anthropicError struct {
@@ -155,7 +171,8 @@ func (c *Client) buildAnthropicRequestWith(messages []Message, tools []ToolDefin
 	betas := c.applyClaudeProfile(&req, profile, quick)
 
 	var system []string
-	for _, message := range TrimMessages(messages) {
+	budget := contextCharBudget(c.cfg.Provider, c.cfg.Model)
+	for _, message := range TrimMessagesForBudget(messages, budget) {
 		if message.Role == "system" {
 			if text := strings.TrimSpace(MessageString(message)); text != "" {
 				system = append(system, text)
@@ -169,7 +186,13 @@ func (c *Client) buildAnthropicRequestWith(messages []Message, tools []ToolDefin
 		}
 		appendAnthropicMessage(&req.Messages, role, blocks)
 	}
-	req.System = strings.Join(system, "\n\n")
+	if sysText := strings.Join(system, "\n\n"); sysText != "" {
+		block := anthropicSystemBlock{Type: "text", Text: sysText}
+		if !quick {
+			block.CacheControl = ephemeralCacheControl
+		}
+		req.System = []anthropicSystemBlock{block}
+	}
 
 	for _, tool := range tools {
 		schema := tool.Function.Parameters
@@ -182,9 +205,40 @@ func (c *Client) buildAnthropicRequestWith(messages []Message, tools []ToolDefin
 			InputSchema: schema,
 		})
 	}
+	if !quick {
+		// Cache breakpoints: system prompt (above), end of tool schemas, and
+		// the latest user/tool-result turn so multi-step agent loops reuse the
+		// cached prefix across consecutive steps.
+		if len(req.Tools) > 0 {
+			req.Tools[len(req.Tools)-1].CacheControl = ephemeralCacheControl
+		}
+		markLastUserMessageCacheable(req.Messages)
+	}
 
 	body, err := json.Marshal(req)
 	return body, betas, err
+}
+
+// markLastUserMessageCacheable adds an ephemeral prompt-cache breakpoint to
+// the final cacheable block of the most recent user message (which also holds
+// tool_result blocks in Anthropic's Messages API).
+func markLastUserMessageCacheable(messages []anthropicMessage) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
+		}
+		for j := len(messages[i].Content) - 1; j >= 0; j-- {
+			b := &messages[i].Content[j]
+			if len(b.raw) > 0 {
+				continue
+			}
+			switch b.Type {
+			case "text", "tool_result", "image":
+				b.CacheControl = ephemeralCacheControl
+				return
+			}
+		}
+	}
 }
 
 func anthropicBlocksForMessage(message Message) (string, []anthropicContentBlock) {
@@ -367,7 +421,8 @@ func messageFromAnthropicResponse(response anthropicResponse, prompt []Message) 
 	if response.StopReason == "refusal" {
 		applyAnthropicRefusal(&message, response.StopDetails)
 	}
-	if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
+	if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 ||
+		response.Usage.CacheCreationInputTokens > 0 || response.Usage.CacheReadInputTokens > 0 {
 		message.Usage = usageFromAnthropic(response.Usage)
 	} else {
 		message.Usage = EstimateUsage(prompt, message)
@@ -427,6 +482,8 @@ func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message
 		case "message_start":
 			if event.Message != nil {
 				usage.InputTokens = event.Message.Usage.InputTokens
+				usage.CacheCreationInputTokens = event.Message.Usage.CacheCreationInputTokens
+				usage.CacheReadInputTokens = event.Message.Usage.CacheReadInputTokens
 			}
 		case "content_block_start":
 			block := &streamedBlock{kind: event.ContentBlock.Type, start: event.ContentBlock}
@@ -502,7 +559,8 @@ func (c *Client) anthropicStreamChatOnce(ctx context.Context, messages []Message
 	if stopReason == "refusal" {
 		applyAnthropicRefusal(&full, stopDetails)
 	}
-	if usage.InputTokens > 0 || usage.OutputTokens > 0 {
+	if usage.InputTokens > 0 || usage.OutputTokens > 0 ||
+		usage.CacheCreationInputTokens > 0 || usage.CacheReadInputTokens > 0 {
 		full.Usage = usageFromAnthropic(usage)
 	} else {
 		full.Usage = EstimateUsage(messages, full)
@@ -544,10 +602,13 @@ func (b *streamedBlock) finish() anthropicContentBlock {
 }
 
 func usageFromAnthropic(usage anthropicUsage) *Usage {
+	promptTokens := usage.InputTokens + usage.CacheCreationInputTokens + usage.CacheReadInputTokens
 	return &Usage{
-		PromptTokens:     usage.InputTokens,
-		CompletionTokens: usage.OutputTokens,
-		TotalTokens:      usage.InputTokens + usage.OutputTokens,
+		PromptTokens:             promptTokens,
+		CompletionTokens:         usage.OutputTokens,
+		TotalTokens:              promptTokens + usage.OutputTokens,
+		CacheCreationInputTokens: usage.CacheCreationInputTokens,
+		CacheReadInputTokens:     usage.CacheReadInputTokens,
 	}
 }
 

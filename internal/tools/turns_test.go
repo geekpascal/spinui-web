@@ -2,6 +2,7 @@ package tools
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,7 +189,7 @@ func TestUndoTurnsPutsBackOnlyWhatTheTurnChanged(t *testing.T) {
 	// The user, after the turn.
 	write(t, dir, "later.txt", "written after the turn\n")
 
-	if err := g.UndoTurns(dir, []TurnSpan{{Start: start, End: end}}); err != nil {
+	if _, err := g.UndoTurns(dir, []TurnSpan{{Start: start, End: end}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -238,7 +239,7 @@ func TestUndoTurnsAcrossTwoTurns(t *testing.T) {
 	writeAt(t, dir, "src/b.js", "b\n")
 	second.End, _ = g.FinishTurn(dir)
 
-	if err := g.UndoTurns(dir, []TurnSpan{second}); err != nil {
+	if _, err := g.UndoTurns(dir, []TurnSpan{second}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, dir, "src/a.js"); got != "a1\n" || exists(dir, "src/b.js") {
@@ -248,7 +249,7 @@ func TestUndoTurnsAcrossTwoTurns(t *testing.T) {
 	// Redo the second turn's changes, then undo both.
 	writeAt(t, dir, "src/a.js", "a2\n")
 	writeAt(t, dir, "src/b.js", "b\n")
-	if err := g.UndoTurns(dir, []TurnSpan{first, second}); err != nil {
+	if _, err := g.UndoTurns(dir, []TurnSpan{first, second}); err != nil {
 		t.Fatal(err)
 	}
 	if exists(dir, "src") {
@@ -256,5 +257,402 @@ func TestUndoTurnsAcrossTwoTurns(t *testing.T) {
 	}
 	if got := read(t, dir, "notes.md"); got != "keep me\nhalf-written thought\n" {
 		t.Fatalf("the user's pending work changed: %q", got)
+	}
+}
+
+// undo runs UndoTurns and returns what it could not put back.
+func undo(t *testing.T, g *GitService, dir string, spans ...TurnSpan) ([]UndoProblem, error) {
+	t.Helper()
+	return g.UndoTurns(dir, spans)
+}
+
+// cleanUserRepo is a repository the user brought, with one commit and nothing
+// pending.
+func cleanUserRepo(t *testing.T) string {
+	t.Helper()
+	requireGit(t)
+	dir := t.TempDir()
+	git(t, dir, "init", "--initial-branch=main")
+	gitIdentity(t, dir)
+	writeAt(t, dir, "app.go", "v1\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-m", "user work")
+	return dir
+}
+
+// recordTurn runs body as one agent turn and returns its checkpoints.
+func recordTurn(t *testing.T, g *GitService, dir string, body func()) TurnSpan {
+	t.Helper()
+	if _, err := g.BeginTurn(dir); err != nil {
+		t.Fatal(err)
+	}
+	span := TurnSpan{Start: g.TurnStart(dir)}
+	body()
+	end, err := g.FinishTurn(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span.End = end
+	return span
+}
+
+func problemPaths(problems []UndoProblem) string {
+	var paths []string
+	for _, p := range problems {
+		paths = append(paths, p.Path)
+	}
+	return strings.Join(paths, ",")
+}
+
+// Undoing several turns puts each file back to how it was when the first turn
+// that changed it began, so what the user did between turns survives: an edit
+// they made to a file only the later turn touched, and a file they created
+// that the later turn then edited.
+func TestUndoTurnsKeepsWhatTheUserDidBetweenTurns(t *testing.T) {
+	dir := cleanUserRepo(t)
+	g := NewGitService(t.TempDir())
+
+	first := recordTurn(t, g, dir, func() { writeAt(t, dir, "a.js", "agent 1\n") })
+	writeAt(t, dir, "app.go", "v1 + user fix\n")
+	writeAt(t, dir, "mine.md", "user notes\n")
+	second := recordTurn(t, g, dir, func() {
+		writeAt(t, dir, "app.go", "v1 + user fix + agent 2\n")
+		writeAt(t, dir, "mine.md", "user notes\nagent 2\n")
+	})
+
+	if _, err := undo(t, g, dir, first, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "app.go"); got != "v1 + user fix\n" {
+		t.Errorf("app.go = %q, want the user's edit between the turns", got)
+	}
+	if got := read(t, dir, "mine.md"); got != "user notes\n" {
+		t.Errorf("mine.md = %q, want the file the user wrote between the turns", got)
+	}
+	if exists(dir, "a.js") {
+		t.Error("the first turn's file should be gone")
+	}
+}
+
+// A file the project ignored when the turn began was never in its snapshot, so
+// its absence there says nothing. When the turn rewrites the .gitignore and so
+// exposes it, undo must not take it for the turn's own and delete it.
+func TestUndoTurnsKeepsFilesTheStartIgnored(t *testing.T) {
+	dir := cleanUserRepo(t)
+	writeAt(t, dir, ".gitignore", "secrets.json\ndist/\n")
+	git(t, dir, "add", ".gitignore")
+	git(t, dir, "commit", "-m", "ignore")
+	writeAt(t, dir, "secrets.json", "{\"key\":\"live\"}\n")
+	writeAt(t, dir, "dist/bundle.js", "built\n")
+	g := NewGitService(t.TempDir())
+
+	span := recordTurn(t, g, dir, func() {
+		writeAt(t, dir, ".gitignore", "node_modules\n")
+		writeAt(t, dir, "new.js", "the agent's\n")
+	})
+	if _, err := undo(t, g, dir, span); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "secrets.json"); got != "{\"key\":\"live\"}\n" {
+		t.Errorf("secrets.json = %q", got)
+	}
+	if got := read(t, dir, "dist/bundle.js"); got != "built\n" {
+		t.Errorf("dist/bundle.js = %q", got)
+	}
+	if got := read(t, dir, ".gitignore"); got != "secrets.json\ndist/\n" {
+		t.Errorf(".gitignore = %q", got)
+	}
+	if exists(dir, "new.js") {
+		t.Error("the file the turn created should be gone")
+	}
+}
+
+// A file the turn renamed only by case comes back with the user's content.
+// On a case-insensitive disk (macOS, Windows) both names are one file, so
+// restoring the old name before deleting the new one deleted the file.
+func TestUndoTurnsCaseOnlyRename(t *testing.T) {
+	dir := cleanUserRepo(t)
+	writeAt(t, dir, "Notes.txt", "the user's pending notes\n")
+	g := NewGitService(t.TempDir())
+
+	span := recordTurn(t, g, dir, func() {
+		if err := os.Rename(filepath.Join(dir, "Notes.txt"), filepath.Join(dir, "notes.txt")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := undo(t, g, dir, span); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "Notes.txt"); got != "the user's pending notes\n" {
+		t.Fatalf("Notes.txt = %q", got)
+	}
+}
+
+// A file the turn turned into a folder, and a folder it turned into a file,
+// both come back.
+func TestUndoTurnsFileFolderSwitches(t *testing.T) {
+	dir := cleanUserRepo(t)
+	writeAt(t, dir, "config", "cfg\n")
+	writeAt(t, dir, "lib/a.js", "a\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-m", "more")
+	g := NewGitService(t.TempDir())
+
+	span := recordTurn(t, g, dir, func() {
+		os.Remove(filepath.Join(dir, "config"))
+		writeAt(t, dir, "config/index.js", "x\n")
+		os.RemoveAll(filepath.Join(dir, "lib"))
+		writeAt(t, dir, "lib", "now a file\n")
+	})
+	problems, err := undo(t, g, dir, span)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("undo: %v, problems %+v", err, problems)
+	}
+	if got := read(t, dir, "config"); got != "cfg\n" {
+		t.Errorf("config = %q", got)
+	}
+	if got := read(t, dir, "lib/a.js"); got != "a\n" {
+		t.Errorf("lib/a.js = %q", got)
+	}
+}
+
+// A git repository the turn cloned into the project is left in place and
+// reported; the rest of the turn is still undone.
+func TestUndoTurnsLeavesANestedRepository(t *testing.T) {
+	dir := cleanUserRepo(t)
+	g := NewGitService(t.TempDir())
+
+	span := recordTurn(t, g, dir, func() {
+		sub := filepath.Join(dir, "vendor-lib")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git(t, sub, "init")
+		gitIdentity(t, sub)
+		writeAt(t, sub, "x.go", "x\n")
+		git(t, sub, "add", "-A")
+		git(t, sub, "commit", "-m", "x")
+		writeAt(t, dir, "app.go", "v2\n")
+	})
+	problems, err := undo(t, g, dir, span)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exists(dir, "vendor-lib/x.go") {
+		t.Error("the nested repository should be left alone")
+	}
+	if problemPaths(problems) != "vendor-lib" {
+		t.Errorf("problems = %+v, want vendor-lib reported", problems)
+	}
+	if got := read(t, dir, "app.go"); got != "v1\n" {
+		t.Errorf("app.go = %q", got)
+	}
+}
+
+// A folder of the user's standing where undo would put a file back is not
+// swept away (git restore would delete it, files and all).
+func TestUndoTurnsDoesNotDestroyAFolderInTheWay(t *testing.T) {
+	dir := cleanUserRepo(t)
+	writeAt(t, dir, "docs", "a file\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-m", "docs")
+	g := NewGitService(t.TempDir())
+
+	span := recordTurn(t, g, dir, func() { os.Remove(filepath.Join(dir, "docs")) })
+	writeAt(t, dir, "docs/mine.md", "written by the user after the turn\n")
+
+	problems, err := undo(t, g, dir, span)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "docs/mine.md"); got != "written by the user after the turn\n" {
+		t.Fatalf("docs/mine.md = %q", got)
+	}
+	if problemPaths(problems) != "docs" {
+		t.Errorf("problems = %+v, want docs reported", problems)
+	}
+}
+
+// A turn whose checkpoint has gone is skipped and reported; the others are
+// still undone. With none left there is nothing to undo.
+func TestUndoTurnsSkipsAMissingCheckpoint(t *testing.T) {
+	dir := cleanUserRepo(t)
+	g := NewGitService(t.TempDir())
+	first := recordTurn(t, g, dir, func() { writeAt(t, dir, "a.js", "1\n") })
+	second := recordTurn(t, g, dir, func() { writeAt(t, dir, "b.js", "2\n") })
+	second.Start = "0123456789abcdef0123456789abcdef01234567"
+
+	problems, err := undo(t, g, dir, first, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir, "a.js") {
+		t.Error("the first turn should still be undone")
+	}
+	if len(problems) != 1 {
+		t.Errorf("problems = %+v, want the missing checkpoint reported", problems)
+	}
+
+	if _, err := undo(t, g, dir, second); err == nil || !strings.Contains(err.Error(), "unknown commit") {
+		t.Fatalf("no usable checkpoint: err = %v", err)
+	}
+}
+
+// A turn whose end was never recorded cannot tell its own new files from ones
+// the user made since, so undo puts back what it changed and deletes nothing.
+func TestUndoTurnsWithoutAnEndNeverDeletes(t *testing.T) {
+	dir := cleanUserRepo(t)
+	g := NewGitService(t.TempDir())
+	if _, err := g.BeginTurn(dir); err != nil {
+		t.Fatal(err)
+	}
+	span := TurnSpan{Start: g.TurnStart(dir)}
+	writeAt(t, dir, "app.go", "v2 by the agent\n")
+	writeAt(t, dir, "agent.js", "a\n")
+	writeAt(t, dir, "user-later.md", "the user's, after the turn\n")
+
+	problems, err := undo(t, g, dir, span)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "user-later.md"); got != "the user's, after the turn\n" {
+		t.Errorf("user-later.md = %q", got)
+	}
+	if !exists(dir, "agent.js") {
+		t.Error("nothing may be deleted without the turn's end")
+	}
+	if got := read(t, dir, "app.go"); got != "v1\n" {
+		t.Errorf("app.go = %q", got)
+	}
+	if !strings.Contains(problemPaths(problems), "agent.js") {
+		t.Errorf("problems = %+v, want the files left in place reported", problems)
+	}
+}
+
+// A git worktree (or a submodule) has a .git file pointing at another
+// repository. SpinUI must not run git init over it, mark that repository as
+// its own, or commit to the user's branch.
+func TestEnsureInitLeavesAWorktreeAlone(t *testing.T) {
+	main := cleanUserRepo(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	git(t, main, "worktree", "add", "-q", "-b", "feature", wt)
+	head := git(t, wt, "rev-parse", "HEAD")
+	g := NewGitService(t.TempDir())
+
+	if _, err := g.BeginTurn(wt); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, wt, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("the worktree's branch moved: %s", git(t, wt, "log", "-1", "--format=%s"))
+	}
+	if out, _ := exec.Command("git", "-C", main, "config", "--get", ownerKey).Output(); len(out) > 0 {
+		t.Fatalf("the user's repository was marked as SpinUI's: %s", out)
+	}
+	if g.OwnsRepo(wt) || g.OwnsRepo(main) {
+		t.Fatal("a worktree and its repository are the user's")
+	}
+	if exists(wt, ".gitignore") {
+		t.Fatal("the user's worktree got SpinUI's .gitignore")
+	}
+}
+
+// A repository rooted in SpinUI's anchor but with a remote has been published
+// or cloned: whoever has it now, it is theirs. Only the explicit marker makes
+// such a repository SpinUI's.
+func TestOwnsRepoTreatsARepositoryWithARemoteAsTheUsers(t *testing.T) {
+	requireGit(t)
+	for _, kv := range [][2]string{
+		{"GIT_AUTHOR_NAME", "Test"}, {"GIT_AUTHOR_EMAIL", "test@example.com"},
+		{"GIT_COMMITTER_NAME", "Test"}, {"GIT_COMMITTER_EMAIL", "test@example.com"},
+	} {
+		t.Setenv(kv[0], kv[1])
+	}
+	g := NewGitService(t.TempDir())
+	made := t.TempDir()
+	writeAt(t, made, "index.html", "hi\n")
+	if err := g.EnsureInit(made); err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(t, t.TempDir(), "clone", "-q", made, clone)
+	if g.OwnsRepo(clone) {
+		t.Fatal("a clone of a SpinUI project is the user's")
+	}
+	if !g.OwnsRepo(made) {
+		t.Fatal("the repository SpinUI made, with its marker, is its own")
+	}
+}
+
+// A folder inside the user's repository (a package of their monorepo) gets no
+// git init of its own. It is part of their repository: no commits, and a
+// turn's snapshot and undo stay inside the folder.
+func TestAFolderInsideTheUsersRepository(t *testing.T) {
+	mono := cleanUserRepo(t)
+	writeAt(t, mono, "apps/web/index.js", "web v1\n")
+	git(t, mono, "add", "-A")
+	git(t, mono, "commit", "-q", "-m", "web")
+	web := filepath.Join(mono, "apps", "web")
+	head := git(t, mono, "rev-parse", "HEAD")
+	writeAt(t, mono, "app.go", "the user's pending edit outside the folder\n")
+	g := NewGitService(t.TempDir())
+
+	span := recordTurn(t, g, web, func() {
+		writeAt(t, web, "index.js", "web v2\n")
+		writeAt(t, web, "src/new.js", "new\n")
+	})
+	if exists(web, ".git") {
+		t.Fatal("a folder inside the user's repository must not get a repository of its own")
+	}
+	if g.OwnsRepo(web) {
+		t.Fatal("a folder inside the user's repository is the user's")
+	}
+	if got := git(t, mono, "rev-parse", "HEAD"); got != head {
+		t.Fatal("the turn committed to the user's repository")
+	}
+
+	writeAt(t, mono, "README.md", "the user's, outside the folder, after the turn\n")
+	problems, err := undo(t, g, web, span)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("undo: %v, problems %+v", err, problems)
+	}
+	if got := read(t, web, "index.js"); got != "web v1\n" || exists(web, "src") {
+		t.Fatalf("the folder was not put back: index.js=%q src=%v", got, exists(web, "src"))
+	}
+	if got := read(t, mono, "app.go"); got != "the user's pending edit outside the folder\n" {
+		t.Errorf("app.go = %q", got)
+	}
+	if !exists(mono, "README.md") {
+		t.Error("a file outside the folder was touched")
+	}
+
+	// Resetting or committing the whole repository from inside one folder is
+	// refused (publishing would otherwise push all of it).
+	if _, _, err := g.PrepareCommit(web); err == nil {
+		t.Error("PrepareCommit must not stage and commit the user's repository from a folder inside it")
+	}
+	if _, err := g.RollbackBefore(web, head); err == nil {
+		t.Error("RollbackBefore must not reset the user's whole repository from a folder inside it")
+	}
+	if _, _, err := g.Restore(web, head); err == nil {
+		t.Error("Restore must not reset the user's whole repository from a folder inside it")
+	}
+}
+
+// SpinUI's own workspace may itself sit inside a repository (a dotfiles
+// repository over ~/.config, say). Its projects are still SpinUI's: each gets
+// a repository of its own.
+func TestProjectsInAWorkspaceInsideARepositoryAreSpinUIs(t *testing.T) {
+	outer := cleanUserRepo(t)
+	workspace := filepath.Join(outer, "SpinUi", "session")
+	project := filepath.Join(workspace, "app")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g := NewGitService(workspace)
+	if err := g.EnsureInit(project); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(project, ".git") || !g.OwnsRepo(project) {
+		t.Fatal("a project in SpinUI's workspace should get its own repository")
 	}
 }

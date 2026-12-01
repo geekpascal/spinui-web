@@ -777,6 +777,25 @@ func (r *Registry) runCommand(ctx context.Context, args map[string]any) Result {
 	return res
 }
 
+// ProjectForPath returns the project a file tool's path lands in, routed the
+// way mapProjectPath routes writes: "name/rest" belongs to project name when
+// that is one of the workspace's projects (or a name this run already mapped,
+// or a new folder when no project is open); any other path, such as a bare
+// "note.txt" in the terminal UI, belongs to the active project.
+func (r *Registry) ProjectForPath(path string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if project, _, ok := splitProjectRel(path); ok {
+		if actual, exists := r.runProjectNames[project]; exists {
+			return actual
+		}
+		if r.activeProject == "" || r.workspace.ProjectExists(project) {
+			return project
+		}
+	}
+	return r.activeProject
+}
+
 // ActiveProjectName returns the currently active project.
 func (r *Registry) ActiveProjectName() string {
 	r.mu.Lock()

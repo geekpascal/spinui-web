@@ -83,39 +83,15 @@ func gitignoreHasPattern(content, pattern string) bool {
 }
 
 // EnsureInit initializes a git repo inside the project if not already done.
+//
+// Only a folder with no git at all gets one, which makes it SpinUI's (see
+// turns.go). A repository the user brought, a worktree or submodule (whose
+// .git is a file pointing at another repository), and a folder inside the
+// working tree of one of the user's repositories are left as they are.
 func (g *GitService) EnsureInit(projectPath string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-
-	if g.inited[projectPath] {
-		return nil
-	}
-
-	gitDir := filepath.Join(projectPath, ".git")
-	if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
-		// The user's repository: SpinUI never commits to it (see turns.go).
-		// .spinui stays out of git locally until the folder exists and goes
-		// into the project's .gitignore (ignoreSpinUIFolder).
-		excludeSpinUILocally(projectPath)
-		g.inited[projectPath] = true
-		return nil
-	}
-
-	cmd := exec.Command("git", "init")
-	cmd.Dir = projectPath
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git init failed: %v — %s", err, string(out))
-	}
-
-	markOwned(projectPath)
-	ensureGitignore(projectPath)
-	excludeSpinUILocally(projectPath)
-	anchorRepoRoot(projectPath)
-
-	_ = addAll(projectPath, nil)
-
-	g.inited[projectPath] = true
-	return nil
+	return g.ensureRepoLocked(projectPath)
 }
 
 // PrepareCommit stages all changes and returns a text summary for commit messages.
@@ -129,6 +105,12 @@ func (g *GitService) PrepareCommit(projectPath string) (summary string, hasChang
 
 	if err := g.ensureRepoLocked(projectPath); err != nil {
 		return "", false, err
+	}
+	// A folder inside the user's repository has no repository of its own to
+	// commit in, and committing (then publishing) the whole of theirs from it
+	// is not what anyone asked for.
+	if !isRepoRoot(projectPath) {
+		return "", false, errInsideRepo(projectPath)
 	}
 
 	if err := addAll(projectPath, nil); err != nil {
@@ -167,24 +149,39 @@ func (g *GitService) Commit(projectPath, message string) (string, error) {
 
 func (g *GitService) ensureRepoLocked(projectPath string) error {
 	gitDir := filepath.Join(projectPath, ".git")
-	if _, err := os.Stat(gitDir); os.IsNotExist(err) {
-		cmd := exec.Command("git", "init")
-		cmd.Dir = projectPath
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("git init failed: %v — %s", err, string(out))
+	info, err := os.Lstat(gitDir)
+	switch {
+	case err == nil:
+		if !g.inited[projectPath] {
+			// The user's repository: SpinUI never commits to it (see
+			// turns.go). .spinui stays out of git locally until the folder
+			// exists and goes into the project's .gitignore
+			// (ignoreSpinUIFolder). A .git file has no info/exclude here.
+			if info.IsDir() {
+				excludeSpinUILocally(projectPath)
+			}
+			g.inited[projectPath] = true
 		}
-		markOwned(projectPath)
-		ensureGitignore(projectPath)
-		excludeSpinUILocally(projectPath)
-		anchorRepoRoot(projectPath)
-		_ = addAll(projectPath, nil)
+		return nil
+	case !os.IsNotExist(err):
+		return err
+	case !g.mayInit(projectPath):
+		// A folder inside the user's repository is part of theirs.
 		g.inited[projectPath] = true
 		return nil
 	}
-	if !g.inited[projectPath] {
-		excludeSpinUILocally(projectPath)
-		g.inited[projectPath] = true
+
+	cmd := exec.Command("git", "init")
+	cmd.Dir = projectPath
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git init failed: %v — %s", err, string(out))
 	}
+	markOwned(projectPath)
+	ensureGitignore(projectPath)
+	excludeSpinUILocally(projectPath)
+	anchorRepoRoot(projectPath)
+	_ = addAll(projectPath, nil)
+	g.inited[projectPath] = true
 	return nil
 }
 
@@ -323,9 +320,13 @@ func (g *GitService) Log(projectPath string, maxCommits int) ([]GitCommit, error
 	return commits, nil
 }
 
-// RestoreFile restores a file to its state at a given commit.
+// RestoreFile restores a file to its state at a given commit. filePath is
+// relative to projectPath, which may be a folder inside a larger repository:
+// "<commit>:./path" makes git resolve it from there, not the repository root.
 func (g *GitService) RestoreFile(projectPath, commitHash, filePath string) (string, error) {
-	cmd := exec.Command("git", "show", fmt.Sprintf("%s:%s", commitHash, filePath))
+	rel := strings.TrimLeft(filepath.ToSlash(filePath), "/")
+	rel = strings.TrimPrefix(rel, "./")
+	cmd := exec.Command("git", "show", fmt.Sprintf("%s:./%s", commitHash, rel))
 	cmd.Dir = projectPath
 	out, err := cmd.Output()
 	if err != nil {
@@ -349,12 +350,20 @@ func (g *GitService) StatusMap(projectPath string) (map[string]string, error) {
 	// directories one by one instead of collapsing them to "dir/".
 	//
 	// If it's not a repo, return empty cleanly.
-	cmd := exec.Command("git", "status", "--porcelain", "-z", "-uall")
+	//
+	// Porcelain paths are relative to the repository root. For a project that
+	// is a folder inside a larger repository, "-- ." keeps the rest of the
+	// repository out and the folder's prefix is stripped from every key.
+	cmd := exec.Command("git", "status", "--porcelain", "-z", "-uall", "--", ".")
 	cmd.Dir = projectPath
 	out, err := cmd.Output()
 	if err != nil {
 		// likely not a git repo
 		return map[string]string{}, nil
+	}
+	prefix := ""
+	if !isRepoRoot(projectPath) {
+		prefix = gitQuiet(projectPath, "rev-parse", "--show-prefix")
 	}
 
 	status := make(map[string]string)
@@ -388,6 +397,12 @@ func (g *GitService) StatusMap(projectPath string) (map[string]string, error) {
 			mappedState = "M" // edits, type changes, and unmerged paths
 		}
 
+		if prefix != "" {
+			if !strings.HasPrefix(filePath, prefix) {
+				continue
+			}
+			filePath = strings.TrimPrefix(filePath, prefix)
+		}
 		status[filePath] = mappedState
 	}
 	return status, nil
@@ -434,6 +449,9 @@ func (g *GitService) Restore(projectPath, ref string) (head, saved string, err e
 	if err := g.ensureRepoLocked(projectPath); err != nil {
 		return "", "", err
 	}
+	if !isRepoRoot(projectPath) {
+		return "", "", errInsideRepo(projectPath)
+	}
 	target := gitQuiet(projectPath, "rev-parse", "--verify", "-q", ref+"^{commit}")
 	if target == "" {
 		return "", "", fmt.Errorf("unknown commit %q", ref)
@@ -456,6 +474,18 @@ func (g *GitService) Restore(projectPath, ref string) (head, saved string, err e
 		head = target
 	}
 	return head, saved, nil
+}
+
+// errInsideRepo refuses a whole-repository operation from a project that is
+// only a folder of a larger repository: reset --hard and clean there would
+// throw away the user's work everywhere else in it, and a commit (then a
+// publish) would take the whole of their repository along.
+func errInsideRepo(projectPath string) error {
+	top := enclosingRepo(projectPath)
+	if top == "" {
+		return fmt.Errorf("%s is not a git repository", projectPath)
+	}
+	return fmt.Errorf("%s is a folder inside the git repository at %s; SpinUI won't reset or commit that whole repository from it", projectPath, top)
 }
 
 // saveStateLocked records what a reset is about to throw away under
@@ -503,6 +533,9 @@ func (g *GitService) RollbackBefore(projectPath, commitHash string) (string, err
 
 	if err := g.ensureRepoLocked(projectPath); err != nil {
 		return "", err
+	}
+	if !isRepoRoot(projectPath) {
+		return "", errInsideRepo(projectPath)
 	}
 	full := gitQuiet(projectPath, "rev-parse", "--verify", "-q", commitHash+"^{commit}")
 	if full == "" {

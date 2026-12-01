@@ -207,6 +207,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/create", s.handleProjectCreate)
 	mux.HandleFunc("/api/project/open", s.handleProjectOpen)
 	mux.HandleFunc("/api/launch", s.handleLaunch)
+	mux.HandleFunc("/api/settings/provider-key", s.handleProviderKey)
 	mux.HandleFunc("/api/settings/websearch", s.handleWebSearchKey)
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/update/settings", s.handleUpdateSettings)
@@ -236,9 +237,11 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
 	s.initGitHubRoutes(mux)
 	mux.HandleFunc("/api/git/log", s.handleGitLog)
+	mux.HandleFunc("/api/git/diff", s.handleGitDiff)
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
 	mux.HandleFunc("/api/terminal/start", s.handleTerminalStart)
 	mux.HandleFunc("/api/terminal/output", s.handleTerminalOutput)
+	mux.HandleFunc("/api/terminal/stream", s.handleTerminalStream)
 	mux.HandleFunc("/api/terminal/stop", s.handleTerminalStop)
 
 	// File operations (rename, delete, copy, move) for the explorer context menu

@@ -133,7 +133,14 @@ func (t *turnGit) commitProjects(projects map[string]bool) {
 	sort.Strings(names)
 	for _, project := range names {
 		abs, err := t.abs(project)
-		if err != nil || !t.git.OwnsRepo(abs) {
+		if err != nil {
+			continue
+		}
+		// A folder with no git at all (a project the agent just created, in a
+		// turn with none open) gets its repository now and becomes SpinUI's.
+		// EnsureInit leaves the user's repositories, and folders inside them,
+		// as they are.
+		if err := t.git.EnsureInit(abs); err != nil || !t.git.OwnsRepo(abs) {
 			continue // the user's repository: theirs to review and commit
 		}
 		hash, err := t.commit(project, abs)
