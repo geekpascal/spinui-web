@@ -28,6 +28,7 @@ var (
 	sMuted   = lipgloss.NewStyle().Foreground(cMuted)
 	sFaint   = lipgloss.NewStyle().Foreground(cFaint)
 	sAccent  = lipgloss.NewStyle().Foreground(cAccent)
+	sThought = lipgloss.NewStyle().Foreground(cAccent).Faint(true)
 	sInfo    = lipgloss.NewStyle().Foreground(cInfo)
 	sOK      = lipgloss.NewStyle().Foreground(cOK)
 	sWarn    = lipgloss.NewStyle().Foreground(cWarn)

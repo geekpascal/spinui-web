@@ -76,8 +76,8 @@ func TestStreamingAndToolCards(t *testing.T) {
 	event(m, agent.Event{Type: "tool_result", Name: "run_command", Error: "exit status 1", Output: "--- FAIL: TestHealth"})
 	event(m, agent.Event{Type: "usage", TotalTokens: 1530, CostUSD: 0.0021})
 
-	v := view(m)
-	for _, want := range []string{"health endpoint", "● Wrote app/health.go +12 −3", "✗ Run go test ./... · exit 1", "--- FAIL: TestHealth", "1.5k tok", "$0.0021", "step 1"} {
+	v := squash(view(m))
+	for _, want := range []string{"health endpoint", "● Write(app/health.go) ⎿ +12 −3", "✗ Bash(go test ./...) ⎿ exit 1", "--- FAIL: TestHealth", "1.5k tok", "$0.0021", "step 1"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("view lacks %q:\n%s", want, v)
 		}
@@ -88,12 +88,12 @@ func TestReasoningCollapsesWhenTextArrives(t *testing.T) {
 	m := newTestModel(t)
 	m.runID, m.running = 1, true
 	event(m, agent.Event{Type: "reasoning", Content: "Consider the router first."})
-	if !strings.Contains(view(m), "Thinking…") {
+	if v := view(m); !strings.Contains(v, "✻ Thinking…") || !strings.Contains(v, "Consider the router") {
 		t.Fatal("reasoning not shown while it streams")
 	}
 	event(m, agent.Event{Type: "token", Content: "Done."})
-	v := view(m)
-	if strings.Contains(v, "Consider the router") || !strings.Contains(v, "∴ Thought") || strings.Contains(v, "∴ Thinking…") {
+	v := squash(view(m))
+	if strings.Contains(v, "Consider the router") || !strings.Contains(v, "✻ Thought") || strings.Contains(v, "Thinking…") {
 		t.Fatalf("reasoning should collapse once the answer starts:\n%s", v)
 	}
 }

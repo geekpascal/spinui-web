@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"golang.org/x/term"
 
 	"spinui/internal/agent"
 	"spinui/internal/localrun"
@@ -354,67 +355,75 @@ func printCLIFilesSummary(files []cliTouchedFile) {
 // cliToolLine is one finished tool call, worded as the terminal UI words it:
 // "● Read README.md · 120 lines", "● Edited app.go +3 −1", "✗ Run go test · exit 1".
 func cliToolLine(e agent.Event, project string, took time.Duration) string {
+	return cliToolLineAt(e, project, took, cliWidth())
+}
+
+// cliToolLineAt renders a finished step as a call with its result underneath,
+// exactly as the terminal UI does (tui.CallEntry).
+func cliToolLineAt(e agent.Event, project string, took time.Duration, width int) string {
 	w := tui.DescribeTool(e.Name, e.Args, project)
-	icon, verb := mutedStyle.Render("●"), w.Finished(e.Change)
-	var extras []string
-	if w.Note != "" {
-		extras = append(extras, mutedStyle.Render(w.Note))
+	name, args := tui.StepCall(e.Name, w)
+	entry := tui.CallEntry{Name: name, NameStyle: tui.LogTagStyle(e.Name, false), Args: args}
+	dur := ""
+	if took >= time.Second {
+		dur = mutedStyle.Render(fmt.Sprintf("%.1fs", took.Seconds()))
+	}
+	join := func(parts ...string) string {
+		var keep []string
+		for _, p := range parts {
+			if p != "" {
+				keep = append(keep, p)
+			}
+		}
+		return strings.Join(keep, mutedStyle.Render(" · "))
 	}
 	switch {
 	case tui.ToolSkipped(e.Error):
-		icon, verb = mutedStyle.Render("○"), w.Base
-		extras = append(extras, mutedStyle.Render("skipped"))
+		entry.Icon, entry.NameStyle = mutedStyle.Render("○"), mutedStyle
+		entry.Result = mutedStyle.Render("skipped")
 	case e.Error != "":
-		icon, verb = errStyle.Render("✗"), w.Base
-		if reason := tui.ToolFailureReason(e.Error); reason != "" {
-			extras = append(extras, errStyle.Render(reason))
+		entry.Icon, entry.NameStyle = errStyle.Render("✗"), errStyle
+		reason := tui.ToolFailureReason(e.Error)
+		if reason == "" {
+			reason = "failed"
 		}
+		entry.Result = join(errStyle.Render(reason), dur)
 	default:
-		if s := tui.ToolResultSummary(e.Name, e.Output); s != "" {
-			extras = append(extras, mutedStyle.Render(s))
+		entry.Icon = cliAddStyle.Render("●")
+		var what string
+		var stats []string
+		if e.LinesAdded > 0 {
+			stats = append(stats, cliAddStyle.Render(fmt.Sprintf("+%d", e.LinesAdded)))
+		}
+		if e.LinesRemoved > 0 {
+			stats = append(stats, cliDelStyle.Render(fmt.Sprintf("−%d", e.LinesRemoved)))
+		}
+		switch sum := tui.ToolResultSummary(e.Name, e.Output); {
+		case len(stats) > 0 && e.Change == "created":
+			what = mutedStyle.Render("new file ") + strings.Join(stats, " ")
+		case len(stats) > 0:
+			what = strings.Join(stats, " ")
+		case sum == "exit 0":
+			what = cliAddStyle.Render(sum)
+		case sum != "":
+			what = mutedStyle.Render(sum)
+		case e.Name == "fan_out" || e.Name == "explore":
+			what = mutedStyle.Render(w.Target)
+		}
+		entry.Result = join(what, dur)
+		if entry.Result == "" {
+			entry.Result = mutedStyle.Render("done")
 		}
 	}
-	if took >= time.Second {
-		extras = append(extras, mutedStyle.Render(fmt.Sprintf("%.1fs", took.Seconds())))
-	}
-
-	line := icon + " " + cliVerbStyle(e.Name).Render(verb)
-	if w.Target != "" {
-		line += " " + w.Target
-	}
-	var stats []string
-	if e.Error == "" && e.LinesAdded > 0 {
-		stats = append(stats, cliAddStyle.Render(fmt.Sprintf("+%d", e.LinesAdded)))
-	}
-	if e.Error == "" && e.LinesRemoved > 0 {
-		stats = append(stats, cliDelStyle.Render(fmt.Sprintf("−%d", e.LinesRemoved)))
-	}
-	if len(stats) > 0 {
-		line += " " + strings.Join(stats, " ")
-	}
-	if len(extras) > 0 {
-		sep := mutedStyle.Render(" · ")
-		line += sep + strings.Join(extras, sep)
-	}
-	return line
+	return entry.Render(width)
 }
 
-// cliVerbStyle colours a tool's verb by what the tool does, with the same
-// groups as the terminal UI.
-func cliVerbStyle(name string) lipgloss.Style {
-	switch tui.ToolKind(name) {
-	case "read":
-		return cliInfoStyle
-	case "write":
-		return cliAddStyle.Bold(true)
-	case "edit":
-		return cliModStyle
-	case "delete":
-		return cliDelStyle.Bold(true)
-	case "run":
-		return cliRunStyle
+// cliWidth is stderr's width, where spinui run prints its steps.
+func cliWidth() int {
+	if w, _, err := term.GetSize(int(os.Stderr.Fd())); err == nil && w > 0 {
+		return w
 	}
-	return boldStyle
+	return 100
 }
 
 func askYesNo(question string) bool {
