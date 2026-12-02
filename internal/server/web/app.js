@@ -12459,18 +12459,28 @@ async function updateMemoryLesson(id, patch) {
 
 /** Runs a remembered command in the Terminal tab, in the folder it ran in. */
 async function runMemoryCommand(lesson) {
-  setPanelTab("terminal");
+  await runCommandInTerminal(lesson.command || "", { cwd: lesson.cwd || "" });
+}
+
+/**
+ * Bring the Terminal view to the front, then type a command into the active
+ * terminal and press Enter, as the user would. Used by the Memory panel and
+ * by the Run button on chat shell blocks. With no cwd the terminal stays
+ * where it is.
+ */
+async function runCommandInTerminal(command, { cwd } = {}) {
+  openTerminalView();
   const term = getActiveTerminal();
   if (!term) return;
   if (term.busy) {
     showToast("A command is already running in the terminal", "error");
     return;
   }
-  term.cwd = lesson.cwd || "";
+  if (cwd !== undefined) term.cwd = cwd;
   renderActiveTerminal();
   const inputEl = els.terminalContainerView?.querySelector(".terminal-input");
   if (!inputEl) return;
-  inputEl.value = lesson.command || "";
+  inputEl.value = command;
   syncTerminalInputHighlight(inputEl);
   await onTerminalInputKeydown({ key: "Enter", ctrlKey: false, preventDefault() {} }, term, inputEl);
 }

@@ -372,47 +372,178 @@ function parseMarkdown(source) {
   return marked.parse(source);
 }
 
-/** Display names for fenced-code languages; anything else is title-cased. */
+/** Language names shown on fenced code, lowercase as most code views show them. */
 const CODE_LANG_LABELS = {
-  js: "JavaScript",
-  jsx: "JSX",
-  ts: "TypeScript",
-  tsx: "TSX",
-  py: "Python",
-  rb: "Ruby",
-  go: "Go",
-  rs: "Rust",
-  sh: "Shell",
-  bash: "Bash",
-  zsh: "Zsh",
-  ps1: "PowerShell",
-  powershell: "PowerShell",
-  html: "HTML",
-  css: "CSS",
-  scss: "SCSS",
-  json: "JSON",
-  yaml: "YAML",
-  yml: "YAML",
-  toml: "TOML",
-  sql: "SQL",
-  md: "Markdown",
-  http: "HTTP",
-  xml: "XML",
-  java: "Java",
-  c: "C",
-  cpp: "C++",
-  cs: "C#",
-  php: "PHP",
-  swift: "Swift",
-  kotlin: "Kotlin",
-  dockerfile: "Dockerfile",
-  diff: "Diff",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  ts: "typescript",
+  py: "python",
+  rb: "ruby",
+  rs: "rust",
+  sh: "shell",
+  shell: "shell",
+  console: "shell",
+  shellsession: "shell",
+  terminal: "shell",
+  ps1: "powershell",
+  pwsh: "powershell",
+  yml: "yaml",
+  md: "markdown",
+  cs: "c#",
+  cpp: "c++",
+  kt: "kotlin",
+  dockerfile: "dockerfile",
 };
 
 function codeLanguageLabel(lang) {
   const key = String(lang || "").trim().toLowerCase();
-  if (!key) return "Code";
-  return CODE_LANG_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
+  if (!key) return "text";
+  return CODE_LANG_LABELS[key] || key;
+}
+
+/** Fence languages drawn as a terminal (prompt per command) instead of as code. */
+const SHELL_FENCE_LANGS = new Set([
+  "sh", "bash", "zsh", "fish", "shell", "console", "shellsession", "terminal",
+  "powershell", "ps1", "pwsh", "cmd", "bat",
+]);
+const WINDOWS_SHELL_LANGS = new Set(["powershell", "ps1", "pwsh", "cmd", "bat"]);
+
+/** Programs that mark a bare ``` fence as commands to type. */
+const BARE_COMMAND_RE =
+  /^(?:cd|ls|mkdir|rm|cp|mv|touch|cat|echo|export|source|chmod|sudo|npm|npx|pnpm|yarn|bun|deno|node|python3?|pip3?|pipx|uv|poetry|go|cargo|rustup|make|cmake|git|gh|docker|docker-compose|kubectl|helm|brew|apt(?:-get)?|curl|wget|ssh|scp|terraform|ollama|spinui|vercel|netlify|firebase|flutter|dart|composer|php|ruby|gem|bundle|rails|java|mvn|gradle|dotnet)(?:\s|$)/;
+
+/** A bare fence of one to three lines that all start with a known program. */
+function looksLikeCommands(source) {
+  const lines = source.split("\n").map((l) => l.trim()).filter(Boolean);
+  return lines.length > 0 && lines.length <= 3 && lines.every((l) => BARE_COMMAND_RE.test(l));
+}
+
+/**
+ * Split a shell fence into lines tagged cmd, cont (continuation or heredoc
+ * body), comment, output or blank. When any line starts with "$ ", the block
+ * is a console transcript: only those lines are commands, the rest is output.
+ * A leading "$ " is dropped either way; the prompt is drawn by CSS.
+ */
+function parseShellLines(source) {
+  const raw = source.replace(/\n+$/, "").split("\n");
+  const promptRE = /^\s*\$\s?/;
+  const transcript = raw.some((l) => /^\s*\$(\s|$)/.test(l));
+  const out = [];
+  let continuing = false;
+  let heredocEnd = "";
+  for (const line of raw) {
+    if (heredocEnd) {
+      out.push({ kind: "cont", text: line, heredoc: true });
+      if (line.trim() === heredocEnd) heredocEnd = "";
+      continue;
+    }
+    let kind;
+    let text = line;
+    if (continuing) {
+      kind = "cont";
+    } else if (!line.trim()) {
+      kind = "blank";
+    } else if (transcript && !promptRE.test(line)) {
+      kind = /^\s*#/.test(line) ? "comment" : "output";
+    } else {
+      text = line.replace(promptRE, "");
+      kind = /^\s*#/.test(text) ? "comment" : "cmd";
+    }
+    if (kind === "cmd" || kind === "cont") {
+      continuing = /\\$/.test(text);
+      const heredoc = text.match(/<<-?\s*['"]?([A-Za-z_][\w-]*)['"]?/);
+      if (heredoc) heredocEnd = heredoc[1];
+    } else {
+      continuing = false;
+    }
+    out.push({ kind, text });
+  }
+  return { lines: out, transcript };
+}
+
+/**
+ * The one line to type for a "Run in terminal" button, or "" when the block
+ * is not plain commands (heredocs, loops, functions, output, Windows shells).
+ */
+function shellRunLine(parsed, lang) {
+  if (WINDOWS_SHELL_LANGS.has(lang)) return "";
+  const commands = [];
+  for (const line of parsed.lines) {
+    if (line.heredoc) return "";
+    if (line.kind === "cmd") commands.push(line.text.trim());
+    else if (line.kind === "cont") commands[commands.length - 1] += ` ${line.text.trim()}`;
+  }
+  const joined = commands.map((c) => c.replace(/\s*\\\s+/g, " ").replace(/\s*\\$/, "").trim());
+  if (joined.length === 0 || joined.length > 6) return "";
+  if (joined.some((c) => /^(?:if|for|while|until|case|function|select)\b|[{}]\s*$|^\w+\s*\(\)/.test(c))) {
+    return "";
+  }
+  return joined.join(" && ");
+}
+
+/**
+ * The frame every fenced block shares: a quiet header with the language and
+ * the actions, then the code. Shell blocks add Run when the commands fit on
+ * one terminal line, and carry the exact text Copy should take.
+ */
+function codeBlockHTML({ label, bodyHTML, codeClass = "", copyText, runCommand, shell = false }) {
+  const run = runCommand
+    ? `<button type="button" class="code-block-btn" data-code-run title="Run in terminal" aria-label="Run in terminal">
+         <span class="codicon codicon-play" aria-hidden="true"></span><span class="code-block-btn-label">Run</span>
+       </button>`
+    : "";
+  const attrs = [
+    copyText !== undefined ? ` data-copy-text="${escapeHTML(copyText)}"` : "",
+    runCommand ? ` data-run-command="${escapeHTML(runCommand)}"` : "",
+  ].join("");
+  return `
+    <div class="code-block${shell ? " is-shell" : ""}"${attrs}>
+      <div class="code-block-head">
+        <span class="code-block-lang">${escapeHTML(label)}</span>
+        <div class="code-block-tools">
+          ${run}
+          <button type="button" class="code-block-btn" data-code-copy title="Copy" aria-label="Copy">
+            <span class="codicon codicon-copy" aria-hidden="true"></span><span class="code-block-btn-label">Copy</span>
+          </button>
+        </div>
+      </div>
+      <pre class="code-block-body"><code${codeClass ? ` class="${escapeHTML(codeClass)}"` : ""}>${bodyHTML}</code></pre>
+    </div>`;
+}
+
+/**
+ * A shell fence: commands coloured like the IDE terminal. A console
+ * transcript keeps its "$" (dimmed) and dims the output; Copy then takes
+ * only the commands.
+ */
+function renderShellBlock(source, lang) {
+  const parsed = parseShellLines(source);
+  const prompt = WINDOWS_SHELL_LANGS.has(lang) ? ">" : "$";
+  const body = parsed.lines
+    .map((line) => {
+      const html =
+        line.kind === "output" || line.heredoc
+          ? escapeHTML(line.text)
+          : typeof highlightShell === "function"
+            ? highlightShell(line.text)
+            : escapeHTML(line.text);
+      const mark = parsed.transcript && line.kind === "cmd" ? `<span class="sh-mark">${prompt} </span>` : "";
+      return `<span class="sh-line is-${line.kind}">${mark}${html}</span>`;
+    })
+    .join("\n");
+
+  const copyText = parsed.transcript
+    ? parsed.lines.filter((l) => l.kind === "cmd" || l.kind === "cont").map((l) => l.text).join("\n")
+    : parsed.lines.map((l) => l.text).join("\n");
+  return codeBlockHTML({
+    label: lang ? codeLanguageLabel(lang) : "shell",
+    bodyHTML: body,
+    codeClass: `language-${lang || "sh"}`,
+    copyText,
+    runCommand: shellRunLine(parsed, lang),
+    shell: true,
+  });
 }
 
 /**
@@ -503,6 +634,10 @@ function configureMarkdown() {
           .split(/\s+/)[0]
           .toLowerCase();
 
+        if (SHELL_FENCE_LANGS.has(rawLang) || (!rawLang && looksLikeCommands(source))) {
+          return renderShellBlock(source, rawLang);
+        }
+
         let body = escapeHTML(source);
         const resolved = resolveHljsLanguage(rawLang);
         if (resolved) {
@@ -515,18 +650,11 @@ function configureMarkdown() {
           void ensureHljsLanguage(rawLang);
         }
 
-        const langClass = rawLang ? ` class="language-${escapeHTML(rawLang)}"` : "";
-        return `
-          <div class="code-block">
-            <div class="code-block-head">
-              <span class="code-block-lang">${escapeHTML(codeLanguageLabel(rawLang))}</span>
-              <button type="button" class="code-block-copy" data-code-copy title="Copy code" aria-label="Copy code">
-                <span class="codicon codicon-copy" aria-hidden="true"></span>
-                <span class="code-block-copy-label">Copy</span>
-              </button>
-            </div>
-            <pre class="code-block-body"><code${langClass}>${body}</code></pre>
-          </div>`;
+        return codeBlockHTML({
+          label: codeLanguageLabel(rawLang),
+          bodyHTML: body,
+          codeClass: rawLang ? `language-${rawLang}` : "",
+        });
       },
     },
   });
@@ -562,21 +690,35 @@ async function copyTextToClipboard(text) {
  */
 function setupCodeBlockCopy() {
   document.addEventListener("click", async (event) => {
+    const runButton = event.target.closest?.("[data-code-run]");
+    if (runButton) {
+      event.preventDefault();
+      const command = runButton.closest(".code-block")?.dataset.runCommand;
+      if (command && typeof runCommandInTerminal === "function") {
+        await runCommandInTerminal(command);
+      }
+      return;
+    }
+
     const button = event.target.closest?.("[data-code-copy]");
     if (!button) return;
     event.preventDefault();
 
-    const code = button.closest(".code-block")?.querySelector("code");
+    const block = button.closest(".code-block");
+    const code = block?.querySelector("code");
     if (!code) return;
 
-    const label = button.querySelector(".code-block-copy-label");
+    // Shell blocks carry the text to copy (prompts and output left out);
+    // textContent skips the CSS-drawn prompts either way.
+    const text = block.dataset.copyText ?? code.textContent;
     const icon = button.querySelector(".codicon");
-    const copied = await copyTextToClipboard(code.innerText.replace(/\n$/, ""));
+    const copied = await copyTextToClipboard(text.replace(/\n$/, ""));
     if (!copied) {
       showToast?.("Could not copy to clipboard", "error");
       return;
     }
 
+    const label = button.querySelector(".code-block-btn-label");
     button.classList.add("is-copied");
     if (label) label.textContent = "Copied";
     icon?.classList.replace("codicon-copy", "codicon-check");
