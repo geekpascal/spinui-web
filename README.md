@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/ide.jpg" width="100%" alt="The SpinUI browser IDE: the agent's conversation, the project's files, the code it wrote and a live preview of the site">
+  <img src="docs/images/ide.png" width="100%" alt="The SpinUI browser IDE: the agent planned and built a landing page for a trip planner. The chat on the right shows the request, the files it created, its summary and the finished plan; the live preview in the middle shows the site.">
 </p>
 
 ## Install
@@ -44,7 +44,7 @@ irm https://raw.githubusercontent.com/geekpascal/spinui-web/main/install.ps1 | i
 ```
 
 <p align="center">
-  <img src="docs/images/install.png" width="80%" alt="The SpinUI installer in a terminal: it finds the release for the machine, downloads it with a live progress bar, verifies its SHA-256, installs it, and draws the SpinUI wordmark">
+  <img src="docs/images/install.png" width="80%" alt="The SpinUI installer in a terminal: it finds the latest release for the machine, downloads it, verifies its SHA-256, installs it, and draws the SpinUI wordmark">
 </p>
 
 Either line downloads one small program, checks it against the SHA-256 published with the release, and puts it on your `PATH`. You don't need Go, Node or Docker. Then:
@@ -65,7 +65,7 @@ spinui open .     # or work on it in the browser IDE
 - **Open source, one program.** SpinUI is MIT-licensed, ships as a single binary, runs entirely on your machine, and tells you when an update is out.
 
 <p align="center">
-  <img src="docs/images/terminal.png" width="88%" alt="SpinUI's terminal UI: the agent reads and edits files, runs a command, commits, and summarises what it changed">
+  <img src="docs/images/terminal.png" width="88%" alt="SpinUI's terminal UI adding a light theme: each step shows as a call with its result underneath (reading and searching the styles, editing three files, running Prettier), then a commit and a summary of the change">
 </p>
 
 ## Features
