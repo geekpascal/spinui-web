@@ -61,6 +61,9 @@ type Server struct {
 	onReady               func(url string)
 	onRestart             func() // set by the CLI; nil when SpinUI can't restart itself
 	launches              *launchRegistry
+	// allowedTools holds session|agent|tool keys for MCP tools the user chose
+	// to always allow in that chat.
+	allowedTools sync.Map
 }
 
 // New creates a server.
@@ -647,6 +650,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			if cfg.AutoApprove {
 				return true, args, nil
 			}
+			allowKey := sessionID + "|" + agentID + "|" + toolName
+			if _, ok := s.allowedTools.Load(allowKey); ok {
+				return true, args, nil
+			}
 			server, tool := tools.DescribeExternal(toolName)
 			approvalID := newApprovalID()
 			if err := enc.Encode(agent.Event{
@@ -655,6 +662,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				Name:       tool,
 				Content:    server,
 				Args:       args,
+				Summary:    tools.ExternalSummary(toolName),
 			}); err != nil {
 				return false, args, err
 			}
@@ -662,6 +670,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			res, err := s.waitForCommandApproval(ctx, approvalID, server+"/"+tool)
 			if err != nil {
 				return false, args, err
+			}
+			if res.Approved && res.Always {
+				s.allowedTools.Store(allowKey, true)
 			}
 			return res.Approved, args, nil
 		}

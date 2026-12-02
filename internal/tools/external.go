@@ -1,6 +1,10 @@
 package tools
 
-import "sync"
+import (
+	"regexp"
+	"strings"
+	"sync"
+)
 
 // ExternalTools are tools that live outside SpinUI — today, the tools of the
 // user's MCP servers. The registry offers their definitions alongside its own
@@ -55,4 +59,45 @@ func DescribeExternal(name string) (server, tool string) {
 		return e.Describe(name)
 	}
 	return "", name
+}
+
+// ExternalSummary returns the first sentence of an external tool's own
+// description, for approval prompts ("Search the web for real-time
+// information."), or "" when it has none.
+func ExternalSummary(name string) string {
+	e := externalTools()
+	if e == nil || !e.Handles(name) {
+		return ""
+	}
+	for _, def := range e.Definitions() {
+		fn, _ := def["function"].(map[string]any)
+		if fn == nil || fn["name"] != name {
+			continue
+		}
+		desc, _ := fn["description"].(string)
+		return firstSentence(serverTagRe.ReplaceAllString(desc, ""), 140)
+	}
+	return ""
+}
+
+// serverTagRe matches the "[name MCP server] " Definitions puts in front.
+var serverTagRe = regexp.MustCompile(`^\s*\[[^\]]*\]\s*`)
+
+// firstSentence is s up to its first sentence end or line break, at most max
+// characters.
+func firstSentence(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	for i := 0; i+1 < len(s); i++ {
+		if (s[i] == '.' || s[i] == '!' || s[i] == '?') && s[i+1] == ' ' {
+			s = s[:i+1]
+			break
+		}
+	}
+	if r := []rune(s); len(r) > max {
+		s = strings.TrimSpace(string(r[:max-1])) + "…"
+	}
+	return s
 }

@@ -16,6 +16,8 @@ import (
 type commandApprovalResult struct {
 	Approved bool   `json:"approved"`
 	Command  string `json:"command"`
+	// Always (MCP tools only): don't ask again for this tool in this chat.
+	Always bool `json:"always,omitempty"`
 }
 
 type commandApprovalRequest struct {
@@ -23,6 +25,7 @@ type commandApprovalRequest struct {
 	ApprovalID string `json:"approvalId"`
 	Approved   bool   `json:"approved"`
 	Command    string `json:"command"`
+	Always     bool   `json:"always,omitempty"`
 }
 
 type planApprovalResult struct {
@@ -296,6 +299,7 @@ func (s *Server) handleCommandApprove(w http.ResponseWriter, r *http.Request) {
 	ok := s.approvals.resolve(req.ApprovalID, commandApprovalResult{
 		Approved: req.Approved,
 		Command:  req.Command,
+		Always:   req.Approved && req.Always,
 	})
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "approval not found or already resolved"})

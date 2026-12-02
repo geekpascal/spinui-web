@@ -1083,6 +1083,12 @@
   flex-shrink: 0;
 }
 
+/* The display rule above beats the browser's own [hidden] style; without this
+   an answered card kept its buttons. */
+.command-card-actions[hidden] {
+  display: none;
+}
+
 .cmd-inline {
   padding: 3px 8px;
   border-radius: 6px;

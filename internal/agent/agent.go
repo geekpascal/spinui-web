@@ -289,6 +289,16 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			replyText := llm.MessageString(reply)
+			// Thinking only, with no text and no tool call: ask quietly for the
+			// reply. It isn't a stall, so no "stopped mid-task" and no push to work.
+			if askMsg, ok := trunc.tryEmptyReply(replyText); ok {
+				messages = append(messages, llm.Message{
+					Role:    "user",
+					Content: askMsg,
+				})
+				continue
+			}
+
 			openPlan := planHasOpenTodos(a.tools)
 			// A greeting sets no task: never push the reply to it into work.
 			smallTalkOnly := isSmallTalk(taskMsg) && !openPlan

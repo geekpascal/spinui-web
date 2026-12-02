@@ -391,13 +391,30 @@ func TestWelcomeUsesWordmarkWhenItFits(t *testing.T) {
 
 func TestMCPToolApproval(t *testing.T) {
 	m := newTestModel(t)
-	req := &approvalRequest{kind: approveTool, server: "github", tool: "create_issue", args: `{"title":"Bug","body":"x"}`, resp: make(chan approvalResponse, 1)}
+	req := &approvalRequest{kind: approveTool, server: "github", tool: "create_issue", summary: "Create a new issue in a GitHub repository.",
+		args: `{"title":"Bug in login","labels":["bug","p1"],"max_results":8}`, resp: make(chan approvalResponse, 1)}
 	m.Update(approvalMsg{req: req})
 	v := view(m)
-	for _, want := range []string{"Use this tool?", "github MCP server", "create_issue", `"title": "Bug"`} {
+	// Short: the tool, what it does and the keys. The JSON stays folded.
+	for _, want := range []string{"Use create_issue?", "github MCP", "Create a new issue in a GitHub repository.",
+		"a always (this session)", "j show JSON"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("tool approval lacks %q:\n%s", want, v)
 		}
+	}
+	if strings.Contains(v, `"title"`) {
+		t.Fatalf("tool approval shows the JSON before j:\n%s", v)
+	}
+	// j opens the arguments as JSON, in the order the model wrote them.
+	m.Update(key("j"))
+	v = view(m)
+	title, labels := strings.Index(v, `"title": "Bug in login"`), strings.Index(v, `"labels": [`)
+	if title < 0 || labels < 0 || labels < title || !strings.Contains(v, "j hide JSON") {
+		t.Fatalf("j should show the JSON in order:\n%s", v)
+	}
+	m.Update(key("j"))
+	if v = view(m); strings.Contains(v, `"title"`) {
+		t.Fatalf("j again should fold the JSON:\n%s", v)
 	}
 	m.Update(key("a"))
 	if r := <-req.resp; !r.approved || r.args != "always" {
