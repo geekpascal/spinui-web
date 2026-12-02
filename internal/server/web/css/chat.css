@@ -725,15 +725,32 @@
   background: transparent;
 }
 
-/* Fenced code: a framed block with a language label and a copy button, so the
- * snippet reads as an artifact rather than as loose indented text. */
+/* Fenced code: one frame for every language. A quiet header names the
+ * language and holds the actions (Run for shell commands, Copy); the code
+ * sits under it on the same surface, with no divider. */
 .code-block {
-  margin: 12px 0 0;
+  --code-font: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  margin: 6px 0 14px;
   background: #f6f8fa;
-  border: 1px solid #e8eaed;
-  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
   /* Clips the body's scroll area to the rounded corners. */
   overflow: hidden;
+}
+
+.code-block:last-child {
+  margin-bottom: 0;
+}
+
+/* In a reply, code runs the full width of the turn, edge to edge with the
+ * file and commit cards, instead of sitting inside the text's 14px indent. */
+.chat-turn.assistant .turn-body.agent-response > .code-block {
+  margin-left: -14px;
+  margin-right: -14px;
+}
+
+li > .code-block {
+  margin: 6px 0 8px;
 }
 
 .code-block-head {
@@ -741,55 +758,81 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px 6px 12px;
-  background: rgba(0, 0, 0, 0.03);
-  border-bottom: 1px solid #e8eaed;
+  height: 30px;
+  padding: 0 6px 0 12px;
 }
 
 .code-block-lang {
-  font-family: var(--font-body);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font: 400 11px/1 var(--code-font);
   color: var(--muted, #6b7280);
   user-select: none;
 }
 
-.code-block-copy {
-  display: inline-flex;
+.code-block-tools {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  font-family: var(--font-body);
-  font-size: 11px;
-  color: var(--muted, #6b7280);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+  gap: 2px;
 }
 
-.code-block-copy .codicon {
+.code-block-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  font: 400 11px/1 var(--font-body);
+  color: var(--muted, #6b7280);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.code-block-btn .codicon {
   font-size: 13px;
 }
 
-.code-block-copy:hover {
+.code-block-btn:hover {
   color: var(--text, #1f2328);
-  background: rgba(0, 0, 0, 0.05);
-  border-color: var(--outline, #e8eaed);
+  background: rgba(0, 0, 0, 0.06);
 }
 
-.code-block-copy.is-copied {
-  color: var(--success, #1a7f37);
+.code-block-btn:focus-visible {
+  outline: 1px solid var(--accent, #007acc);
+  outline-offset: -1px;
 }
 
-/* The block owns the frame now, so the inner pre only scrolls. */
-.turn-body .code-block-body {
+.code-block-btn.is-copied {
+  color: var(--green, #1a7f37);
+}
+
+/* The block owns the frame, so the inner pre only scrolls. */
+.code-block .code-block-body {
   margin: 0;
+  padding: 0 12px 11px;
   border: 0;
   border-radius: 0;
   background: transparent;
+  font: 12px/1.6 var(--code-font);
+}
+
+.code-block .code-block-body code {
+  padding: 0;
+  font: inherit;
+  background: transparent;
+}
+
+/* Shell: a transcript's "$" and its output step back so the commands lead. */
+.code-block.is-shell .sh-mark,
+.code-block.is-shell .sh-line.is-output,
+.code-block.is-shell .sh-line.is-comment,
+.code-block.is-shell .sh-line.is-comment .sh-comment {
+  color: var(--muted, #6b7280);
+}
+
+.code-block.is-shell .sh-line.is-comment .sh-comment {
+  font-style: normal;
 }
 
 /* Trailing dots as normal inline periods (same baseline as a full stop).
