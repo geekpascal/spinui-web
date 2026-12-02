@@ -185,6 +185,25 @@ func faceEye(mood faceMood, shut bool, look int) string {
 	return "◕"
 }
 
+// StaticFace is the face at rest, ◕◕ on the brand tint, for the one-line
+// headers outside the terminal UI: spinui open, setup, run and help.
+func StaticFace() string { return staticFace(lipgloss.HasDarkBackground()) }
+
+func staticFace(dark bool) string {
+	if os.Getenv("NO_COLOR") != "" {
+		return sBold.Render("◕◕")
+	}
+	pal := faceLight[0]
+	if dark {
+		pal = faceDark[0]
+	}
+	return lipgloss.NewStyle().
+		Background(lipgloss.Color(pal.tint.Hex())).
+		Foreground(lipgloss.Color(pal.eye.Hex())).
+		Bold(true).
+		Render("◕◕")
+}
+
 // faceView draws the pill: two cells, an eye centred in each.
 func (m *model) faceView(now time.Time) string {
 	mood := m.faceMood(now)

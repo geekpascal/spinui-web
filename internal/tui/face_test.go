@@ -127,3 +127,22 @@ func TestFaceGlancesWhenIdle(t *testing.T) {
 		t.Errorf("next idle tick in %v, want 1s (the glance at 2s)", d)
 	}
 }
+
+// The CLI's headers use the face at rest: ◕◕, two cells, light or dark, and
+// plain eyes under NO_COLOR.
+func TestStaticFace(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	for _, dark := range []bool{false, true} {
+		got := staticFace(dark)
+		if plain := ansi.Strip(got); plain != "◕◕" {
+			t.Errorf("dark=%v: face reads %q, want ◕◕", dark, plain)
+		}
+		if w := ansi.StringWidth(got); w != 2 {
+			t.Errorf("dark=%v: face is %d cells, want 2", dark, w)
+		}
+	}
+	t.Setenv("NO_COLOR", "1")
+	if got := ansi.Strip(staticFace(true)); got != "◕◕" {
+		t.Errorf("NO_COLOR face reads %q, want ◕◕", got)
+	}
+}

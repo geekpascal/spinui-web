@@ -34,7 +34,7 @@ func cmdWeb(args []string) int {
 	srv.OnReady(func(url string) {
 		noteMovedPort(*port, srv.Port())
 		if isTerminal(os.Stdout) {
-			fmt.Printf("\n  %s  %s\n  %s\n\n", brandStyle.Render("◆ SpinUI"), boldStyle.Render(url), mutedStyle.Render("Press Ctrl+C to stop."))
+			fmt.Printf("\n  %s  %s\n  %s\n\n", brand("SpinUI"), boldStyle.Render(url), mutedStyle.Render("Press Ctrl+C to stop."))
 		} else {
 			fmt.Printf("SpinUI -> %s\n", url)
 		}
@@ -103,7 +103,7 @@ func cmdOpen(args []string) int {
 
 func announceOpen(abs, url string) {
 	opened := OpenBrowser(url)
-	fmt.Printf("\n  %s  %s\n", brandStyle.Render("◆ SpinUI"), boldStyle.Render(tildePath(abs)))
+	fmt.Printf("\n  %s  %s\n", brand("SpinUI"), boldStyle.Render(tildePath(abs)))
 	if opened {
 		fmt.Printf("  %s\n", mutedStyle.Render("Opened in your browser."))
 	} else {

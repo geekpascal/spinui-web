@@ -43,18 +43,18 @@ function Install-SpinUI {
     function Chars([int[]]$codes) { -join ($codes | ForEach-Object { [char]$_ }) }
     if ($live -and ($env:WT_SESSION -or $env:TERM_PROGRAM)) {
         # Windows Terminal, VS Code and the like: their fonts draw all of these.
-        $gOk = Chars 0x2713; $gNo = Chars 0x2717; $gMark = Chars 0x25C6
+        $gOk = Chars 0x2713; $gNo = Chars 0x2717
         $gFull = Chars 0x2501; $gEmpty = Chars 0x2500
         $gSpin = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F) | ForEach-Object { Chars $_ }
     }
     elseif ($live) {
         # The classic console's fonts have block shading but no braille.
-        $gOk = Chars 0x221A; $gNo = 'x'; $gMark = Chars 0x2666
+        $gOk = Chars 0x221A; $gNo = 'x'
         $gFull = Chars 0x2588; $gEmpty = Chars 0x2591
         $gSpin = @('|', '/', '-', '\')
     }
     else {
-        $gOk = '+'; $gNo = 'x'; $gMark = '*'; $gFull = '#'; $gEmpty = '-'; $gSpin = @('-')
+        $gOk = '+'; $gNo = 'x'; $gFull = '#'; $gEmpty = '-'; $gSpin = @('-')
     }
     # In a log, plain ASCII: whatever code page reads it.
     $gDot = '-'; $gMore = '...'; $sep = ', '
@@ -224,7 +224,7 @@ function Install-SpinUI {
     # -- Install -------------------------------------------------------------
 
     Write-Host ''
-    Write-Host "  $(Blend 0)$gMark$reset $bold$(Gradient 'SpinUI') ${dim}installer$reset"
+    Write-Host "  $bold$(Gradient 'SpinUI') ${dim}installer$reset"
     Write-Host ''
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('spinui-install-' + [guid]::NewGuid().ToString('N'))
