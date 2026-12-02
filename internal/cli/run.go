@@ -159,7 +159,7 @@ func runOnce(dir, task string, autoApprove bool) int {
 	defer cancel()
 
 	cfg := sess.Config()
-	fmt.Fprintf(os.Stderr, "%s %s %s\n", brandStyle.Render("◆ SpinUI"), boldStyle.Render(sess.Project),
+	fmt.Fprintf(os.Stderr, "%s %s %s\n", brand("SpinUI"), boldStyle.Render(sess.Project),
 		mutedStyle.Render(cfg.Provider+" · "+cfg.Model))
 
 	interactive := isTerminal(os.Stdin)
