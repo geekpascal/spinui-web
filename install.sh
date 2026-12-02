@@ -442,7 +442,7 @@ install_source() {
 
 # ── Run ──────────────────────────────────────────────────────────────────────
 
-printf '\n  %s◆%s %s%s %sinstaller%s\n\n' "$(grad 0 1)" "$RESET" "$BOLD" "$(gradtext SpinUI)" "$DIM" "$RESET"
+printf '\n  %s%s %sinstaller%s\n\n' "$BOLD" "$(gradtext SpinUI)" "$DIM" "$RESET"
 
 # Build this checkout when the script is run from one. Piped through sh, $0
 # is the shell's name, not this file, so the download path is taken.

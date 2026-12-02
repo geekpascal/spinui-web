@@ -43,6 +43,10 @@ var (
 	cmdStyle   = lipgloss.NewStyle().Foreground(accent)
 )
 
+// brand is SpinUI's face and a name after it, as the terminal UI's header
+// shows them: "◕◕ SpinUI".
+func brand(name string) string { return tui.StaticFace() + " " + brandStyle.Render(name) }
+
 // startIntegrations connects the user's MCP servers in the background and
 // offers their tools to the agent. Called only by commands that run the agent
 // or the server, so `spinui help` never starts anything.
@@ -156,7 +160,7 @@ func printHelp(w io.Writer) {
 		}
 		b.WriteString("\n  " + mutedStyle.Render("an agentic harness for building things") + "\n\n")
 	} else {
-		b.WriteString("\n  " + brandStyle.Render("◆ SpinUI") + mutedStyle.Render("  an agentic harness for building things") + "\n\n")
+		b.WriteString("\n  " + brand("SpinUI") + mutedStyle.Render("  an agentic harness for building things") + "\n\n")
 	}
 	b.WriteString("  " + boldStyle.Render("Usage") + "\n")
 	b.WriteString(row("spinui", "Chat with the agent about this folder (terminal UI)"))

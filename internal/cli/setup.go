@@ -29,7 +29,7 @@ func cmdSetup(_ []string) int {
 	}
 
 	in := bufio.NewReader(os.Stdin)
-	fmt.Printf("\n  %s  %s\n\n", brandStyle.Render("◆ SpinUI setup"), mutedStyle.Render("keys are saved to "+tildePath(path)))
+	fmt.Printf("\n  %s  %s\n\n", brand("SpinUI setup"), mutedStyle.Render("keys are saved to "+tildePath(path)))
 
 	var providers []llm.Provider
 	for _, p := range llm.Providers() {
