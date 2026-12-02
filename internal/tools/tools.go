@@ -310,7 +310,7 @@ func (r *Registry) RunContext(ctx context.Context, name, argsJSON string) Result
 	}
 	t, ok := r.Get(name)
 	if !ok {
-		return Result{Error: fmt.Sprintf("unknown tool: %s", name)}
+		return Result{Error: fmt.Sprintf("unknown tool: %s. There is no tool by that name: use only the tools you were given (for files: write_file, read_file, edit_file, list_dir; for shell commands: run_command)", name)}
 	}
 
 	var args map[string]any

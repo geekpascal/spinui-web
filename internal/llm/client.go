@@ -391,6 +391,8 @@ type chatRequest struct {
 	// Thinking enables Preserved Thinking for Kimi K2.7 Code (not used by
 	// K3), and switches DeepSeek's thinking off for quick tasks.
 	Thinking *thinkingConfig `json:"thinking,omitempty"`
+	// Temperature is set for local models only (see localTemperature).
+	Temperature *float64 `json:"temperature,omitempty"`
 }
 
 // thinkingConfig is the top-level "thinking" field: Moonshot's K2.x block
@@ -465,6 +467,11 @@ func (c *Client) buildChatRequestFor(messages []Message, tools []ToolDefinition,
 		c.applyKimiRequestOptions(&req, maxTokens)
 	} else {
 		req.MaxTokens = maxTokens
+	}
+	if c.cfg.Provider == LocalProviderID {
+		if t, ok := localTemperature(); ok {
+			req.Temperature = &t
+		}
 	}
 	if quick && c.cfg.Provider == "deepseek" {
 		// DeepSeek's V4 models think by default. On a commit message that
@@ -553,7 +560,9 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 			}
 		}
 
-		msg, err := c.chatOnce(ctx, messages, tools)
+		msg, err := c.withLocalToolCalls(ctx, tools, nil, func(ctx context.Context, _ func(Message)) (Message, error) {
+			return c.chatOnce(ctx, messages, tools)
+		})
 		if err == nil {
 			c.recordHealthSuccess()
 			return msg, nil
@@ -577,6 +586,9 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolDefinition) (Message, error) {
 	if c.cfg.Provider == "anthropic" {
 		return c.anthropicChatOnce(ctx, messages, tools)
+	}
+	if c.usesOllamaNative() {
+		return c.ollamaChatOnce(ctx, messages, tools, c.maxOutputTokens(), nil)
 	}
 	if c.usesOpenAIResponses() {
 		return c.openaiResponsesChatOnce(ctx, messages, tools)
@@ -678,6 +690,13 @@ func (c *Client) quickCompleteOnce(ctx context.Context, system, user string, max
 	if c.cfg.Provider == "anthropic" {
 		return c.anthropicQuickCompleteOnce(ctx, system, user, maxTokens)
 	}
+	if c.usesOllamaNative() {
+		msg, err := c.ollamaChatOnce(ctx, []Message{{Role: "system", Content: system}, {Role: "user", Content: user}}, nil, maxTokens, nil)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(MessageString(msg)), nil
+	}
 	if c.usesOpenAIResponses() {
 		return c.openaiResponsesQuickCompleteOnce(ctx, system, user, maxTokens)
 	}
@@ -761,7 +780,9 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 				onChunk(delta)
 			}
 		}
-		msg, err := c.streamChatOnce(ctx, messages, tools, wrapped)
+		msg, err := c.withLocalToolCalls(ctx, tools, wrapped, func(ctx context.Context, onChunk func(Message)) (Message, error) {
+			return c.streamChatOnce(ctx, messages, tools, onChunk)
+		})
 		if err == nil {
 			c.recordHealthSuccess()
 			return msg, nil
@@ -793,6 +814,9 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools []ToolDefinition, onChunk func(Message)) (Message, error) {
 	if c.cfg.Provider == "anthropic" {
 		return c.anthropicStreamChatOnce(ctx, messages, tools, onChunk)
+	}
+	if c.usesOllamaNative() {
+		return c.ollamaChatOnce(ctx, messages, tools, c.maxOutputTokens(), onChunk)
 	}
 	if c.usesOpenAIResponses() {
 		return c.openaiResponsesStreamChatOnce(ctx, messages, tools, onChunk)
