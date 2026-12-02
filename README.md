@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/ide.png" width="100%" alt="The SpinUI browser IDE: the agent planned and built a landing page for a trip planner. The chat on the right shows the request, the files it created, its summary and the finished plan; the live preview in the middle shows the site.">
+  <img src="docs/images/ide.png" width="100%" alt="The SpinUI browser IDE: the agent planned and built a landing page for a trip planner. The chat on the right shows the request, the files it created, its summary, a browser check of the page that found no problems, the commit and the finished plan; the live preview in the middle shows the site.">
 </p>
 
 ## Install
@@ -65,7 +65,7 @@ spinui open .     # or work on it in the browser IDE
 - **Open source, one program.** SpinUI is MIT-licensed, ships as a single binary, runs entirely on your machine, and tells you when an update is out.
 
 <p align="center">
-  <img src="docs/images/terminal.png" width="88%" alt="SpinUI's terminal UI adding a light theme: each step shows as a call with its result underneath (reading and searching the styles, editing three files, running Prettier), then a commit and a summary of the change">
+  <img src="docs/images/terminal.png" width="88%" alt="SpinUI's terminal UI adding a light theme: each step shows as a call with its result underneath (reading and searching the styles, editing three files, running Prettier), then a summary of the change, a check of the page in a browser on desktop and phone, and a commit">
 </p>
 
 ## Features
