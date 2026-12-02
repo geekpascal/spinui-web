@@ -1,8 +1,14 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"spinui/internal/llm"
 )
@@ -115,6 +121,10 @@ func TestLeanCheckWrite(t *testing.T) {
 	if _, refusal := leanCheckCall(files, "append_file", `{"path":"proj/index.html","content":"x"}`); refusal != "" {
 		t.Error("append_file refused")
 	}
+	whole := fakeFiles{"proj/index.html": "<html><body><main></main></body></html>\n"}
+	if _, refusal := leanCheckCall(whole, "append_file", `{"path":"proj/index.html","content":"<section>Pricing</section>"}`); !strings.Contains(refusal, "ends with </html>") {
+		t.Errorf("appending after </html> should be refused, got %q", refusal)
+	}
 
 	// <style> and <script> wrappers come off stylesheets and scripts.
 	fixed, _ := leanCheckCall(files, "write_file", `{"path":"proj/style.css","content":"<style>\nbody { color: red; }\n</style>"}`)
@@ -201,5 +211,130 @@ func TestLeanCheckCommand(t *testing.T) {
 		if _, refusal := leanCheckCall(node, "run_command", args); refusal != "" {
 			t.Errorf("%s refused: %s", args, refusal)
 		}
+	}
+}
+
+func TestLeanKeepsFilesThePageLoads(t *testing.T) {
+	reg, proj := newTestRegistry(t, "site")
+	writeManifest(t, proj, "index.html", `<link rel="stylesheet" href="css/style.css"><p>Hi</p>`)
+	if err := os.MkdirAll(filepath.Join(proj, "css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeManifest(t, proj, "css/style.css", "p{color:red}")
+	writeManifest(t, proj, "style.css", ".pricing{}")
+	if _, refusal := leanCheckCall(reg, "delete_file", `{"path":"site/css/style.css"}`); !strings.Contains(refusal, "Not deleted") {
+		t.Errorf("deleting the stylesheet the page loads should be refused, got %q", refusal)
+	}
+	if _, refusal := leanCheckCall(reg, "delete_file", `{"path":"site/style.css"}`); refusal != "" {
+		t.Errorf("a file no page loads may be deleted, got %q", refusal)
+	}
+	// What the 3B model did live: wrote the pricing styles into a new
+	// style.css next to the page, which loads css/style.css.
+	for _, tool := range []string{"write_file", "append_file"} {
+		_, refusal := leanCheckCall(reg, tool, `{"path":"site/style.css","content":".pricing{padding:20px}"}`)
+		if !strings.Contains(refusal, "the page loads site/css/style.css") || !strings.Contains(refusal, "append_file site/css/style.css") {
+			t.Errorf("%s to a style.css no page loads should point at css/style.css, got %q", tool, refusal)
+		}
+	}
+	if _, refusal := leanCheckCall(reg, "append_file", `{"path":"site/css/style.css","content":".pricing{padding:20px}"}`); refusal != "" {
+		t.Errorf("adding to the stylesheet the page loads should be allowed, got %q", refusal)
+	}
+	if _, refusal := leanCheckCall(reg, "write_file", `{"path":"site/css/pricing.css","content":".pricing{padding:20px}"}`); refusal != "" {
+		t.Errorf("a new stylesheet with its own name should be allowed, got %q", refusal)
+	}
+}
+
+func TestLeanRefusesSwappingAPageForAnother(t *testing.T) {
+	page := "<header class=\"site-header\">Blood-Tracker</header>\n"
+	for i := 0; i < 12; i++ {
+		page += fmt.Sprintf("<article><h3>Feature %d</h3><p>Something real about feature %d.</p></article>\n", i, i)
+	}
+	files := fakeFiles{"site/index.html": page}
+	generic := `{"path":"site/index.html","content":"<header><h1>Blood Tracker</h1></header>\n<ul><li>Real-time tracking of blood levels</li></ul>"}`
+	if refusal := leanCheckRewrite(files, generic, "Add a pricing section"); !strings.Contains(refusal, "drop 13 of its 13 lines") {
+		t.Errorf("a different page over the user's should be refused, got %q", refusal)
+	}
+	if refusal := leanCheckRewrite(files, generic, "Redesign the landing page"); refusal != "" {
+		t.Errorf("a redesign may replace the page, got %q", refusal)
+	}
+	// What a 3B model did live: kept the head and the section it had just
+	// added, and swapped the rest for a generic page.
+	head := "<!DOCTYPE html>\n<html lang=\"en\">\n<meta charset=\"UTF-8\">\n<link rel=\"stylesheet\" href=\"css/style.css\">\n"
+	section := strings.Repeat("<div class=\"plan\"><h3>Clinic</h3><p>Price: $500</p></div>\n", 1) +
+		"<p>Start with basic services.</p>\n<p>Access to advanced services.</p>\n<p>Global access to services.</p>\n<h2>Pricing Plans</h2>\n<div class=\"pricing-section\">\n"
+	withSection := fakeFiles{"site/index.html": head + page + section}
+	swapped, _ := json.Marshal(map[string]string{"path": "site/index.html", "content": head + "<header><h1>Blood Tracker</h1></header>\n" + section})
+	if refusal := leanCheckRewrite(withSection, string(swapped), "Add a pricing section"); !strings.Contains(refusal, "drop 13 of its") {
+		t.Errorf("keeping only boilerplate and the new section should be refused, got %q", refusal)
+	}
+	b, _ := json.Marshal(map[string]string{"path": "site/index.html", "content": page + "<section id=\"pricing\">Plans</section>\n"})
+	if refusal := leanCheckRewrite(files, string(b), "Add a pricing section"); refusal != "" {
+		t.Errorf("the whole page plus a section is fine, got %q", refusal)
+	}
+}
+
+// Live run: after npm install was refused, the 3B model tried npm init,
+// yarn init and pnpm init on the plain Blood-Tracker site.
+func TestLeanRefusesNpmInitOnAPlainSite(t *testing.T) {
+	site := fakeFiles{"site/index.html": "<h1>Hi</h1>"}
+	for _, cmd := range []string{"npm init -y", "yarn init -y", "pnpm init", "bun init", "npx create-vite@latest app", "npm init -y && npm install lucide"} {
+		args, _ := json.Marshal(map[string]string{"command": cmd, "cwd": "site"})
+		if refusal := leanCheckInit(site, string(args), "Add a pricing section"); !strings.HasPrefix(refusal, "Not run: site/index.html is a plain HTML site") {
+			t.Errorf("%q on a plain site should be refused, got %q", cmd, refusal)
+		}
+	}
+	init := `{"command":"npm init -y","cwd":"site"}`
+	if refusal := leanCheckInit(site, init, "Turn this into a Vite app"); refusal != "" {
+		t.Errorf("a task that asks for Vite may run npm init, got %q", refusal)
+	}
+	if refusal := leanCheckInit(fakeFiles{}, `{"command":"npm init -y","cwd":"api"}`, "Start an API"); refusal != "" {
+		t.Errorf("a folder with no page yet may start a Node project, got %q", refusal)
+	}
+	withPkg := fakeFiles{"site/index.html": "<h1>Hi</h1>", "site/package.json": "{}"}
+	if refusal := leanCheckInit(withPkg, init, "Add a pricing section"); refusal != "" {
+		t.Errorf("a project with a package.json is left alone, got %q", refusal)
+	}
+	if refusal := leanCheckInit(site, `{"command":"ls","cwd":"site"}`, "Add a pricing section"); refusal != "" {
+		t.Errorf("other commands are left alone, got %q", refusal)
+	}
+}
+
+// Live run: the 3B model asked to run npm install on the plain Blood-Tracker
+// site. SpinUI showed the approval card first and refused the command only
+// after the user allowed it. A command lean mode refuses never asks.
+func TestLeanRefusesBeforeAskingToRun(t *testing.T) {
+	t.Setenv("SPINUI_LOCAL_FULL", "")
+	t.Setenv("SPINUI_AUTO_CHECK", "0")
+	reg, proj := newTestRegistry(t, "site")
+	writeManifest(t, proj, "index.html", "<!doctype html><title>Hi</title><h1>Hi</h1>")
+	model := &standInModel{turn: func(n int, last string) (string, string, string) {
+		if n == 1 {
+			return "", "run_command", `{"command":"npm install","cwd":"site"}`
+		}
+		return "Done.", "", ""
+	}}
+	srv := model.serve(t)
+	ag := New(llm.NewClientFromConfig(llm.Config{Provider: llm.LocalProviderID, BaseURL: srv.URL + "/v1", Model: "stand-in:3b"}), reg)
+	asked := 0
+	ag.SetApprovalHandler(func(ctx context.Context, toolName, args string) (bool, string, error) {
+		asked++
+		return true, args, nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	var refused string
+	if _, err := ag.RunWithEvents(ctx, "Add a pricing section", func(e Event) bool {
+		if e.Type == "tool_result" && e.Name == "run_command" {
+			refused = e.Error
+		}
+		return true
+	}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if asked != 0 {
+		t.Errorf("the approval card opened %d times for a command lean mode refuses", asked)
+	}
+	if !strings.HasPrefix(refused, "Not run: there is no package.json here") {
+		t.Errorf("want npm install refused, got %q", refused)
 	}
 }

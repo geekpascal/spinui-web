@@ -82,8 +82,9 @@ How to work:
 Websites: unless the user names a framework, save three files, in this order:
 1. %[4]sindex.html: the whole page in one go, every section with real content about the user's subject (names, sentences, lists), never "Lorem ipsum" or "[Your Name]". It links style.css in <head> and script.js before </body>.
 2. %[4]sstyle.css: all the styling (plain CSS, no <style> tag): a colour palette that suits the subject, a Google Font, a clear layout, and a media query for phones.
-3. %[4]sscript.js: small touches (plain JavaScript, no <script> tag), such as smooth scrolling or a menu toggle.
-Then reply with the summary.`,
+3. %[4]sscript.js: small touches (plain JavaScript, no <script> tag), such as smooth scrolling or a menu toggle. Every element it looks up must exist in index.html.
+For icons, write inline <svg> with a stroke or fill colour that stands out from the button or background behind it.
+Then reply with the summary. SpinUI opens the page in a browser after that and tells you anything broken: fix it the same way.`,
 		strings.Join(names, ", "), example, paths, prefix)
 }
 
@@ -206,6 +207,14 @@ func leanResultHint(toolName string, failed bool, saved []string) string {
 func leanCheckCall(reg interface{ ReadFile(string) (string, bool) }, toolName, argsJSON string) (string, string) {
 	if toolName == "run_command" {
 		return argsJSON, leanCheckCommand(reg, argsJSON)
+	}
+	if toolName == "write_file" || toolName == "append_file" {
+		if refusal := leanCheckTwin(reg, argsJSON); refusal != "" {
+			return argsJSON, refusal
+		}
+	}
+	if toolName == "delete_file" || toolName == "append_file" {
+		return argsJSON, leanCheckRemoveOrAppend(reg, toolName, argsJSON)
 	}
 	if toolName != "write_file" {
 		return argsJSON, ""
@@ -374,4 +383,163 @@ func leanCheckCommand(reg interface{ ReadFile(string) (string, bool) }, argsJSON
 	}
 	return "Not run: there is no package.json here, so there is nothing for " + strings.Fields(args.Command)[0] +
 		" to install or start. A site made of HTML, CSS and JavaScript files needs no build step: the user opens index.html in a browser (in SpinUI, the Preview tab). Continue with the files, or reply with a short summary if they are done."
+}
+
+var (
+	packageInitRE = regexp.MustCompile(`^\s*(?:(?:npm|yarn|pnpm|bun)\s+(?:init|create)\b|npx\s+(?:-y\s+|--yes\s+)?create-)`)
+	nodeAskRE     = regexp.MustCompile(`(?i)\b(node(\.?js)?|npm|yarn|pnpm|bun|react|vue|svelte|angular|next(\.?js)?|nuxt|vite|astro|express|typescript|tailwind|package\.json)\b`)
+)
+
+// leanCheckInit stops a small model turning a plain HTML site into an npm
+// project nobody asked for. Out of habit it runs npm init (or yarn, pnpm or
+// bun init, or npx create-…), which adds a package.json the site never uses.
+// A task that names Node or a framework may.
+func leanCheckInit(reg interface{ ReadFile(string) (string, bool) }, argsJSON, task string) string {
+	if reg == nil || nodeAskRE.MatchString(task) {
+		return ""
+	}
+	var args struct {
+		Command string `json:"command"`
+		Cwd     string `json:"cwd"`
+	}
+	if json.Unmarshal([]byte(argsJSON), &args) != nil || !packageInitRE.MatchString(args.Command) {
+		return ""
+	}
+	dir := strings.Trim(strings.TrimSpace(args.Cwd), "/")
+	if dir == "." {
+		dir = ""
+	}
+	at := func(name string) string {
+		if dir == "" {
+			return name
+		}
+		return dir + "/" + name
+	}
+	if _, ok := reg.ReadFile(at("package.json")); ok {
+		return ""
+	}
+	if _, ok := reg.ReadFile(at("index.html")); !ok {
+		return "" // not a plain site yet: maybe the start of a Node project
+	}
+	return "Not run: " + at("index.html") + " is a plain HTML site, and it needs no package.json: the browser opens index.html as it is. " +
+		"Keep working in the HTML, CSS and JavaScript files, or reply with a short summary if they are done."
+}
+
+// leanCheckRemoveOrAppend stops two mistakes small models make that break a
+// working page: deleting a stylesheet or script the page loads (then writing
+// a fragment in its place), and appending a section after </html>.
+func leanCheckRemoveOrAppend(reg interface{ ReadFile(string) (string, bool) }, toolName, argsJSON string) string {
+	var args struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal([]byte(argsJSON), &args) != nil || args.Path == "" || reg == nil {
+		return ""
+	}
+	if toolName == "delete_file" {
+		pages, ok := reg.(interface {
+			ProjectForPath(string) string
+			LinkedFromPages(project, path string) bool
+		})
+		if ok && pages.LinkedFromPages(pages.ProjectForPath(args.Path), args.Path) {
+			return fmt.Sprintf("Not deleted: a page in the project loads %s, so deleting it would break the page. "+
+				"To change it, edit_file it, or append_file to add to it.", args.Path)
+		}
+		return ""
+	}
+	ext := strings.ToLower(filepath.Ext(args.Path))
+	if ext != ".html" && ext != ".htm" {
+		return ""
+	}
+	old, exists := reg.ReadFile(args.Path)
+	if exists && strings.HasSuffix(strings.ToLower(strings.TrimSpace(old)), "</html>") {
+		return fmt.Sprintf("Not saved: %s ends with </html>, so anything appended lands outside the page. "+
+			"Use edit_file instead: set old_str to the line where the new part belongs (for example \"  </main>\") and new_str to the new part followed by that same line.", args.Path)
+	}
+	return ""
+}
+
+// leanCheckTwin stops a write to a style or script no page loads when a page
+// loads one with the same name in another folder: small models write the
+// stylesheet change for css/style.css into a new style.css, which does nothing.
+func leanCheckTwin(reg interface{ ReadFile(string) (string, bool) }, argsJSON string) string {
+	var args struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal([]byte(argsJSON), &args) != nil || args.Path == "" {
+		return ""
+	}
+	switch strings.ToLower(filepath.Ext(args.Path)) {
+	case ".css", ".js", ".mjs":
+	default:
+		return ""
+	}
+	pages, ok := reg.(interface {
+		ProjectForPath(string) string
+		LoadedTwin(project, path string) string
+	})
+	if !ok {
+		return ""
+	}
+	project := pages.ProjectForPath(args.Path)
+	twin := pages.LoadedTwin(project, args.Path)
+	if twin == "" {
+		return ""
+	}
+	if project != "" {
+		twin = project + "/" + twin
+	}
+	return fmt.Sprintf("Not saved: no page loads %s; the page loads %s. Put the new part in %s instead: "+
+		"append_file %s adds it to the end and keeps everything already there.", args.Path, twin, twin, twin)
+}
+
+// rewriteAskRE spots a task that asks for a whole new version of a file.
+var rewriteAskRE = regexp.MustCompile(`(?i)\b(rewrite|redesign|redo|rebuild|start over|from scratch|new version|replace (it|the (whole )?(page|file|site)))\b`)
+
+// leanCheckRewrite stops a write_file that would swap an existing file for a
+// different one: small models "fix" a page by writing a new, generic page,
+// and the user's content is gone. A task that asks for a new version may.
+func leanCheckRewrite(reg interface{ ReadFile(string) (string, bool) }, argsJSON, task string) string {
+	if reg == nil || rewriteAskRE.MatchString(task) {
+		return ""
+	}
+	var args struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if json.Unmarshal([]byte(argsJSON), &args) != nil || args.Path == "" {
+		return ""
+	}
+	old, exists := reg.ReadFile(args.Path)
+	if !exists {
+		return ""
+	}
+	// Lines long enough to say something; "</div>" says nothing.
+	meaningful := func(text string) map[string]bool {
+		out := map[string]bool{}
+		for _, l := range strings.Split(text, "\n") {
+			if l = strings.TrimSpace(l); len(l) >= 12 {
+				out[l] = true
+			}
+		}
+		return out
+	}
+	before, after := meaningful(old), meaningful(args.Content)
+	if len(before) < 10 {
+		return ""
+	}
+	lost := 0
+	for l := range before {
+		if !after[l] {
+			lost++
+		}
+	}
+	// Changing a part of a file loses a few lines; writing a different file
+	// in its place loses most of them. Shared boilerplate (doctype, meta
+	// tags) makes "lines kept" look better than it is, so count the losses.
+	if lost < 8 || lost*10 <= len(before)*3 {
+		return ""
+	}
+	return fmt.Sprintf("Not saved: this would replace %s and drop %d of its %d lines, so what is in it now would be lost. "+
+		"To add or change a part, read_file %s and edit_file just that part. Replace the whole file only when the user asks for that.",
+		args.Path, lost, len(before), args.Path)
 }

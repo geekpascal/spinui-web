@@ -271,3 +271,25 @@ func TestInlineDiffPreviewAndFilesSummaryRenderInTUI(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPageLine(t *testing.T) {
+	report := "Opened index.html in a browser at desktop (1280×800) and phone (390×844).\n" +
+		"What's on the page: title \"Blood-Tracker\"\n\n2 problems:\n" +
+		"1. [icon] Lucide icon \"moon\" was never drawn — at button \"Toggle dark mode\"\n" +
+		"2. [overflow] The page is 640px wide on a 390px screen, so it scrolls sideways (phone only)\n\n" +
+		"Fix each problem at its cause (not by hiding the element), then run check_page again to confirm."
+	if got := ToolResultSummary("check_page", report); got != "2 problems · desktop + phone" {
+		t.Errorf("summary = %q", got)
+	}
+	if got := CheckPageProblems(report); !strings.HasPrefix(got, "1. [icon]") || strings.Count(got, "\n") != 1 {
+		t.Errorf("problems = %q", got)
+	}
+	clean := "Opened about.html in a browser at phone (390×844).\n\nNo problems found: no script errors."
+	if got := ToolResultSummary("check_page", clean); got != "no problems · phone" {
+		t.Errorf("clean summary = %q", got)
+	}
+	w := DescribeTool("check_page", `{"path":"site/index.html","auto":true}`, "site")
+	if w.Done != "Checked" || w.Target != "index.html" || w.Note != "in a browser before finishing" {
+		t.Errorf("words = %+v", w)
+	}
+}

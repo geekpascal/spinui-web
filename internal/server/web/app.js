@@ -5700,6 +5700,8 @@ function handleEvent(event, assistantBody, appendToken) {
         }
       } else if (event.name === "ask_user") {
         // Interactive card arrives via user_question; no pending activity row.
+      } else if (event.name === "check_page") {
+        addPageCheckCard({ args: event.args }, { running: true });
       }
       break;
     case "command_approval":
@@ -5813,6 +5815,8 @@ function handleEvent(event, assistantBody, appendToken) {
         if (!event.error) {
           scheduleMemoryPanelRefresh();
         }
+      } else if (event.name === "check_page") {
+        addPageCheckCard(event);
       }
       // Revert to "Thinking of next steps..." placeholder while model decides next action
       showWorkingPlaceholderIfNeeded(assistantBody, "thinking_next_steps", "");
@@ -6100,6 +6104,9 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "design_tool") {
     icon = "codicon-paintcan";
     text = "Designing UI...";
+  } else if (toolName === "check_page") {
+    icon = "codicon-browser";
+    text = "Checking the page in a browser...";
   } else if (toolName === "run_command") {
     icon = "codicon-terminal";
     const cmd = extractCommand(argsStr);
@@ -6928,30 +6935,33 @@ function addFileChangeCard({ path, change, oldContent = "", newContent = "", lin
   // Set a flag to trigger explorer refresh after stream finishes
   window.explorerNeedsRefresh = true;
   
-  const badge = changeBadge(change);
+  const skipped = change === "error" ? refusalReason(error) : "";
+  if (skipped) change = "skipped";
+  const badge = skipped ? { label: "Skipped", className: "badge-skipped" } : changeBadge(change);
   const fileName = fileNameFromPath(path);
   const iconSrc = fileIconSrc(fileName, false, false);
   const card = document.createElement("div");
-  card.className = `file-change-card ${change === "error" ? "is-error" : change}`;
+  card.className = `file-change-card ${change === "error" ? "is-error" : skipped ? "is-skipped" : change}`;
   card.innerHTML = `
-    <div class="file-change-head" ${change !== "error" && change !== "deleted" ? 'title="Open in editor" role="button" tabindex="0"' : ""}>
+    <div class="file-change-head" ${change !== "error" && change !== "deleted" && change !== "skipped" ? 'title="Open in editor" role="button" tabindex="0"' : ""}>
       <img class="file-change-icon-img" src="${iconSrc}" alt="" width="16" height="16" onerror="this.onerror=null;this.src='${ICON_BASE}/default_file.svg'" />
       <div class="file-change-meta">
         <span class="file-change-path">${escapeHTML(path)}</span>
         <span class="file-change-badges">
           <span class="change-badge ${badge.className}">${badge.label}</span>
-          ${change !== "error" && change !== "deleted" ? `<span class="line-stat add">+${linesAdded}</span><span class="line-stat del">-${linesRemoved}</span>` : ""}
+          ${change !== "error" && change !== "deleted" && change !== "skipped" ? `<span class="line-stat add">+${linesAdded}</span><span class="line-stat del">-${linesRemoved}</span>` : ""}
         </span>
       </div>
       ${change === "error" ? `<button class="error-toggle" type="button" aria-expanded="false">Details</button>` : ""}
       ${change !== "error" && (oldContent || newContent) ? `<button class="diff-toggle" type="button" aria-expanded="false">Diff</button>` : ""}
     </div>
     ${change === "error" ? `<div class="file-change-error-panel hidden"><div class="file-change-error">${escapeHTML(error)}${truncationErrorHint(error)}</div></div>` : ""}
+    ${skipped ? `<div class="card-skip-reason">${escapeHTML(skipped)}</div>` : ""}
     <div class="file-diff-panel hidden"></div>
   `;
 
   const head = card.querySelector(".file-change-head");
-  if (change !== "error" && change !== "deleted") {
+  if (change !== "error" && change !== "deleted" && change !== "skipped") {
     const openInEditor = (event) => {
       if (event.target.closest(".diff-toggle")) return;
       void openFileFromWorkspacePath(path);
@@ -7682,8 +7692,34 @@ function setCommandCardCancelled(card, command) {
   `;
 }
 
+// refusalReason is why SpinUI didn't carry out a call the model made ("Not
+// run: there is no package.json here…"), as one sentence for the user, or
+// "" when the call really failed. A refusal is SpinUI working, not breaking.
+function refusalReason(error) {
+  const m = String(error || "").match(/^Not (?:run|saved|deleted):\s*([\s\S]*)$/);
+  if (!m) return "";
+  const first = m[1].trim().split(/(?<=[.!?])\s+/)[0];
+  // "there is no package.json…" gets a capital; a path such as
+  // "site/index.html ends with </html>…" stays as it is.
+  return /^[a-z]+(\s|$)/.test(first) ? first.charAt(0).toUpperCase() + first.slice(1) : first;
+}
+
 function setCommandCardResult(card, { isError, output, error }) {
   const command = card.dataset.command || "";
+  const skipped = isError ? refusalReason(error || output) : "";
+  if (skipped) {
+    card.className = "command-card state-done resolved is-skipped";
+    card.innerHTML = `
+      <div class="command-card-head">
+        <span class="codicon codicon-debug-step-over command-card-icon"></span>
+        <div class="command-card-meta">
+          <span class="command-card-title">${escapeHTML(!command ? "Shell command" : command.length > 60 ? `${command.slice(0, 59)}…` : command)}</span>
+          <span class="command-card-badges"><span class="change-badge badge-skipped">Skipped</span></span>
+        </div>
+      </div>
+      <div class="card-skip-reason">${escapeHTML(skipped)}</div>`;
+    return;
+  }
   const badge = isError
     ? `<span class="change-badge badge-error">Failed</span>`
     : `<span class="change-badge badge-created">Done</span>`;
@@ -7767,6 +7803,268 @@ function formatCommandPrompt(command) {
 function formatCommandPromptHTML(command) {
   const text = String(command || "").trim().replace(/^\$\s*/, "");
   return `<span class="sh-prompt">$</span> ${highlightShell(text)}`;
+}
+
+// A page check (check_page): the page opened in a browser, its desktop and
+// phone screenshots, and the problems found. A running card is drawn on
+// tool_call and filled in on tool_result.
+function pageCheckProblems(output) {
+  return String(output || "")
+    .split("\n")
+    .map((line) => line.match(/^\d+\. \[([\w-]+)\] (.*)$/))
+    .filter(Boolean)
+    .map((m) => ({ kind: m[1], text: m[2] }));
+}
+
+// What each kind of problem is called on the card, and whether it breaks the
+// page (red) or only spoils it (amber).
+const PAGE_CHECK_KINDS = {
+  load: ["Page didn't load", "bad"],
+  blank: ["Blank page", "bad"],
+  "js-error": ["Script error", "bad"],
+  "broken-image": ["Broken image", "bad"],
+  "failed-request": ["File didn't load", "bad"],
+  icon: ["Icon", "warn"],
+  viewport: ["Phone layout", "warn"],
+  overflow: ["Too wide", "warn"],
+  repeat: ["Repeated", "warn"],
+  font: ["Font", "warn"],
+  contrast: ["Hard to read", "warn"],
+};
+
+// pageCheckRichText escapes text and sets the code in it (tags such as
+// </body>, calls such as lucide.createIcons()) in a code font.
+function pageCheckRichText(text) {
+  const s = String(text || "");
+  const re = /<[^<>]+>(?:[^<>\s]*<[^<>]+>)*|\b[\w$.]+\(\)/g;
+  let out = "";
+  let last = 0;
+  for (const m of s.matchAll(re)) {
+    // A long snippet (two <script> tags to paste) gets a line of its own
+    // instead of wrapping chip by chip.
+    const block = m[0].length > 36;
+    const code = block ? m[0].replace(/(<\/[a-z]+>)(?=<[a-z])/gi, "$1\n") : m[0];
+    out += escapeHTML(s.slice(last, m.index)) + `<code${block ? ' class="is-block"' : ""}>${escapeHTML(code)}</code>`;
+    last = m.index + m[0].length;
+  }
+  return out + escapeHTML(s.slice(last));
+}
+
+// pageCheckList is the card's list of problems: the event's own list, or, for
+// a check saved before it carried one, the numbered lines of its report.
+function pageCheckList(event) {
+  if (Array.isArray(event.problems)) return event.problems;
+  return pageCheckProblems(event.output).map((p) => {
+    const [title, where] = p.text.split(" — at ");
+    return { kind: p.kind, title: title.trim(), where: (where || "").trim() };
+  });
+}
+
+// pageCheckReason turns why a check couldn't run into a plain sentence.
+function pageCheckReason(error) {
+  const text = String(error || "");
+  if (/did not start in time|deadline exceeded|websocket|connect to the browser/i.test(text)) {
+    return "The browser didn't start in time. The computer may have been busy; the next check tries again.";
+  }
+  if (/no (chromium|chrome|browser)|not installed|install (google )?chrome/i.test(text)) {
+    return "No Chrome, Edge, Brave or Chromium is installed to check pages with.";
+  }
+  if (/ERR_CONNECTION_REFUSED|connection refused/i.test(text)) {
+    return "The page's server isn't running.";
+  }
+  const first = text.split("\n")[0].replace(/^couldn't check [^:]+:\s*/i, "");
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : "The check couldn't run.";
+}
+
+function pageCheckShotURL(file) {
+  return `/api/image/serve?session=${encodeURIComponent(currentSessionId)}&filename=${encodeURIComponent(file)}`;
+}
+
+function addPageCheckCard(event, { running = false } = {}) {
+  const feed = getActivityFeed();
+  if (!feed) return;
+  const args = safeJSONParse(event.args) || {};
+  const page = args.url ? String(args.url).replace(/^https?:\/\//, "") : args.path ? fileNameFromPath(args.path) : "the page";
+  const who = args.auto ? "SpinUI checked" : "Checked";
+
+  let card = running ? null : feed.querySelector(".page-check-card.state-running");
+  if (!card) {
+    card = document.createElement("div");
+    feed.appendChild(card);
+  }
+
+  const head = (icon, title, chip, { toggle = true } = {}) => `
+    <${toggle ? 'button type="button"' : "div"} class="page-check-head"${toggle ? ' aria-expanded="true"' : ""}>
+      <span class="page-check-status">${icon}</span>
+      <span class="page-check-title">${title}</span>
+      ${chip}
+      ${toggle ? '<span class="codicon codicon-chevron-down page-check-chevron" aria-hidden="true"></span>' : ""}
+    </${toggle ? "button" : "div"}>`;
+  const wireToggle = () => {
+    card.querySelector(".page-check-head[aria-expanded]")?.addEventListener("click", (e) => {
+      const open = card.classList.toggle("is-open");
+      e.currentTarget.setAttribute("aria-expanded", String(open));
+    });
+  };
+
+  if (running) {
+    card.className = "command-card page-check-card state-running is-open";
+    card.innerHTML = `
+      ${head('<span class="codicon codicon-loading page-check-spin"></span>', `Opening <code>${escapeHTML(page)}</code><span class="page-check-tail"> in a browser</span>`, '<span class="page-check-chip is-muted">Desktop · Phone</span>', { toggle: false })}
+      <div class="page-check-body">
+        <div class="page-check-shots">
+          <div class="page-check-frame is-desktop is-loading"><span class="page-check-device"><span class="page-check-bar"><i></i><i></i><i></i></span><span class="page-check-screen"></span></span><span class="page-check-frame-label"><span class="codicon codicon-device-desktop"></span>Desktop</span></div>
+          <div class="page-check-frame is-phone is-loading"><span class="page-check-device"><span class="page-check-screen"></span></span><span class="page-check-frame-label"><span class="codicon codicon-device-mobile"></span>Phone</span></div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (event.error) {
+    card.className = "command-card page-check-card state-done is-failed";
+    card.innerHTML = `
+      ${head('<span class="codicon codicon-circle-slash"></span>', `Couldn't check <code>${escapeHTML(page)}</code><span class="page-check-tail"> in a browser</span>`, '<span class="page-check-chip is-muted">Not checked</span>', { toggle: false })}
+      <div class="page-check-note">${escapeHTML(pageCheckReason(event.error))}</div>
+      <details class="page-check-details"><summary>Details</summary><pre>${escapeHTML(String(event.error))}</pre></details>`;
+    return;
+  }
+
+  const problems = pageCheckList(event);
+  const opened = String(event.output || "").match(/^Opened (.+?) in a browser/);
+  const shown = opened ? fileNameFromPath(opened[1]) : page;
+  const shots = Array.isArray(event.shots) ? event.shots : [];
+  const found = problems.length === 1 ? "1 problem" : `${problems.length} problems`;
+  const chip = problems.length
+    ? `<span class="page-check-chip is-warn">${found}</span>`
+    : '<span class="page-check-chip is-ok"><span class="codicon codicon-check"></span>No problems</span>';
+  const icon = problems.length
+    ? '<span class="codicon codicon-warning"></span>'
+    : '<span class="codicon codicon-pass-filled"></span>';
+  const show = 4;
+
+  const frame = (shot, i) => {
+    const label = shot.label === "phone" ? "Phone" : "Desktop";
+    const img = `<img src="${pageCheckShotURL(shot.file)}" alt="${escapeHTML(shown)} on a ${label.toLowerCase()}" loading="lazy" decoding="async">`;
+    return `
+      <button type="button" class="page-check-frame is-${shot.label === "phone" ? "phone" : "desktop"}" data-shot="${i}" title="Open the ${label.toLowerCase()} screenshot">
+        <span class="page-check-device">
+          ${shot.label === "phone" ? "" : `<span class="page-check-bar"><i></i><i></i><i></i><span class="page-check-url">${escapeHTML(shown)}</span></span>`}
+          <span class="page-check-screen">${img}</span>
+        </span>
+        <span class="page-check-frame-label"><span class="codicon codicon-device-${shot.label === "phone" ? "mobile" : "desktop"}"></span>${label}</span>
+      </button>`;
+  };
+
+  const row = (p, i) => {
+    const [name, tone] = PAGE_CHECK_KINDS[p.kind] || [String(p.kind || "Problem").replace(/-/g, " "), "warn"];
+    const views = Array.isArray(p.views) ? p.views : [];
+    const hasMore = Boolean(p.detail || p.where || p.fix);
+    return `
+      <li class="page-check-item${i >= show ? " is-extra" : ""}${problems.length === 1 ? " is-open" : ""}">
+        <${hasMore ? 'button type="button"' : "div"} class="page-check-item-head"${hasMore ? ` aria-expanded="${problems.length === 1}"` : ""}>
+          <span class="page-check-tag is-${tone}">${escapeHTML(name)}</span>
+          <span class="page-check-item-title">${pageCheckRichText(p.title)}</span>
+          <span class="page-check-views">${views.map((v) => `<span class="codicon codicon-device-${v === "phone" ? "mobile" : "desktop"}" title="Seen on ${v === "phone" ? "a phone" : "desktop"}"></span>`).join("")}</span>
+          ${hasMore ? '<span class="codicon codicon-chevron-right page-check-item-chevron" aria-hidden="true"></span>' : ""}
+        </${hasMore ? "button" : "div"}>
+        ${hasMore ? `<div class="page-check-item-body">
+          ${p.detail ? `<p class="page-check-detail">${pageCheckRichText(p.detail)}</p>` : ""}
+          ${p.where ? `<p class="page-check-where"><span>Where</span><code>${escapeHTML(p.where)}</code></p>` : ""}
+          ${p.fix ? `<p class="page-check-fix"><span>Fix</span><span>${pageCheckRichText(p.fix.charAt(0).toUpperCase() + p.fix.slice(1))}</span></p>` : ""}
+        </div>` : ""}
+      </li>`;
+  };
+
+  card.className = `command-card page-check-card state-done is-open ${problems.length ? "has-problems" : "is-success"}`;
+  card.innerHTML = `
+    ${head(icon, `${who} <code>${escapeHTML(shown)}</code><span class="page-check-tail"> in a browser</span>`, chip)}
+    <div class="page-check-body">
+      ${shots.length ? `<div class="page-check-shots">${shots.map(frame).join("")}</div>` : ""}
+      ${problems.length ? `<ol class="page-check-list">${problems.map(row).join("")}</ol>` : ""}
+      ${problems.length > show ? `<button type="button" class="page-check-more">Show ${problems.length - show} more</button>` : ""}
+    </div>`;
+
+  // Only the newest check in this answer stays open; earlier rounds fold to
+  // their header. A fix round starts a new feed, so look across the turn.
+  const turn = card.closest(".turn-content") || feed;
+  for (const older of turn.querySelectorAll(".page-check-card.state-done.is-open")) {
+    if (older === card) continue;
+    older.classList.remove("is-open");
+    older.querySelector(".page-check-head[aria-expanded]")?.setAttribute("aria-expanded", "false");
+  }
+
+  wireToggle();
+  card.querySelectorAll(".page-check-frame[data-shot]").forEach((btn) => {
+    btn.addEventListener("click", () => openPageCheckViewer(shots, Number(btn.dataset.shot), shown));
+  });
+  card.querySelectorAll("button.page-check-item-head").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const open = btn.parentElement.classList.toggle("is-open");
+      btn.setAttribute("aria-expanded", String(open));
+    });
+  });
+  card.querySelector(".page-check-more")?.addEventListener("click", (e) => {
+    card.classList.add("show-all");
+    e.currentTarget.remove();
+  });
+}
+
+// openPageCheckViewer shows a check's screenshots full size, with a tab for
+// each screen size. Esc, the close button or a click outside closes it.
+function openPageCheckViewer(shots, index, page) {
+  if (!shots.length) return;
+  document.querySelector(".page-check-viewer")?.remove();
+  const viewer = document.createElement("div");
+  viewer.className = "page-check-viewer";
+  viewer.setAttribute("role", "dialog");
+  viewer.setAttribute("aria-modal", "true");
+  viewer.setAttribute("aria-label", `Screenshots of ${page}`);
+  viewer.innerHTML = `
+    <div class="page-check-viewer-panel">
+      <div class="page-check-viewer-head">
+        <span class="page-check-viewer-title"><span class="codicon codicon-browser"></span><code>${escapeHTML(page)}</code></span>
+        <div class="page-check-viewer-tabs" role="tablist">${shots
+          .map((s, i) => `<button type="button" role="tab" data-shot="${i}"><span class="codicon codicon-device-${s.label === "phone" ? "mobile" : "desktop"}"></span>${s.label === "phone" ? "Phone" : "Desktop"}</button>`)
+          .join("")}</div>
+        <a class="page-check-viewer-btn" target="_blank" rel="noopener" title="Open in a new tab"><span class="codicon codicon-link-external"></span></a>
+        <button type="button" class="page-check-viewer-btn is-close" title="Close (Esc)"><span class="codicon codicon-close"></span></button>
+      </div>
+      <div class="page-check-viewer-body"><img alt=""></div>
+    </div>`;
+  const img = viewer.querySelector(".page-check-viewer-body img");
+  const body = viewer.querySelector(".page-check-viewer-body");
+  const link = viewer.querySelector("a.page-check-viewer-btn");
+  const select = (i) => {
+    const shot = shots[i];
+    img.src = pageCheckShotURL(shot.file);
+    img.alt = `${page} on a ${shot.label === "phone" ? "phone" : "desktop"}`;
+    img.className = shot.label === "phone" ? "is-phone" : "is-desktop";
+    link.href = img.src;
+    body.scrollTop = 0;
+    viewer.querySelectorAll("[role=tab]").forEach((tab) => tab.setAttribute("aria-selected", String(Number(tab.dataset.shot) === i)));
+    current = i;
+  };
+  let current = index;
+  const close = () => {
+    viewer.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      select((current + (e.key === "ArrowRight" ? 1 : shots.length - 1)) % shots.length);
+    }
+  };
+  viewer.addEventListener("click", (e) => {
+    if (e.target === viewer || e.target.closest(".is-close")) close();
+  });
+  viewer.querySelectorAll("[role=tab]").forEach((tab) => tab.addEventListener("click", () => select(Number(tab.dataset.shot))));
+  document.addEventListener("keydown", onKey, true);
+  document.body.appendChild(viewer);
+  select(Math.min(Math.max(index, 0), shots.length - 1));
+  viewer.querySelector(".is-close").focus();
 }
 
 function addCommandResultCard(message, output, isError) {
@@ -10139,7 +10437,9 @@ function renderPastEvents(feed, events, assistantBody = null) {
         // Historical: answers already flowed through as tool_result; skip interactive card.
         break;
       case "tool_result":
-        if (event.name === "ask_user" && event.output && !event.error) {
+        if (event.name === "check_page") {
+          addPageCheckCard(event);
+        } else if (event.name === "ask_user" && event.output && !event.error) {
           const parsedArgs = safeJSONParse(event.args);
           const questions = parseAskUserQuestions({ args: event.args, content: event.args });
           if (parsedArgs?.answers && questions.length) {

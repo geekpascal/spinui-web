@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"sort"
 	"strings"
@@ -250,7 +251,9 @@ func callsFromJSON(raw string, known map[string]bool) []ToolCall {
 	var v any
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
 		if err := json.Unmarshal([]byte(repairJSONText(raw)), &v); err != nil {
-			return nil
+			if v = unmarshalStrayQuotes(repairJSONText(raw)); v == nil {
+				return nil
+			}
 		}
 	}
 	var out []ToolCall
@@ -373,6 +376,48 @@ func repairJSONText(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// unmarshalStrayQuotes reads JSON whose strings hold bare double quotes, as
+// small models write code like querySelector('i[data-lucide="moon"]') into a
+// file's contents. Where the parse breaks just after a quote, that quote was
+// text, not the string's end: it is escaped and the parse tried again.
+func unmarshalStrayQuotes(s string) any {
+	b := []byte(s)
+	for tries := 0; tries < 16; tries++ {
+		var v any
+		err := json.Unmarshal(b, &v)
+		if err == nil {
+			return v
+		}
+		var syn *json.SyntaxError
+		if !errors.As(err, &syn) || syn.Offset < 2 || int(syn.Offset) > len(b) {
+			return nil
+		}
+		// The byte that broke the parse, then back over spaces to the quote
+		// the parser took as the end of a string.
+		e := int(syn.Offset) - 1
+		q := e - 1
+		for q >= 0 && (b[q] == ' ' || b[q] == '\t') {
+			q--
+		}
+		if q <= 0 || b[q] != '"' || b[q-1] == '\\' {
+			return nil
+		}
+		fix := []byte{'\\', '"'}
+		if b[e] == '"' {
+			// Two quotes that touch are an empty attribute (alt=""); a quote
+			// after a space is a missing comma, which this doesn't guess at.
+			if e != q+1 {
+				return nil
+			}
+			fix, e = []byte{'\\', '"', '\\', '"'}, e+1
+		} else {
+			e = q + 1
+		}
+		b = append(b[:q:q], append(fix, b[e:]...)...)
+	}
+	return nil
 }
 
 func toolNames(tools []ToolDefinition) map[string]bool {

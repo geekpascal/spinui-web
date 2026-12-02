@@ -487,7 +487,7 @@ func diffStats(added, removed int) string {
 // (MCP tools included). The terminal UI and `spinui run` share it.
 func ToolKind(name string) string {
 	switch name {
-	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs":
+	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs", "check_page":
 		return "read"
 	case "write_file", "append_file", "import_file":
 		return "write"
@@ -568,6 +568,7 @@ var toolVerbs = map[string][3]string{
 	"lint_code":          {"Lint", "Linting", "Linted"},
 	"list_images":        {"List images", "Listing images", "Listed images"},
 	"read_dev_logs":      {"Read dev logs", "Reading dev logs", "Read dev logs"},
+	"check_page":         {"Check", "Checking", "Checked"},
 	"rename_project":     {"Rename", "Renaming", "Renamed"},
 	"ask_user":           {"Ask", "Asking", "Asked"},
 	"remember":           {"Save to memory", "Saving to memory", "Saved to memory"},
@@ -699,6 +700,21 @@ func DescribeTool(name, args, project string) ToolWords {
 			w = verbs(name, [3]string{"Redo", "Redoing", "Redid"})
 		}
 		w.Target = "the last change"
+	case "check_page":
+		switch {
+		case get("url") != "":
+			w.Target = shortURL(get("url"))
+		case get("path") != "":
+			w.Target = RelPath(get("path"), project)
+		default:
+			w.Target = "the page"
+		}
+		if size := get("size"); size == "desktop" || size == "phone" {
+			w.Note = "on " + size
+		}
+		if auto, _ := m["auto"].(bool); auto {
+			w.Note = "in a browser before finishing"
+		}
 	case "list_projects", "list_images", "read_dev_logs":
 	default:
 		for _, k := range []string{"path", "project", "name", "query", "url"} {
@@ -895,8 +911,63 @@ func ToolResultSummary(name, output string) string {
 		// A command that exits non-zero comes back as an error ("exit
 		// status N"), so a successful result always exited 0.
 		return "exit 0"
+	case "check_page":
+		return checkPageSummary(out)
 	}
 	return ""
+}
+
+var (
+	checkedSizes   = regexp.MustCompile(`in a browser at (\w+) \(`)
+	checkedSecond  = regexp.MustCompile(` and (\w+) \(\d+×\d+\)\.`)
+	checkProblems  = regexp.MustCompile(`(?m)^(\d+) problems?:$`)
+	checkProblemLn = regexp.MustCompile(`^\d+\. \[`)
+)
+
+// checkPageSummary turns check_page's report into "no problems · desktop +
+// phone" or "2 problems · phone".
+func checkPageSummary(out string) string {
+	first, _, _ := strings.Cut(out, "\n")
+	var sizes []string
+	if m := checkedSizes.FindStringSubmatch(first); m != nil {
+		sizes = append(sizes, m[1])
+	}
+	if m := checkedSecond.FindStringSubmatch(first); m != nil {
+		sizes = append(sizes, m[1])
+	}
+	found := ""
+	switch {
+	case strings.Contains(out, "\nNo problems found"):
+		found = "no problems"
+	case checkProblems.MatchString(out):
+		n := checkProblems.FindStringSubmatch(out)[1]
+		found = n + " problems"
+		if n == "1" {
+			found = "1 problem"
+		}
+	default:
+		return ""
+	}
+	if len(sizes) == 0 {
+		return found
+	}
+	return found + " · " + strings.Join(sizes, " + ")
+}
+
+// CheckPageProblems is the list check_page found, for under its line: the
+// first five, then how many more.
+func CheckPageProblems(out string) string {
+	var lines []string
+	for _, l := range strings.Split(out, "\n") {
+		if checkProblemLn.MatchString(l) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > 5 {
+		more := len(lines) - 5
+		lines = append(lines[:5], fmt.Sprintf("… and %d more", more))
+	}
+	return strings.Join(lines, "\n")
 }
 
 var (
