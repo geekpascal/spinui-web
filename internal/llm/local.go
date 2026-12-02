@@ -268,7 +268,12 @@ func localProvider(models []LocalModel) Provider {
 		names = append(names, s)
 	}
 	sort.Strings(names)
-	p.Description = fmt.Sprintf("%d model(s) on this computer via %s, no key needed. Give the model at least 32K of context: SpinUI's instructions and tools are long.", len(models), strings.Join(names, " and "))
+	p.Description = fmt.Sprintf("%d model(s) on this computer via %s, no key needed.", len(models), strings.Join(names, " and "))
+	if servers["LM Studio"] || servers["LOCAL_BASE_URL"] {
+		// SpinUI sets Ollama's context itself (ollama.go); other servers use
+		// whatever the model was loaded with.
+		p.Description += " Load the model with at least 16K of context."
+	}
 	p.Configured = p.DefaultModel != ""
 	return p
 }
