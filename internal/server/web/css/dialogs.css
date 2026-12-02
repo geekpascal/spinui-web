@@ -2256,6 +2256,7 @@ input.settings-switch:focus-visible,
 }
 
 .settings-panel .integration-add {
+  gap: 0; /* a closed <details> still counts its hidden body, so a gap sat under the summary */
   border: 1px solid var(--outline);
   border-radius: 10px;
 }

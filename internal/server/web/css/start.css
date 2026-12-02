@@ -1001,13 +1001,22 @@ body.spinui-app.project-active .shell {
 }
 
 /* ── Publish to GitHub dialog ───────────────────────────────── */
+/* This and the Clone dialog share the Settings classes, but not the tabbed
+   Settings window's fixed height or its space-between footer: they fit
+   what is in them, and the button sits at the right like other dialogs. */
 .github-dialog {
   width: min(440px, 92vw);
   max-width: min(440px, 92vw);
+  /* fit-content, not auto: a modal dialog is pinned top and bottom, so
+     auto stretches it to max-height. */
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
 }
 
 .github-dialog .settings-card {
   width: 100%;
+  height: auto;
   box-sizing: border-box;
 }
 
@@ -1016,6 +1025,7 @@ body.spinui-app.project-active .shell {
 }
 
 .github-dialog .settings-footer {
+  justify-content: flex-end;
   padding: 12px 18px 16px;
 }
 
@@ -1729,6 +1739,11 @@ body.spinui-app.project-active .shell {
   flex-direction: column;
   gap: 8px;
   min-height: 0;
+}
+
+/* display:flex above would otherwise show the filter with no repositories. */
+.clone-picker[hidden] {
+  display: none;
 }
 
 .clone-filter {
