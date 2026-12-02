@@ -8194,7 +8194,9 @@ function addRunCompleteBanner() {
   if (feed.querySelector(".run-complete-banner")) return; // Prevent duplicates
   
   const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
-  const commands = feed.querySelectorAll(".command-card").length;
+  // A page check is drawn as a command card, but on its own it isn't work
+  // to report: it runs after the answer, in a group of its own.
+  const commands = feed.querySelectorAll(".command-card:not(.page-check-card)").length;
   const errors = feed.querySelectorAll(".error-card, .file-change-card.is-error").length;
   
   // Don't show the banner if no tools were used (just a text response)
