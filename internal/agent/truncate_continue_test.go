@@ -242,3 +242,83 @@ func TestIsSmallTalk(t *testing.T) {
 		}
 	}
 }
+
+// A turn that ends with thinking only is asked, quietly and at most twice per
+// run, for its reply. The ask doesn't push toward tools.
+func TestEmptyReplyAsksForTheReply(t *testing.T) {
+	t.Parallel()
+	var tr truncRecovery
+	if _, ok := tr.tryEmptyReply("Hi! What would you like to build?"); ok {
+		t.Fatal("a reply with text is not empty")
+	}
+	for i := 0; i < maxEmptyRepliesPerRun; i++ {
+		p, ok := tr.tryEmptyReply("  \n")
+		if !ok || !strings.Contains(p, "Write your reply to the user") {
+			t.Fatalf("ask %d: got %q ok=%v", i+1, p, ok)
+		}
+		if strings.Contains(p, "Resume NOW") || strings.Contains(p, "stopped without finishing") {
+			t.Fatalf("the ask pushes toward work: %q", p)
+		}
+	}
+	if _, ok := tr.tryEmptyReply(""); ok {
+		t.Fatal("expected the empty-reply cap")
+	}
+}
+
+// Still empty after the asks: not a "stopped mid-task", unless a plan is open.
+func TestEmptyReplyIsNotAStall(t *testing.T) {
+	t.Parallel()
+	var tr truncRecovery
+	if _, ok := tr.tryIncompleteResume("", false, true, false); ok {
+		t.Fatal("an empty reply after tools was pushed into work")
+	}
+	if _, ok := tr.tryIncompleteResume("", false, false, false); ok {
+		t.Fatal("an empty reply to a question was pushed into work")
+	}
+	if p, ok := tr.tryIncompleteResume("", true, true, false); !ok || !strings.Contains(p, "unchecked") {
+		t.Fatalf("an open plan should still continue, got %q ok=%v", p, ok)
+	}
+}
+
+// The reply that comes back after the quiet ask is the reply, not a stall,
+// unless a plan is still open.
+func TestReplyAfterTheAskIsFinal(t *testing.T) {
+	t.Parallel()
+	var tr truncRecovery
+	if _, ok := tr.tryEmptyReply(""); !ok {
+		t.Fatal("expected the ask")
+	}
+	if _, ok := tr.tryIncompleteResume("Both lookups came back. I'll add the server next.", false, true, false); ok {
+		t.Fatal("the reply asked for was pushed into work")
+	}
+	// Later replies in the run are judged as usual again.
+	if _, ok := tr.tryIncompleteResume("Let me fix the paste button.", false, true, false); !ok {
+		t.Fatal("expected a later announcement to resume")
+	}
+	var plan truncRecovery
+	plan.tryEmptyReply("")
+	if _, ok := plan.tryIncompleteResume("Step one is done.", true, true, false); !ok {
+		t.Fatal("an open plan should still continue after the ask")
+	}
+}
+
+// Asking the user for something they have to hand over isn't a stall, even
+// with "I'll" after it.
+func TestHandOverIsNotAStall(t *testing.T) {
+	t.Parallel()
+	for _, reply := range []string{
+		"Both lookups came back.\n\nPaste your API key and I'll add the server.",
+		"Send me the file path and I'll take it from there.",
+		"I can import your old CV. Please share the PDF and I'll fill the template.",
+		"To install it: add your key to Settings, then I'll connect it.",
+	} {
+		if looksLikePrematureStop(reply) {
+			t.Errorf("hand-over read as a stall: %q", reply)
+		}
+	}
+	for _, reply := range []string{"I'll share the results next.", "Now let me send the request."} {
+		if !looksLikePrematureStop(reply) {
+			t.Errorf("announcement not caught: %q", reply)
+		}
+	}
+}

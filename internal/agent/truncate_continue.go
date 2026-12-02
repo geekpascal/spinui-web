@@ -15,6 +15,7 @@ import (
 
 const maxSoftResumesPerRun = 2
 const maxIncompleteResumesPerRun = 8
+const maxEmptyRepliesPerRun = 2
 
 var openPlanTodoRe = regexp.MustCompile(`(?m)^\s*[-*]\s+\[\s\]`)
 
@@ -24,6 +25,30 @@ type truncRecovery struct {
 	softResumes       int
 	awaitingResume    bool
 	incompleteResumes int
+	emptyReplies      int
+	// askedForReply is set once tryEmptyReply has asked for the reply: what
+	// comes back is that reply, not a stall.
+	askedForReply bool
+}
+
+// emptyReplyPrompt asks for the reply a turn left out. It doesn't push toward
+// tools: a model that thought "I should ask what they'd like to build" must be
+// free to just ask.
+func emptyReplyPrompt() string {
+	return "Your last turn ended without a message or a tool call, so the user saw nothing. " +
+		"Write your reply to the user now. If the task still needs work, make the next tool call instead."
+}
+
+// tryEmptyReply handles a turn that ended with thinking only: no text and no
+// tool call. Some models (DeepSeek among them) do this now and then. It isn't
+// a stall, so the run quietly asks for the reply instead of resuming the task.
+func (t *truncRecovery) tryEmptyReply(text string) (prompt string, ok bool) {
+	if t == nil || strings.TrimSpace(text) != "" || t.emptyReplies >= maxEmptyRepliesPerRun {
+		return "", false
+	}
+	t.emptyReplies++
+	t.askedForReply = true
+	return emptyReplyPrompt(), true
 }
 
 func (t *truncRecovery) noteLength() {
@@ -38,6 +63,7 @@ func (t *truncRecovery) noteSalvageOrIncompleteTool() {
 func (t *truncRecovery) noteToolProgress() {
 	t.consecutiveLength = 0
 	t.awaitingResume = false
+	t.askedForReply = false
 }
 
 // lengthContinuePrompt is injected when finish_reason=length with no tool calls.
@@ -144,6 +170,9 @@ var userInvites = []string{
 	"what do you", "how would you",
 }
 
+// handOverRe matches a sentence that asks the user to hand something over.
+var handOverRe = regexp.MustCompile(`(^|[.!:]\s+|\n|please\s+|just\s+)(paste|send|share|give|provide|upload|attach|drop|point me|add your|enter your)\b`)
+
 // waitsOnUser reports a reply that ends by asking the user something, even when
 // its last sentence isn't the question: "What would you like to build? …
 // Tell me what it's for, and I'll go from there." all is the whole reply,
@@ -153,6 +182,11 @@ func waitsOnUser(all, last string) bool {
 		if strings.Contains(last, phrase) {
 			return true
 		}
+	}
+	// A request for something only the user has: "Paste your key and I'll
+	// add the server."
+	if handOverRe.MatchString(last) {
+		return true
 	}
 	// A question to the user ("…you…?") in the last two paragraphs.
 	tail := all
@@ -265,6 +299,13 @@ func (t *truncRecovery) tryIncompleteResume(text string, openPlan, sawTools, use
 	if t == nil || t.incompleteResumes >= maxIncompleteResumesPerRun {
 		return "", false
 	}
+	// Still empty after tryEmptyReply's asks, or the reply it asked for:
+	// neither is an announcement of work, so only an open plan keeps going.
+	if (strings.TrimSpace(text) == "" || t.askedForReply) && !openPlan {
+		t.askedForReply = false
+		return "", false
+	}
+	t.askedForReply = false
 	premature := looksLikePrematureStop(text)
 	if !premature && !(openPlan && (sawTools || userContinue)) {
 		return "", false

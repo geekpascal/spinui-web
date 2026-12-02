@@ -60,6 +60,9 @@ type Event struct {
 	Problems   []tools.PageProblem `json:"problems,omitempty"`
 	ApprovalID string              `json:"approvalId,omitempty"`
 	Command    string              `json:"command,omitempty"`
+	// Summary is what an MCP tool does, from its own description
+	// (Type == "tool_approval"), so the card can say it in words.
+	Summary string `json:"summary,omitempty"`
 
 	// RolledBack reports that a failed auto-test reset the project
 	// (Type == "test_failure"). The UI warns about it, so it must be

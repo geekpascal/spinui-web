@@ -214,6 +214,12 @@ func runOnce(dir, task string, autoApprove bool) int {
 				fmt.Fprintf(os.Stderr, "%s skipped %s from %s %s\n", warnStyle.Render("!"), tool, server, mutedStyle.Render("(pass --yes to allow MCP tools)"))
 				return false, args, nil
 			}
+			if summary := tools.ExternalSummary(toolName); summary != "" {
+				fmt.Println(mutedStyle.Render(summary))
+			}
+			if line := tui.ArgsLine(args, 100); line != "" {
+				fmt.Println(mutedStyle.Render(line))
+			}
 			return askYesNo(fmt.Sprintf("Use %s from the %s MCP server?", cmdStyle.Render(tool), server)), args, nil
 		}
 		return true, args, nil

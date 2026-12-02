@@ -385,15 +385,209 @@
 }
 
 
-/* MCP tool approval: arguments shown read-only under the card head. */
-.tool-approval-args {
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  max-height: 180px;
+/* MCP tool approval: the tool and its server with the JSON toggle at the
+   end, one line on what the tool does, and the choices under it, primary
+   first. Once answered the card is one line. */
+.tool-approval-card.state-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px 10px;
+  border-color: color-mix(in srgb, var(--yellow) 35%, var(--outline));
+}
+
+.tool-approval-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tool-approval-icon {
+  flex-shrink: 0;
+  color: var(--yellow);
+  font-size: 14px !important;
+}
+
+.tool-approval-tool {
+  overflow: hidden;
+  color: var(--text);
+  font: 600 12.5px/1.3 var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-approval-source {
+  overflow: hidden;
+  flex-shrink: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-approval-toggle {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11px/1.3 var(--font-body);
+  cursor: pointer;
+}
+
+.tool-approval-toggle:hover,
+.tool-approval-toggle[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+
+.tool-approval-toggle .codicon {
+  font-size: 12px !important;
+}
+
+.tool-approval-chevron {
+  transition: transform 0.12s;
+}
+
+.tool-approval-toggle[aria-expanded="true"] .tool-approval-chevron {
+  transform: rotate(180deg);
+}
+
+.tool-approval-summary {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tool-approval-json {
+  margin: 0;
+  padding: 7px 9px;
+  max-height: 200px;
   overflow: auto;
+  border: 1px solid var(--outline);
   border-radius: 6px;
-  background: var(--surface-2, rgba(127, 127, 127, 0.08));
-  font: 12px/1.45 var(--font-mono, ui-monospace, Menlo, monospace);
+  background: var(--surface-2);
+  color: var(--text);
+  font: 11px/1.5 var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.tool-approval-json[hidden] {
+  display: none;
+}
+
+.tool-approval-json .json-key { color: #9cdcfe; }
+.tool-approval-json .json-string { color: #ce9178; }
+.tool-approval-json .json-number { color: #b5cea8; }
+.tool-approval-json .json-literal { color: #569cd6; }
+
+.tool-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tool-approval-btn {
+  padding: 3px 11px;
+  border: 1px solid var(--outline-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 11.5px/1.4 var(--font-body);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.tool-approval-btn:hover {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+
+.tool-approval-btn.allow {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.tool-approval-btn.allow:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.tool-approval-btn.deny {
+  border-color: transparent;
+}
+
+.tool-approval-btn.deny:hover {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.tool-approval-btn:focus-visible,
+.tool-approval-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Answered: one line saying what was decided. */
+.tool-approval-settled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.tool-approval-verdict-icon {
+  flex-shrink: 0;
+  font-size: 14px !important;
+}
+
+.tool-approval-settled.is-allow .tool-approval-verdict-icon,
+.tool-approval-settled.is-always .tool-approval-verdict-icon {
+  color: var(--green);
+}
+
+.tool-approval-settled.is-deny .tool-approval-verdict-icon {
+  color: var(--red);
+}
+
+.tool-approval-settled.is-asked .tool-approval-verdict-icon {
+  color: var(--muted);
+}
+
+.tool-approval-verdict {
+  flex-shrink: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tool-approval-name {
+  flex-shrink: 0;
+  color: var(--text);
+  font: inherit;
+}
+
+.tool-approval-detail {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

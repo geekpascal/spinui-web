@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -83,6 +84,8 @@ type approvalRequest struct {
 	args      string
 	server    string // approveTool
 	tool      string // approveTool
+	summary   string // approveTool: what the tool does, from its description
+	showJSON  bool   // approveTool: the arguments are open (j toggles them)
 	title     string // approveSettings: what will change
 	detail    string // approveSettings: the details, secrets masked
 	label     string // approveSettings: what the call touches (tools.ApprovalLabel)
@@ -934,7 +937,7 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 				return true, args, nil
 			}
 			server, tool := tools.DescribeExternal(toolName)
-			req = &approvalRequest{kind: approveTool, server: server, tool: tool}
+			req = &approvalRequest{kind: approveTool, server: server, tool: tool, summary: tools.ExternalSummary(toolName)}
 			req.args = args
 			req.resp = make(chan approvalResponse, 1)
 			if m.out == nil {
@@ -1032,6 +1035,8 @@ func (m *model) approvalKey(key string) tea.Cmd {
 			m.resolve(true, "always")
 		case "n", "esc":
 			m.resolve(false, "")
+		case "j":
+			req.showJSON = !req.showJSON
 		}
 	case approvePlan:
 		switch key {
@@ -1844,11 +1849,28 @@ func (m *model) panelView() string {
 			body += keys("y", "run", "e", "edit", "a", "always (this session)", "n", "skip")
 		}
 	case approveTool:
-		title := sWarn.Bold(true).Render("Use this tool?")
-		args := prettyArgs(req.args, 6, w-6)
-		body = title + "  " + sFaint.Render("from the "+req.server+" MCP server") + "\n" +
-			sBold.Render(req.tool) + "\n" + sMuted.Render(args) + "\n" +
-			keys("y", "allow", "a", "always (this session)", "n", "deny")
+		// Three short lines: the tool, what it does, the keys. The arguments
+		// stay folded until j opens them.
+		title := sWarn.Bold(true).Render("Use " + req.tool + "?")
+		body = title + "  " + sFaint.Render(req.server+" MCP") + "\n"
+		summary := req.summary
+		if summary == "" {
+			summary = "Runs a tool from the " + req.server + " MCP server."
+		}
+		body += sMuted.Render(clampLines(ansi.Wordwrap(summary, max(20, w-6), " "), 2)) + "\n"
+		hasJSON := argsJSON(req.args, 1, w) != ""
+		if req.showJSON && hasJSON {
+			body += argsJSON(req.args, 12, w-6) + "\n"
+		}
+		pairs := []string{"y", "allow", "a", "always (this session)", "n", "deny"}
+		if hasJSON {
+			if req.showJSON {
+				pairs = append(pairs, "j", "hide JSON")
+			} else {
+				pairs = append(pairs, "j", "show JSON")
+			}
+		}
+		body += keys(pairs...)
 	case approveSettings:
 		title := sWarn.Bold(true).Render(req.title + "?")
 		note := "changes SpinUI's settings, for every project"
@@ -2057,23 +2079,64 @@ func skillsSummary(dir string) string {
 	return b.String()
 }
 
-// prettyArgs shows a tool call's JSON arguments compactly: indented, at most
-// lines lines, each cut to width.
-func prettyArgs(raw string, lines, width int) string {
-	var v any
-	text := strings.TrimSpace(raw)
-	if json.Unmarshal([]byte(text), &v) == nil {
-		if b, err := json.MarshalIndent(v, "", "  "); err == nil {
-			text = string(b)
-		}
+// argsJSON shows a tool call's arguments as indented JSON in the order the
+// model wrote them, keys coloured, at most lines lines of width cells. Empty
+// arguments ("", {}) show nothing.
+func argsJSON(raw string, lines, width int) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	var buf bytes.Buffer
+	text := raw
+	if json.Indent(&buf, []byte(raw), "", "  ") == nil {
+		text = buf.String()
 	}
 	rows := strings.Split(text, "\n")
-	if len(rows) > lines {
-		rows = append(rows[:lines], "…")
+	more := len(rows) > lines
+	if more {
+		rows = rows[:lines]
 	}
 	for i, r := range rows {
-		rows[i] = ansi.Truncate(r, width, "…")
+		r = ansi.Truncate(r, width, "…")
+		if k := jsonKeyRe.FindStringSubmatchIndex(r); k != nil {
+			rows[i] = r[:k[2]] + sInfo.Render(r[k[2]:k[3]]) + sFaint.Render(":") + sText.Render(r[k[3]+1:])
+		} else {
+			rows[i] = sText.Render(r)
+		}
 	}
+	if more {
+		rows = append(rows, sFaint.Render("…"))
+	}
+	return strings.Join(rows, "\n")
+}
+
+// jsonKeyRe finds the key at the start of an indented JSON line.
+var jsonKeyRe = regexp.MustCompile(`^\s*("(?:[^"\\]|\\.)*"):`)
+
+// ArgsLine is a tool call's arguments as one line of compact JSON, cut to
+// width, for the one-shot CLI's approval question.
+func ArgsLine(raw string, width int) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	var buf bytes.Buffer
+	if json.Compact(&buf, []byte(raw)) == nil {
+		raw = buf.String()
+	}
+	return ansi.Truncate(strings.Join(strings.Fields(raw), " "), width, "…")
+}
+
+// clampLines keeps the first n lines of s, ending the last kept one with "…"
+// when there were more.
+func clampLines(s string, n int) string {
+	rows := strings.Split(s, "\n")
+	if len(rows) <= n {
+		return s
+	}
+	rows = rows[:n]
+	rows[n-1] = strings.TrimRight(rows[n-1], " ") + "…"
 	return strings.Join(rows, "\n")
 }
 

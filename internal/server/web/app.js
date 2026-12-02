@@ -5723,7 +5723,7 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     case "tool_approval":
       if (!event.approvalId) break;
-      addToolApprovalCard(event.approvalId, event.content, event.name, event.args);
+      addToolApprovalCard(event.approvalId, event.content, event.name, event.args, { summary: event.summary || "" });
       break;
     case "user_question":
       if (!event.approvalId) break;
@@ -7095,59 +7095,152 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
 
 /**
  * Approval card for an MCP tool call from a server the user has not marked
- * trusted. The arguments are shown read-only; there is nothing to edit.
+ * trusted (and for SpinUI settings changes and files outside the project).
+ * It is three short rows: the tool and its server (with the JSON toggle at
+ * the end), one line on what the tool does, and the choices. Once
+ * answered it shrinks to one line saying what was decided, so there is
+ * nothing left to click again.
  */
-function addToolApprovalCard(approvalId, server, tool, args, { historical = false } = {}) {
+function addToolApprovalCard(approvalId, server, tool, args, { summary = "", historical = false } = {}) {
   const feed = getActivityFeed();
   if (!feed) return;
-  let pretty = String(args || "").trim();
-  try {
-    pretty = JSON.stringify(JSON.parse(pretty || "{}"), null, 2);
-  } catch {
-    /* show the raw arguments */
-  }
+  const special = server === "SpinUI settings" || server === "Outside this project";
+  const name = tool || "MCP tool";
   const card = document.createElement("div");
   card.className = "command-card tool-approval-card state-pending";
-  card.innerHTML = `
-    <div class="command-card-head">
-      <span class="codicon codicon-${
-        server === "SpinUI settings" ? "settings-gear" : server === "Outside this project" ? "file-symlink-file" : "plug"
-      } command-card-icon"></span>
-      <div class="command-card-meta">
-        <span class="command-card-title">${escapeHTML(tool || "MCP tool")}</span>
-        <span class="change-badge badge-modified">${historical ? "Asked for approval" : "Awaiting approval"}</span>
-      </div>
-      <div class="command-card-actions"${historical ? " hidden" : ""}>
-        <button class="cmd-inline cancel" type="button">Deny</button>
-        <button class="cmd-inline run" type="button">Allow</button>
-      </div>
-    </div>
-    <div class="command-card-cwd">${
-      server === "SpinUI settings"
-        ? "changes SpinUI's settings, for every project"
-        : server === "Outside this project"
-          ? "a file outside this project, approved one at a time"
-          : `from the <code>${escapeHTML(server || "?")}</code> MCP server`
-    }</div>
-    <pre class="tool-approval-args">${escapeHTML(pretty)}</pre>
-  `;
-  if (!historical) {
-    const resolve = async (approved) => {
-      card.classList.remove("state-pending");
-      card.classList.add(approved ? "state-running" : "state-cancelled");
-      const badge = card.querySelector(".change-badge");
-      if (badge) badge.textContent = approved ? "Allowed" : "Denied";
-      card.querySelector(".command-card-actions")?.setAttribute("hidden", "");
-      await fetch("/api/command/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: currentSessionId, approvalId, approved, command: "" }),
-      });
-    };
-    card.querySelector(".cmd-inline.run").addEventListener("click", () => resolve(true));
-    card.querySelector(".cmd-inline.cancel").addEventListener("click", () => resolve(false));
+  if (historical) {
+    settleToolApprovalCard(card, "asked", name, toolArgPreview(args));
+    feed.appendChild(card);
+    return;
   }
+  const icon = server === "SpinUI settings" ? "settings-gear" : server === "Outside this project" ? "file-symlink-file" : "plug";
+  const json = toolArgsJSON(args);
+  // Special approvals send a sentence, not JSON: that sentence is the summary.
+  const rawText = json === null ? String(args || "").trim() : "";
+  const what =
+    summary ||
+    rawText ||
+    (special ? "" : `Wants to run a tool from the ${server || "?"} MCP server.`);
+  const source = special ? server : `${server || "?"} MCP`;
+  card.innerHTML = `
+    <div class="tool-approval-head">
+      <span class="codicon codicon-${icon} tool-approval-icon" aria-hidden="true"></span>
+      <span class="tool-approval-tool">${escapeHTML(name)}</span>
+      <span class="tool-approval-source">${escapeHTML(source)}</span>
+      ${
+        json
+          ? `<button class="tool-approval-toggle" type="button" aria-expanded="false" title="Show the arguments the tool will get">
+               <span class="codicon codicon-json" aria-hidden="true"></span>JSON<span class="codicon codicon-chevron-down tool-approval-chevron" aria-hidden="true"></span>
+             </button>`
+          : ""
+      }
+    </div>
+    ${what ? `<p class="tool-approval-summary">${escapeHTML(what)}</p>` : ""}
+    ${json ? `<pre class="tool-approval-json" hidden>${highlightToolJSON(json)}</pre>` : ""}
+    <div class="tool-approval-actions">
+      <button class="tool-approval-btn allow" type="button" data-choice="allow">Allow</button>
+      ${
+        special
+          ? ""
+          : `<button class="tool-approval-btn always" type="button" data-choice="always" title="Don't ask again for ${escapeHTML(name)} in this chat">Always allow</button>`
+      }
+      <button class="tool-approval-btn deny" type="button" data-choice="deny">Deny</button>
+    </div>
+  `;
+  const toggle = card.querySelector(".tool-approval-toggle");
+  if (toggle) {
+    const panel = card.querySelector(".tool-approval-json");
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(open));
+      panel.hidden = !open;
+    });
+  }
+  let answered = false;
+  card.querySelectorAll("button[data-choice]").forEach((button) =>
+    button.addEventListener("click", async () => {
+      if (answered) return;
+      answered = true;
+      const choice = button.dataset.choice;
+      settleToolApprovalCard(card, choice, name, toolArgPreview(args));
+      try {
+        await fetch("/api/command/approve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: currentSessionId,
+            approvalId,
+            approved: choice !== "deny",
+            always: choice === "always",
+            command: "",
+          }),
+        });
+      } catch (err) {
+        console.error("tool approval failed", err);
+      }
+    }),
+  );
   feed.appendChild(card);
+}
+
+/** Shrinks an approval card to one line: what was decided, and for what. */
+function settleToolApprovalCard(card, choice, name, preview) {
+  const verdict = {
+    allow: ["check", "Allowed", ""],
+    always: ["check-all", "Always allowed", "for this chat"],
+    deny: ["circle-slash", "Denied", ""],
+    asked: ["shield", "Asked to use", ""],
+  }[choice];
+  const [icon, label, note] = verdict;
+  card.className = `command-card tool-approval-card tool-approval-settled is-${choice}`;
+  const detail = note || preview;
+  card.innerHTML = `
+    <span class="codicon codicon-${icon} tool-approval-verdict-icon" aria-hidden="true"></span>
+    <span class="tool-approval-verdict">${label}</span>
+    <span class="tool-approval-name">${escapeHTML(name)}</span>
+    ${detail ? `<span class="tool-approval-detail">${escapeHTML(detail)}</span>` : ""}
+  `;
+}
+
+/** A tool call's arguments as indented JSON, or null when they aren't JSON. */
+function toolArgsJSON(args) {
+  const raw = String(args || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!Array.isArray(parsed) && !Object.keys(parsed).length) return null;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return null;
+  }
+}
+
+/** Colours keys, strings, numbers and literals in indented JSON. */
+function highlightToolJSON(json) {
+  return escapeHTML(json).replace(
+    /(&quot;(?:\\&quot;|\\.|[^&\\]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+    (match, str, colon, literal, num) => {
+      if (str) return colon ? `<span class="json-key">${str}</span>${colon}` : `<span class="json-string">${str}</span>`;
+      if (literal) return `<span class="json-literal">${literal}</span>`;
+      return `<span class="json-number">${num}</span>`;
+    },
+  );
+}
+
+/** The first text argument, shortened, to show what a settled card was about. */
+function toolArgPreview(args) {
+  let parsed = null;
+  try {
+    parsed = JSON.parse(String(args || "").trim() || "{}");
+  } catch {
+    return "";
+  }
+  if (!parsed || typeof parsed !== "object") return "";
+  const text = Object.values(parsed).find((v) => typeof v === "string" && v.trim());
+  if (!text) return "";
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > 80 ? `${one.slice(0, 79)}…` : one;
 }
 
 let activeAskUser = null;
@@ -10431,7 +10524,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         addCommandApprovalCard(event.approvalId, event.command || extractCommand(event.args), event.name || extractCwd(event.args), event.content || "");
         break;
       case "tool_approval":
-        addToolApprovalCard(event.approvalId, event.content, event.name, event.args, { historical: true });
+        addToolApprovalCard(event.approvalId, event.content, event.name, event.args, { summary: event.summary || "", historical: true });
         break;
       case "user_question":
         // Historical: answers already flowed through as tool_result; skip interactive card.
