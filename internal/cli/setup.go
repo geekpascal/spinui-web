@@ -113,7 +113,7 @@ func setupLocal(in *bufio.Reader, models []llm.LocalModel) int {
 			fmt.Println("  No local model server is running.")
 		}
 		fmt.Println("  1. Install Ollama (https://ollama.com) or LM Studio (https://lmstudio.ai).")
-		fmt.Println("  2. Download a model that supports tools, and give it at least 32K of context.")
+		fmt.Println("  2. Download a model that supports tools (in LM Studio, load it with at least 16K of context).")
 		fmt.Println("  3. Run spinui setup again. For another server, set LOCAL_BASE_URL to its /v1 URL.")
 		return 0
 	}

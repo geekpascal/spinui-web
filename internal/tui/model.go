@@ -772,8 +772,11 @@ func (m *model) applyEvent(e agent.Event) {
 		default:
 			b.status = toolOK
 			b.summary = ToolResultSummary(e.Name, e.Output)
-			if e.Name == "run_command" {
+			switch e.Name {
+			case "run_command":
 				b.output = e.Output
+			case "check_page":
+				b.output = CheckPageProblems(e.Output)
 			}
 			if e.Path != "" && e.Change != "" && e.Change != "error" {
 				m.recordTouchedFile(RelPath(e.Path, project), e.Change, e.LinesAdded, e.LinesRemoved)

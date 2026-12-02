@@ -1,5 +1,7 @@
 package agent
 
+import "spinui/internal/tools"
+
 // Event is a single update streamed to the UI during a run.
 // Supported event types:
 //
@@ -50,9 +52,14 @@ type Event struct {
 	LinesRemoved int    `json:"linesRemoved,omitempty"`
 	// ExitCode is a command's exit status (Type == "tool_result" for
 	// run_command); a non-zero one also sets Error, so every UI marks it failed.
-	ExitCode   int    `json:"exitCode,omitempty"`
-	ApprovalID string `json:"approvalId,omitempty"`
-	Command    string `json:"command,omitempty"`
+	ExitCode int `json:"exitCode,omitempty"`
+	// Shots are screenshots a page check saved (Type == "tool_result" for
+	// check_page), served by the IDE by file name.
+	Shots []tools.Shot `json:"shots,omitempty"`
+	// Problems are what a page check found, split up for the IDE's list.
+	Problems   []tools.PageProblem `json:"problems,omitempty"`
+	ApprovalID string              `json:"approvalId,omitempty"`
+	Command    string              `json:"command,omitempty"`
 	// Summary is what an MCP tool does, from its own description
 	// (Type == "tool_approval"), so the card can say it in words.
 	Summary string `json:"summary,omitempty"`

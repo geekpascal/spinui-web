@@ -202,24 +202,24 @@
   border-color: var(--outline);
 }
 
+/* Same border as the file and commit cards in the feed. */
 [data-theme="dark"] .code-block {
-  background: #1e1e1e;
+  background: var(--editor-bg, #1e1e1e);
   border-color: var(--outline);
 }
 
-[data-theme="dark"] .code-block-head {
-  background: rgba(255, 255, 255, 0.04);
-  border-bottom-color: var(--outline);
+[data-theme="dark"] .code-block .code-block-body {
+  color: #d4d4d4;
+  background: transparent;
 }
 
-[data-theme="dark"] .code-block-copy:hover {
+[data-theme="dark"] .code-block-btn:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.08);
-  border-color: var(--outline);
+  background: rgba(255, 255, 255, 0.07);
 }
 
-[data-theme="dark"] .code-block-copy.is-copied {
-  color: var(--success, #4ec9b0);
+[data-theme="dark"] .code-block-btn.is-copied {
+  color: var(--green);
 }
 
 [data-theme="dark"] .turn-body.streaming:not(:has(.agent-working-placeholder)) .tool-state-text::after,
@@ -840,6 +840,15 @@
 [data-theme="dark"] .badge-error {
   color: var(--red);
   background: rgba(244, 135, 113, 0.15);
+}
+
+[data-theme="dark"] .badge-skipped {
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="dark"] .command-card.is-skipped .command-card-icon {
+  color: var(--muted);
 }
 
 [data-theme="dark"] .badge-stopped {

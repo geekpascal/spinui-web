@@ -22,6 +22,17 @@ type Result struct {
 	ExitCode int
 	// Images are pictures for the model to look at (view_image).
 	Images []Image
+	// Shots are screenshots saved for the UI to show (check_page).
+	Shots []Shot
+	// Problems are what a page check found, for the UI to list (check_page).
+	Problems []PageProblem
+}
+
+// Shot is a screenshot saved in the session's uploads folder; the IDE serves
+// it by file name.
+type Shot struct {
+	Label string `json:"label"` // e.g. "desktop" or "phone"
+	File  string `json:"file"`
 }
 
 // Tool is one capability the agent can invoke.
@@ -180,6 +191,7 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.lintCodeTool())
 	r.register(r.diffFilesTool())
 	r.register(r.readDevLogsTool())
+	r.register(r.checkPageTool())
 	r.register(r.managePlanTool())
 	r.register(r.rememberTool())
 	r.register(r.recallTool())
@@ -310,7 +322,7 @@ func (r *Registry) RunContext(ctx context.Context, name, argsJSON string) Result
 	}
 	t, ok := r.Get(name)
 	if !ok {
-		return Result{Error: fmt.Sprintf("unknown tool: %s", name)}
+		return Result{Error: fmt.Sprintf("unknown tool: %s. There is no tool by that name: use only the tools you were given (for files: write_file, read_file, edit_file, list_dir; for shell commands: run_command)", name)}
 	}
 
 	var args map[string]any

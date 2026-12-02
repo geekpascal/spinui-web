@@ -298,8 +298,16 @@ To use one, pick **Local models** in `spinui setup`, choose it in the IDE's mode
 What to expect:
 
 - **Tools:** SpinUI's agent works by calling tools, so pick a model that supports them. Ollama and LM Studio report this, and models that can't are marked.
-- **Context:** give the model at least 32K of context, because SpinUI's instructions and tool list are long. In Ollama, start it with `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. In LM Studio, set the context length when you load the model.
-- **Speed and quality:** these depend on your hardware and the model. Small models often struggle with long multi-step tasks.
+- **Context:** with Ollama, SpinUI runs the model with 32K of context (or less, if the model was built for less), so nothing needs setting. `SPINUI_LOCAL_CONTEXT` changes it. In LM Studio, load the model with at least 16K of context.
+- **Small models:** local models get a short prompt written for them, only the file, search and shell tools, and help with the mistakes small models make:
+  - tool calls written as JSON text are run, not shown
+  - a call repeated over and over is stopped
+  - a write that would wipe most of a file is refused
+  - `npm install` in a folder with no package.json is refused
+  - when only repeats of saved work are coming back, the run ends
+  - `SPINUI_LOCAL_FULL=1` gives a large local model the full prompt and every tool
+  - `SPINUI_LOCAL_TEMPERATURE` changes the sampling temperature (0.2 by default; `default` keeps the model's own)
+- **Speed and quality:** these depend on your hardware and the model. A 3B model builds a simple three-file website; bigger models do more.
 - **Privacy:** SpinUI only sends requests to a local server on this computer, unless you set `LOCAL_BASE_URL` yourself.
 
 ---
