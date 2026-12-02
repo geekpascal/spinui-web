@@ -199,6 +199,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	leanNudges := 0               // lean mode: times the model was asked to save pasted code
 	var leanSaved []string        // lean mode: files saved this run, named back to the model
 	leanDone := map[string]bool{} // lean mode: calls already made this run
+	var pages pageWatch           // pages changed this run, checked in a browser before finishing
 	autoTestDecisions := make(testApprovals)
 	resetErrorLearner(a.tools)
 
@@ -348,6 +349,14 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				continue
 			}
 
+			// Open the pages this run changed in a browser; problems go back
+			// to the model before it may finish.
+			fix, checkNote := a.autoCheckPages(ctx, step, emit, &pages)
+			if fix != nil {
+				messages = append(messages, *fix)
+				continue
+			}
+
 			if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 				emit(Event{Type: "token", Content: note})
 			}
@@ -356,6 +365,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if !openPlan && !looksLikePrematureStop(replyText) {
 				answer = formatFinalAnswer(replyText, taskMsg, "")
 			}
+			answer += checkNote
 			emit(Event{Type: "done", Answer: answer})
 			return answer, nil
 		}
@@ -411,6 +421,9 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					if fileChange.Path != "" {
 						a.healer.Tracker().RecordMutation(fileChange.Path)
 						a.trackProject(mutatedProjects, fileChange.Path)
+						if result.Error == "" {
+							pages.noteChange(a.tools, fileChange.Path)
+						}
 						if toolName == "write_file" || toolName == "append_file" {
 							scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)
 						}
@@ -454,14 +467,42 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 
 			execArgs := args
-			runCmdNeedsApproval := toolName == "run_command" && commandNeedsApproval(a.tools, args)
+			// Lean checks come before the approval prompt: the user shouldn't be
+			// asked to allow a command (npm install with no package.json) that
+			// would be refused anyway. A command the user edits and allows runs
+			// as they wrote it.
+			if lean {
+				fixed, refusal := leanCheckCall(a.tools, toolName, execArgs)
+				execArgs = fixed
+				if refusal == "" && toolName == "write_file" {
+					refusal = leanCheckRewrite(a.tools, execArgs, taskMsg)
+				}
+				if refusal == "" && toolName == "run_command" {
+					refusal = leanCheckInit(a.tools, execArgs, taskMsg)
+				}
+				if refusal != "" {
+					leanStepFailed = true
+					result := tools.Result{Error: refusal}
+					if !emit(toolResultEvent(step, toolName, execArgs, result, FileChange{})) {
+						return "", ctx.Err()
+					}
+					messages = append(messages, llm.Message{
+						Role:       "tool",
+						ToolCallID: call.ID,
+						Name:       toolName,
+						Content:    formatToolResult(result),
+					})
+					continue
+				}
+			}
+			runCmdNeedsApproval := toolName == "run_command" && commandNeedsApproval(a.tools, execArgs)
 			toolCtx := ctx
 			needsApproval := runCmdNeedsApproval || toolName == "ask_user" ||
 				(toolName == "manage_plan" && isManagePlanSetArgs(args)) || tools.ExternalNeedsApproval(toolName) ||
-				a.tools.NeedsApproval(toolName, args)
+				a.tools.NeedsApproval(toolName, execArgs)
 			planJustApproved := false
 			if needsApproval && a.approval != nil {
-				approved, modifiedArgs, approvalErr := a.approval(ctx, toolName, args)
+				approved, modifiedArgs, approvalErr := a.approval(ctx, toolName, execArgs)
 				if approvalErr != nil {
 					emit(Event{Type: "error", Error: approvalErr.Error()})
 					// Add a synthetic tool result so the model sees the rejection
@@ -519,25 +560,6 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				}
 			}
 
-			if lean {
-				fixed, refusal := leanCheckCall(a.tools, toolName, execArgs)
-				execArgs = fixed
-				if refusal != "" {
-					leanStepFailed = true
-					result := tools.Result{Error: refusal}
-					if !emit(toolResultEvent(step, toolName, execArgs, result, FileChange{})) {
-						return "", ctx.Err()
-					}
-					messages = append(messages, llm.Message{
-						Role:       "tool",
-						ToolCallID: call.ID,
-						Name:       toolName,
-						Content:    formatToolResult(result),
-					})
-					continue
-				}
-			}
-
 			if guard.shouldBlockBeforeRun(toolName, execArgs) {
 				result := tools.Result{Error: "blocked: identical call already failed repeatedly" + repeatedFailureGuidance(toolName)}
 				if !emit(toolResultEvent(step, toolName, execArgs, result, FileChange{})) {
@@ -571,11 +593,19 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if changesFiles(toolName) {
 				invalidateToolCache(a.tools)
 			}
+			if fileChange.Path != "" && result.Error == "" {
+				pages.noteChange(a.tools, fileChange.Path)
+			}
+			if toolName == "check_page" {
+				pages.noteOwnCheck(a.tools, execArgs, result)
+			}
 			if len(result.Images) > 0 {
 				if a.llm != nil && llm.SupportsVision(a.llm.Config()) {
 					for _, img := range result.Images {
 						stepImages = append(stepImages, llm.StoredImage{Path: img.Path, DataURL: img.DataURL, MimeType: img.MimeType})
 					}
+				} else if toolName == "check_page" {
+					result.Images = nil // the report says it all in words
 				} else {
 					model := "this model"
 					if a.llm != nil {
@@ -656,7 +686,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			for _, img := range stepImages {
 				names = append(names, img.Path)
 			}
-			messages = append(messages, llm.BuildVisionMessage("[view_image] Here is what you asked to see: "+strings.Join(names, ", "), stepImages))
+			messages = append(messages, llm.BuildVisionMessage("Here are the pictures from this step: "+strings.Join(names, ", "), stepImages))
 		}
 
 		// Self-healing: run lint on mutated files and inject feedback
@@ -703,11 +733,16 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// files back, which costs minutes on a laptop.
 		if lean && !leanStepFailed && !sawIncompleteToolArgs && reply.FinishReason != "length" &&
 			messages[len(messages)-1].Role == "tool" && leanClosingWords(llm.MessageString(reply)) {
+			fix, checkNote := a.autoCheckPages(ctx, step, emit, &pages)
+			if fix != nil {
+				messages = append(messages, *fix)
+				continue
+			}
 			if note := scriptCleanup.sweepRemaining(a.tools); note != "" {
 				emit(Event{Type: "token", Content: note})
 			}
 			tg.finish()
-			answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "")
+			answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "") + checkNote
 			emit(Event{Type: "done", Answer: answer})
 			return answer, nil
 		}
@@ -841,6 +876,8 @@ func toolResultEvent(step int, toolName, args string, result tools.Result, chang
 		Error:    result.Error,
 		Args:     args,
 		ExitCode: result.ExitCode,
+		Shots:    result.Shots,
+		Problems: result.Problems,
 	}
 	// The shell tool leaves out a bare "exit status N" when the output explains
 	// the failure (that is what the model reads), but a UI must still show the

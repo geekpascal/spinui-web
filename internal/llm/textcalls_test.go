@@ -206,3 +206,38 @@ func TestDedupeToolCalls(t *testing.T) {
 		t.Errorf("calls = %+v, want a and b", calls)
 	}
 }
+
+// Live run: qwen2.5-coder:3b wrote an attribute selector with bare double
+// quotes inside the file's contents, which made the whole call invalid JSON.
+func TestParseTextToolCallsWithBareQuotesInContent(t *testing.T) {
+	tools := append(coreTools(), ToolDefinition{Type: "function", Function: FunctionDefinition{
+		Name: "append_file", Parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"},
+		}},
+	}})
+	reply := "```json\n" + `{"name": "append_file", "arguments": {"path": "site/js/script.js", "content": "\n\nif (document.querySelector('i[data-lucide="moon"]')) {\n  lucide.createIcons();\n}\n"}}` + "\n```"
+	calls, rest := ParseTextToolCalls(reply, tools)
+	if len(calls) != 1 || calls[0].Function.Name != "append_file" {
+		t.Fatalf("want the append_file call, got %d calls, rest %q", len(calls), rest)
+	}
+	args := argsOf(t, calls[0])
+	if want := `document.querySelector('i[data-lucide="moon"]')`; !strings.Contains(args["content"].(string), want) {
+		t.Errorf("content lost the selector: %q", args["content"])
+	}
+	if args["path"] != "site/js/script.js" || rest != "" {
+		t.Errorf("path %q, rest %q", args["path"], rest)
+	}
+
+	// An empty attribute is two quotes that touch.
+	empty := "```json\n" + `{"name": "append_file", "arguments": {"path": "site/index.html", "content": "<img src="logo.png" alt="">"}}` + "\n```"
+	if calls, _ := ParseTextToolCalls(empty, tools); len(calls) != 1 {
+		t.Errorf("want the call with alt=\"\", got %d", len(calls))
+	} else if got := argsOf(t, calls[0])["content"]; got != `<img src="logo.png" alt="">` {
+		t.Errorf("content %q", got)
+	}
+
+	// Broken in another way: still not a call.
+	if calls, _ := ParseTextToolCalls("```json\n"+`{"name": "append_file", "arguments": {"path": "a.js" "content": "x"}}`+"\n```", tools); len(calls) != 0 {
+		t.Errorf("a missing comma isn't a stray quote, got %+v", calls)
+	}
+}

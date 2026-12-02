@@ -981,6 +981,16 @@ li > .code-block {
 .badge-deleted { color: #b3261e; background: #fce8e6; }
 .badge-error { color: #b3261e; background: #fce8e6; }
 .badge-stopped { color: #5f4300; background: #fef7e0; }
+.badge-skipped { color: #5f6368; background: #f1f3f4; }
+
+/* A call SpinUI didn't carry out (npm with no package.json, a write that
+   would wipe a file): why, in one line under the title. */
+.card-skip-reason {
+  padding: 0 10px 8px 34px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+}
 
 .line-stat {
   font: 500 10px/1 var(--font-mono);
@@ -1576,3 +1586,619 @@ html:not([data-theme="dark"]) .provider-logo[data-brand="groq"] img {
   height: 14px;
 }
 
+
+/* Page check (check_page). A header that folds the card; the page at
+   desktop and phone size in small device frames on a tray; then what was
+   found, one row per problem that opens to its detail, place and fix. */
+.page-check-card {
+  container-type: inline-size;
+  font-size: 12px;
+}
+
+/* In a narrow panel the file name and the result matter more. */
+@container (max-width: 380px) {
+  .page-check-tail {
+    display: none;
+  }
+}
+
+.page-check-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  color: var(--text);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+}
+
+button.page-check-head {
+  cursor: pointer;
+}
+
+button.page-check-head:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+button.page-check-head:focus-visible,
+button.page-check-item-head:focus-visible,
+.page-check-more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.page-check-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--muted);
+  line-height: 0;
+}
+
+.page-check-status .codicon {
+  font-size: 16px !important;
+}
+
+.page-check-card.is-success .page-check-status {
+  color: var(--green);
+}
+
+.page-check-card.has-problems .page-check-status {
+  color: #e2c08d;
+}
+
+.page-check-spin {
+  color: var(--accent-text);
+  animation: spin 0.8s linear infinite;
+}
+
+.page-check-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-check-title code,
+.page-check-viewer-title code {
+  padding: 1px 5px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+  font: 500 11px/1.4 var(--font-mono);
+}
+
+.page-check-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 500 10.5px/1.4 var(--font-body);
+  white-space: nowrap;
+}
+
+.page-check-chip .codicon {
+  font-size: 11px !important;
+}
+
+.page-check-chip.is-ok {
+  color: var(--green);
+  background: rgba(137, 209, 133, 0.12);
+}
+
+.page-check-chip.is-warn {
+  color: #e2c08d;
+  background: rgba(204, 167, 0, 0.14);
+}
+
+.page-check-chip.is-muted {
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.page-check-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 14px !important;
+  transition: transform 0.15s ease;
+}
+
+.page-check-card:not(.is-open) .page-check-chevron {
+  transform: rotate(-90deg);
+}
+
+.page-check-body {
+  display: none;
+  padding: 0 10px 10px;
+}
+
+.page-check-card.is-open .page-check-body {
+  display: block;
+}
+
+/* The tray the two screenshots sit on. */
+.page-check-shots {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 12px 8px;
+  background: var(--editor-bg);
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+}
+
+.page-check-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: zoom-in;
+}
+
+.page-check-frame.is-desktop {
+  flex: 1 1 0;
+  max-width: 340px;
+}
+
+.page-check-frame.is-phone {
+  flex: 0 0 auto;
+}
+
+.page-check-frame.is-loading {
+  cursor: default;
+}
+
+.page-check-device {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #4a4a4e;
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.page-check-frame.is-phone .page-check-device {
+  padding: 4px;
+  background: #0d0d0e;
+  border-radius: 15px;
+}
+
+.page-check-frame:not(.is-loading):hover .page-check-device {
+  border-color: #6e6e73;
+  transform: translateY(-1px);
+}
+
+.page-check-frame:focus-visible {
+  outline: none;
+}
+
+.page-check-frame:focus-visible .page-check-device {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page-check-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 17px;
+  padding: 0 7px;
+  background: #2c2c2f;
+  border-bottom: 1px solid #3b3b3f;
+}
+
+.page-check-bar i {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  background: #5c5c61;
+  border-radius: 50%;
+}
+
+.page-check-url {
+  flex: 1;
+  min-width: 0;
+  margin: 0 22px 0 6px;
+  overflow: hidden;
+  color: #9a9aa0;
+  font: 9px/1 var(--font-mono);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-check-screen {
+  display: block;
+  height: 150px;
+  overflow: hidden;
+  background: #fff;
+}
+
+/* 2px border + 8px bezel + 159px screen: the same 169px as the desktop
+   frame (2px border + 17px bar + 150px screen), so the labels line up. */
+.page-check-frame.is-phone .page-check-screen {
+  width: 73px;
+  height: 159px;
+  border-radius: 11px;
+}
+
+.page-check-screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.page-check-frame-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.page-check-frame-label .codicon {
+  font-size: 12px !important;
+}
+
+.page-check-frame.is-loading .page-check-device {
+  background: #28282b;
+  box-shadow: none;
+}
+
+.page-check-frame.is-loading .page-check-screen {
+  background: linear-gradient(90deg, #28282b 0%, #333337 50%, #28282b 100%);
+  background-size: 200% 100%;
+  animation: page-check-shimmer 1.3s linear infinite;
+}
+
+@keyframes page-check-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* What was found. */
+.page-check-list {
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+}
+
+.page-check-item + .page-check-item {
+  border-top: 1px solid var(--border-muted);
+}
+
+.page-check-card:not(.show-all) .page-check-item.is-extra {
+  display: none;
+}
+
+.page-check-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--text);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+}
+
+button.page-check-item-head {
+  cursor: pointer;
+}
+
+button.page-check-item-head:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.page-check-tag {
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: 600 9.5px/1.5 var(--font-body);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.page-check-tag.is-bad {
+  color: #f48771;
+  background: rgba(241, 76, 76, 0.14);
+}
+
+.page-check-tag.is-warn {
+  color: #e2c08d;
+  background: rgba(204, 167, 0, 0.14);
+}
+
+.page-check-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-check-item.is-open .page-check-item-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.page-check-views {
+  display: inline-flex;
+  gap: 3px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.page-check-views .codicon {
+  font-size: 12px !important;
+}
+
+.page-check-item-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12px !important;
+  transition: transform 0.15s ease;
+}
+
+.page-check-item.is-open .page-check-item-chevron {
+  transform: rotate(90deg);
+}
+
+.page-check-item-body {
+  display: none;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.page-check-item.is-open .page-check-item-body {
+  display: grid;
+}
+
+.page-check-item-body p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.page-check-where,
+.page-check-fix {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.page-check-where > span:first-child,
+.page-check-fix > span:first-child {
+  color: var(--muted);
+  font: 600 9.5px/1.6 var(--font-body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.page-check-item-title code,
+.page-check-item-body code {
+  padding: 0 4px;
+  color: #d4d4d4;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  font: 10.5px/1.55 var(--font-mono);
+}
+
+.page-check-where code {
+  justify-self: start;
+  color: var(--accent-text);
+}
+
+.page-check-item-body code.is-block {
+  display: block;
+  margin: 4px 0;
+  padding: 6px 8px;
+  background: var(--editor-bg);
+  border: 1px solid var(--border-muted);
+  border-radius: 5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.page-check-more {
+  margin-top: 6px;
+  padding: 2px 0;
+  color: var(--accent-text);
+  background: none;
+  border: 0;
+  font: 500 11px/1.4 var(--font-body);
+  cursor: pointer;
+}
+
+.page-check-more:hover {
+  text-decoration: underline;
+}
+
+/* A check that couldn't run. */
+.page-check-note,
+.page-check-details {
+  padding: 0 10px 8px 34px;
+}
+
+.page-check-note {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.page-check-details {
+  padding-bottom: 10px;
+}
+
+.page-check-details summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.page-check-details summary:hover {
+  color: var(--text);
+}
+
+.page-check-details pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  color: var(--text-secondary);
+  background: var(--editor-bg);
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  font: 10.5px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The full-size screenshot viewer. */
+.page-check-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(0, 0, 0, 0.72);
+  animation: page-check-fade 0.15s ease;
+}
+
+@keyframes page-check-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.page-check-viewer-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1120px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--outline-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+
+.page-check-viewer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--outline);
+}
+
+.page-check-viewer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.page-check-viewer-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--editor-bg);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+}
+
+.page-check-viewer-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  font: 500 11px/1.2 var(--font-body);
+  cursor: pointer;
+}
+
+.page-check-viewer-tabs button:hover {
+  color: var(--text);
+}
+
+.page-check-viewer-tabs button[aria-selected="true"] {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.page-check-viewer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.page-check-viewer-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.page-check-viewer-body {
+  overflow: auto;
+  padding: 18px;
+  background: var(--editor-bg);
+}
+
+.page-check-viewer-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--outline), 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
+.page-check-viewer-body img.is-phone {
+  width: 390px;
+  border-radius: 14px;
+}
