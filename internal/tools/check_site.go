@@ -117,7 +117,7 @@ func (s *SiteCheck) problemCount() int {
 func (s *SiteCheck) Report(logErrors []string) string {
 	b := s.Findings(logErrors)
 	if s.problemCount() > 0 {
-		return b + "\n\nFix each problem at its cause (not by hiding the element), then check again: the pages you changed, or the whole site with pages \"all\"."
+		return b + "\n\nFix each problem at its cause (not by hiding the element): where a fix names a file and line, change that rule. Then check again: the pages you changed, or the whole site with pages \"all\"."
 	}
 	return b + "\n\nIf you can see the screenshots, also make sure each page's layout and look match what the user asked for."
 }

@@ -448,10 +448,10 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 		return view, fmt.Errorf("audit: %w", err)
 	}
 	var audit struct {
-		Title    string    `json:"title"`
-		Outline  string    `json:"outline"`
-		Problems []Problem `json:"problems"`
-		Height   float64   `json:"height"`
+		Title    string         `json:"title"`
+		Outline  string         `json:"outline"`
+		Problems []auditProblem `json:"problems"`
+		Height   float64        `json:"height"`
 	}
 	if err := json.Unmarshal(raw, &audit); err != nil {
 		return view, fmt.Errorf("audit result: %w", err)
@@ -491,8 +491,9 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 		}
 	}
 
+	fixed := locateFixes(ctx, p, host, audit.Problems)
 	mu.Lock()
-	view.Problems = append(append([]Problem{}, problems...), audit.Problems...)
+	view.Problems = append(append([]Problem{}, problems...), fixed...)
 	view.Loaded = append([]string(nil), loadedFiles...)
 	mu.Unlock()
 	return view, nil
