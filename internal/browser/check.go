@@ -550,6 +550,7 @@ func evaluate(ctx context.Context, p *Page, expr string) (json.RawMessage, error
 var severity = map[string]int{
 	"load": 0, "blank": 1, "js-error": 2, "broken-image": 3, "hidden": 4, "icon": 5, "failed-request": 6,
 	"viewport": 7, "overflow": 8, "repeat": 9, "font": 10, "contrast": 11,
+	"overlap": 12, "clipped": 13, "stretched": 14, "low-contrast": 15, "tap-target": 16, "small-text": 17,
 }
 
 // mergeProblems folds the same problem seen at several sizes into one entry
