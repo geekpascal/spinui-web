@@ -7044,12 +7044,13 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   const card = document.createElement("div");
   card.className = "command-card state-pending";
   card.dataset.approvalId = approvalId;
+  // No "Awaiting approval" badge: the Run and Cancel buttons say it, and the
+  // badge wrapped onto two lines in a narrow panel.
   card.innerHTML = `
     <div class="command-card-head">
       <span class="codicon codicon-terminal command-card-icon"></span>
       <div class="command-card-meta">
         <span class="command-card-title">Shell command</span>
-        <span class="change-badge badge-modified">Awaiting approval</span>
       </div>
       <div class="command-card-actions">
         <button class="cmd-inline cancel" type="button">Cancel</button>
@@ -7066,9 +7067,21 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   `;
 
   const input = card.querySelector(".command-input");
-  configureCommandInput(input);
+  // The box is fitted once the card is on the page (a detached box has no
+  // height to measure), and again when the panel's width changes: a narrower
+  // panel can make a line scroll sideways, and its scrollbar needs room.
+  let fitWidth = 0;
+  const widthWatch = window.ResizeObserver
+    ? new ResizeObserver(([entry]) => {
+        const width = Math.round(entry.contentRect.width);
+        if (width === fitWidth) return;
+        fitWidth = width;
+        requestAnimationFrame(() => configureCommandInput(input));
+      })
+    : null;
 
   const resolve = async (approved) => {
+    widthWatch?.disconnect();
     const cmd = input.value.trim();
     if (approved) {
       setCommandCardRunning(card, cmd);
@@ -7091,6 +7104,8 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   card.querySelector(".cmd-inline.run").addEventListener("click", () => resolve(true));
   card.querySelector(".cmd-inline.cancel").addEventListener("click", () => resolve(false));
   feed.appendChild(card);
+  configureCommandInput(input);
+  widthWatch?.observe(input);
 }
 
 /**
@@ -7736,20 +7751,21 @@ function addAskUserOutputSummary(output, questions) {
   }
 }
 
+// Fits the command box to the command: one line is one line tall, a script
+// grows up to 160px and then scrolls. A line too long for the card scrolls
+// sideways; where scrollbars take room (not the overlay kind), the box grows
+// by the scrollbar's height so it doesn't cover the text.
 function configureCommandInput(input) {
   if (!input) return;
-  const value = input.value || "";
-  const hasNewline = value.includes("\n");
-  const isLongLine = !hasNewline && value.length > 60;
-
+  const hasNewline = (input.value || "").includes("\n");
   input.classList.toggle("multiline", hasNewline);
-  input.classList.toggle("long-line", isLongLine);
   input.setAttribute("wrap", hasNewline ? "soft" : "off");
+  if (!input.isConnected) return; // nothing to measure yet
 
-  input.style.height = "auto";
-  const minHeight = hasNewline ? 56 : isLongLine ? 52 : 44;
-  const maxHeight = hasNewline ? 160 : 96;
-  input.style.height = `${Math.min(Math.max(input.scrollHeight, minHeight), maxHeight)}px`;
+  input.style.height = "0px";
+  input.style.height = `${input.scrollHeight}px`;
+  const scrollbar = input.offsetHeight - input.clientHeight;
+  input.style.height = `${Math.min(input.scrollHeight + scrollbar, 160)}px`;
 }
 
 function setCommandCardRunning(card, command) {
@@ -7916,6 +7932,7 @@ const PAGE_CHECK_KINDS = {
   blank: ["Blank page", "bad"],
   "js-error": ["Script error", "bad"],
   "broken-image": ["Broken image", "bad"],
+  hidden: ["Never shows", "bad"],
   "failed-request": ["File didn't load", "bad"],
   "broken-link": ["Broken link", "bad"],
   action: ["Step", "bad"],
