@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
 	"golang.org/x/term"
 
+	"spinui/internal/config"
 	"spinui/internal/llm"
 )
 
@@ -68,18 +70,15 @@ func cmdSetup(_ []string) int {
 			fmt.Println("  Nothing saved.")
 			return 1
 		}
-		if _, err := SetGlobalValue(p.EnvKey, key); err != nil {
+		warnings, err := saveProviderKey(p, key)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "  %s %v\n", errStyle.Render("✗"), err)
 			return 1
 		}
-		if _, err := SetGlobalValue("SPINUI_PROVIDER", p.ID); err != nil {
-			fmt.Fprintf(os.Stderr, "  %s %v\n", errStyle.Render("✗"), err)
-			return 1
-		}
-		// A model saved for another provider (such as a local model) would
-		// be sent to this one; use this provider's default instead.
-		_, _ = SetGlobalValue("SPINUI_MODEL", "")
 		fmt.Printf("  %s %s saved, and set as the default provider.\n", okStyle.Render("✓"), p.EnvKey)
+		for _, w := range warnings {
+			fmt.Printf("  %s %s\n", warnStyle.Render("!"), w)
+		}
 	}
 
 	fmt.Printf("\n  Add a Tavily key for web search? %s ", mutedStyle.Render("[y/N]"))
@@ -139,6 +138,31 @@ func setupLocal(in *bufio.Reader, models []llm.LocalModel) int {
 	return 0
 }
 
+// saveProviderKey saves a pasted key for p and makes p the default provider,
+// as `spinui setup` does once it has read the key. It returns a warning for
+// each saved value a shell variable or $SPINUI_ENV_FILE would override.
+func saveProviderKey(p llm.Provider, pasted string) ([]string, error) {
+	key := llm.CleanAPIKey(pasted)
+	if key == "" {
+		return nil, fmt.Errorf("no key was pasted. Nothing saved")
+	}
+	if strings.ContainsAny(key, " \t\r\n") {
+		return nil, fmt.Errorf("that key has a space or line break inside it. Nothing saved — paste it again as one line")
+	}
+	// Read the environment before saving sets these here too.
+	warnings := settingOverrides(map[string]string{p.EnvKey: key, "SPINUI_PROVIDER": p.ID, "SPINUI_MODEL": ""})
+	if _, err := SetGlobalValue(p.EnvKey, key); err != nil {
+		return nil, err
+	}
+	if _, err := SetGlobalValue("SPINUI_PROVIDER", p.ID); err != nil {
+		return nil, err
+	}
+	// A model saved for another provider (such as a local model) would be
+	// sent to this one; use this provider's default instead.
+	_, _ = SetGlobalValue("SPINUI_MODEL", "")
+	return warnings, nil
+}
+
 func readSecret(prompt string) (string, error) {
 	fmt.Print(prompt)
 	raw, err := term.ReadPassword(int(os.Stdin.Fd()))
@@ -146,7 +170,36 @@ func readSecret(prompt string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(raw)), nil
+	return llm.CleanAPIKey(string(raw)), nil
+}
+
+// settingOverrides explains each saved value that spinui would not use
+// because a higher-precedence source sets it differently: the environment
+// spinui started with, or the file $SPINUI_ENV_FILE names. An empty saved
+// value means "unset".
+func settingOverrides(saved map[string]string) []string {
+	names := make([]string, 0, len(saved))
+	for name := range saved {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	envFile := strings.TrimSpace(os.Getenv("SPINUI_ENV_FILE"))
+	var fileVals map[string]string
+	if envFile != "" {
+		fileVals, _ = godotenv.Read(envFile)
+	}
+	var out []string
+	for _, name := range names {
+		want := saved[name]
+		if v, ok := config.External(name); ok && llm.CleanAPIKey(v) != want && (want != "" || strings.TrimSpace(v) != "") {
+			out = append(out, fmt.Sprintf("%s is also set in your shell, and that value wins when spinui starts. Remove it (unset %s, and delete it from your shell profile) so the saved one is used.", name, name))
+			continue
+		}
+		if v, ok := fileVals[name]; ok && llm.CleanAPIKey(v) != want {
+			out = append(out, fmt.Sprintf("%s is also set in %s ($SPINUI_ENV_FILE), which wins over the saved one. Remove it there so the saved one is used.", name, tildePath(envFile)))
+		}
+	}
+	return out
 }
 
 // jsonField reads one string field from a JSON object, "" if absent.
@@ -164,11 +217,12 @@ func jsonField(raw, field string) string {
 type keySource int
 
 const (
-	keyMissing   keySource = iota
-	keySaved               // in the global settings file: works everywhere
-	keyRepoOnly            // only in the SpinUI checkout's .env (this folder)
-	keyFileOnly            // only in the file SPINUI_ENV_FILE points at
-	keyShellOnly           // only exported in this shell
+	keyMissing    keySource = iota
+	keySaved                // in the global settings file: works everywhere
+	keyRepoOnly             // only in the SpinUI checkout's .env (this folder)
+	keyFileOnly             // only in the file SPINUI_ENV_FILE points at
+	keyShellOnly            // only exported in this shell
+	keyOverridden           // saved, but a different value in the shell or $SPINUI_ENV_FILE wins
 )
 
 func keySourceFor(name, globalPath string) keySource {
@@ -185,6 +239,9 @@ func keySourceFor(name, globalPath string) keySource {
 	}
 	switch {
 	case inFile(globalPath):
+		if len(settingOverrides(map[string]string{name: savedValue(globalPath, name)})) > 0 {
+			return keyOverridden
+		}
 		return keySaved
 	case !usable(os.Getenv(name)):
 		return keyMissing
@@ -197,10 +254,21 @@ func keySourceFor(name, globalPath string) keySource {
 	}
 }
 
+// savedValue is name's cleaned value in the settings file at path.
+func savedValue(path, name string) string {
+	vals, err := godotenv.Read(path)
+	if err != nil {
+		return ""
+	}
+	return llm.CleanAPIKey(vals[name])
+}
+
 func renderKeySource(src keySource) string {
 	switch src {
 	case keySaved:
 		return okStyle.Render("✓ saved")
+	case keyOverridden:
+		return warnStyle.Render("saved, but a different key in your shell or $SPINUI_ENV_FILE is used")
 	case keyRepoOnly:
 		return warnStyle.Render("only in this repo's .env — not saved")
 	case keyFileOnly:

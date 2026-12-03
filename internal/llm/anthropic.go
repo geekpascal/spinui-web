@@ -341,7 +341,7 @@ func (c *Client) newAnthropicRequest(ctx context.Context, body []byte, betas []s
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", c.cfg.APIKey)
+	req.Header.Set("x-api-key", c.apiKey())
 	req.Header.Set("anthropic-version", anthropicAPIVersion)
 	if len(betas) > 0 {
 		req.Header.Set("anthropic-beta", strings.Join(betas, ","))

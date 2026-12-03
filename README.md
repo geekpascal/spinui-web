@@ -211,7 +211,7 @@ Installed skills (`~/.config/spinui/skills/`) work in every project; a project c
 ### Developing SpinUI
 
 ```bash
-cp .env.example .env    # keys for local development
+cp .env.example .env    # keys for local development (a key saved with `spinui setup` wins)
 go run . web            # browser IDE
 go run .                # terminal UI on this repo
 make check              # gofmt, vet, tests

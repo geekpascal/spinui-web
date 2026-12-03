@@ -326,7 +326,7 @@ func (c *Client) newOpenAIResponsesRequest(ctx context.Context, body []byte) (*h
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	req.Header.Set("Authorization", "Bearer "+c.apiKey())
 	return req, nil
 }
 

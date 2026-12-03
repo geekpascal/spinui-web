@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"spinui/internal/agent"
+	"spinui/internal/config"
 	"spinui/internal/llm"
 	"spinui/internal/manage"
 	"spinui/internal/store"
@@ -339,6 +340,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // configuredProviderNames returns a list of provider names that have a valid API key set.
 func configuredProviderNames() []string {
+	config.Refresh()
 	providers := llm.Providers()
 	var out []string
 	for _, p := range providers {
@@ -358,6 +360,7 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w)
 		return
 	}
+	config.Refresh() // keys saved by spinui setup since the IDE started
 	providers := llm.Providers()
 	for i := range providers {
 		if providers[i].ID == llm.LocalProviderID {
@@ -430,6 +433,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		task = "Please analyze the attached image(s)."
 	}
 
+	// A key saved by spinui setup in a terminal since the IDE started is in
+	// the settings file, not yet in this process.
+	config.Refresh()
 	cfg, err := llm.ResolveConfig(req.Config)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
