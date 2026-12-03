@@ -1,6 +1,12 @@
 package tools
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"spinui/internal/brain"
+)
 
 // DesignTool returns the design tool that agents call for UI/UX guidance.
 // The agent should call this proactively when building any UI — it returns
@@ -36,9 +42,73 @@ func (r *Registry) DesignTool() Tool {
 			stack, _ := args["stack"].(string)
 			style, _ := args["style"].(string)
 			app, _ := args["app"].(string)
-			return Result{Output: designGuidance(aspect, stack, style, app)}
+			guidance := designGuidance(aspect, stack, style, app)
+			return Result{Output: withProjectDesign(r.activeProjectAbs(), aspect, style, guidance)}
 		},
 	}
+}
+
+// projectDesignCapBytes limits how much of the project's own design doc goes
+// in front of the guidance. The rest is one project_brain read away.
+const projectDesignCapBytes = 6000
+
+// withProjectDesign puts the project's chosen design in front of the generic
+// guidance, so the model keeps the project's colours, fonts and icons instead
+// of the generic ones that follow. Icon and asset questions use
+// .spinui/icons.md, or design.md when there's no icons.md. A project with
+// neither gets the guidance unchanged.
+func withProjectDesign(projectAbs, aspect, style, guidance string) string {
+	if strings.TrimSpace(projectAbs) == "" {
+		return guidance
+	}
+	keys := []string{"design"}
+	switch aspect {
+	case "icons", "assets", "images", "media":
+		keys = []string{"icons", "design"}
+	}
+	var doc brain.Doc
+	for _, key := range keys {
+		if d, err := brain.Read(projectAbs, key); err == nil && d.Exists {
+			doc = d
+			break
+		}
+	}
+	if !doc.Exists {
+		return guidance
+	}
+
+	body, cut := cutAtLine(doc.Content, projectDesignCapBytes)
+	var b strings.Builder
+	fmt.Fprintf(&b, "## This project's design: .spinui/%s\n", doc.Spec.Filename)
+	b.WriteString("This project has already chosen its design. Use these exact values (colours, fonts, spacing, icons). Everything after this section is generic guidance: use it only for what this file doesn't cover, never to replace a value set here.\n")
+	if aspect == "profile" || style != "" {
+		b.WriteString("Don't make a new palette or style kit unless the user asked for a redesign. If they did, save the new design to .spinui/design.md with project_brain afterwards.\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(body)
+	if cut {
+		fmt.Fprintf(&b, "\n… [cut short; read the rest with project_brain(action=\"read\", doc=%q)]", doc.Spec.Key)
+	}
+	b.WriteString("\n\n---\n\n## Generic guidance (not specific to this project)\n\n")
+	b.WriteString(guidance)
+	return b.String()
+}
+
+// cutAtLine shortens s to at most limit bytes, at a line break when there is
+// one in the second half, and never inside a character.
+func cutAtLine(s string, limit int) (string, bool) {
+	if len(s) <= limit {
+		return s, false
+	}
+	cut := limit
+	if nl := strings.LastIndex(s[:cut], "\n"); nl > limit/2 {
+		cut = nl
+	} else {
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+	}
+	return strings.TrimRight(s[:cut], "\n "), true
 }
 
 // designGuidance returns design system content for the requested aspect, style, and app.
