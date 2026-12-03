@@ -7917,6 +7917,7 @@ const PAGE_CHECK_KINDS = {
   "js-error": ["Script error", "bad"],
   "broken-image": ["Broken image", "bad"],
   "failed-request": ["File didn't load", "bad"],
+  "broken-link": ["Broken link", "bad"],
   icon: ["Icon", "warn"],
   viewport: ["Phone layout", "warn"],
   overflow: ["Too wide", "warn"],
@@ -7969,6 +7970,16 @@ function pageCheckReason(error) {
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : "The check couldn't run.";
 }
 
+// pageCheckPages lists the pages a check of several (pages "all") opened, in
+// order, from its screenshots and problems. A check of one page has none.
+function pageCheckPages(shots, problems) {
+  const pages = [];
+  for (const item of [...shots, ...problems]) {
+    if (item.page && !pages.includes(item.page)) pages.push(item.page);
+  }
+  return pages;
+}
+
 function pageCheckShotURL(file) {
   return `/api/image/serve?session=${encodeURIComponent(currentSessionId)}&filename=${encodeURIComponent(file)}`;
 }
@@ -7979,6 +7990,7 @@ function addPageCheckCard(event, { running = false } = {}) {
   const args = safeJSONParse(event.args) || {};
   const page = args.url ? String(args.url).replace(/^https?:\/\//, "") : args.path ? fileNameFromPath(args.path) : "the page";
   const who = args.auto ? "SpinUI checked" : "Checked";
+  const wholeSite = String(args.pages || "").toLowerCase() === "all";
 
   let card = running ? null : feed.querySelector(".page-check-card.state-running");
   if (!card) {
@@ -8003,7 +8015,7 @@ function addPageCheckCard(event, { running = false } = {}) {
   if (running) {
     card.className = "command-card page-check-card state-running is-open";
     card.innerHTML = `
-      ${head('<span class="codicon codicon-loading page-check-spin"></span>', `Opening <code>${escapeHTML(page)}</code><span class="page-check-tail"> in a browser</span>`, '<span class="page-check-chip is-muted">Desktop · Phone</span>', { toggle: false })}
+      ${head('<span class="codicon codicon-loading page-check-spin"></span>', wholeSite ? `Opening <code>${escapeHTML(page)}</code><span class="page-check-tail"> and the pages it links to</span>` : `Opening <code>${escapeHTML(page)}</code><span class="page-check-tail"> in a browser</span>`, `<span class="page-check-chip is-muted">${wholeSite ? "Whole site" : "Desktop · Phone"}</span>`, { toggle: false })}
       <div class="page-check-body">
         <div class="page-check-shots">
           <div class="page-check-frame is-desktop is-loading"><span class="page-check-device"><span class="page-check-bar"><i></i><i></i><i></i></span><span class="page-check-screen"></span></span><span class="page-check-frame-label"><span class="codicon codicon-device-desktop"></span>Desktop</span></div>
@@ -8026,6 +8038,8 @@ function addPageCheckCard(event, { running = false } = {}) {
   const opened = String(event.output || "").match(/^Opened (.+?) in a browser/);
   const shown = opened ? fileNameFromPath(opened[1]) : page;
   const shots = Array.isArray(event.shots) ? event.shots : [];
+  const pages = pageCheckPages(shots, problems);
+  const site = pages.length > 0;
   const found = problems.length === 1 ? "1 problem" : `${problems.length} problems`;
   const chip = problems.length
     ? `<span class="page-check-chip is-warn">${found}</span>`
@@ -8035,26 +8049,26 @@ function addPageCheckCard(event, { running = false } = {}) {
     : '<span class="codicon codicon-pass-filled"></span>';
   const show = 4;
 
-  const frame = (shot, i) => {
+  const frame = (shot, i, name) => {
     const label = shot.label === "phone" ? "Phone" : "Desktop";
-    const img = `<img src="${pageCheckShotURL(shot.file)}" alt="${escapeHTML(shown)} on a ${label.toLowerCase()}" loading="lazy" decoding="async">`;
+    const img = `<img src="${pageCheckShotURL(shot.file)}" alt="${escapeHTML(name)} on a ${label.toLowerCase()}" loading="lazy" decoding="async">`;
     return `
       <button type="button" class="page-check-frame is-${shot.label === "phone" ? "phone" : "desktop"}" data-shot="${i}" title="Open the ${label.toLowerCase()} screenshot">
         <span class="page-check-device">
-          ${shot.label === "phone" ? "" : `<span class="page-check-bar"><i></i><i></i><i></i><span class="page-check-url">${escapeHTML(shown)}</span></span>`}
+          ${shot.label === "phone" ? "" : `<span class="page-check-bar"><i></i><i></i><i></i><span class="page-check-url">${escapeHTML(name)}</span></span>`}
           <span class="page-check-screen">${img}</span>
         </span>
         <span class="page-check-frame-label"><span class="codicon codicon-device-${shot.label === "phone" ? "mobile" : "desktop"}"></span>${label}</span>
       </button>`;
   };
 
-  const row = (p, i) => {
+  const row = (p, i, list) => {
     const [name, tone] = PAGE_CHECK_KINDS[p.kind] || [String(p.kind || "Problem").replace(/-/g, " "), "warn"];
     const views = Array.isArray(p.views) ? p.views : [];
     const hasMore = Boolean(p.detail || p.where || p.fix);
     return `
-      <li class="page-check-item${i >= show ? " is-extra" : ""}${problems.length === 1 ? " is-open" : ""}">
-        <${hasMore ? 'button type="button"' : "div"} class="page-check-item-head"${hasMore ? ` aria-expanded="${problems.length === 1}"` : ""}>
+      <li class="page-check-item${i >= show ? " is-extra" : ""}${list.length === 1 ? " is-open" : ""}">
+        <${hasMore ? 'button type="button"' : "div"} class="page-check-item-head"${hasMore ? ` aria-expanded="${list.length === 1}"` : ""}>
           <span class="page-check-tag is-${tone}">${escapeHTML(name)}</span>
           <span class="page-check-item-title">${pageCheckRichText(p.title)}</span>
           <span class="page-check-views">${views.map((v) => `<span class="codicon codicon-device-${v === "phone" ? "mobile" : "desktop"}" title="Seen on ${v === "phone" ? "a phone" : "desktop"}"></span>`).join("")}</span>
@@ -8068,13 +8082,39 @@ function addPageCheckCard(event, { running = false } = {}) {
       </li>`;
   };
 
+  // One page's screenshots and problems. A check of several pages shows
+  // one page at a time, picked from a row of tabs.
+  const pageView = (name) => {
+    const pageShots = site ? shots.filter((shot) => shot.page === name) : shots;
+    const list = site ? problems.filter((p) => p.page === name) : problems;
+    const label = site ? name : shown;
+    return {
+      shots: pageShots,
+      label,
+      html: `
+        ${pageShots.length ? `<div class="page-check-shots">${pageShots.map((shot, i) => frame(shot, i, label)).join("")}</div>` : ""}
+        ${list.length ? `<ol class="page-check-list">${list.map((p, i) => row(p, i, list)).join("")}</ol>` : ""}
+        ${list.length > show ? `<button type="button" class="page-check-more">Show ${list.length - show} more</button>` : ""}
+        ${site && !list.length ? '<p class="page-check-clean"><span class="codicon codicon-check"></span>Nothing wrong on this page</p>' : ""}`,
+    };
+  };
+  const tab = (name) => {
+    const n = problems.filter((p) => p.page === name).length;
+    return `
+      <button type="button" role="tab" class="page-check-page" data-page="${escapeHTML(name)}" aria-selected="false" title="${escapeHTML(name)}${n ? ` · ${n === 1 ? "1 problem" : `${n} problems`}` : " · no problems"}">
+        <span class="page-check-page-name">${escapeHTML(name)}</span>
+        ${n ? `<span class="page-check-page-count">${n}</span>` : '<span class="codicon codicon-check" aria-hidden="true"></span>'}
+      </button>`;
+  };
+
   card.className = `command-card page-check-card state-done is-open ${problems.length ? "has-problems" : "is-success"}`;
   card.innerHTML = `
-    ${head(icon, `${who} <code>${escapeHTML(shown)}</code><span class="page-check-tail"> in a browser</span>`, chip)}
+    ${head(icon, site
+      ? `${who} <code>${pages.length === 1 ? "1 page" : `${pages.length} pages`}</code><span class="page-check-tail"> of the site in a browser</span>`
+      : `${who} <code>${escapeHTML(shown)}</code><span class="page-check-tail"> in a browser</span>`, chip)}
     <div class="page-check-body">
-      ${shots.length ? `<div class="page-check-shots">${shots.map(frame).join("")}</div>` : ""}
-      ${problems.length ? `<ol class="page-check-list">${problems.map(row).join("")}</ol>` : ""}
-      ${problems.length > show ? `<button type="button" class="page-check-more">Show ${problems.length - show} more</button>` : ""}
+      ${site ? `<div class="page-check-pages" role="tablist" aria-label="Pages checked">${pages.map(tab).join("")}</div>` : ""}
+      <div class="page-check-page-view"></div>
     </div>`;
 
   // Only the newest check in this answer stays open; earlier rounds fold to
@@ -8087,19 +8127,29 @@ function addPageCheckCard(event, { running = false } = {}) {
   }
 
   wireToggle();
-  card.querySelectorAll(".page-check-frame[data-shot]").forEach((btn) => {
-    btn.addEventListener("click", () => openPageCheckViewer(shots, Number(btn.dataset.shot), shown));
-  });
-  card.querySelectorAll("button.page-check-item-head").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const open = btn.parentElement.classList.toggle("is-open");
-      btn.setAttribute("aria-expanded", String(open));
+  const viewEl = card.querySelector(".page-check-page-view");
+  const showPage = (name) => {
+    const view = pageView(name);
+    viewEl.innerHTML = view.html;
+    card.classList.remove("show-all");
+    card.querySelectorAll(".page-check-page").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.page === name)));
+    viewEl.querySelectorAll(".page-check-frame[data-shot]").forEach((btn) => {
+      btn.addEventListener("click", () => openPageCheckViewer(view.shots, Number(btn.dataset.shot), view.label));
     });
-  });
-  card.querySelector(".page-check-more")?.addEventListener("click", (e) => {
-    card.classList.add("show-all");
-    e.currentTarget.remove();
-  });
+    viewEl.querySelectorAll("button.page-check-item-head").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const open = btn.parentElement.classList.toggle("is-open");
+        btn.setAttribute("aria-expanded", String(open));
+      });
+    });
+    viewEl.querySelector(".page-check-more")?.addEventListener("click", (e) => {
+      card.classList.add("show-all");
+      e.currentTarget.remove();
+    });
+  };
+  card.querySelectorAll(".page-check-page").forEach((t) => t.addEventListener("click", () => showPage(t.dataset.page)));
+  // Open on the first page with problems.
+  showPage(site ? pages.find((name) => problems.some((p) => p.page === name)) || pages[0] : null);
 }
 
 // openPageCheckViewer shows a check's screenshots full size, with a tab for

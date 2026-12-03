@@ -50,6 +50,13 @@ type View struct {
 	Problems   []Problem
 	Screenshot []byte   // JPEG
 	Loaded     []string // files from the page's own site that loaded, e.g. "/css/style.css"
+	Links      []Link   // links on the page to pages of the same site
+}
+
+// Link is a link from a page to another page of the same site.
+type Link struct {
+	URL  string `json:"url"` // absolute, without the #part
+	Text string `json:"text"`
 }
 
 // Report is the result of checking a page.
@@ -58,6 +65,7 @@ type Report struct {
 	Views    []View
 	Problems []Problem // merged across views, most serious first
 	Loaded   []string  // files from the page's own site that loaded, in any view
+	Links    []Link    // links to pages of the same site
 }
 
 // screenshotMaxScreens caps a full-page screenshot at this many screens tall.
@@ -71,15 +79,24 @@ func Check(ctx context.Context, pageURL string, views []Viewport) (*Report, erro
 	if len(views) == 0 {
 		views = []Viewport{Desktop, Phone}
 	}
-	b, err := Launch(ctx)
-	if err != nil && ctx.Err() == nil {
-		b, err = Launch(ctx) // a slow start is often a one-off: try once more
-	}
+	b, err := launchForCheck(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer b.Close()
+	return checkPage(ctx, b, pageURL, views)
+}
 
+func launchForCheck(ctx context.Context) (*Browser, error) {
+	b, err := Launch(ctx)
+	if err != nil && ctx.Err() == nil {
+		b, err = Launch(ctx) // a slow start is often a one-off: try once more
+	}
+	return b, err
+}
+
+// checkPage checks one page at each viewport in an open browser.
+func checkPage(ctx context.Context, b *Browser, pageURL string, views []Viewport) (*Report, error) {
 	rep := &Report{URL: pageURL}
 	for _, vp := range views {
 		v, err := checkView(ctx, b, pageURL, vp)
@@ -91,6 +108,9 @@ func Check(ctx context.Context, pageURL string, views []Viewport) (*Report, erro
 	rep.Problems = mergeProblems(rep.Views)
 	seen := map[string]bool{}
 	for _, v := range rep.Views {
+		if rep.Links == nil {
+			rep.Links = v.Links
+		}
 		for _, f := range v.Loaded {
 			if !seen[f] {
 				seen[f] = true
@@ -404,6 +424,9 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport) 
 		return view, fmt.Errorf("audit result: %w", err)
 	}
 	view.Title, view.Outline = audit.Title, audit.Outline
+	if raw, err := evaluate(ctx, p, linksJS); err == nil {
+		_ = json.Unmarshal(raw, &view.Links)
+	}
 
 	height := int(audit.Height)
 	if height < vp.Height {
@@ -433,6 +456,23 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport) 
 	mu.Unlock()
 	return view, nil
 }
+
+// linksJS lists the page's links to pages of its own site, once each.
+const linksJS = `(() => {
+	const out = [], seen = new Set();
+	for (const a of document.querySelectorAll("a[href]:not([download])")) {
+		let u;
+		try { u = new URL(a.getAttribute("href"), location.href); } catch { continue; }
+		if (u.origin !== location.origin) continue;
+		u.hash = "";
+		if (seen.has(u.href)) continue;
+		seen.add(u.href);
+		const text = (a.innerText || a.getAttribute("aria-label") || a.title || "").trim().replace(/\s+/g, " ").slice(0, 60);
+		out.push({ url: u.href, text });
+		if (out.length >= 200) break;
+	}
+	return out;
+})()`
 
 // evaluate runs an expression in the page and returns its JSON value.
 func evaluate(ctx context.Context, p *Page, expr string) (json.RawMessage, error) {
