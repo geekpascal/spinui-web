@@ -77,8 +77,12 @@ func TestApprovalCardsSettleWhenAnswered(t *testing.T) {
 
 	p.waitFor("the command's Cancel button", visible("#messages .command-card .cmd-inline.cancel"))
 	p.click("#messages .command-card .cmd-inline.cancel")
-	p.waitFor("the command card to settle", visible("#messages .command-card.state-cancelled")+
-		` && [...document.querySelectorAll("#messages .cmd-inline")].every(b => !b.offsetParent)`)
+	// The card says Cancelled until the run's result for the command lands on
+	// it ("command cancelled by user"), which can be too soon to see, so
+	// either will do, as long as no buttons are left.
+	p.waitFor("the command card to settle", `!document.querySelector("#messages .command-card.state-pending") &&
+		[...document.querySelectorAll("#messages .command-card.resolved")].some(c => c.offsetParent && /cancel/i.test(c.textContent)) &&
+		[...document.querySelectorAll("#messages .cmd-inline")].every(b => !b.offsetParent)`)
 
 	p.waitFor("the tool's Deny button", visible("#messages .tool-approval-card .tool-approval-btn.deny"))
 	p.click("#messages .tool-approval-card .tool-approval-btn.deny")
