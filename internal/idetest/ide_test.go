@@ -271,7 +271,8 @@ func TestTerminalSurvivesAReload(t *testing.T) {
 		!!document.querySelector("#explorerTree [data-path='index.html']")`)
 	p.quiet(500 * time.Millisecond)
 	p.click("#terminalTabButton")
-	p.waitFor("the earlier output, replayed", terminalShows("before-42"))
+	p.waitFor("the earlier output, replayed", terminalShows("before-42"),
+		fmt.Sprintf(`"before the reload the shell was %s; " + `, id)+terminalStateJS)
 	if got := p.text(`getActiveTerminal().id`); got != id {
 		t.Errorf("after the reload the terminal's shell is %q, want the same one, %q", got, id)
 	}
@@ -283,6 +284,20 @@ func TestTerminalSurvivesAReload(t *testing.T) {
 const terminalStarted = `(() => {
   const term = getActiveTerminal();
   return !!term?.id && term.socket?.readyState === WebSocket.OPEN && !term.replaying;
+})()`
+
+// terminalStateJS describes the active terminal: its shell, its socket and
+// the end of what it shows.
+const terminalStateJS = `(() => {
+  const term = getActiveTerminal();
+  if (!term) return "there's no terminal";
+  const buffer = term.xterm?.buffer.active;
+  let text = "";
+  if (buffer) for (let y = 0; y < buffer.length; y++) text += buffer.getLine(y).translateToString(true) + "\n";
+  const socket = term.socket ? ["connecting", "open", "closing", "closed"][term.socket.readyState] : "none";
+  return "now it's " + JSON.stringify(term.id) + ", its socket is " + socket +
+    (term.replaying ? ", replaying" : "") + (term.ended ? ", ended" : "") + (term.taken ? ", taken" : "") +
+    ", and it shows " + JSON.stringify(text.trim().slice(-300));
 })()`
 
 // terminalShows is true when the active terminal's text has s.
@@ -353,7 +368,9 @@ func TestPreviewToolbar(t *testing.T) {
 	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
 	p.typeInto("#previewAddressInput", "/about.html")
 	p.press("Enter")
-	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`)
+	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`,
+		`"the address is " + JSON.stringify(document.querySelector("#previewAddressInput").value) +
+  " and the frame shows " + document.querySelector("#previewFrame").src`)
 	about := p.text(`document.querySelector("#previewFrame").src`)
 	if title := waitForFrameTitle(p, about, "About Page"); title != "About Page" {
 		t.Fatalf("after going to /about.html, the preview's title is %q", title)

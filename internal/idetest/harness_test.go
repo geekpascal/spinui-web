@@ -300,12 +300,9 @@ func (e *ide) open(t *testing.T, dir string) *page {
 			t.Fatal(err)
 		}
 	}
-	// A tab in the background gets no focus, so typing would go nowhere:
-	// put this one in front, as a person's tab would be, and have it act
-	// focused even so.
-	if _, err := bp.Call(ctx, "Page.bringToFront", nil); err != nil {
-		t.Fatal(err)
-	}
+	// A tab in the background gets no focus, so typing would go nowhere.
+	// Page.bringToFront isn't needed for that, and the one macOS CI run
+	// with it failed two tests that pass there without it.
 	if _, err := bp.Call(ctx, "Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}); err != nil {
 		t.Fatal(err)
 	}
@@ -401,8 +398,10 @@ func (p *page) text(js string) string {
 	return s
 }
 
-// waitFor waits until js is true, up to 20 seconds.
-func (p *page) waitFor(what, js string) {
+// waitFor waits until js is true, up to 20 seconds. If it isn't, it says
+// what has focus, the IDE's toasts and the end of the chat, and what
+// explain, a JS string expression, gives if there is one.
+func (p *page) waitFor(what, js string, explain ...string) {
 	p.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -412,6 +411,7 @@ func (p *page) waitFor(what, js string) {
 			return
 		}
 		if time.Now().After(deadline) {
+			focus := p.text(describeElementJS + `describeElement(document.activeElement)`)
 			toast := p.text(`(document.querySelector("#toastStack")?.textContent || "").replace(/\s+/g, " ").trim()`)
 			if toast != "" {
 				toast = " (the IDE says: " + toast + ")"
@@ -420,7 +420,11 @@ func (p *page) waitFor(what, js string) {
 			if chat != "" {
 				chat = "\nthe chat ends: " + chat
 			}
-			p.t.Fatalf("waited 20s for %s%s%s", what, toast, chat)
+			more := ""
+			for _, js := range explain {
+				more += "\n" + p.text(js)
+			}
+			p.t.Fatalf("waited 20s for %s, with focus on %s%s%s%s", what, focus, toast, more, chat)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -438,15 +442,37 @@ func (p *page) click(sel string) {
 })()`, sel))
 }
 
-// typeInto focuses sel and types text, as a keyboard would.
+// typeInto focuses sel and types text, as a keyboard would. Like
+// focusEditor, it first waits until sel has kept focus for two checks in a
+// row, 200ms apart, so a step the IDE finishes late can't take the keys.
 func (p *page) typeInto(sel, text string) {
 	p.t.Helper()
-	p.eval(fmt.Sprintf(`(() => {
+	deadline := time.Now().Add(5 * time.Second)
+	held, took := 0, ""
+	for {
+		// "" while sel has focus; otherwise what has it, before focusing sel.
+		holder := p.text(describeElementJS + fmt.Sprintf(`(() => {
   const sel = %q;
   const el = document.querySelector(sel);
   if (!el) throw new Error("nothing matches " + sel);
+  if (document.activeElement === el) return "";
+  const who = describeElement(document.activeElement);
   el.focus();
+  return who;
 })()`, sel))
+		if holder == "" {
+			held++
+		} else {
+			held, took = 0, holder
+		}
+		if held == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			p.t.Fatalf("%s didn't keep focus for 5s: %s took it", sel, took)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := p.p.Call(ctx, "Input.insertText", map[string]any{"text": text}); err != nil {
