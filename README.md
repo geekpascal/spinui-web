@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/ide.png" width="100%" alt="The SpinUI browser IDE: the agent planned and built a landing page for a trip planner. The chat on the right shows the request, the files it created, its summary, a browser check of the page that found no problems, the commit and the finished plan; the live preview in the middle shows the site.">
+  <img src="docs/images/ide.png" width="100%" alt="The SpinUI browser IDE: the agent planned and built a landing page for a trip planner. The chat on the right shows its summary, then a browser check of the page that found three links going nowhere, the agent fixing index.html and styles.css, a second check with no problems, the commit and the finished plan; the live preview in the middle shows the site.">
 </p>
 
 ## Install
