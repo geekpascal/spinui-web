@@ -34,15 +34,15 @@ type DocSpec struct {
 
 // Doc is a single .spinui/ document along with its on-disk metadata.
 type Doc struct {
-	Spec           DocSpec `json:"spec"`
-	Exists         bool    `json:"exists"`
-	Content        string  `json:"content,omitempty"`
-	Bytes          int     `json:"bytes"`
-	Lines          int     `json:"lines"`
+	Spec           DocSpec  `json:"spec"`
+	Exists         bool     `json:"exists"`
+	Content        string   `json:"content,omitempty"`
+	Bytes          int      `json:"bytes"`
+	Lines          int      `json:"lines"`
 	Headings       []string `json:"headings,omitempty"`
-	ChecklistDone  int     `json:"checklistDone,omitempty"`
-	ChecklistTotal int     `json:"checklistTotal,omitempty"`
-	UpdatedAt      string  `json:"updatedAt,omitempty"`
+	ChecklistDone  int      `json:"checklistDone,omitempty"`
+	ChecklistTotal int      `json:"checklistTotal,omitempty"`
+	UpdatedAt      string   `json:"updatedAt,omitempty"`
 }
 
 var docSpecs = []DocSpec{

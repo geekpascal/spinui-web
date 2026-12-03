@@ -293,7 +293,7 @@ func TestUseSkillTool(t *testing.T) {
 		t.Fatal("use_skill not offered once a skill exists")
 	}
 	digest, names := reg.SkillsDigest()
-	if !strings.Contains(digest, "changelog: Keep CHANGELOG.md") || len(names) != 1 {
+	if !strings.Contains(digest, "`changelog` [project]: Keep CHANGELOG.md") || len(names) != 1 {
 		t.Fatalf("digest = %q", digest)
 	}
 	res := runTool(t, reg, "use_skill", map[string]any{"name": "changelog"})
