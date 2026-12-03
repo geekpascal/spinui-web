@@ -34,6 +34,19 @@ type PageCheck struct {
 	Shots    []Shot   // the screenshots, saved for the UI
 	Loaded   []string // files from the page's own site that loaded, e.g. "/css/style.css"
 	Options  browser.Options
+	// Left counts problems left out of a dark-mode check because the check
+	// in light mode found them too.
+	Left int
+}
+
+// HasDarkMode reports whether the page has styles of its own for dark mode.
+func (c *PageCheck) HasDarkMode() bool {
+	for _, v := range c.Views {
+		if v.HasDark {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Registry) checkPageTool() Tool {
@@ -44,7 +57,7 @@ func (r *Registry) checkPageTool() Tool {
 			"parts that never show because their fade-in never fires, " +
 			"pages that scroll sideways on a phone, text too faint to read, and failed fonts; " +
 			"also text below AA contrast, text that overlaps other text or is cut off by its box, stretched images, " +
-			"tap targets too small for a phone, text under 12px, and #links to a part of the page that isn't there. " +
+			"tap targets too small for a phone, text under 12px, and links to a page, or a part of the page, that isn't there. " +
 			"A problem's fix names the CSS rule to change, by file and line, and a value that passes, such as a colour that reaches 4.5:1. You also get screenshots when the model can see images. " +
 			"Use it after building or changing a page, before telling the user it's done; fix what it finds, then check again. " +
 			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url. " +
@@ -172,6 +185,16 @@ func (r *Registry) CheckPageWith(ctx context.Context, pagePath, pageURL, size st
 	rep, err := browser.CheckWith(ctx, target, views, opts)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't check %s: %w", label, err)
+	}
+	// Links to pages of the site that aren't there, asked for while the
+	// site is still served.
+	if missing := browser.MissingPages(ctx, target, rep.Links); len(missing) > 0 {
+		for i := range missing {
+			for _, v := range rep.Views {
+				missing[i].Views = append(missing[i].Views, v.Viewport.Name)
+			}
+		}
+		rep.Problems = append(missing, rep.Problems...)
 	}
 	return &PageCheck{Page: label, Problems: rep.Problems, Views: rep.Views, Shots: r.saveShots(rep.Views), Loaded: rep.Loaded, Options: opts}, nil
 }
@@ -301,8 +324,8 @@ type CheckTarget struct {
 //   - A bundled app (Vite, Next, …) is checked through its running dev
 //     server, else through a build made after the last change; otherwise it
 //     is skipped, since its source pages don't work as plain files.
-//   - A static site gets the pages that changed (up to 3), or its main page
-//     when only styles, scripts or images did.
+//   - A static site gets the pages that changed (up to 3, skipping deleted
+//     ones), or its main page when only styles, scripts or images did.
 //   - Server-side templates (Jinja, EJS, …) are skipped for the same reason.
 func (r *Registry) AutoCheckTargets(project string, changedPages []string, lastChange time.Time) []CheckTarget {
 	abs, err := r.ProjectAbsPath(project)
@@ -326,9 +349,15 @@ func (r *Registry) AutoCheckTargets(project string, changedPages []string, lastC
 		return CheckTarget{Path: project + "/" + rel, Static: !buildDirs[first]}
 	}
 	var out []CheckTarget
+	seen := map[string]bool{}
 	for _, p := range changedPages {
-		rel := r.projectRel(project, p)
-		if len(out) < 3 && !isServerTemplate(filepath.Join(abs, filepath.FromSlash(rel)), rel) {
+		rel := path.Clean(r.projectRel(project, p))
+		file := filepath.Join(abs, filepath.FromSlash(rel))
+		if seen[rel] || !fileExistsAt(file) {
+			continue // named twice, or deleted
+		}
+		seen[rel] = true
+		if len(out) < 3 && !isServerTemplate(file, rel) {
 			out = append(out, static(rel))
 		}
 	}
@@ -595,6 +624,11 @@ func (c *PageCheck) Findings(logErrors []string) string {
 	}
 	fmt.Fprintf(&b, "Opened %s in a browser at %s.\n", c.Page, strings.Join(sizes, " and "))
 	writeOptions(&b, c.Options, c.Views)
+	if c.Left == 1 {
+		b.WriteString("Left out: 1 problem the check in light mode found too.\n")
+	} else if c.Left > 1 {
+		fmt.Fprintf(&b, "Left out: %d problems the check in light mode found too.\n", c.Left)
+	}
 	if len(c.Views) > 0 && c.Views[0].Outline != "" {
 		fmt.Fprintf(&b, "What's on the page: %s\n", c.Views[0].Outline)
 	}

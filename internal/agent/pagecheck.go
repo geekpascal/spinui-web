@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"spinui/internal/browser"
 	"spinui/internal/llm"
 	"spinui/internal/tools"
 )
@@ -44,6 +45,10 @@ type pageWatch struct {
 	rounds     int      // times problems went back to the model
 	open       []string // problems the last check left, for the answer
 	checkErr   string   // why the last check couldn't run, if it couldn't
+	// recheck holds, per project, the pages the last check found problems
+	// on. The next check opens them again, whatever else changed, so a fix
+	// made in a style or script is confirmed on the page it was for.
+	recheck map[string][]string
 }
 
 // noteChange records a file the agent wrote or deleted.
@@ -80,15 +85,30 @@ func (w *pageWatch) noteChange(reg *tools.Registry, path string) {
 }
 
 // noteOwnCheck clears a project the agent checked itself and found clean.
+// Only a check of the page as it opens counts: one in dark mode, or after
+// steps such as opening a menu, saw another state of it. And it doesn't
+// stand in for confirming the problems an earlier check sent back: the
+// next check does that, so the answer doesn't call them still open.
 func (w *pageWatch) noteOwnCheck(reg *tools.Registry, args string, result tools.Result) {
 	if reg == nil || result.Error != "" || !strings.Contains(result.Output, "No problems found") {
 		return
 	}
 	var a struct {
-		Path string `json:"path"`
+		Path    string          `json:"path"`
+		Dark    any             `json:"dark"`
+		Actions json.RawMessage `json:"actions"`
 	}
 	_ = json.Unmarshal([]byte(args), &a)
+	if strings.EqualFold(fmt.Sprint(a.Dark), "true") {
+		return
+	}
+	if steps := strings.TrimSpace(string(a.Actions)); steps != "" && steps != "null" && steps != "[]" && steps != `""` {
+		return
+	}
 	project := reg.ProjectForPath(a.Path)
+	if len(w.recheck[project]) > 0 {
+		return
+	}
 	if i := slices.Index(w.order, project); i >= 0 {
 		w.order = slices.Delete(w.order, i, i+1)
 		delete(w.pages, project)
@@ -146,10 +166,14 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 		failed   string
 	)
 	logErrors := a.tools.DevLogErrors()
+	recheck := map[string][]string{}
 	for _, project := range w.order {
 		var loaded []string // files the project's plain pages load
 		allStatic := true
-		targets := a.tools.AutoCheckTargets(project, w.pages[project], w.lastChange[project])
+		// The pages with problems last time first: they say whether the
+		// fixes worked.
+		pages := append(slices.Clone(w.recheck[project]), w.pages[project]...)
+		targets := a.tools.AutoCheckTargets(project, pages, w.lastChange[project])
 		for _, target := range targets {
 			if ctx.Err() != nil {
 				return nil, ""
@@ -166,6 +190,9 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 					failed = firstLine(err.Error())
 				}
 				allStatic = false
+				if slices.Contains(w.recheck[project], target.Path) { // still to confirm
+					recheck[project] = append(recheck[project], target.Path)
+				}
 				continue
 			}
 			res := check.Result(logErrors)
@@ -174,6 +201,18 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 			allStatic = allStatic && target.Static
 			for _, f := range check.Loaded {
 				loaded = append(loaded, strings.TrimPrefix(f, "/"))
+			}
+			// A page with a dark mode is checked in it too, at desktop size:
+			// its colours change, the rest is the same page.
+			problems := len(check.Problems)
+			if check.HasDarkMode() {
+				if dark := a.darkCheck(ctx, step, emit, target, check, logErrors); dark != nil {
+					done = append(done, checked{dark, dark.Result(logErrors)})
+					problems += len(dark.Problems)
+				}
+			}
+			if problems > 0 && target.Path != "" {
+				recheck[project] = append(recheck[project], target.Path)
 			}
 		}
 		// A style or script the agent changed that no page loads does
@@ -189,6 +228,7 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 		}
 	}
 	w.clearChanges()
+	w.recheck = recheck
 
 	if len(done) == 0 && failed != "" {
 		w.checkErr = failed // keep what the last good check found
@@ -202,12 +242,16 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 			continue
 		}
 		findings = append(findings, c.check.Findings(logErrors))
+		page := c.check.Page
+		if c.check.Options.Dark {
+			page += " in dark mode"
+		}
 		for _, p := range c.check.Problems {
 			msg := p.Message
-			if len(msg) > 140 {
-				msg = msg[:140] + "…"
+			if r := []rune(msg); len(r) > 140 {
+				msg = string(r[:140]) + "…"
 			}
-			open = append(open, fmt.Sprintf("%s: %s", c.check.Page, msg))
+			open = append(open, fmt.Sprintf("%s: %s", page, msg))
 		}
 		for _, img := range c.res.Images {
 			images = append(images, llm.StoredImage{Path: img.Path, DataURL: img.DataURL, MimeType: img.MimeType})
@@ -226,6 +270,7 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 	text := "[auto-check] Before you finish: SpinUI opened the pages you changed in a real browser, at desktop and phone size, and found problems.\n\n" +
 		strings.Join(findings, "\n\n") +
 		"\n\nFix each problem at its cause in the code (not by hiding the element or deleting the feature). " +
+		"Where a fix names a file and line, make that change there: read that part of the file, then edit it. " +
 		"Keep everything else you built for the task, and don't delete files the page uses. Then finish with a short summary; the pages are checked again."
 	msg := llm.Message{Role: "user", Content: text}
 	if len(images) > 0 && llm.SupportsVision(a.llm.Config()) {
@@ -233,6 +278,40 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 	}
 	emit(Event{Type: "continue", Step: step, Content: "Fixing what the browser check found"})
 	return &msg, ""
+}
+
+// darkCheck checks a page again in dark mode, at desktop size, and keeps
+// only what the check in light mode didn't find. It returns nil when the
+// check couldn't run.
+func (a *Agent) darkCheck(ctx context.Context, step int, emit func(Event) bool, target tools.CheckTarget, light *tools.PageCheck, logErrors []string) *tools.PageCheck {
+	if ctx.Err() != nil {
+		return nil
+	}
+	argBytes, _ := json.Marshal(map[string]any{"path": target.Path, "url": target.URL, "size": "desktop", "dark": true, "auto": true})
+	args := string(argBytes)
+	if !emit(Event{Type: "tool_call", Step: step, Name: "check_page", Args: args}) {
+		return nil
+	}
+	check, err := a.tools.CheckPageWith(ctx, target.Path, target.URL, "desktop", browser.Options{Dark: true})
+	if err != nil {
+		emit(toolResultEvent(step, "check_page", args, tools.Result{Error: err.Error()}, FileChange{}))
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, p := range light.Problems {
+		seen[p.Kind+"|"+p.Message] = true
+	}
+	var kept []browser.Problem
+	for _, p := range check.Problems {
+		if seen[p.Kind+"|"+p.Message] {
+			check.Left++
+		} else {
+			kept = append(kept, p)
+		}
+	}
+	check.Problems = kept
+	emit(toolResultEvent(step, "check_page", args, check.Result(logErrors), FileChange{}))
+	return check
 }
 
 // unloadedAssets are the changed styles and scripts that still exist but
