@@ -370,7 +370,7 @@ func (c *Client) RecordUsage(u *Usage, latencyMs int64) float64 {
 	}
 	cost := costUSDFor(target.cfg.Provider, target.cfg.Model, u)
 	globalMeter.record(meterKey(target.cfg.Provider, target.cfg.Model),
-		u.PromptTokens, u.CompletionTokens, cost, latencyMs)
+		u.PromptTokens, u.CacheReadInputTokens, u.CompletionTokens, cost, latencyMs)
 	return cost
 }
 
@@ -408,10 +408,40 @@ type chatResponse struct {
 		Delta        Message `json:"delta"`
 		FinishReason string  `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *Usage `json:"usage,omitempty"`
+	Usage *chatUsage `json:"usage,omitempty"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
+}
+
+// chatUsage is a chat-completions usage report. Providers put the prompt
+// tokens they served from their cache in different places: DeepSeek in
+// prompt_cache_hit_tokens, OpenAI and Kimi in prompt_tokens_details.cached_tokens,
+// and some Kimi replies in a top-level cached_tokens. Each is part of
+// prompt_tokens.
+type chatUsage struct {
+	Usage
+	PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
+	PromptTokensDetails  *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	CachedTokens int `json:"cached_tokens"`
+}
+
+// usage returns the report as a Usage, with cache hits as cache reads.
+func (u *chatUsage) usage() *Usage {
+	out := u.Usage
+	if out.CacheReadInputTokens == 0 {
+		switch {
+		case u.PromptCacheHitTokens > 0:
+			out.CacheReadInputTokens = u.PromptCacheHitTokens
+		case u.PromptTokensDetails != nil && u.PromptTokensDetails.CachedTokens > 0:
+			out.CacheReadInputTokens = u.PromptTokensDetails.CachedTokens
+		case u.CachedTokens > 0:
+			out.CacheReadInputTokens = u.CachedTokens
+		}
+	}
+	return &out
 }
 
 func (c *Client) maxOutputTokens() int {
@@ -630,7 +660,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolD
 
 	msg := parsed.Choices[0].Message
 	if parsed.Usage != nil && parsed.Usage.TotalTokens > 0 {
-		msg.Usage = parsed.Usage
+		msg.Usage = parsed.Usage.usage()
 	} else {
 		msg.Usage = EstimateUsage(messages, msg)
 	}
@@ -863,7 +893,7 @@ func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools [
 		// Some providers (DeepSeek, OpenAI with stream_options) report token
 		// usage in the final stream chunk, which may have no choices.
 		if chunk.Usage != nil && chunk.Usage.TotalTokens > 0 {
-			fullMsg.Usage = chunk.Usage
+			fullMsg.Usage = chunk.Usage.usage()
 		}
 		if len(chunk.Choices) == 0 {
 			continue
