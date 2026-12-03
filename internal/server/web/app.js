@@ -11098,6 +11098,6 @@ async function executePaste(project, targetPath) {
   }
 }
 
-// The panel module is declared at the bottom of this file, so it is initialised
-// here rather than from init() ... init() runs before these bindings exist.
+// The bottom panel (js/panel.js) is set up last, once every binding in this
+// file exists: init() above starts before the end of the file is reached.
 initPanel();
