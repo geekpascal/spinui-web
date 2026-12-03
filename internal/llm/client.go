@@ -254,6 +254,9 @@ func ResolveConfig(in Config) (Config, error) {
 		ReasoningEffort: normalizeReasoningEffort(in.ReasoningEffort),
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Provider == "anthropic" {
+		cfg.BaseURL = anthropicBaseURL(cfg.BaseURL)
+	}
 	if cfg.Provider == "gemini" {
 		cfg.Model = migrateGeminiModel(cfg.Model)
 	}
