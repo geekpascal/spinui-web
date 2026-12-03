@@ -1885,6 +1885,67 @@ button.page-check-item-head:focus-visible,
   font-size: 12px !important;
 }
 
+/* A screenshot cropped to one element: no browser or phone around it, and
+   shown whole on a neutral ground, since it isn't the top of a page. */
+.page-check-frame.is-zoomed {
+  flex: 1 1 0;
+  max-width: 340px;
+}
+
+.page-check-frame.is-zoomed .page-check-device {
+  padding: 0;
+  border-radius: 7px;
+}
+
+.page-check-frame.is-zoomed .page-check-screen {
+  width: auto;
+  height: 150px;
+  background: #e4e4e7;
+  border-radius: 0;
+}
+
+.page-check-frame.is-zoomed .page-check-screen img {
+  object-fit: contain;
+  object-position: center;
+}
+
+/* What the check did before looking: click the menu, type in a field. */
+.page-check-steps {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.page-check-steps > span:first-child {
+  color: var(--muted);
+  font: 600 9.5px/1.8 var(--font-body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.page-check-steps code {
+  padding: 0 4px;
+  color: #d4d4d4;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  font: 10.5px/1.55 var(--font-mono);
+}
+
+.page-check-steps + .page-check-shots {
+  margin-top: 8px;
+}
+
+.page-check-then {
+  margin: 0 5px;
+  color: var(--muted);
+}
+
 .page-check-frame.is-loading .page-check-device {
   background: #28282b;
   box-shadow: none;

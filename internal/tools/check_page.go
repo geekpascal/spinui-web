@@ -33,6 +33,7 @@ type PageCheck struct {
 	Views    []browser.View
 	Shots    []Shot   // the screenshots, saved for the UI
 	Loaded   []string // files from the page's own site that loaded, e.g. "/css/style.css"
+	Options  browser.Options
 }
 
 func (r *Registry) checkPageTool() Tool {
@@ -44,7 +45,8 @@ func (r *Registry) checkPageTool() Tool {
 			"pages that scroll sideways on a phone, text too faint to read, and failed fonts. You also get screenshots when the model can see images. " +
 			"Use it after building or changing a page, before telling the user it's done; fix what it finds, then check again. " +
 			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url. " +
-			"To check a whole site, pass pages \"all\": it also opens the pages this one links to and finds links that lead nowhere.",
+			"To check a whole site, pass pages \"all\": it also opens the pages this one links to and finds links that lead nowhere. " +
+			"To check a state other than first load (an open menu, a filled form, dark mode), pass actions, dark or selector.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -60,6 +62,33 @@ func (r *Registry) checkPageTool() Tool {
 					"type":        "string",
 					"enum":        []string{"both", "desktop", "phone"},
 					"description": "Screen sizes to check (default both)",
+				},
+				"actions": map[string]any{
+					"type": "array",
+					"description": "Steps to do on the page first, in order, like a user: open a menu, fill in a form, hover a card. " +
+						"The screenshots and problems are then of that state, and a step that can't be done is reported. " +
+						`Example: [{"do":"click","selector":".menu-toggle"}]. At most 10`,
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"do": map[string]any{
+								"type": "string",
+								"enum": []string{"click", "hover", "type", "press", "scroll_to", "wait"},
+							},
+							"selector": map[string]any{"type": "string", "description": "CSS selector of the element (click, hover, type, scroll_to)"},
+							"text":     map[string]any{"type": "string", "description": "What to type (type), or the key to press (press): Enter, Escape, Tab, ArrowDown…"},
+							"ms":       map[string]any{"type": "integer", "description": "How long to wait in milliseconds (wait), up to 5000"},
+						},
+						"required": []string{"do"},
+					},
+				},
+				"dark": map[string]any{
+					"type":        "boolean",
+					"description": "Check the page in dark mode (prefers-color-scheme: dark)",
+				},
+				"selector": map[string]any{
+					"type":        "string",
+					"description": "CSS selector of one part of the page to crop the screenshots to, to see it up close, e.g. #pricing or .site-header",
 				},
 				"pages": map[string]any{
 					"type": "string",
@@ -80,14 +109,21 @@ func (r *Registry) checkPageTool() Tool {
 
 func (r *Registry) runCheckPage(ctx context.Context, args map[string]any) Result {
 	pagePath, pageURL, size := argString(args, "path"), argString(args, "url"), argString(args, "size")
+	opts, err := checkOptions(args)
+	if err != nil {
+		return Result{Error: err.Error()}
+	}
 	if strings.EqualFold(strings.TrimSpace(argString(args, "pages")), "all") {
-		site, err := r.CheckSite(ctx, pagePath, pageURL, size)
+		if len(opts.Actions) > 0 || opts.Selector != "" {
+			return Result{Error: `actions and selector are for one page: leave out pages "all" (dark works with it)`}
+		}
+		site, err := r.CheckSite(ctx, pagePath, pageURL, size, opts.Dark)
 		if err != nil {
 			return Result{Error: err.Error()}
 		}
 		return site.Result(r.DevLogErrors())
 	}
-	check, err := r.CheckPage(ctx, pagePath, pageURL, size)
+	check, err := r.CheckPageWith(ctx, pagePath, pageURL, size, opts)
 	if err != nil {
 		return Result{Error: err.Error()}
 	}
@@ -112,6 +148,11 @@ func checkViews(size string) ([]browser.Viewport, error) {
 // CheckPage opens a project page (or a local URL) in a headless browser and
 // checks it.
 func (r *Registry) CheckPage(ctx context.Context, pagePath, pageURL, size string) (*PageCheck, error) {
+	return r.CheckPageWith(ctx, pagePath, pageURL, size, browser.Options{})
+}
+
+// CheckPageWith is CheckPage with steps to do first, dark mode or a crop.
+func (r *Registry) CheckPageWith(ctx context.Context, pagePath, pageURL, size string, opts browser.Options) (*PageCheck, error) {
 	views, err := checkViews(size)
 	if err != nil {
 		return nil, err
@@ -125,11 +166,11 @@ func (r *Registry) CheckPage(ctx context.Context, pagePath, pageURL, size string
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	rep, err := browser.Check(ctx, target, views)
+	rep, err := browser.CheckWith(ctx, target, views, opts)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't check %s: %w", label, err)
 	}
-	return &PageCheck{Page: label, Problems: rep.Problems, Views: rep.Views, Shots: r.saveShots(rep.Views), Loaded: rep.Loaded}, nil
+	return &PageCheck{Page: label, Problems: rep.Problems, Views: rep.Views, Shots: r.saveShots(rep.Views), Loaded: rep.Loaded, Options: opts}, nil
 }
 
 // keepShots is how many check screenshots a session keeps; older ones are
@@ -550,6 +591,7 @@ func (c *PageCheck) Findings(logErrors []string) string {
 		sizes = append(sizes, fmt.Sprintf("%s (%d×%d)", v.Viewport.Name, v.Viewport.Width, v.Viewport.Height))
 	}
 	fmt.Fprintf(&b, "Opened %s in a browser at %s.\n", c.Page, strings.Join(sizes, " and "))
+	writeOptions(&b, c.Options, c.Views)
 	if len(c.Views) > 0 && c.Views[0].Outline != "" {
 		fmt.Fprintf(&b, "What's on the page: %s\n", c.Views[0].Outline)
 	}
@@ -653,12 +695,16 @@ func (c *PageCheck) Result(logErrors []string) Result {
 	for _, p := range c.Problems {
 		res.Problems = append(res.Problems, uiProblem(p))
 	}
+	shotOf := c.Page
+	if c.Options.Selector != "" {
+		shotOf += " (" + c.Options.Selector + ")"
+	}
 	for _, v := range c.Views {
 		if len(v.Screenshot) == 0 {
 			continue
 		}
 		res.Images = append(res.Images, Image{
-			Path:     fmt.Sprintf("%s at %s size", c.Page, v.Viewport.Name),
+			Path:     fmt.Sprintf("%s at %s size", shotOf, v.Viewport.Name),
 			MimeType: "image/jpeg",
 			DataURL:  "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(v.Screenshot),
 		})

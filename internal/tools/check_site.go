@@ -24,11 +24,12 @@ type SiteCheck struct {
 	Pages     []*PageCheck // in the order opened; the first is where it started
 	NotOpened []string     // pages it found links to but didn't open
 	Skipped   []string     // links that look like actions (log out, delete…), not followed
+	Dark      bool         // checked in dark mode
 }
 
 // CheckSite checks a project page (or a local URL) and the pages of the
 // same site it links to.
-func (r *Registry) CheckSite(ctx context.Context, pagePath, pageURL, size string) (*SiteCheck, error) {
+func (r *Registry) CheckSite(ctx context.Context, pagePath, pageURL, size string, dark bool) (*SiteCheck, error) {
 	views, err := checkViews(size)
 	if err != nil {
 		return nil, err
@@ -41,12 +42,12 @@ func (r *Registry) CheckSite(ctx context.Context, pagePath, pageURL, size string
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	site, err := browser.CheckSite(ctx, target, views, sitePages)
+	site, err := browser.CheckSite(ctx, target, views, sitePages, browser.Options{Dark: dark})
 	if err != nil {
 		return nil, fmt.Errorf("couldn't check %s: %w", label, err)
 	}
 	name := siteLabels(target, label)
-	out := &SiteCheck{}
+	out := &SiteCheck{Dark: dark}
 	stamp := time.Now().UnixNano()
 	for i, rep := range site.Pages {
 		page := name(rep.URL)
@@ -132,6 +133,7 @@ func (s *SiteCheck) Findings(logErrors []string) string {
 	}
 	n := len(s.Pages)
 	fmt.Fprintf(&b, "Opened %d page%s of the site in a browser at %s.\n", n, plural(n), strings.Join(sizes, " and "))
+	writeOptions(&b, browser.Options{Dark: s.Dark}, nil)
 	var others []string
 	for _, p := range s.Pages[1:] {
 		others = append(others, p.Page)

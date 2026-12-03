@@ -51,6 +51,7 @@ type View struct {
 	Screenshot []byte   // JPEG
 	Loaded     []string // files from the page's own site that loaded, e.g. "/css/style.css"
 	Links      []Link   // links on the page to pages of the same site
+	After      string   // the page's address after the steps, when they led somewhere else
 }
 
 // Link is a link from a page to another page of the same site.
@@ -73,9 +74,25 @@ const screenshotMaxScreens = 3
 
 const phoneUA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+// Options change how a page is checked.
+type Options struct {
+	// Actions are done on the page, in order, after it loads and before it's
+	// checked, so the check sees that state: an open menu, a filled form.
+	Actions []Action
+	// Dark asks for the page's dark mode (prefers-color-scheme: dark).
+	Dark bool
+	// Selector crops the screenshots to one element.
+	Selector string
+}
+
 // Check opens pageURL at each viewport in a private headless browser and
 // reports what is wrong with it, with a screenshot per viewport.
 func Check(ctx context.Context, pageURL string, views []Viewport) (*Report, error) {
+	return CheckWith(ctx, pageURL, views, Options{})
+}
+
+// CheckWith is Check with options.
+func CheckWith(ctx context.Context, pageURL string, views []Viewport, opts Options) (*Report, error) {
 	if len(views) == 0 {
 		views = []Viewport{Desktop, Phone}
 	}
@@ -84,7 +101,7 @@ func Check(ctx context.Context, pageURL string, views []Viewport) (*Report, erro
 		return nil, err
 	}
 	defer b.Close()
-	return checkPage(ctx, b, pageURL, views)
+	return checkPage(ctx, b, pageURL, views, opts)
 }
 
 func launchForCheck(ctx context.Context) (*Browser, error) {
@@ -96,10 +113,10 @@ func launchForCheck(ctx context.Context) (*Browser, error) {
 }
 
 // checkPage checks one page at each viewport in an open browser.
-func checkPage(ctx context.Context, b *Browser, pageURL string, views []Viewport) (*Report, error) {
+func checkPage(ctx context.Context, b *Browser, pageURL string, views []Viewport, opts Options) (*Report, error) {
 	rep := &Report{URL: pageURL}
 	for _, vp := range views {
-		v, err := checkView(ctx, b, pageURL, vp)
+		v, err := checkView(ctx, b, pageURL, vp, opts)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", vp.Name, err)
 		}
@@ -127,7 +144,7 @@ type request struct {
 	kind string
 }
 
-func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport) (View, error) {
+func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, opts Options) (View, error) {
 	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 
@@ -355,6 +372,11 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport) 
 		_, _ = p.Call(ctx, "Emulation.setUserAgentOverride", map[string]any{"userAgent": phoneUA})
 		_, _ = p.Call(ctx, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
 	}
+	if opts.Dark {
+		_, _ = p.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
+			"features": []map[string]string{{"name": "prefers-color-scheme", "value": "dark"}},
+		})
+	}
 
 	res, err := p.Call(ctx, "Page.navigate", map[string]any{"url": pageURL})
 	if err != nil {
@@ -410,6 +432,17 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport) 
 	})()`)
 	waitIdle(3 * time.Second)
 
+	if len(opts.Actions) > 0 {
+		before := settledURL(ctx, p) // not pageURL: the server may have redirected it
+		for _, pr := range runActions(ctx, p, opts.Actions) {
+			addProblem(pr)
+		}
+		waitIdle(3 * time.Second)
+		if after := settledURL(ctx, p); after != "" && withoutHash(after) != withoutHash(before) {
+			view.After = after
+		}
+	}
+
 	raw, err := evaluate(ctx, p, fmt.Sprintf("(%s\n)(%t, %d)", strings.TrimSpace(auditJS), vp.Mobile, vp.Width))
 	if err != nil {
 		return view, fmt.Errorf("audit: %w", err)
@@ -435,11 +468,19 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport) 
 	if max := vp.Height * screenshotMaxScreens; height > max {
 		height = max
 	}
+	clip := map[string]any{"x": 0, "y": 0, "width": vp.Width, "height": height, "scale": 1}
+	if opts.Selector != "" {
+		if box, problem := cropTo(ctx, p, opts.Selector, vp, vp.Height*screenshotMaxScreens); problem != nil {
+			addProblem(*problem)
+		} else {
+			clip = box
+		}
+	}
 	shot, err := p.Call(ctx, "Page.captureScreenshot", map[string]any{
 		"format":                "jpeg",
 		"quality":               80,
 		"captureBeyondViewport": true,
-		"clip":                  map[string]any{"x": 0, "y": 0, "width": vp.Width, "height": height, "scale": 1},
+		"clip":                  clip,
 	})
 	if err == nil {
 		var img struct {

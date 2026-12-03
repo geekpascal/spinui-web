@@ -709,12 +709,22 @@ func DescribeTool(name, args, project string) ToolWords {
 		default:
 			w.Target = "the page"
 		}
-		if size := get("size"); size == "desktop" || size == "phone" {
-			w.Note = "on " + size
-		}
+		var notes []string
 		if strings.EqualFold(get("pages"), "all") {
-			w.Note = strings.TrimSuffix("and the pages it links to, "+w.Note, ", ")
+			notes = append(notes, "and the pages it links to")
 		}
+		if size := get("size"); size == "desktop" || size == "phone" {
+			notes = append(notes, "on "+size)
+		}
+		if dark, _ := m["dark"].(bool); dark || strings.EqualFold(get("dark"), "true") {
+			notes = append(notes, "in dark mode")
+		}
+		if n := checkSteps(m["actions"]); n == 1 {
+			notes = append(notes, "after 1 step")
+		} else if n > 1 {
+			notes = append(notes, fmt.Sprintf("after %d steps", n))
+		}
+		w.Note = strings.Join(notes, ", ")
 		if auto, _ := m["auto"].(bool); auto {
 			w.Note = "in a browser before finishing"
 		}
@@ -918,6 +928,16 @@ func ToolResultSummary(name, output string) string {
 		return checkPageSummary(out)
 	}
 	return ""
+}
+
+// checkSteps counts check_page's actions, which some models send as JSON
+// text.
+func checkSteps(v any) int {
+	if s, ok := v.(string); ok {
+		_ = json.Unmarshal([]byte(s), &v)
+	}
+	list, _ := v.([]any)
+	return len(list)
 }
 
 var (
