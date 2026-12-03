@@ -56,7 +56,7 @@ type Server struct {
 	planExecutionApproved map[string]bool
 	planExecMu            sync.Mutex
 	devServers            *devServerBroker
-	terminalRuns          *terminalRunRegistry
+	ptys                  *ptyRegistry
 	httpServer            *http.Server // stored for graceful shutdown
 	onReady               func(url string)
 	onRestart             func() // set by the CLI; nil when SpinUI can't restart itself
@@ -79,7 +79,7 @@ func New(port string) *Server {
 		askUsers:              newAskUserBroker(),
 		planExecutionApproved: make(map[string]bool),
 		devServers:            newDevServerBroker(),
-		terminalRuns:          newTerminalRunRegistry(),
+		ptys:                  newPTYRegistry(),
 		launches:              newLaunchRegistry(),
 	}
 }
@@ -231,10 +231,8 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/git/log", s.handleGitLog)
 	mux.HandleFunc("/api/git/diff", s.handleGitDiff)
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
-	mux.HandleFunc("/api/terminal/start", s.handleTerminalStart)
-	mux.HandleFunc("/api/terminal/output", s.handleTerminalOutput)
-	mux.HandleFunc("/api/terminal/stream", s.handleTerminalStream)
-	mux.HandleFunc("/api/terminal/stop", s.handleTerminalStop)
+	mux.HandleFunc("/api/terminal/pty", s.handleTerminalPTY)
+	mux.HandleFunc("/api/terminal/close", s.handleTerminalClose)
 
 	// File operations (rename, delete, copy, move) for the explorer context menu
 	mux.HandleFunc("/api/project/file/delete", s.handleFileDelete)
@@ -311,10 +309,10 @@ func (s *Server) OnReady(fn func(url string)) {
 }
 
 // Shutdown gracefully stops the HTTP server, along with anything it started.
-// Terminal commands and dev servers outlive a request by design, so they have
+// Terminal shells and dev servers outlive a request by design, so they have
 // to be stopped explicitly or they survive the app that spawned them.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.terminalRuns.stopAll()
+	s.ptys.stopAll()
 	s.devServers.stopAll()
 	if s.httpServer != nil {
 		return s.httpServer.Shutdown(ctx)

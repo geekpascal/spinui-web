@@ -92,6 +92,9 @@ func launchIDE() (*ide, error) {
 		"SPINUI_LOCAL_FULL":      "1",
 		"SPINUI_NO_UPDATE_CHECK": "1",
 		"SPINUI_AUTO_CHECK":      "0",
+		// Terminals run bash, with SpinUI's shell integration, wherever
+		// the tests run.
+		"SHELL": "/bin/bash",
 	}
 	for _, k := range []string{"DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
 		"GROQ_API_KEY", "OPENROUTER_API_KEY", "MOONSHOT_API_KEY", "KIMI_API_KEY", "TAVILY_API_KEY"} {

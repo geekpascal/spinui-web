@@ -1,12 +1,20 @@
 /**
- * terminal.js — the IDE's terminals: tabs, input, running commands and streaming their output.
- * Moved from app.js; uses app.js globals at runtime.
+ * terminal.js — the IDE's terminals. Each tab is a real shell on the server
+ * (/api/terminal/pty), shown with xterm.js. A shell outlives the page: after
+ * a reload the tab reattaches to it and gets its recent output back.
+ * Uses app.js globals at runtime.
  */
 // ?????????????????????????????????????????????????????????????????????????????
 // TERMINAL
 // ?????????????????????????????????????????????????????????????????????????????
 
 const terminals = {};
+
+/** Each project's tabs and their shells, kept for this browser tab. */
+const TERMINAL_TABS_KEY = "spinui.terminalTabs";
+const TERMINAL_RETRY_MAX_MS = 5000;
+/** Connections that fail in a row before the tab stops trying. */
+const TERMINAL_MAX_FAILURES = 5;
 
 function terminalStorageKey() {
   return currentProject || "";
@@ -17,23 +25,63 @@ function getTerminalCollection() {
   const key = terminalStorageKey();
   if (!key) return null;
   if (!terminals[key]) {
-    terminals[key] = { list: [], activeIndex: -1 };
+    const saved = savedTerminalTabs()[key];
+    const list = (saved?.tabs || []).map((tab, index) => createTerminalObject(key, index, tab));
+    const active = Number.isInteger(saved?.active) ? saved.active : 0;
+    terminals[key] = { list, activeIndex: list.length ? Math.min(Math.max(active, 0), list.length - 1) : -1 };
   }
   return terminals[key];
 }
 
-function createTerminalObject(project, index) {
+function savedTerminalTabs() {
+  try {
+    return JSON.parse(sessionStorage.getItem(TERMINAL_TABS_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remember the tabs and their shells, so a reload reattaches to them. */
+function saveTerminalTabs() {
+  const saved = savedTerminalTabs();
+  for (const [project, col] of Object.entries(terminals)) {
+    saved[project] = {
+      active: col.activeIndex,
+      tabs: col.list.map((term) => ({ id: term.id, title: term.title })),
+    };
+  }
+  try {
+    sessionStorage.setItem(TERMINAL_TABS_KEY, JSON.stringify(saved));
+  } catch {
+    /* private mode: the shells just won't be reattached */
+  }
+}
+
+function createTerminalObject(project, index, saved = {}) {
   return {
     project,
-    cwd: "",
-    log: [{ type: "welcome", text: `Terminal ${index + 1} - ${project}` }],
-    history: [],
-    historyIndex: -1,
+    title: saved.title || `Terminal ${index + 1}`,
+    id: saved.id || "", // the server's shell; "" until one starts
+    root: "", // the project folder, as the shell names it
+    cwd: "", // where the shell is, within the project ("" is its root)
+    cwdOutside: false, // the shell is outside the project
+    integration: false, // the shell marks its commands (bash, zsh)
     busy: false,
-    runId: null,
-    live: null,
-    stopRequested: false,
-    title: `Terminal ${index + 1}`,
+    command: "",
+    nextCommand: "",
+    commandStart: null, // xterm marker where the running command's output starts
+    replaying: false, // output the shell made while no page was attached
+    ended: false,
+    taken: false,
+    closed: false,
+    failures: 0,
+    retryMs: 500,
+    socket: null,
+    pending: [],
+    xterm: null,
+    fit: null,
+    host: null,
+    opened: false,
   };
 }
 
@@ -73,6 +121,7 @@ function createNewTerminal() {
   const term = createTerminalObject(currentProject, col.list.length);
   col.list.push(term);
   col.activeIndex = col.list.length - 1;
+  saveTerminalTabs();
   setPanelTab("terminal");
   setOpenFileLabel(term.title);
   setEditorView("terminal");
@@ -83,6 +132,7 @@ function selectTerminal(index) {
   const col = getTerminalCollection();
   if (!col || index < 0 || index >= col.list.length) return;
   col.activeIndex = index;
+  saveTerminalTabs();
   setOpenFileLabel(col.list[index].title);
   renderTerminalTabs();
   renderActiveTerminal();
@@ -105,7 +155,10 @@ async function closeTerminal(index) {
     const ok = await showConfirmDialog({
       title: "Close running terminal",
       subtitle: closing.title,
-      lines: [`"${closing.title}" is still running a command.`, "Closing it stops the command."],
+      lines: [
+        `"${closing.title}" is still running ${closing.command ? `\`${closing.command}\`` : "a command"}.`,
+        "Closing it stops the command.",
+      ],
       confirmLabel: "Close anyway",
       tone: "danger",
     });
@@ -116,6 +169,7 @@ async function closeTerminal(index) {
     if (index < 0) return;
   }
 
+  endTerminal(closing);
   if (col.list.length === 1) {
     // Never leave the project with zero terminals — reset to a fresh one.
     col.list = [createTerminalObject(currentProject, 0)];
@@ -125,290 +179,23 @@ async function closeTerminal(index) {
     if (col.activeIndex >= col.list.length) col.activeIndex = col.list.length - 1;
     else if (index < col.activeIndex) col.activeIndex -= 1;
   }
+  saveTerminalTabs();
   renderTerminalTabs();
   renderActiveTerminal();
   updatePanelLabel();
 }
 
-function terminalPromptPath(term) {
-  const base = currentProject || "project";
-  return term.cwd ? `${base}/${term.cwd}` : base;
-}
-
-function appendTerminalLines(term, text, type = "output") {
-  if (text === undefined || text === null || text === "") return;
-  // cmd.exe emits CRLF; a stray \r would render as a blank glyph.
-  for (const line of String(text).split("\n")) {
-    term.log.push({ type, text: line.replace(/\r$/, "") });
+/** End a closed tab's shell, and everything running in it. */
+function endTerminal(term) {
+  if (!term) return;
+  term.closed = true;
+  if (term.id) {
+    void fetch(`/api/terminal/close?id=${encodeURIComponent(term.id)}`, { method: "POST" }).catch(() => {});
   }
-}
-
-/** Render an output line, converting ANSI colour escapes when present. */
-function setTerminalOutputText(line, text) {
-  if (typeof hasANSI === "function" && hasANSI(text)) {
-    line.innerHTML = ansiToHTML(text);
-  } else {
-    line.textContent = text;
-  }
-}
-
-function createTerminalLineElement(item) {
-    const line = document.createElement("div");
-    if (item.type === "welcome") {
-      line.className = "terminal-welcome";
-      line.innerHTML = `<div class="terminal-welcome-title">${escapeHTML(item.text)}</div>`;
-    } else if (item.type === "system") {
-      line.className = "terminal-line system";
-      line.textContent = item.text;
-    } else if (item.type === "prompt") {
-      line.className = "terminal-line command-entered";
-      line.innerHTML = `
-        <span class="terminal-prompt-prefix">$</span>
-        <span class="terminal-prompt-cwd">${escapeHTML(item.cwd)}</span>
-        <span class="terminal-prompt-char">&gt;</span>
-        <span class="terminal-command-text">${highlightShell(item.text)}</span>
-      `;
-    } else if (item.type === "error") {
-      line.className = "terminal-line error-output";
-      setTerminalOutputText(line, item.text);
-    } else if (item.type === "stderr") {
-      line.className = "terminal-line stderr-output";
-      setTerminalOutputText(line, item.text);
-    } else {
-      line.className = "terminal-line output";
-      setTerminalOutputText(line, item.text);
-    }
-  return line;
-}
-
-/** Repaint the highlight layer sitting behind the transparent-text input. */
-function syncTerminalInputHighlight(inputEl) {
-  const ghost = inputEl?._ghost;
-  if (!ghost) return;
-  ghost.innerHTML = highlightShell(inputEl.value);
-  ghost.scrollLeft = inputEl.scrollLeft;
-}
-
-function mountTerminalInput(stream, term, container) {
-  const inputLine = document.createElement("div");
-  inputLine.className = "terminal-input-line";
-  const promptPath = terminalPromptPath(term);
-  inputLine.innerHTML = `
-    <span class="terminal-prompt-prefix">$</span>
-    <span class="terminal-prompt-cwd">${escapeHTML(promptPath)}</span>
-    <span class="terminal-prompt-char">&gt;</span>
-    <div class="terminal-input-wrapper">
-      <div class="terminal-input-ghost" aria-hidden="true"></div>
-      <input type="text" class="terminal-input" autocomplete="off" spellcheck="false" />
-    </div>
-  `;
-  stream.appendChild(inputLine);
-  stream.parentElement.scrollTop = stream.parentElement.scrollHeight;
-
-  const inputEl = inputLine.querySelector(".terminal-input");
-  if (!inputEl) return;
-
-  const ghost = inputLine.querySelector(".terminal-input-ghost");
-  if (ghost) {
-    inputEl._ghost = ghost;
-    const sync = () => syncTerminalInputHighlight(inputEl);
-    inputEl.addEventListener("input", sync);
-    inputEl.addEventListener("scroll", () => {
-      ghost.scrollLeft = inputEl.scrollLeft;
-    });
-    sync();
-  }
-
-  inputEl.focus();
-    const instanceEl = stream.parentElement;
-    instanceEl.onclick = () => {
-      if (window.getSelection().toString() === "") {
-        inputEl.focus();
-      }
-    };
-
-  inputEl.addEventListener("keydown", (event) => onTerminalInputKeydown(event, term, inputEl));
-}
-
-/**
- * Turn the prompt into a read-only status line for the duration of a command.
- *
- * Keeping it mounted (rather than removing it, as a blocking terminal could
- * afford to) gives the running command a visible state and keeps keyboard
- * focus where Ctrl+C is handled.
- */
-function renderTerminalRunningLine(inputEl, label) {
-  if (!inputEl) return;
-  inputEl.value = "";
-  inputEl.readOnly = true;
-  inputEl.placeholder = label;
-  inputEl.closest(".terminal-input-line")?.classList.add("running");
-  syncTerminalInputHighlight(inputEl);
-}
-
-/**
- * Classify a chunk of process output for display.
- *
- * Python's http.server (and many CLIs) write normal logs to stderr. That is not
- * an error - only real failures and HTTP 4xx/5xx should read as red.
- */
-function classifyTerminalChunk(text, stream) {
-  const line = String(text || "");
-  const http = /"[A-Z]+\s+\S+\s+HTTP\/[\d.]+"\s+(\d{3})\b/.exec(line);
-  if (http) {
-    const code = Number(http[1]);
-    if (code >= 400) return "error";
-    return "output";
-  }
-  if (stream === "stderr") return "stderr";
-  return "output";
-}
-
-/**
- * Build a sink that paints output into the live terminal as it arrives.
- *
- * A progress redraw reuses the element it replaces, so a download bar animates
- * in place instead of scrolling hundreds of near-identical rows past the user.
- */
-function makeTerminalLiveAppender(stream) {
-  let lastLine = null;
-  return (item) => {
-    // Switching panels/views rebuilds the pane and detaches this stream.
-    // Remount when the terminal is visible again; term.log already has the item.
-    if (!stream.isConnected) {
-      if (activePanelTab === "terminal" && editorView === "terminal") {
-        renderActiveTerminal();
-      }
-      return;
-    }
-
-    const instance = stream.parentElement;
-    // Only chase the tail if the user has not scrolled up to read something.
-    const pinned =
-      !instance || instance.scrollHeight - instance.scrollTop - instance.clientHeight < 40;
-
-    const isError = item.type === "error";
-    const isStderr = item.type === "stderr";
-    if (item.replace && lastLine?.isConnected) {
-      lastLine.className = isError
-        ? "terminal-line error-output"
-        : isStderr
-          ? "terminal-line stderr-output"
-          : "terminal-line output";
-      setTerminalOutputText(lastLine, item.text);
-    } else {
-      lastLine = createTerminalLineElement(item);
-      const inputLine = stream.querySelector(".terminal-input-line");
-      if (inputLine) stream.insertBefore(lastLine, inputLine);
-      else stream.appendChild(lastLine);
-    }
-
-    if (pinned && instance) instance.scrollTop = instance.scrollHeight;
-  };
-}
-
-function appendTerminalLogItems(stream, items) {
-  const inputLine = stream.querySelector(".terminal-input-line");
-  for (const item of items) {
-    const line = createTerminalLineElement(item);
-    if (inputLine) {
-      stream.insertBefore(line, inputLine);
-    } else {
-      stream.appendChild(line);
-    }
-  }
-  stream.parentElement.scrollTop = stream.parentElement.scrollHeight;
-}
-
-async function onTerminalInputKeydown(event, term, inputEl) {
-      // Ctrl+C interrupts the running command, exactly as in a real shell ...
-      // unless there is a selection, where it still has to mean "copy".
-      if (event.key === "c" && event.ctrlKey && window.getSelection().toString() === "") {
-        if (term.busy) {
-          event.preventDefault();
-          emitTerminalItem(term, { type: "system", text: "^C" }, term.live);
-          renderTerminalRunningLine(inputEl, "Stopping...");
-          void stopTerminalRun(term);
-        }
-        return;
-      }
-
-      if (term.busy) {
-        // No stdin plumbing yet: swallow keystrokes rather than letting them
-        // pile up in an input the command will never see.
-        if (event.key.length === 1 || event.key === "Enter") event.preventDefault();
-        return;
-      }
-
-      if (event.key === "Enter") {
-        const cmd = inputEl.value.trim();
-        if (!cmd) return;
-
-    const promptPath = terminalPromptPath(term);
-        term.history.push(cmd);
-        term.historyIndex = term.history.length;
-
-    const promptItem = { type: "prompt", text: cmd, cwd: promptPath };
-    term.log.push(promptItem);
-        inputEl.value = "";
-    syncTerminalInputHighlight(inputEl);
-
-    const stream = inputEl.closest(".terminal-stream");
-    const inputLine = inputEl.closest(".terminal-input-line");
-    if (stream && inputLine) {
-      stream.insertBefore(createTerminalLineElement(promptItem), inputLine);
-    }
-
-    // The prompt stays on screen while the command runs so Ctrl+C has
-    // somewhere to land, and so output has an anchor to appear above.
-    renderTerminalRunningLine(inputEl, "Running... Ctrl+C to stop");
-
-    term.busy = true;
-    // Held on the terminal so Ctrl+C can paint into the same live stream.
-    term.live = stream ? makeTerminalLiveAppender(stream) : null;
-    renderTerminalTabs(); // live "running" spinner on the tab
-    renderPanelBarActions(); // reveal the stop button
-    await executeTerminalCommand(term, cmd, term.live);
-    term.busy = false;
-    term.live = null;
-    renderTerminalTabs();
-    renderPanelBarActions();
-
-    const primary = cmd.split(/\s+/)[0].toLowerCase();
-    if (primary === "clear") {
-        renderActiveTerminal();
-      return;
-    }
-
-    if (stream && inputLine?.isConnected) {
-      // Output was painted live; just hand the prompt back.
-      inputLine.remove();
-      mountTerminalInput(stream, term, els.terminalContainerView);
-    } else {
-      renderActiveTerminal();
-    }
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        if (term.history.length > 0 && term.historyIndex > 0) {
-          term.historyIndex--;
-          inputEl.value = term.history[term.historyIndex];
-          syncTerminalInputHighlight(inputEl);
-        }
-      } else if (event.key === "ArrowDown") {
-        event.preventDefault();
-        if (term.historyIndex < term.history.length - 1) {
-          term.historyIndex++;
-          inputEl.value = term.history[term.historyIndex];
-        } else {
-          term.historyIndex = term.history.length;
-          inputEl.value = "";
-        }
-        syncTerminalInputHighlight(inputEl);
-      } else if (event.key === "l" && event.ctrlKey) {
-        event.preventDefault();
-        term.log = term.log.filter((line) => line.type === "welcome");
-        renderActiveTerminal();
-      }
+  term.socket?.close();
+  term.socket = null;
+  term.xterm?.dispose();
+  term.host?.remove();
 }
 
 function getActiveTerminal() {
@@ -447,7 +234,7 @@ function renderTerminalTabs() {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "terminal-rail-item" + (index === col.activeIndex ? " active" : "");
-    item.title = `${term.title} · ${term.cwd || term.project}`;
+    item.title = `${term.title} · ${term.cwd ? `${term.project}/${term.cwd}` : term.project}`;
     item.setAttribute("role", "tab");
     item.setAttribute("aria-selected", index === col.activeIndex ? "true" : "false");
 
@@ -464,7 +251,7 @@ function renderTerminalTabs() {
     if (term.busy) {
       const busy = document.createElement("span");
       busy.className = "terminal-tab-busy";
-      busy.title = "Running...";
+      busy.title = term.command ? `Running ${term.command}` : "Running...";
       busy.innerHTML = `<span class="codicon codicon-loading" aria-hidden="true"></span>`;
       item.appendChild(busy);
     }
@@ -504,7 +291,10 @@ function beginTerminalRename(tab, term) {
 
   const commit = (save) => {
     const title = save ? input.value.trim() : "";
-    if (title) term.title = title;
+    if (title) {
+      term.title = title;
+      saveTerminalTabs();
+    }
     renderTerminalTabs();
   };
 
@@ -517,52 +307,359 @@ function beginTerminalRename(tab, term) {
   input.addEventListener("click", (e) => e.stopPropagation());
 }
 
+let terminalResizeObserver = null;
+
+/** Show the active terminal; every terminal keeps its own view, hidden. */
 function renderActiveTerminal() {
   const container = els.terminalMain;
   if (!container) return;
 
+  if (!terminalResizeObserver && typeof ResizeObserver !== "undefined") {
+    // Fits the terminal to the panel, and opens one that was created while
+    // the panel was hidden.
+    terminalResizeObserver = new ResizeObserver(() => {
+      const term = getActiveTerminal();
+      if (term?.host?.parentElement === container) mountTerminal(term, container);
+    });
+    terminalResizeObserver.observe(container);
+  }
+
   renderTerminalTabs();
 
   const term = getActiveTerminal();
+  container.querySelector(".terminal-empty")?.remove();
+  for (const el of container.querySelectorAll(".terminal-instance")) {
+    el.classList.toggle("hidden", el !== term?.host);
+  }
   if (!term) {
-    container.innerHTML =
-      `<div class="terminal-line system" style="padding:16px">Select a project to use the terminal.</div>`;
+    const empty = document.createElement("div");
+    empty.className = "terminal-empty";
+    empty.textContent = "Select a project to use the terminal.";
+    container.appendChild(empty);
     return;
   }
 
-  container.innerHTML = "";
   hideSelectionToolbar(els.terminalSelectionToolbar);
+  mountTerminal(term, container);
+  if (term.opened && activePanelTab === "terminal" && editorView === "terminal") term.xterm.focus();
+}
 
-  const instance = document.createElement("div");
-  instance.className = "terminal-instance";
-
-  const stream = document.createElement("div");
-  stream.className = "terminal-stream";
-
-  term.log.forEach((item) => {
-    stream.appendChild(createTerminalLineElement(item));
-  });
-
-  instance.appendChild(stream);
-  container.appendChild(instance);
-  instance.scrollTop = instance.scrollHeight;
-  instance.addEventListener("scroll", () => {
-    if (!els.terminalSelectionToolbar?.classList.contains("hidden")) {
-      refreshTerminalSelectionUi();
-    }
-  });
-
-  mountTerminalInput(stream, term, container);
-
-  // A terminal reopened mid-command keeps its running prompt, so Ctrl+C still
-  // has somewhere to land - and rebinds the live sink to this fresh stream.
-  if (term.busy) {
-    renderTerminalRunningLine(
-      stream.querySelector(".terminal-input"),
-      "Running... Ctrl+C to stop"
-    );
-    term.live = makeTerminalLiveAppender(stream);
+/** Open the terminal once it's on screen, fit it, and start or reattach its shell. */
+function mountTerminal(term, container) {
+  if (!term.xterm) createTerminalView(term);
+  if (term.host.parentElement !== container) container.appendChild(term.host);
+  // xterm.js measures its font when it opens, so it waits until it's seen;
+  // and a terminal nobody has looked at needs no shell yet.
+  if (!term.host.getClientRects().length) return;
+  if (!term.opened) {
+    term.xterm.open(term.host);
+    term.opened = true;
   }
+  try {
+    term.fit.fit();
+  } catch {
+    /* not laid out yet */
+  }
+  connectTerminal(term);
+}
+
+function createTerminalView(term) {
+  const host = document.createElement("div");
+  host.className = "terminal-instance";
+  const styles = getComputedStyle(document.documentElement);
+  const css = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+  const xterm = new Terminal({
+    cursorBlink: true,
+    fontFamily: css("--font-mono", "monospace"),
+    fontSize: 13,
+    lineHeight: 1.2,
+    scrollback: 5000,
+    theme: {
+      background: css("--terminal-bg", "#1e1e1e"),
+      foreground: css("--text", "#e8eaed"),
+      cursor: css("--text", "#e8eaed"),
+      selectionBackground: "rgba(0, 122, 204, 0.45)",
+      // The colours the Output panel uses for the same escapes.
+      black: "#666666",
+      red: "#f14c4c",
+      green: "#23d18b",
+      yellow: "#f5f543",
+      blue: "#3b8eea",
+      magenta: "#d670d6",
+      cyan: "#29b8db",
+      white: "#e5e5e5",
+      brightBlack: "#8b8f98",
+      brightRed: "#f88070",
+      brightGreen: "#4ee6a3",
+      brightYellow: "#f9f97e",
+      brightBlue: "#6bb2f2",
+      brightMagenta: "#e694e6",
+      brightCyan: "#5ed2ec",
+      brightWhite: "#ffffff",
+    },
+  });
+  const fit = new FitAddon.FitAddon();
+  xterm.loadAddon(fit);
+  xterm.parser.registerOscHandler(633, (data) => {
+    onShellMark(term, data);
+    return true;
+  });
+  xterm.onData((data) => onTerminalInput(term, data));
+  xterm.onResize(({ cols, rows }) => terminalSend(term, { type: "resize", cols, rows }, { latest: true }));
+  xterm.onSelectionChange(() => requestAnimationFrame(() => refreshTerminalSelectionUi()));
+  xterm.attachCustomKeyEventHandler((event) => onTerminalKey(term, event));
+  term.xterm = xterm;
+  term.fit = fit;
+  term.host = host;
+}
+
+/** Keys the IDE handles rather than the shell. */
+function onTerminalKey(term, event) {
+  if (event.type !== "keydown") return true;
+  const key = event.key.toLowerCase();
+  const selected = term.xterm.hasSelection();
+  const ctrlOnly = event.ctrlKey && !event.altKey && !event.metaKey;
+  // With text selected, Ctrl+C copies it; without, the shell gets it.
+  if (ctrlOnly && key === "c" && selected) {
+    void navigator.clipboard?.writeText(term.xterm.getSelection()).catch(() => {});
+    term.xterm.clearSelection();
+    return false;
+  }
+  // With text selected, Ctrl+L adds it to the chat (the document's handler).
+  if ((event.ctrlKey || event.metaKey) && key === "l" && selected) return false;
+  // Ctrl+V pastes, outside macOS, where Cmd+V does.
+  if (ctrlOnly && !event.shiftKey && key === "v" && !/Mac/.test(navigator.platform)) return false;
+  return true;
+}
+
+function onTerminalInput(term, data) {
+  if (term.ended || term.taken) {
+    // "Press any key to start a new one" / "to bring it back here".
+    restartTerminal(term);
+    return;
+  }
+  terminalSend(term, { type: "input", data });
+}
+
+/** Send to the shell, or hold it until the socket opens. */
+function terminalSend(term, msg, { latest = false } = {}) {
+  const ws = term.socket;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+    return;
+  }
+  if (latest) term.pending = term.pending.filter((m) => m.type !== msg.type);
+  term.pending.push(msg);
+}
+
+/** Open the tab's socket: to its shell if it has one, or a new shell. */
+function connectTerminal(term) {
+  if (term.socket || term.closed || term.ended || term.taken || !currentSessionId) return;
+  const params = new URLSearchParams({
+    session: currentSessionId,
+    project: term.project,
+    cols: String(term.xterm?.cols || 80),
+    rows: String(term.xterm?.rows || 24),
+  });
+  if (term.id) params.set("id", term.id);
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${scheme}//${location.host}/api/terminal/pty?${params}`);
+  ws.binaryType = "arraybuffer";
+  term.socket = ws;
+  let opened = false;
+
+  ws.onopen = () => {
+    opened = true;
+    term.failures = 0;
+    term.retryMs = 500;
+    const pending = term.pending;
+    term.pending = [];
+    if (term.xterm) pending.unshift({ type: "resize", cols: term.xterm.cols, rows: term.xterm.rows });
+    for (const msg of pending) ws.send(JSON.stringify(msg));
+  };
+  ws.onmessage = (event) => {
+    if (typeof event.data !== "string") {
+      term.xterm?.write(new Uint8Array(event.data));
+      return;
+    }
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    onTerminalMessage(term, msg);
+  };
+  ws.onclose = () => {
+    if (term.socket !== ws) return;
+    term.socket = null;
+    if (term.closed || term.ended || term.taken) return;
+    if (!opened && ++term.failures >= TERMINAL_MAX_FAILURES) {
+      term.ended = true;
+      term.xterm?.write("\r\n\x1b[2m[Couldn't reach SpinUI for a shell. Press any key to try again.]\x1b[0m\r\n");
+      return;
+    }
+    // SpinUI restarted, or the connection dropped: the shell, or a new one,
+    // picks up where it left off.
+    const wait = term.retryMs;
+    term.retryMs = Math.min(wait * 2, TERMINAL_RETRY_MAX_MS);
+    setTimeout(() => connectTerminal(term), wait);
+  };
+}
+
+function onTerminalMessage(term, msg) {
+  if (term.closed) return;
+  const xterm = term.xterm;
+  switch (msg.type) {
+    case "hello":
+      if (msg.attached) xterm.reset(); // the replay draws it again
+      term.id = msg.id || "";
+      term.root = String(msg.root || "").replace(/\/+$/, "");
+      term.integration = Boolean(msg.integration);
+      term.replaying = Boolean(msg.attached);
+      term.busy = false;
+      term.command = "";
+      if (msg.restarted) {
+        xterm.write("\x1b[2m[This terminal's shell had ended. Here's a new one.]\x1b[0m\r\n");
+      }
+      saveTerminalTabs();
+      break;
+    case "live":
+      // Shell marks in the replay are old news: no problems or refreshes.
+      xterm.write("", () => {
+        term.replaying = false;
+        renderTerminalTabs();
+        renderPanelBarActions();
+      });
+      break;
+    case "error":
+      if (!term.id) {
+        // No shell started.
+        term.ended = true;
+        xterm.write(`\r\n\x1b[31m${msg.text}\x1b[0m\r\n\x1b[2m[Press any key to try again.]\x1b[0m\r\n`);
+      } else {
+        showToast(msg.text, "error");
+      }
+      break;
+    case "exit":
+      term.ended = true;
+      term.busy = false;
+      term.id = "";
+      xterm.write(
+        `\r\n\x1b[2m[The shell exited${msg.code ? ` with code ${msg.code}` : ""}. Press any key to start a new one.]\x1b[0m\r\n`
+      );
+      saveTerminalTabs();
+      renderTerminalTabs();
+      renderPanelBarActions();
+      break;
+    case "taken":
+      term.taken = true;
+      xterm.write("\r\n\x1b[2m[This terminal is open in another window. Press any key to bring it back here.]\x1b[0m\r\n");
+      break;
+  }
+}
+
+/** After the shell ended (a new one) or another window took it (back here). */
+function restartTerminal(term) {
+  if (term.ended) {
+    term.id = "";
+    term.xterm?.reset();
+  }
+  term.ended = false;
+  term.taken = false;
+  term.failures = 0;
+  term.retryMs = 500;
+  connectTerminal(term);
+}
+
+/**
+ * Shell integration (bash and zsh): the shell marks each command the way VS
+ * Code's does (OSC 633), so a failed command becomes a problem and the
+ * explorer catches up with the files it changed.
+ */
+function onShellMark(term, data) {
+  const at = data.indexOf(";");
+  const kind = at < 0 ? data : data.slice(0, at);
+  const value = at < 0 ? "" : data.slice(at + 1);
+  if (kind === "E") {
+    term.nextCommand = unescapeShellMark(value);
+  } else if (kind === "C") {
+    term.busy = true;
+    term.command = term.nextCommand;
+    term.nextCommand = "";
+    term.commandStart?.dispose();
+    term.commandStart = term.xterm.registerMarker(0);
+    renderTerminalTabs();
+    renderPanelBarActions();
+  } else if (kind === "D") {
+    finishTerminalCommand(term, Number.parseInt(value, 10));
+  } else if (kind === "P" && value.startsWith("Cwd=")) {
+    const dir = unescapeShellMark(value.slice(4));
+    const inside = dir === term.root || dir.startsWith(`${term.root}/`);
+    term.cwd = inside ? dir.slice(term.root.length + 1) : "";
+    term.cwdOutside = !inside;
+  }
+}
+
+function unescapeShellMark(text) {
+  return text.replace(/\\(\\|n)/g, (_, c) => (c === "n" ? "\n" : "\\"));
+}
+
+function finishTerminalCommand(term, code) {
+  const { command, commandStart: marker, busy } = term;
+  term.busy = false;
+  term.command = "";
+  term.commandStart = null;
+  renderTerminalTabs();
+  renderPanelBarActions();
+  const output = terminalTextSince(term, marker);
+  marker?.dispose();
+  if (term.replaying || !busy || !command) return;
+
+  appendOutputChannelLines("terminal", `$ ${command}`, "system");
+  appendOutputChannelLines("terminal", output);
+  // 130 is Ctrl+C: stopped, not failed.
+  if (Number.isFinite(code) && code !== 0 && code !== 130) {
+    reportTerminalProblem(term, command, output || `exited with code ${code}`, code);
+  }
+  void refreshExplorerFromTerminal(term, command);
+}
+
+/** The text from marker to the cursor: a command's output. */
+function terminalTextSince(term, marker) {
+  if (!marker || marker.isDisposed || marker.line < 0) return "";
+  const buffer = term.xterm.buffer.active;
+  const end = buffer.baseY + buffer.cursorY;
+  const lines = [];
+  for (let y = marker.line; y <= end; y++) {
+    const line = buffer.getLine(y);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+    else lines.push(text);
+  }
+  return lines.join("\n").replace(/\s+$/, "");
+}
+
+/** The active terminal's selected text, and where it is on screen. */
+function terminalSelection() {
+  const term = activePanelTab === "terminal" ? getActiveTerminal() : null;
+  const text = term?.xterm?.hasSelection() ? term.xterm.getSelection() : "";
+  if (!text.trim()) return null;
+  const boxes = [...term.host.querySelectorAll(".xterm-selection > div")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width && r.height);
+  const range = {
+    getBoundingClientRect() {
+      if (!boxes.length) return new DOMRect();
+      const left = Math.min(...boxes.map((r) => r.left));
+      const top = Math.min(...boxes.map((r) => r.top));
+      const right = Math.max(...boxes.map((r) => r.right));
+      const bottom = Math.max(...boxes.map((r) => r.bottom));
+      return new DOMRect(left, top, right - left, bottom - top);
+    },
+  };
+  return { text, range };
 }
 
 /** Commands that only inspect state ... skip explorer refresh. */
@@ -624,273 +721,39 @@ async function refreshExplorerFromTerminal(term, commandStr) {
   }
 }
 
-/** How often a running command is polled for new output. */
-const TERMINAL_POLL_MS = 150;
-
-/**
- * Record one line of terminal output and, when the terminal is on screen,
- * paint it immediately.
- *
- * `replace` marks a progress redraw ... pip's download bar, npm's spinner ...
- * which overwrites the previous line the way a carriage return does in a real
- * terminal, instead of leaving hundreds of stale frames behind.
- */
-function emitTerminalItem(term, item, onLive) {
-  const last = term.log[term.log.length - 1];
-  const replaceable =
-    last && (last.type === "output" || last.type === "error" || last.type === "stderr");
-  if (item.replace && replaceable) {
-    term.log[term.log.length - 1] = item;
-  } else {
-    term.log.push(item);
-  }
-  // Prefer term.live so a remount mid-command paints into the new DOM.
-  // The poll loop may still hold a stale onLive closure from start time.
-  (term.live || onLive)?.(item);
-}
-
-async function executeTerminalCommand(term, commandStr, onLive) {
-  const parts = commandStr.split(/\s+/);
-  const primary = parts[0].toLowerCase();
-
-  if (primary === "clear") {
-    term.log = term.log.filter((line) => line.type === "welcome");
-    return;
-  }
-
-  if (primary === "help") {
-    for (const text of [
-      "Built-in commands:",
-      "  clear       Clear output",
-      "  help        Show this help",
-      "  cd [dir]    Change directory within the project",
-      "",
-      "Other commands run in the project folder (git, npm, go, python, etc.).",
-      "Press Ctrl+C to stop a running command.",
-    ]) {
-      emitTerminalItem(term, { type: "output", text }, onLive);
-    }
-    return;
-  }
-
-  if (primary === "cd") {
-    const target = parts[1] || "";
-    if (!target || target === "~" || target === "/") {
-      term.cwd = "";
-      return;
-    }
-
-    if (target === "..") {
-      if (term.cwd) {
-        const segs = term.cwd.split("/").filter(Boolean);
-        segs.pop();
-        term.cwd = segs.join("/");
-      }
-      return;
-    }
-
-    const normalized = (term.cwd ? `${term.cwd}/${target}` : target)
-      .replace(/\\/g, "/")
-      .split("/")
-      .filter(Boolean)
-      .reduce((acc, seg) => {
-        if (seg === ".") return acc;
-        if (seg === "..") {
-          acc.pop();
-          return acc;
-        }
-        acc.push(seg);
-        return acc;
-      }, [])
-      .join("/");
-    term.cwd = normalized;
-    return;
-  }
-
-  appendOutputChannelLines("terminal", `$ ${commandStr}`, "system");
-
-  try {
-    const res = await fetch("/api/terminal/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sessionId: currentSessionId,
-        project: currentProject,
-        command: commandStr,
-        cwd: term.cwd,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok && res.status !== 202) {
-      const message = data.error || "Failed to execute command";
-      emitTerminalItem(term, { type: "error", text: message }, onLive);
-      appendOutputChannelLines("terminal", message, "stderr");
-      reportTerminalProblem(term, commandStr, message);
-      void refreshExplorerFromTerminal(term, commandStr);
-      return;
-    }
-
-    term.runId = data.runId || null;
-    await streamTerminalRun(term, commandStr, onLive);
-  } catch (err) {
-    emitTerminalItem(term, { type: "error", text: err.message }, onLive);
-    appendOutputChannelLines("terminal", err.message, "stderr");
-    reportTerminalProblem(term, commandStr, err.message);
-  } finally {
-    term.runId = null;
-    void refreshExplorerFromTerminal(term, commandStr);
-  }
-}
-
-// Each open stream holds one of the six connections a browser allows per
-// origin (shared by every SpinUI tab), and the chat and every API call need
-// the rest. So at most two runs stream at once, and a run that is still going
-// after a minute (a dev server, a watcher) hands its connection back and polls.
-const MAX_TERMINAL_STREAMS = 2;
-const TERMINAL_STREAM_MAX_MS = 60_000;
-let openTerminalStreams = 0;
-
-/**
- * Stream a running command's output in real time over Server-Sent Events
- * (/api/terminal/stream), automatically falling back to polling
- * (/api/terminal/output) if SSE disconnects or is unavailable, when two other
- * runs are already streaming, or once the run has streamed for a minute.
- */
-async function streamTerminalRun(term, commandStr, onLive) {
-  let since = 0;
-  let failureText = "";
-  let exitCode = 0;
-
-  const ingestChunks = (chunks) => {
-    for (const chunk of chunks || []) {
-      const type = classifyTerminalChunk(chunk.text, chunk.stream);
-      emitTerminalItem(term, { type, text: chunk.text, replace: chunk.replace }, onLive);
-      const outStream = type === "error" ? "error" : type === "stderr" ? "stderr" : "stdout";
-      appendOutputChannelLines("terminal", chunk.text, outStream);
-      if (type === "error" || chunk.stream === "stderr") failureText = chunk.text;
-    }
-  };
-
-  let finishedViaSSE = false;
-  if (typeof EventSource !== "undefined" && term.runId && openTerminalStreams < MAX_TERMINAL_STREAMS) {
-    openTerminalStreams++;
-    finishedViaSSE = await new Promise((resolve) => {
-      let settled = false;
-      const url = `/api/terminal/stream?run=${encodeURIComponent(term.runId)}&since=${since}`;
-      const es = new EventSource(url);
-      const handBack = setTimeout(() => finish(false), TERMINAL_STREAM_MAX_MS);
-      const finish = (done) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(handBack);
-        es.close();
-        openTerminalStreams--;
-        resolve(done);
-      };
-
-      es.addEventListener("chunk", (event) => {
-        try {
-          const data = JSON.parse(event.data || "{}");
-          ingestChunks(data.chunks);
-          if (typeof data.nextSeq === "number") since = data.nextSeq;
-        } catch {
-          /* ignore malformed frame */
-        }
-      });
-
-      es.addEventListener("done", (event) => {
-        try {
-          const data = JSON.parse(event.data || "{}");
-          if (typeof data.nextSeq === "number") since = data.nextSeq;
-          exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
-          if (data.error) {
-            emitTerminalItem(term, { type: "error", text: data.error }, onLive);
-            appendOutputChannelLines("terminal", data.error, "error");
-            failureText = data.error;
-          }
-        } catch {
-          /* ignore malformed frame */
-        }
-        finish(true);
-      });
-
-      es.onerror = () => {
-        // Fall back seamlessly to polling from the last seen sequence number.
-        finish(false);
-      };
-    });
-  }
-
-  if (!finishedViaSSE) {
-    for (;;) {
-      const res = await fetch(`/api/terminal/output?run=${encodeURIComponent(term.runId)}&since=${since}`);
-      if (res.status === 404) break; // run was reaped
-      const data = await res.json().catch(() => ({}));
-
-      ingestChunks(data.chunks);
-      if (typeof data.nextSeq === "number") since = data.nextSeq;
-
-      if (data.state !== "running") {
-        exitCode = typeof data.exitCode === "number" ? data.exitCode : 0;
-        if (data.error) {
-          emitTerminalItem(term, { type: "error", text: data.error }, onLive);
-          appendOutputChannelLines("terminal", data.error, "error");
-          failureText = data.error;
-        }
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, TERMINAL_POLL_MS));
-    }
-  }
-
-  if (exitCode !== 0 && !term.stopRequested) {
-    // A non-zero exit with no separate error text means the diagnostic is in
-    // the output itself ... that is what belongs in Problems.
-    reportTerminalProblem(term, commandStr, failureText || `exited with code ${exitCode}`, exitCode);
-  }
-  term.stopRequested = false;
-}
-
-/** Ask the server to kill the command this terminal is running. */
-async function stopTerminalRun(term) {
-  if (!term?.runId) return;
-  term.stopRequested = true;
-  try {
-    await fetch(`/api/terminal/stop?run=${encodeURIComponent(term.runId)}`, { method: "POST" });
-  } catch {
-    /* the poll loop ends on its own when the run disappears */
-  }
+/** Interrupt the running command, as Ctrl+C does. */
+function stopTerminalRun(term) {
+  if (term) terminalSend(term, { type: "input", data: "\x03" });
 }
 
 /**
- * Bring the Terminal view to the front, then type a command into the active
- * terminal and press Enter, as the user would. Used by the Memory panel and
- * by the Run button on chat shell blocks. With no cwd the terminal stays
- * where it is.
+ * Bring the Terminal view to the front and run a command in the active
+ * terminal's shell, as if typed. Used by the Memory panel and by the Run
+ * button on chat shell blocks. With cwd the command runs from that folder of
+ * the project; without, from wherever the shell is.
  */
 async function runCommandInTerminal(command, { cwd } = {}) {
   openTerminalView();
   const term = getActiveTerminal();
-  if (!term) return;
+  if (!term || !String(command || "").trim()) return;
   if (term.busy) {
     showToast("A command is already running in the terminal", "error");
     return;
   }
-  if (cwd !== undefined) term.cwd = cwd;
-  renderActiveTerminal();
-  const inputEl = els.terminalContainerView?.querySelector(".terminal-input");
-  if (!inputEl) return;
-  inputEl.value = command;
-  syncTerminalInputHighlight(inputEl);
-  await onTerminalInputKeydown({ key: "Enter", ctrlKey: false, preventDefault() {} }, term, inputEl);
+  if (term.ended || term.taken) restartTerminal(term);
+  const msg = { type: "run", command };
+  if (cwd !== undefined) {
+    const want = String(cwd).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    // Already there, as far as the shell has said: no cd in front.
+    if (!(term.integration && term.root && !term.cwdOutside && term.cwd === want)) msg.cwd = want;
+  }
+  terminalSend(term, msg);
+  term.xterm?.focus();
 }
 
-/** Wipe the active terminal's scrollback, keeping its welcome line. */
+/** Wipe the active terminal's scrollback, keeping the prompt. */
 function clearActiveTerminal() {
-  const term = getActiveTerminal();
-  if (!term) return;
-  term.log = term.log.filter((line) => line.type === "welcome");
-  renderActiveTerminal();
+  getActiveTerminal()?.xterm?.clear();
 }
 
 /** Close the active terminal (panel "kill" action). */

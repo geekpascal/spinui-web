@@ -1137,7 +1137,7 @@ function refreshTerminalSelectionUi() {
     hideSelectionToolbar(toolbar);
     return;
   }
-  const sel = getDomTextSelection(els.terminalMain || host);
+  const sel = terminalSelection();
   if (!sel) {
     hideSelectionToolbar(toolbar);
     return;
@@ -1165,8 +1165,7 @@ function addPlanSelectionToChat() {
 }
 
 function addTerminalSelectionToChat() {
-  const host = els.terminalMain || els.panelTerminal;
-  const sel = getDomTextSelection(host);
+  const sel = terminalSelection();
   if (!sel) return false;
   const term = typeof getActiveTerminal === "function" ? getActiveTerminal() : null;
   const path = term?.title || "Terminal";
@@ -1179,6 +1178,7 @@ function addTerminalSelectionToChat() {
     language: "shell",
     source: "terminal",
   });
+  if (added) term?.xterm?.clearSelection();
   hideSelectionToolbar(els.terminalSelectionToolbar);
   return added;
 }
