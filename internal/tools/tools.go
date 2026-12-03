@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -275,11 +276,20 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return t, ok
 }
 
-// Definitions returns tool schemas for the LLM.
+// Definitions returns tool schemas for the LLM, sorted by name. The order
+// has to stay the same from one request to the next: providers cache a
+// prompt by its start, and the tools come first, so a shuffled list (a Go
+// map's order) made every new message miss the cache.
 func (r *Registry) Definitions() []map[string]any {
 	active := r.ActiveProjectName()
+	names := make([]string, 0, len(r.tools))
+	for name := range r.tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	defs := make([]map[string]any, 0, len(r.tools))
-	for _, t := range r.tools {
+	for _, name := range names {
+		t := r.tools[name]
 		if t.Name == "list_projects" && active != "" {
 			continue
 		}
