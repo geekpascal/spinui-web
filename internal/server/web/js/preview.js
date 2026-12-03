@@ -792,7 +792,33 @@ async function loadPickedElementShot(element) {
     shot = { state: "failed", reason: "SpinUI couldn't be reached for the picture" };
   }
   element.shot = shot;
-  renderImageChips();
+  showPickedElementShot(element);
+}
+
+/**
+ * Put a picture that has just come (or failed) on its element's chip, in
+ * place. Drawing every chip again would close a card that's open, and lose
+ * a click on it, whichever chip the picture is for.
+ */
+function showPickedElementShot(element) {
+  const index = attachedContext.findIndex((item) => item.element === element);
+  // Not on the composer: not attached yet (it will be drawn with its picture), or removed.
+  const chip =
+    index < 0
+      ? null
+      : els.composerImageChips?.querySelector(`.image-chip-remove[data-index="${index}"]`)?.closest(".element-chip");
+  if (!chip) return;
+  const item = attachedContext[index];
+  const fresh = document.createElement("template");
+  fresh.innerHTML = previewElementThumbHTML(item) + previewElementCardHTML(item);
+  const [thumb, card] = fresh.content.children;
+  chip.querySelector(".element-chip-thumb")?.replaceWith(thumb);
+  // Only the card's middle changes; its name, size, file and selector stay.
+  const middle = ":scope > :not(.element-card-head, .element-card-foot)";
+  const open = chip.querySelector(".element-card");
+  open.querySelectorAll(middle).forEach((node) => node.remove());
+  open.querySelector(".element-card-foot").before(...card.querySelectorAll(middle));
+  open.querySelectorAll(".element-card-picture").forEach(wireElementCardPicture);
 }
 
 /** The pictures of picked elements to send with a message, as images; only a model that can see gets them. */
@@ -957,18 +983,20 @@ function wirePreviewElementChips(chipBar) {
     chip.addEventListener("mouseenter", place);
     chip.addEventListener("focusin", place);
   });
-  // The card's picture opens full size, as the thumbnail does.
-  chipBar.querySelectorAll(".element-card-picture").forEach((btn) => {
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      btn.closest(".element-chip")?.querySelector(".image-preview-trigger")?.click();
-    });
-  });
+  chipBar.querySelectorAll(".element-card-picture").forEach(wireElementCardPicture);
   chipBar.querySelectorAll(".element-card-source[data-path]").forEach((btn) => {
     btn.addEventListener("click", (event) => {
       event.stopPropagation();
       void openPickedElementSource(btn.dataset.path, Number(btn.dataset.line) || 0);
     });
+  });
+}
+
+/** The card's picture opens full size, as the chip's thumbnail does. */
+function wireElementCardPicture(btn) {
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    btn.closest(".element-chip")?.querySelector(".image-preview-trigger")?.click();
   });
 }
 

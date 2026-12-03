@@ -276,9 +276,28 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 		t.Errorf("the card's HTML is coloured as %q; want its tags, attribute and value marked", got)
 	}
 
-	// The card's file and line open the file in the editor, at that line.
+	// A picture that comes while a card is open, for its own chip or
+	// another, leaves the card open where it was. (Drawing every chip again
+	// closed it, and a click on its file link fell through to the chat.)
+	firstCard := strconv.Quote(first + " .element-card")
+	p.waitFor("the h1's picture", `document.querySelector(`+strconv.Quote(first+" .element-card-picture img")+`)`)
 	openCard(p, first)
 	x, y := center(p, first+" .element-card-source")
+	p.eval(`(async () => {
+  window.smokeOpenCard = document.querySelector(` + firstCard + `);
+  for (const item of attachedContext.filter((i) => i.source === "preview")) await loadPickedElementShot(item.element);
+})()`)
+	if got := p.text(`(() => {
+  const card = document.querySelector(` + firstCard + `);
+  return [card === window.smokeOpenCard ? "the same card" : "a new card",
+    getComputedStyle(card).opacity === "1" ? "open" : "closed",
+    card.querySelector(".element-card-picture img") ? "with its picture" : "without its picture",
+    document.querySelector(` + strconv.Quote(second+" .element-card-missing-title") + `)?.textContent || "the other card's note gone"].join(", ");
+})()`); got != "the same card, open, with its picture, Not on the page when it first loads" {
+		t.Errorf("once the pictures came again, the open card is %q; want the same card, open, with its picture, and the other card's note", got)
+	}
+
+	// The card's file and line open the file in the editor, at that line.
 	p.mouse("mousePressed", x, y)
 	p.mouse("mouseReleased", x, y)
 	h1 := strings.Count(pickShotPage[:strings.Index(pickShotPage, "<h1>")], "\n") + 1
@@ -286,6 +305,13 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
   document.querySelector("#editorTabButton").classList.contains("active") &&
   SpinEditor.lineAt(SpinEditor.selection().start).line === %d`, h1),
 		`"the editor has " + currentFilePath + " at line " + SpinEditor.lineAt(SpinEditor.selection().start).line`)
+
+	// The picture put in place still opens full size.
+	p.click(first + " .element-card-picture")
+	p.waitFor("the viewer, from the h1's new picture", `document.querySelector("#imagePreviewDialog").open &&
+  document.querySelector("#imagePreviewImg").src === document.querySelector(`+strconv.Quote(first+" .element-card-picture img")+`).src`)
+	p.press("Escape")
+	p.waitFor("the viewer to close", `!document.querySelector("#imagePreviewDialog").open`)
 }
 
 // openCard hovers the chip sel picks and waits for its card.
