@@ -139,7 +139,7 @@ func getJSON(ctx context.Context, client *http.Client, method, u string, body an
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if key := strings.TrimSpace(os.Getenv("LOCAL_API_KEY")); key != "" {
+	if key := CleanAPIKey(os.Getenv("LOCAL_API_KEY")); key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := client.Do(req)
@@ -315,7 +315,10 @@ func resolveLocal(in Config, cfg *Config) error {
 		}
 	}
 	if cfg.APIKey == "" || cfg.APIKey == "local" {
-		cfg.APIKey = strings.TrimSpace(os.Getenv("LOCAL_API_KEY"))
+		cfg.APIKey = CleanAPIKey(os.Getenv("LOCAL_API_KEY"))
+		if cfg.APIKey != "" {
+			cfg.keyEnv = "LOCAL_API_KEY"
+		}
 	}
 	if cfg.APIKey == "" {
 		cfg.APIKey = "local"

@@ -330,7 +330,7 @@ func (c *Client) ollamaChatOnce(ctx context.Context, messages []Message, tools [
 		return Message{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if key := strings.TrimSpace(os.Getenv("LOCAL_API_KEY")); key != "" {
+	if key := CleanAPIKey(os.Getenv("LOCAL_API_KEY")); key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := localHTTP.Do(req)

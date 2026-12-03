@@ -41,7 +41,7 @@ func (s *Server) handleProviderKey(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown provider or provider does not use an API key"})
 			return
 		}
-		key := strings.TrimSpace(req.APIKey)
+		key := llm.CleanAPIKey(req.APIKey)
 		if key == "" || strings.ContainsAny(key, " \t\r\n") {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "paste a valid API key with no spaces"})
 			return

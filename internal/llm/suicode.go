@@ -60,7 +60,7 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 		if p.ID != spec.Provider {
 			continue
 		}
-		key := strings.TrimSpace(os.Getenv(p.EnvKey))
+		key := CleanAPIKey(os.Getenv(p.EnvKey))
 		if key == "" {
 			continue
 		}
@@ -69,6 +69,7 @@ func (r *suiCodeRouter) buildPool(role string) []*Client {
 			APIKey:   key,
 			BaseURL:  p.BaseURL,
 			Model:    spec.Model,
+			keyEnv:   p.EnvKey,
 		})
 		sub.failFast = true
 		out = append(out, sub)
