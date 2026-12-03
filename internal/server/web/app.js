@@ -1658,6 +1658,9 @@ function previewElementContext(sel, html) {
     .map(([name, value]) => `${name}: ${value}`)
     .join("; ");
   if (styles) lines.push(`- computed styles: ${styles}`);
+  if (el.shot?.state === "ready" && providerSupportsVision()) {
+    lines.push("- a picture of it, taken as the page first loads, is attached");
+  }
   return `${lines.join("\n")}\n\n\`\`\`html\n${html}\n\`\`\``;
 }
 
@@ -2002,6 +2005,9 @@ async function runTask(task, opts = {}) {
     return;
   }
 
+  // A picked element's picture goes with it, to a model that can see.
+  const elementShots = providerSupportsVision() ? pickedElementShots(selectionsToSend) : [];
+
   const selectionPrefix = buildSelectionContextPrefix(selectionsToSend);
   let taskPayload = `${selectionPrefix}${task || ""}`.trim();
   if (!taskPayload && filesToSend.length > 0) {
@@ -2042,7 +2048,7 @@ async function runTask(task, opts = {}) {
   currentAssistantBody = addMessage("assistant", "", { index: currentTurnCount + 1 });
   currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
 
-  await executeChatRun(taskPayload, imagesToSend, filesToSend, opts);
+  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, opts);
 }
 
 async function executeChatRun(task, images, files = [], opts = {}) {
@@ -3045,9 +3051,13 @@ function renderUserBriefSelections(selections) {
       ${selections.map((sel) => {
         const label = escapeHTML(selectionChipLabel(sel));
         const icon = fileIconSrc(sel.path ? sel.path.split("/").pop() : "selection", false, false);
+        const thumb =
+          sel.source === "preview" && sel.element?.shot?.state === "ready"
+            ? previewElementThumbHTML(sel)
+            : `<span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>`;
         return `
           <span class="image-chip" title="${escapeHTML(sel.path || "selection")}">
-            <span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>
+            ${thumb}
             <span class="image-chip-name">${label}</span>
           </span>
         `;
@@ -4263,13 +4273,25 @@ function renderImageChips() {
 
   chipBar.classList.remove("hidden");
   chipBar.innerHTML = attachedContext.map((item, i) => {
+    if (item.type === "selection" && item.source === "preview") {
+      const label = escapeHTML(selectionChipLabel(item));
+      return `
+      <span class="image-chip element-chip">
+        ${previewElementThumbHTML(item)}
+        <span class="image-chip-name">${label}</span>
+        <button type="button" class="image-chip-remove" aria-label="Remove ${label}" data-index="${i}">
+          <span class="codicon codicon-close"></span>
+        </button>
+        ${previewElementCardHTML(item)}
+      </span>`;
+    }
     if (item.type === "selection" || item.type === "file") {
       const isSelection = item.type === "selection";
       const fileName = item.path ? item.path.split("/").pop() : item.project || "selection";
       const label = escapeHTML(isSelection ? selectionChipLabel(item) : fileName);
       const icon = fileIconSrc(fileName, !isSelection && item.isDir, false);
       return `
-      <span class="image-chip" title="${escapeHTML((item.source === "preview" && item.element?.selector) || item.path || item.project || "selection")}">
+      <span class="image-chip" title="${escapeHTML(item.path || item.project || "selection")}">
         <span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>
         <span class="image-chip-name">${label}</span>
         <button type="button" class="image-chip-remove" aria-label="Remove ${label}" data-index="${i}">
@@ -4298,6 +4320,13 @@ function renderImageChips() {
     btn.addEventListener("click", (event) => {
       event.stopPropagation();
       removeImageChip(Number(btn.dataset.index));
+    });
+  });
+  // A picked element's card opens its picture full size, as its thumbnail does.
+  chipBar.querySelectorAll(".element-card-picture").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      btn.closest(".element-chip")?.querySelector(".image-preview-trigger")?.click();
     });
   });
 }

@@ -210,6 +210,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/mkdir", s.handleProjectMkdir)
 	mux.HandleFunc("/api/project/raw", s.handleProjectRaw)
 	mux.HandleFunc("/api/project/preview/", s.handleProjectPreview)
+	mux.HandleFunc("/api/preview/element-shot", s.handlePreviewElementShot)
 	mux.HandleFunc("/api/project/dev", s.handleDevServer)
 	mux.HandleFunc("/api/project/dev/logs", s.handleDevServerLogs)
 	mux.HandleFunc("/api/ports", s.handlePorts)

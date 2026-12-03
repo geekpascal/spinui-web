@@ -451,6 +451,7 @@
 }
 
 .composer-image-chips {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -553,6 +554,156 @@
 .image-chip-remove:hover {
   color: var(--text);
   background: var(--hover-overlay);
+}
+
+/* An element picked in the preview: its picture on the chip (a shimmer
+   while it's taken), and a card of it above the composer on hover. */
+/* An element's picture starts at its left edge, where its content does;
+   the middle of a wide heading is often just the page. */
+.element-chip-thumb img {
+  object-position: left center;
+}
+
+.element-chip-thumb.is-loading {
+  width: 22px;
+  height: 22px;
+  cursor: default;
+}
+
+.element-chip-thumb.is-loading:hover {
+  opacity: 1;
+  transform: none;
+}
+
+.element-chip-thumb.is-loading,
+.element-card-picture.is-loading {
+  background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3) 50%, var(--surface-2) 70%);
+  background-size: 300% 100%;
+  animation: element-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes element-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+.element-card {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 12px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 24px));
+  padding: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--outline-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.12s, transform 0.12s, visibility 0s linear 0.12s;
+  pointer-events: none;
+}
+
+/* Keeps the card open while the pointer crosses from the chip to it. */
+.element-card::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 16px;
+  content: "";
+}
+
+.element-chip:hover .element-card,
+.element-chip:focus-within .element-card {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+  pointer-events: auto;
+}
+
+.element-card-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  max-height: 200px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  background: var(--surface-1);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+.element-card-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 198px;
+  object-fit: contain;
+}
+
+.element-card-picture.is-loading {
+  height: 88px;
+  cursor: default;
+}
+
+.element-card-meta {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-card-selector {
+  overflow: hidden;
+  margin-top: -3px;
+  color: var(--muted);
+  font: 10px/1.4 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-card-note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.element-card-html {
+  display: block;
+  max-height: 132px;
+  margin: 0;
+  overflow: hidden;
+  padding: 6px 8px;
+  color: var(--text-secondary, var(--text));
+  font: 10px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--surface-1);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .element-chip-thumb.is-loading,
+  .element-card-picture.is-loading {
+    animation: none;
+  }
+
+  .element-card {
+    transition: none;
+  }
 }
 
 .user-brief-images {

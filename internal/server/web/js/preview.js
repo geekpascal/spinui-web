@@ -742,6 +742,8 @@ async function addPickedElementToChat(picked) {
   }
   const html = clip(picked.html, 2000);
   if (!html.trim()) return;
+  // The chip shows at once; its picture follows when it's taken.
+  void loadPickedElementShot(element);
   const file = previewFileForRoute(previewRoute);
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
@@ -753,6 +755,96 @@ async function addPickedElementToChat(picked) {
     source: "preview",
     element,
   });
+}
+
+/**
+ * Ask SpinUI for a picture of a picked element (preview_shot.go), taken
+ * afresh at the frame's size, and put it on the element's chip when it comes.
+ * element.shot is {state: "loading"}, then "ready" with a dataUrl, or
+ * "failed" with the reason (the element only shows after the page is used,
+ * say).
+ */
+async function loadPickedElementShot(element) {
+  const frame = els.previewFrame;
+  element.shot = { state: "loading" };
+  let shot;
+  try {
+    const res = await fetch("/api/preview/element-shot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: currentSessionId,
+        project: currentProject,
+        route: element.route,
+        selector: element.selector,
+        width: Math.round(frame?.clientWidth || 0),
+        height: Math.round(frame?.clientHeight || 0),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    const dataUrl = String(data.dataUrl || "");
+    const type = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,/)?.[1];
+    shot =
+      res.ok && type
+        ? { state: "ready", dataUrl, mimeType: type }
+        : { state: "failed", reason: String(data.error || `the picture failed (${res.status})`).slice(0, 300) };
+  } catch {
+    shot = { state: "failed", reason: "SpinUI couldn't be reached for the picture" };
+  }
+  element.shot = shot;
+  renderImageChips();
+}
+
+/** The pictures of picked elements to send with a message, as images; only a model that can see gets them. */
+function pickedElementShots(selections) {
+  return (selections || [])
+    .filter((sel) => sel.source === "preview" && sel.element?.shot?.state === "ready")
+    .map((sel) => ({
+      dataUrl: sel.element.shot.dataUrl,
+      mimeType: sel.element.shot.mimeType,
+      filename: `${sel.element.name || "element"}.${sel.element.shot.mimeType === "image/jpeg" ? "jpg" : "png"}`,
+    }));
+}
+
+/** The thumbnail for a picked element's chip: its picture, a shimmer while it's taken, or the file's icon. */
+function previewElementThumbHTML(item) {
+  const el = item.element || {};
+  const shot = el.shot || {};
+  const name = escapeHTML(`<${el.name || "element"}>`);
+  if (shot.state === "ready") {
+    const src = escapeHTML(shot.dataUrl);
+    const caption = escapeHTML(selectionChipLabel(item));
+    return `<button type="button" class="image-preview-trigger image-chip-thumb element-chip-thumb" data-image-src="${src}" aria-label="Preview ${caption}">
+      <img src="${src}" alt="" width="22" height="22" />
+    </button>`;
+  }
+  if (shot.state === "loading") {
+    return `<span class="image-chip-thumb element-chip-thumb is-loading" role="img" aria-label="Taking a picture of ${name}"></span>`;
+  }
+  const icon = fileIconSrc(item.path ? item.path.split("/").pop() : "index.html", false, false);
+  return `<span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>`;
+}
+
+/** The card a picked element's chip shows on hover: its picture (or its HTML), name, size, place and selector. */
+function previewElementCardHTML(item) {
+  const el = item.element || {};
+  const shot = el.shot || {};
+  const file = item.path ? item.path.split("/").pop() : "";
+  const meta = [`<${el.name || "element"}>`, `${el.width || 0}\u00d7${el.height || 0}`, file && item.startLine ? `${file}:${item.startLine}` : file]
+    .filter(Boolean)
+    .map(escapeHTML)
+    .join(" \u00b7 ");
+  let picture;
+  if (shot.state === "ready") {
+    picture = `<button type="button" class="element-card-picture" tabindex="-1" aria-hidden="true"><img src="${escapeHTML(shot.dataUrl)}" alt="" /></button>`;
+  } else if (shot.state === "loading") {
+    picture = `<span class="element-card-picture is-loading">Taking a picture\u2026</span>`;
+  } else {
+    const note = shot.reason ? `<span class="element-card-note">No picture: ${escapeHTML(shot.reason)}</span>` : "";
+    picture = `${note}<code class="element-card-html">${escapeHTML(String(item.text || "").slice(0, 600))}</code>`;
+  }
+  const selector = el.selector ? `<code class="element-card-selector">${escapeHTML(el.selector)}</code>` : "";
+  return `<span class="element-card" role="tooltip">${picture}<span class="element-card-meta">${meta}</span>${selector}</span>`;
 }
 
 function initPreviewToolbar() {
