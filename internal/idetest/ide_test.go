@@ -62,6 +62,9 @@ func TestChatRunWritesAFile(t *testing.T) {
 
 // Cancelling a command, or denying a tool that asks first, settles its card:
 // the buttons go (an MCP card's once stayed on screen, #33), and nothing runs.
+// A cancelled command's card keeps saying Cancelled once the run replies,
+// and when the chat is shown again from its saved events; it used to turn
+// into "Failed".
 func TestApprovalCardsSettleWhenAnswered(t *testing.T) {
 	e := start(t)
 	dir := e.project(t, "approvals", site("Approvals"))
@@ -77,12 +80,8 @@ func TestApprovalCardsSettleWhenAnswered(t *testing.T) {
 
 	p.waitFor("the command's Cancel button", visible("#messages .command-card .cmd-inline.cancel"))
 	p.click("#messages .command-card .cmd-inline.cancel")
-	// The card says Cancelled until the run's result for the command lands on
-	// it ("command cancelled by user"), which can be too soon to see, so
-	// either will do, as long as no buttons are left.
-	p.waitFor("the command card to settle", `!document.querySelector("#messages .command-card.state-pending") &&
-		[...document.querySelectorAll("#messages .command-card.resolved")].some(c => c.offsetParent && /cancel/i.test(c.textContent)) &&
-		[...document.querySelectorAll("#messages .cmd-inline")].every(b => !b.offsetParent)`)
+	p.waitFor("the command card to settle", cancelledCommandCard+
+		` && [...document.querySelectorAll("#messages .cmd-inline")].every(b => !b.offsetParent)`)
 
 	p.waitFor("the tool's Deny button", visible("#messages .tool-approval-card .tool-approval-btn.deny"))
 	p.click("#messages .tool-approval-card .tool-approval-btn.deny")
@@ -93,7 +92,44 @@ func TestApprovalCardsSettleWhenAnswered(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "made-by-agent.txt")); err == nil {
 		t.Error("the cancelled command ran: made-by-agent.txt exists")
 	}
+	// By now the run's result for the command has come in.
+	if p.text(`String(`+cancelledCommandCard+`)`) != "true" {
+		t.Errorf("once the run replied, the command card no longer says Cancelled: %s", p.text(commandCards))
+	}
+
+	// Shown again from the saved events, as when the chat is reopened. The
+	// server saves a run's events as it ends, which can be after the reply
+	// shows, so wait until the command's result is among them.
+	saved := p.text(`(async () => {
+  const url = "/api/agent?session=" + encodeURIComponent(currentSessionId) + "&agent=" + encodeURIComponent(currentAgentId);
+  let types = "";
+  for (let i = 0; i < 100; i++) {
+    const turns = (await (await fetch(url)).json()).events || [];
+    types = turns.map((evs) => (evs || []).map((e) => e.type + ":" + (e.name || "")).join(",")).join(" / ");
+    if (turns.some((evs) => (evs || []).some((e) => e.type === "tool_result" && e.name === "run_command"))) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  clearChatUI();
+  await restoreChatFromAgent(currentAgentId, { adoptProject: false });
+  return types;
+})()`)
+	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("OK, I left the file and the skill alone.")`)
+	if p.text(`String(`+cancelledCommandCard+`)`) != "true" {
+		t.Errorf("in the reopened chat, the command card doesn't say Cancelled: %s\nthe saved events: %s", p.text(commandCards), saved)
+	}
 }
+
+// cancelledCommandCard is true when the chat has exactly one command card and
+// it says Cancelled. commandCards describes the command cards, for a failure.
+const (
+	cancelledCommandCard = `(() => {
+  const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
+  return cards.length === 1 && cards[0].classList.contains("state-cancelled") &&
+    cards[0].querySelector(".change-badge")?.textContent.trim() === "Cancelled";
+})()`
+	commandCards = `[...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")]
+  .map(c => c.className + ": " + c.textContent.replace(/\s+/g, " ").trim()).join(" | ") || "none"`
+)
 
 // Each Settings tab shows its own panel, and Done closes the dialog.
 func TestSettingsTabsShowTheirPanels(t *testing.T) {

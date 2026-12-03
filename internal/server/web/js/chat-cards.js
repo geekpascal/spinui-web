@@ -890,6 +890,7 @@ function setCommandCardRunning(card, command) {
 }
 
 function setCommandCardCancelled(card, command) {
+  card.dataset.command = command;
   card.className = "command-card state-cancelled resolved";
   card.innerHTML = `
     <div class="command-card-head">
@@ -914,8 +915,18 @@ function refusalReason(error) {
   return /^[a-z]+(\s|$)/.test(first) ? first.charAt(0).toUpperCase() + first.slice(1) : first;
 }
 
+// userCancelled reports whether a command's error is the run saying the user
+// cancelled it (the agent's "command cancelled by user"), not a failure.
+function userCancelled(error) {
+  return /cancelled by user/.test(String(error || ""));
+}
+
 function setCommandCardResult(card, { isError, output, error }) {
   const command = card.dataset.command || "";
+  if (isError && userCancelled(error || output)) {
+    setCommandCardCancelled(card, command);
+    return;
+  }
   const skipped = isError ? refusalReason(error || output) : "";
   if (skipped) {
     card.className = "command-card state-done resolved is-skipped";
@@ -1387,8 +1398,14 @@ function addCommandResultCard(message, output, isError) {
   const feed = getActivityFeed();
   if (!feed) return;
 
+  // The result of a command the user cancelled belongs on the card they
+  // cancelled it on, the newest one, wherever it is in the feed.
+  const cancelledCard = isError && userCancelled(message || output)
+    ? [...feed.querySelectorAll(".command-card.state-cancelled")].pop()
+    : null;
   const card =
     feed.querySelector(".command-card.state-running") ||
+    cancelledCard ||
     feed.querySelector(".command-card.resolved:last-of-type");
 
   if (card) {
