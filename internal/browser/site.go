@@ -127,29 +127,64 @@ func CheckSite(ctx context.Context, startURL string, views []Viewport, maxPages 
 	byPage := map[int][]Problem{}
 	for _, key := range order {
 		bl := brokenAt[key]
-		u, _ := url.Parse(bl.link.URL)
-		target := u.RequestURI()
-		text := bl.link.Text
-		where := "a → " + target
-		if text != "" {
-			where = fmt.Sprintf("a %q", text)
-		} else {
-			text = target
-		}
 		also := ""
 		if bl.pages > 1 {
 			also = fmt.Sprintf(" (%d of the pages checked link to it)", bl.pages)
 		}
-		byPage[bl.page] = append(byPage[bl.page], Problem{
-			Kind:    "broken-link",
-			Message: fmt.Sprintf("Link %q leads nowhere: %s %s%s. Fix: create %s, or point the link at a page that exists", text, target, bl.status, also, target),
-			Where:   where,
-		})
+		byPage[bl.page] = append(byPage[bl.page], brokenLink(bl.link, bl.status, also))
 	}
 	for i, ps := range byPage {
 		site.Pages[i].Problems = append(ps, site.Pages[i].Problems...)
 	}
 	return site, nil
+}
+
+// brokenLink is the problem for a link to a page that isn't there.
+func brokenLink(l Link, status, also string) Problem {
+	u, _ := url.Parse(l.URL)
+	target := u.RequestURI()
+	text, where := l.Text, "a → "+target
+	if text != "" {
+		where = fmt.Sprintf("a %q", text)
+	} else {
+		text = target
+	}
+	return Problem{
+		Kind:    "broken-link",
+		Message: fmt.Sprintf("Link %q leads nowhere: %s %s%s. Fix: create %s, or point the link at a page that exists", text, target, status, also, target),
+		Where:   where,
+	}
+}
+
+// maxPageProbes caps the links MissingPages asks for.
+const maxPageProbes = 20
+
+// MissingPages asks over plain HTTP for each page of pageURL's own site
+// that links goes to (a check's Report.Links) and reports the ones that
+// aren't there, as CheckSite does without opening any of them. The server
+// must still be up. Links that look like actions aren't asked for.
+func MissingPages(ctx context.Context, pageURL string, links []Link) []Problem {
+	start, err := url.Parse(pageURL)
+	if err != nil {
+		return nil
+	}
+	var out []Problem
+	seen := map[string]bool{pageKey(start): true}
+	probes := 0
+	for _, l := range links {
+		u, err := url.Parse(l.URL)
+		if err != nil || u.Host != start.Host || !isPage(u) || looksLikeAction(u) || seen[pageKey(u)] {
+			continue
+		}
+		seen[pageKey(u)] = true
+		if probes++; probes > maxPageProbes || ctx.Err() != nil {
+			break
+		}
+		if final, status := fetchStatus(ctx, u); final != nil && status != "" {
+			out = append(out, brokenLink(l, status, ""))
+		}
+	}
+	return out
 }
 
 // pageKey is a page's URL without the parts that don't change which page it

@@ -84,7 +84,7 @@ Websites: unless the user names a framework, save three files, in this order:
 2. %[4]sstyle.css: all the styling (plain CSS, no <style> tag): a colour palette that suits the subject, a Google Font, a clear layout, and a media query for phones.
 3. %[4]sscript.js: small touches (plain JavaScript, no <script> tag), such as smooth scrolling or a menu toggle. Every element it looks up must exist in index.html.
 For icons, write inline <svg> with a stroke or fill colour that stands out from the button or background behind it.
-Then reply with the summary. SpinUI opens the page in a browser after that and tells you anything broken: fix it the same way.`,
+Then reply with the summary. SpinUI opens the page in a browser after that and tells you anything broken: fix it the same way. When a problem says where to fix it, such as "Fix: in style.css:12 (.lead), change color: #999 to color: #767676", read_file that file and edit_file that line.`,
 		strings.Join(names, ", "), example, paths, prefix)
 }
 

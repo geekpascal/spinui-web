@@ -92,6 +92,31 @@ func TestCheckPageFixesNameTheProjectFile(t *testing.T) {
 	}
 }
 
+// A check of one page also asks for the pages of the site it links to, so
+// a link to a page that was never written is found without checking them.
+func TestCheckPageFindsLinksToPagesThatArentThere(t *testing.T) {
+	needPageBrowser(t)
+	_, r := outsideSetup(t)
+	root, _ := r.ProjectAbsPath("app")
+	put(t, filepath.Join(root, "about.html"), pageHead+`</head><body><h1>About</h1></body></html>`)
+	put(t, filepath.Join(root, "index.html"), pageHead+`</head><body><h1>Trips</h1>
+		<nav><a href="about.html">About</a> <a href="contact.html">Contact</a> <a href="#top">Top</a>
+		<a href="mailto:hi@example.com">Email</a> <a href="/logout">Log out</a></nav></body></html>`)
+
+	res := run(t, r, "check_page", map[string]any{"size": "desktop"})
+	if res.Error != "" {
+		t.Fatalf("check_page failed: %s", res.Error)
+	}
+	if want := `[broken-link] Link "Contact" leads nowhere: /contact.html returns 404 Not Found. Fix: create /contact.html`; !strings.Contains(res.Output, want) {
+		t.Errorf("report is missing %q:\n%s", want, res.Output)
+	}
+	for _, not := range []string{`"About" leads nowhere`, `"Email" leads nowhere`, `"Log out" leads nowhere`} {
+		if strings.Contains(res.Output, not) {
+			t.Errorf("only the missing page should be reported, got %q:\n%s", not, res.Output)
+		}
+	}
+}
+
 func TestCheckPageServesTheBuildFolderAsRoot(t *testing.T) {
 	needPageBrowser(t)
 	_, r := outsideSetup(t)

@@ -52,6 +52,7 @@ type View struct {
 	Loaded     []string // files from the page's own site that loaded, e.g. "/css/style.css"
 	Links      []Link   // links on the page to pages of the same site
 	After      string   // the page's address after the steps, when they led somewhere else
+	HasDark    bool     // the page has styles for dark mode (prefers-color-scheme: dark)
 }
 
 // Link is a link from a page to another page of the same site.
@@ -452,11 +453,12 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 		Outline  string         `json:"outline"`
 		Problems []auditProblem `json:"problems"`
 		Height   float64        `json:"height"`
+		Dark     bool           `json:"dark"`
 	}
 	if err := json.Unmarshal(raw, &audit); err != nil {
 		return view, fmt.Errorf("audit result: %w", err)
 	}
-	view.Title, view.Outline = audit.Title, audit.Outline
+	view.Title, view.Outline, view.HasDark = audit.Title, audit.Outline, audit.Dark
 	if raw, err := evaluate(ctx, p, linksJS); err == nil {
 		_ = json.Unmarshal(raw, &view.Links)
 	}

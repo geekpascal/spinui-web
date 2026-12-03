@@ -1127,6 +1127,25 @@
     `page background ${hex(backgroundOf(document.body || document.documentElement) || [255, 255, 255])}, text ${hex(rgba(bodySt.color))}, font ${fontFamily(document.body || document.documentElement)}`,
   ].filter(Boolean).join("; ");
 
+  // ── Dark mode ────────────────────────────────────────────────────────────
+  // Whether the page has styles of its own for a dark screen, so that a
+  // check in dark mode can show something the first one didn't.
+  const DARK = /prefers-color-scheme\s*:\s*dark/;
+  let dark = false;
+  const darkIn = (list) => {
+    for (const r of list) {
+      if (dark) return;
+      if (r.media && DARK.test(r.media.mediaText || "")) dark = true;
+      else if (r.styleSheet) { try { darkIn(r.styleSheet.cssRules); } catch {} } // @import
+      else if (r.cssRules) darkIn(r.cssRules); // @supports, @layer, nesting
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    if (dark) break;
+    if (sheet.media && DARK.test(sheet.media.mediaText || "")) dark = true; // <link media="(prefers-color-scheme: dark)">
+    else { try { darkIn(sheet.cssRules); } catch {} } // another site's stylesheet
+  }
+
   const height = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
-  return { title: document.title || "", outline, problems, height };
+  return { title: document.title || "", outline, problems, height, dark };
 })
