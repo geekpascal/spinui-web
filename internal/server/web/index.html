@@ -434,6 +434,7 @@
                       </button>
                       <div class="filter-menu hidden" id="problemsFilterMenu" role="menu" aria-label="Filter options"></div>
                     </div>
+                    <button class="material-button text problems-fix-button" id="problemsFixButton" type="button" title="Ask the agent to fix the problems shown" disabled>Fix with agent</button>
                   </div>
                   <div class="panel-scroll" id="problemsList"></div>
                 </section>
@@ -485,6 +486,25 @@
                 </section>
               </div>
             </div>
+          <div class="preview-toolbar hidden" id="previewToolbar" role="toolbar" aria-label="Preview">
+            <button class="panel-icon-btn" id="previewReloadButton" type="button" title="Reload" aria-label="Reload the preview"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
+            <form class="preview-address" id="previewAddressForm">
+              <span class="preview-address-origin" id="previewAddressOrigin"></span>
+              <input class="panel-filter" id="previewAddressInput" type="text" placeholder="/" aria-label="Preview address" autocomplete="off" spellcheck="false" />
+            </form>
+            <div class="preview-devices" role="group" aria-label="Width">
+              <button class="preview-device" type="button" data-preview-device="desktop" aria-pressed="true" title="Desktop: the pane's full width">Desktop</button>
+              <button class="preview-device" type="button" data-preview-device="tablet" aria-pressed="false" title="Tablet: 768 pixels wide">Tablet</button>
+              <button class="preview-device" type="button" data-preview-device="mobile" aria-pressed="false" title="Mobile: 375 pixels wide">Mobile</button>
+            </div>
+            <select class="panel-select" id="previewZoomSelect" aria-label="Zoom" title="Zoom">
+              <option value="0.5">50%</option>
+              <option value="0.75">75%</option>
+              <option value="1" selected>100%</option>
+              <option value="1.25">125%</option>
+            </select>
+            <button class="panel-icon-btn" id="previewOpenTabButton" type="button" title="Open in a new tab" aria-label="Open the preview in a new tab"><span class="codicon codicon-link-external" aria-hidden="true"></span></button>
+          </div>
           <iframe class="preview-frame hidden" id="previewFrame" title="App preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-downloads"></iframe>
           <div class="preview-loading hidden" id="previewLoading">
             <svg class="morphing-infinity" viewBox="0 0 24 24" width="112" height="112" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="status" aria-label="Loading">
@@ -509,6 +529,12 @@
               <button class="material-button filled" id="previewRetryButton" type="button">Retry preview</button>
               <button class="material-button text" id="previewOpenExternalButton" type="button">Open in new tab</button>
             </div>
+          </div>
+          <div class="preview-error-bar hidden" id="previewErrorBar" role="status">
+            <span class="codicon codicon-error" aria-hidden="true"></span>
+            <span class="preview-error-bar-text" id="previewErrorBarText"></span>
+            <button class="material-button filled" id="previewFixButton" type="button">Fix with agent</button>
+            <button class="panel-icon-btn" id="previewErrorBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
           </div>
         </div>
       </main>

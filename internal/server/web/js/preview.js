@@ -1,6 +1,7 @@
 /**
  * preview.js — the Preview view: loading the project's page or dev server in the frame,
- * its loading and error states, and refreshing it when files change.
+ * its loading and error states, and refreshing it when files change; its toolbar
+ * (address, width, zoom) and the errors the page reports.
  * Moved from app.js; uses app.js globals at runtime.
  */
 function showPreviewError(message, { canDevPreview = false } = {}) {
@@ -122,6 +123,7 @@ function applyPreviewFrameSandbox(url) {
 
 function loadPreviewFrame(url) {
   if (!els.previewFrame) return;
+  startPreviewPage(url);
   els.previewFrame.classList.remove("hidden");
   applyPreviewFrameSandbox(url);
   const frame = els.previewFrame;
@@ -250,7 +252,7 @@ function getPreviewDocUrl(sessionId, project, path = "") {
 function openPreviewInNewTab() {
   if (!currentProject) return;
   if (devPreviewUrl) {
-    window.open(devPreviewUrl, "_blank", "noopener,noreferrer");
+    window.open(previewUrlForRoute(previewRoute), "_blank", "noopener,noreferrer");
     return;
   }
   const previewPath = currentFilePath?.endsWith(".html") ? currentFilePath : "index.html";
@@ -287,9 +289,10 @@ function isPreviewAffectingPath(filePath) {
 async function maybeRefreshPreview(project, filePath) {
   if (currentProject !== project || editorView !== "preview") return;
   if (!isPreviewAffectingPath(filePath)) return;
-  // Live preview servers (Vite/Next/Express) already hot-reload; just nudge the iframe.
+  // Live preview servers (Vite/Next/Express) already hot-reload; just nudge
+  // the iframe, on the page it is showing.
   if (devPreviewUrl) {
-    loadPreviewFrame(devPreviewUrl);
+    loadPreviewFrame(previewUrlForRoute(previewRoute));
     return;
   }
   await refreshPreview({ source: "auto" });
@@ -354,10 +357,230 @@ async function refreshPreview({ source = "candidate" } = {}) {
     }
     els.previewFrame.classList.remove("hidden");
     const docUrl = getPreviewDocUrl(currentSessionId, currentProject, previewPath);
+    startPreviewPage(docUrl);
     applyPreviewFrameSandbox(docUrl);
     els.previewFrame.src = `${docUrl}?_=${Date.now()}`;
   } catch (error) {
     markServerUnreachable();
     showPreviewError(error.message || "Could not reach the preview server");
   }
+}
+
+// ── Toolbar ──────────────────────────────────────────────────────────────────
+
+/**
+ * The page the frame shows, as a route on its origin ("/pricing?plan=pro").
+ * A static preview's pages report their own navigation (the bridge the
+ * preview server adds to them, preview_bridge.go); a dev server's don't, so
+ * there it is the route last loaded.
+ */
+let previewRoute = "/";
+const PREVIEW_DEVICE_WIDTHS = { desktop: 0, tablet: 768, mobile: 375 };
+const PREVIEW_ZOOMS = [0.5, 0.75, 1, 1.25];
+const previewStorageKeys = { device: "spinui.previewDevice", zoom: "spinui.previewZoom" };
+let previewDevice = "desktop";
+let previewZoom = 1;
+
+/** The route a frame URL shows: its path on its origin, or in /preview/<session>/<project>/. */
+function previewRouteOf(url) {
+  try {
+    const u = new URL(url, window.location.href);
+    if (u.origin === window.location.origin) {
+      const m = u.pathname.match(/^\/preview\/[^/]+\/[^/]+(\/.*)?$/);
+      if (m) {
+        u.searchParams.delete("_");
+        return (m[1] || "/") + u.search + u.hash;
+      }
+    }
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return "/";
+  }
+}
+
+/** The URL that shows route in the frame. */
+function previewUrlForRoute(route) {
+  const trimmed = String(route || "").trim() || "/";
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  if (devPreviewUrl) return new URL(path, devPreviewUrl).toString();
+  return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
+}
+
+/** A new page is loading in the frame: show its route, and drop the last page's errors. */
+function startPreviewPage(url) {
+  setPreviewRoute(previewRouteOf(url));
+  clearPreviewErrors();
+}
+
+function setPreviewRoute(route) {
+  previewRoute = route || "/";
+  const input = document.getElementById("previewAddressInput");
+  // Typing in the address isn't overwritten by the page.
+  if (input && document.activeElement !== input) input.value = previewRoute;
+  const origin = document.getElementById("previewAddressOrigin");
+  if (origin) {
+    let host = "";
+    try {
+      host = devPreviewUrl ? new URL(devPreviewUrl).host : "";
+    } catch {
+      host = "";
+    }
+    origin.textContent = host;
+  }
+}
+
+function navigatePreview(route) {
+  if (!currentProject) return;
+  hidePreviewError();
+  hidePreviewLoading();
+  loadPreviewFrame(previewUrlForRoute(route));
+}
+
+/** Reload the page the frame shows; with nothing shown, start the preview again. */
+function reloadPreview() {
+  if (!currentProject) return;
+  const src = els.previewFrame?.getAttribute("src") || "";
+  const shown = src && src !== "about:blank" && els.previewError?.classList.contains("hidden");
+  if (!shown) {
+    void refreshPreview();
+    return;
+  }
+  loadPreviewFrame(previewUrlForRoute(previewRoute));
+}
+
+function applyPreviewLayout() {
+  const shell = document.getElementById("editorShell");
+  const width = PREVIEW_DEVICE_WIDTHS[previewDevice] || 0;
+  shell?.style.setProperty("--preview-zoom", String(previewZoom));
+  // The frame is scaled by the zoom, so at full width it is laid out wider
+  // (or narrower) and scaled back to fill the pane.
+  shell?.style.setProperty("--preview-frame-width", width ? `${width}px` : `calc(100% / ${previewZoom})`);
+  document.querySelectorAll("[data-preview-device]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.previewDevice === previewDevice));
+  });
+  const zoom = document.getElementById("previewZoomSelect");
+  if (zoom) zoom.value = String(previewZoom);
+}
+
+function setPreviewDevice(device) {
+  if (!(device in PREVIEW_DEVICE_WIDTHS)) return;
+  previewDevice = device;
+  localStorage.setItem(previewStorageKeys.device, device);
+  applyPreviewLayout();
+}
+
+function setPreviewZoom(value) {
+  const zoom = Number(value);
+  if (!PREVIEW_ZOOMS.includes(zoom)) return;
+  previewZoom = zoom;
+  localStorage.setItem(previewStorageKeys.zoom, String(zoom));
+  applyPreviewLayout();
+}
+
+/** Show the toolbar, and fit the frame under it, while the Preview view is up. */
+function syncPreviewToolbar(show) {
+  document.getElementById("editorShell")?.classList.toggle("has-preview-toolbar", show);
+  document.getElementById("previewToolbar")?.classList.toggle("hidden", !show);
+  renderPreviewErrorBar();
+}
+
+// ── Errors the page reports ──────────────────────────────────────────────────
+
+/** The errors the page in the frame reported, newest last. */
+let previewErrors = [];
+let previewErrorsDismissed = false;
+
+function clearPreviewErrors() {
+  previewErrors = [];
+  previewErrorsDismissed = false;
+  renderPreviewErrorBar();
+}
+
+/**
+ * Note an error the previewed page reported, for its error bar and, unless
+ * the caller already added it, the Problems panel.
+ */
+function notePreviewError(text, { problem = true } = {}) {
+  const message = String(text || "").trim();
+  if (!message) return;
+  if (problem) addProblem({ severity: "error", message, source: "Preview" });
+  if (!previewErrors.includes(message)) {
+    previewErrors.push(message);
+    if (previewErrors.length > 50) previewErrors.shift();
+  }
+  previewErrorsDismissed = false;
+  renderPreviewErrorBar();
+}
+
+function renderPreviewErrorBar() {
+  const bar = document.getElementById("previewErrorBar");
+  if (!bar) return;
+  const show =
+    previewErrors.length > 0 && !previewErrorsDismissed && editorView === "preview" && Boolean(currentProject);
+  bar.classList.toggle("hidden", !show);
+  const text = document.getElementById("previewErrorBarText");
+  if (text) {
+    const last = previewErrors[previewErrors.length - 1] || "";
+    text.textContent = previewErrors.length > 1 ? `${previewErrors.length} errors · ${last}` : last;
+    text.title = previewErrors.join("\n");
+  }
+}
+
+function previewFixMessage() {
+  const listed = previewErrors.slice(0, 10).map((error) => `- ${error}`);
+  if (previewErrors.length > 10) listed.push(`- …and ${previewErrors.length - 10} more`);
+  return `Fix these errors in the preview, on ${previewRoute}:\n${listed.join("\n")}`;
+}
+
+/** A message from the page in the frame (preview_bridge.go); any other is ignored. */
+function onPreviewMessage(event) {
+  const data = event.data;
+  if (!data || data.spinuiPreview !== true) return;
+  if (!els.previewFrame || event.source !== els.previewFrame.contentWindow) return;
+  if (typeof data.route === "string") setPreviewRoute(data.route);
+  if (data.type === "page") {
+    clearPreviewErrors();
+  } else if (data.type === "error" && typeof data.text === "string") {
+    appendDebugLine(data.text, "error");
+    notePreviewError(data.text);
+  }
+}
+
+function initPreviewToolbar() {
+  const device = localStorage.getItem(previewStorageKeys.device);
+  if (device in PREVIEW_DEVICE_WIDTHS) previewDevice = device;
+  const zoom = Number(localStorage.getItem(previewStorageKeys.zoom));
+  if (PREVIEW_ZOOMS.includes(zoom)) previewZoom = zoom;
+  applyPreviewLayout();
+  setPreviewRoute(previewRoute);
+
+  window.addEventListener("message", onPreviewMessage);
+  document.getElementById("previewReloadButton")?.addEventListener("click", reloadPreview);
+  document.getElementById("previewOpenTabButton")?.addEventListener("click", openPreviewInNewTab);
+  document.getElementById("previewAddressForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("previewAddressInput");
+    navigatePreview(input?.value || "/");
+    input?.blur();
+  });
+  document.getElementById("previewAddressInput")?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.target.value = previewRoute;
+      event.target.blur();
+    }
+  });
+  document.querySelectorAll("[data-preview-device]").forEach((button) => {
+    button.addEventListener("click", () => setPreviewDevice(button.dataset.previewDevice));
+  });
+  document.getElementById("previewZoomSelect")?.addEventListener("change", (event) => setPreviewZoom(event.target.value));
+  document.getElementById("previewFixButton")?.addEventListener("click", () => {
+    if (askAgentToFix(previewFixMessage())) {
+      previewErrorsDismissed = true;
+      renderPreviewErrorBar();
+    }
+  });
+  document.getElementById("previewErrorBarClose")?.addEventListener("click", () => {
+    previewErrorsDismissed = true;
+    renderPreviewErrorBar();
+  });
 }

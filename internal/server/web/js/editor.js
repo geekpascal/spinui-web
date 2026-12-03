@@ -259,6 +259,7 @@ function updateEditorPanels() {
     els.previewFrame?.classList.add("hidden");
     hidePreviewError();
   }
+  syncPreviewToolbar(inAppPreview);
 }
 
 async function liveSyncProjectFiles(workspacePath, change, newContent = "") {

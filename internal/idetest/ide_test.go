@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -215,16 +216,134 @@ func TestPreviewShowsThePage(t *testing.T) {
 		document.querySelector("#previewLoading").classList.contains("hidden") &&
 		document.querySelector("#previewError").classList.contains("hidden")`)
 	src := p.text(`document.querySelector("#previewFrame").src`)
+	if title := waitForFrameTitle(p, src, "Preview Smoke"); title != "Preview Smoke" {
+		t.Errorf("the preview's title is %q, want %q (preview at %s)", title, "Preview Smoke", src)
+	}
+}
+
+// waitForFrameTitle waits up to 10s for the frame at src to have the title
+// want, and returns the title it has.
+func waitForFrameTitle(p *page, src, want string) string {
+	p.t.Helper()
 	var title string
-	for i := 0; i < 100 && title != "Preview Smoke"; i++ {
+	for i := 0; i < 100 && title != want; i++ {
 		title = p.frameText(src, "document.title")
-		if title != "Preview Smoke" {
+		if title != want {
 			p.eval(`new Promise(r => setTimeout(r, 100))`)
 		}
 	}
-	if title != "Preview Smoke" {
-		t.Errorf("the preview's title is %q, want %q (preview at %s)", title, "Preview Smoke", src)
+	return title
+}
+
+// previewShown is true when the preview frame shows a page.
+const previewShown = `document.querySelector("#previewFrame").src.startsWith("http") &&
+	document.querySelector("#previewLoading").classList.contains("hidden") &&
+	document.querySelector("#previewError").classList.contains("hidden")`
+
+// The preview's toolbar: the address follows the page and goes where you
+// type, reload stays on the page, and the width and zoom fit the frame
+// under the toolbar.
+func TestPreviewToolbar(t *testing.T) {
+	e := start(t)
+	files := site("Toolbar Home")
+	files["about.html"] = "<!doctype html>\n<html><head><title>About Page</title></head>" +
+		"<body><a id=\"home\" href=\"index.html\">Home</a></body></html>\n"
+	dir := e.project(t, "toolbar", files)
+	p := e.open(t, dir)
+	p.click("#previewTabButton")
+	p.waitFor("the preview and its toolbar", visible("#previewToolbar")+" && "+previewShown)
+	p.waitFor("the address to show /", `document.querySelector("#previewAddressInput").value === "/"`)
+
+	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
+	p.typeInto("#previewAddressInput", "/about.html")
+	p.press("Enter")
+	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`)
+	about := p.text(`document.querySelector("#previewFrame").src`)
+	if title := waitForFrameTitle(p, about, "About Page"); title != "About Page" {
+		t.Fatalf("after going to /about.html, the preview's title is %q", title)
 	}
+
+	// A link the page follows itself moves the address too.
+	p.frameText(about, `(document.querySelector("#home").click(), "clicked")`)
+	p.waitFor("the address to follow the page", `document.querySelector("#previewAddressInput").value === "/index.html"`)
+
+	// Reload shows the page's new content, on the same page.
+	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
+	p.typeInto("#previewAddressInput", "/about.html")
+	p.press("Enter")
+	if title := waitForFrameTitle(p, about, "About Page"); title != "About Page" {
+		t.Fatalf("back on /about.html, the preview's title is %q", title)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "about.html"), []byte("<!doctype html>\n<title>About Again</title>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.click("#previewReloadButton")
+	if title := waitForFrameTitle(p, about, "About Again"); title != "About Again" {
+		t.Errorf("after reload, the preview's title is %q, want %q", title, "About Again")
+	}
+	if got := p.text(`document.querySelector("#previewAddressInput").value`); got != "/about.html" {
+		t.Errorf("after reload, the address is %q, want /about.html", got)
+	}
+
+	// Mobile is 375 pixels wide, under the toolbar; at 50% it shows half
+	// size; Desktop at 50% still fills the pane.
+	frame := `document.querySelector("#previewFrame")`
+	p.click(`[data-preview-device="mobile"]`)
+	p.waitFor("a 375-pixel frame under the toolbar", `(() => {
+  const f = `+frame+`, r = f.getBoundingClientRect();
+  const bar = document.querySelector("#previewToolbar").getBoundingClientRect();
+  return f.offsetWidth === 375 && Math.round(r.width) === 375 && Math.abs(r.top - bar.bottom) < 1;
+})()`)
+	p.eval(`(() => {
+  const zoom = document.querySelector("#previewZoomSelect");
+  zoom.value = "0.5";
+  zoom.dispatchEvent(new Event("change"));
+})()`)
+	p.waitFor("the frame at half size", frame+`.offsetWidth === 375 && Math.round(`+frame+`.getBoundingClientRect().width) === 188`)
+	p.click(`[data-preview-device="desktop"]`)
+	p.waitFor("the frame filling the pane", `(() => {
+  const f = `+frame+`.getBoundingClientRect(), pane = document.querySelector("#editorShell").getBoundingClientRect();
+  return Math.abs(f.width - pane.width) < 1 && Math.abs(f.left - pane.left) < 1 && Math.abs(f.bottom - pane.bottom) < 1;
+})()`)
+}
+
+// A page's errors show over the preview and in Problems, and Fix with agent
+// sends them to the agent, from either place.
+func TestPreviewErrorsGoToTheAgent(t *testing.T) {
+	e := start(t)
+	files := site("Broken")
+	files["index.html"] = strings.Replace(files["index.html"], "</body>",
+		"  <script>console.error(\"smoke-logged\"); throw new Error(\"smoke-boom\");</script>\n</body>", 1)
+	p := e.open(t, e.project(t, "broken", files))
+	p.click("#previewTabButton")
+	p.waitFor("the error bar", visible("#previewErrorBar")+
+		` && document.querySelector("#previewErrorBarText").textContent.startsWith("2 errors")`)
+	bar := p.text(`document.querySelector("#previewErrorBarText").title`)
+	for _, want := range []string{"smoke-logged", "Uncaught Error: smoke-boom (index.html:"} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the error bar's errors don't include %q:\n%s", want, bar)
+		}
+	}
+	if p.text(`String(problems.filter(p => p.source === "Preview" && /smoke-(logged|boom)/.test(p.message)).length)`) != "2" {
+		t.Errorf("Problems doesn't have the page's 2 errors: %s", p.text(`JSON.stringify(problems)`))
+	}
+
+	p.click("#previewFixButton")
+	p.waitFor("the fix request and its reply", `(() => {
+  const chat = document.querySelector("#messages").textContent;
+  return chat.includes("Fix these errors in the preview, on /") && chat.includes("smoke-boom") &&
+    chat.includes("There's no script for this message.");
+})()`)
+	p.waitFor("the error bar to go", `!(`+visible("#previewErrorBar")+`)`)
+
+	p.click("#terminalTabButton")
+	p.click(`#panelTabs [data-panel="problems"]`)
+	p.waitFor("Problems' Fix with agent", visible("#problemsFixButton")+` && !document.querySelector("#problemsFixButton").disabled`)
+	p.click("#problemsFixButton")
+	p.waitFor("the problems in the chat", `(() => {
+  const chat = document.querySelector("#messages").textContent;
+  return chat.includes("Fix these problems:") && chat.includes("Error from Preview: smoke-logged");
+})()`)
 }
 
 // The Brain, Memory and Usage panels open and show something.

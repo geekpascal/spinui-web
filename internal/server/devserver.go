@@ -53,6 +53,10 @@ type devServerEntry struct {
 	logs       []devServerLogLine
 	logSeq     int64
 	mu         sync.Mutex
+
+	// studioOrigin is the SpinUI origin a static preview origin's pages
+	// report their errors and routes to (see preview_bridge.go).
+	studioOrigin string
 }
 
 type devServerBroker struct {
@@ -222,6 +226,7 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 
 	if existing := s.devServers.get(sessionID, project); existing != nil {
 		existing.touch()
+		existing.setStudioOrigin(studioOriginOf(r))
 		writeJSON(w, http.StatusOK, existing.snapshot())
 		return
 	}
@@ -234,7 +239,7 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 
 	plan := detectPreviewModeAtRoot(sessionID, project, root)
 	if plan.Mode == PreviewModeStatic || plan.Mode == PreviewModeStaticBuild {
-		s.startStaticPreviewOrigin(w, sessionID, project, plan)
+		s.startStaticPreviewOrigin(w, sessionID, project, plan, studioOriginOf(r))
 		return
 	}
 	if r.URL.Query().Get("static") == "1" {
