@@ -301,7 +301,7 @@ async function maybeRefreshPreview(project, filePath) {
 function updatePreviewAvailability() {
   syncViewTabs();
   const canPreview = Boolean(currentProject);
-  els.openPreviewButton?.classList.toggle("hidden", !canPreview);
+  renderOpenPreviewButton();
   if (!canPreview) {
     if (editorView === "preview" || editorView === "terminal") {
       setEditorView("editor");
@@ -464,11 +464,22 @@ function applyPreviewLayout() {
   // The frame is scaled by the zoom, so at full width it is laid out wider
   // (or narrower) and scaled back to fill the pane.
   shell?.style.setProperty("--preview-frame-width", width ? `${width}px` : `calc(100% / ${previewZoom})`);
+  if (shell) shell.dataset.previewDevice = previewDevice; // Tablet and Mobile sit on a canvas
   document.querySelectorAll("[data-preview-device]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.previewDevice === previewDevice));
   });
-  const zoom = document.getElementById("previewZoomSelect");
-  if (zoom) zoom.value = String(previewZoom);
+  const at = PREVIEW_ZOOMS.indexOf(previewZoom);
+  const percent = `${Math.round(previewZoom * 100)}%`;
+  const value = document.getElementById("previewZoomResetButton");
+  if (value) {
+    value.textContent = percent;
+    value.classList.toggle("is-zoomed", previewZoom !== 1);
+    value.setAttribute("aria-label", previewZoom === 1 ? `Zoom ${percent}` : `Zoom ${percent}: back to 100%`);
+  }
+  const zoomOut = document.getElementById("previewZoomOutButton");
+  if (zoomOut) zoomOut.disabled = at <= 0;
+  const zoomIn = document.getElementById("previewZoomInButton");
+  if (zoomIn) zoomIn.disabled = at >= PREVIEW_ZOOMS.length - 1;
 }
 
 function setPreviewDevice(device) {
@@ -486,10 +497,23 @@ function setPreviewZoom(value) {
   applyPreviewLayout();
 }
 
+/** One zoom step in or out (+1 or -1), up to the largest or smallest. */
+function stepPreviewZoom(direction) {
+  const next = PREVIEW_ZOOMS[PREVIEW_ZOOMS.indexOf(previewZoom) + direction];
+  if (next !== undefined) setPreviewZoom(next);
+}
+
+/** The header's open-in-a-tab button: hidden while the Preview view, which has its own, is up. */
+function renderOpenPreviewButton() {
+  const toolbarShown = !document.getElementById("previewToolbar")?.classList.contains("hidden");
+  els.openPreviewButton?.classList.toggle("hidden", !currentProject || toolbarShown);
+}
+
 /** Show the toolbar, and fit the frame under it, while the Preview view is up. */
 function syncPreviewToolbar(show) {
   document.getElementById("editorShell")?.classList.toggle("has-preview-toolbar", show);
   document.getElementById("previewToolbar")?.classList.toggle("hidden", !show);
+  renderOpenPreviewButton();
   if (!show) setPreviewPicking(false);
   renderPreviewErrorBar();
 }
@@ -731,7 +755,16 @@ function initPreviewToolbar() {
   document.querySelectorAll("[data-preview-device]").forEach((button) => {
     button.addEventListener("click", () => setPreviewDevice(button.dataset.previewDevice));
   });
-  document.getElementById("previewZoomSelect")?.addEventListener("change", (event) => setPreviewZoom(event.target.value));
+  document.getElementById("previewZoomOutButton")?.addEventListener("click", () => stepPreviewZoom(-1));
+  document.getElementById("previewZoomInButton")?.addEventListener("click", () => stepPreviewZoom(1));
+  document.getElementById("previewZoomResetButton")?.addEventListener("click", () => setPreviewZoom(1));
+  // A click anywhere in the address field (its icon, the origin) edits the path.
+  document.getElementById("previewAddressForm")?.addEventListener("mousedown", (event) => {
+    const input = document.getElementById("previewAddressInput");
+    if (!input || event.target === input) return;
+    event.preventDefault();
+    input.focus();
+  });
   document.getElementById("previewFixButton")?.addEventListener("click", () => {
     if (askAgentToFix(previewFixMessage())) {
       previewErrorsDismissed = true;
