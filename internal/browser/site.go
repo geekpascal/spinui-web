@@ -32,7 +32,9 @@ const maxLinkProbes = 60
 // is first fetched over plain HTTP: one that leads nowhere is reported on
 // the page that has it, as a broken link, and isn't opened. Links that look
 // like actions (log out, delete, check out…) are never followed.
-func CheckSite(ctx context.Context, startURL string, views []Viewport, maxPages int) (*Site, error) {
+//
+// Of opts, only Dark applies: actions and a crop are for one page.
+func CheckSite(ctx context.Context, startURL string, views []Viewport, maxPages int, opts Options) (*Site, error) {
 	if len(views) == 0 {
 		views = []Viewport{Desktop, Phone}
 	}
@@ -68,7 +70,7 @@ func CheckSite(ctx context.Context, startURL string, views []Viewport, maxPages 
 			site.NotOpened = append(site.NotOpened, next)
 			continue
 		}
-		rep, err := checkPage(ctx, b, next, views)
+		rep, err := checkPage(ctx, b, next, views, Options{Dark: opts.Dark})
 		if err != nil {
 			if len(site.Pages) == 0 {
 				return nil, err

@@ -57,7 +57,7 @@ func TestCheckSiteFollowsLinks(t *testing.T) {
 	needBrowser(t)
 	srv, hits := siteServer(t)
 	ctx := t.Context()
-	site, err := CheckSite(ctx, srv.URL+"/site/", []Viewport{Desktop}, 8)
+	site, err := CheckSite(ctx, srv.URL+"/site/", []Viewport{Desktop}, 8, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestCheckSiteFollowsLinks(t *testing.T) {
 func TestCheckSiteStopsAtThePageLimit(t *testing.T) {
 	needBrowser(t)
 	srv, hits := siteServer(t)
-	site, err := CheckSite(t.Context(), srv.URL+"/site/", []Viewport{Desktop}, 2)
+	site, err := CheckSite(t.Context(), srv.URL+"/site/", []Viewport{Desktop}, 2, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

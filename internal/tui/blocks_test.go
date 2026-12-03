@@ -314,3 +314,16 @@ func TestCheckSiteLine(t *testing.T) {
 		t.Errorf("words = %+v", w)
 	}
 }
+
+func TestCheckPageStateLine(t *testing.T) {
+	for args, want := range map[string]string{
+		`{"path":"site/index.html","size":"phone","dark":true,"actions":[{"do":"click","selector":".menu-toggle"}]}`: "on phone, in dark mode, after 1 step",
+		`{"path":"site/index.html","actions":"[{\"do\":\"type\"},{\"do\":\"press\"}]"}`:                              "after 2 steps",
+		`{"path":"site/index.html","pages":"all","dark":"true"}`:                                                     "and the pages it links to, in dark mode",
+		`{"path":"site/index.html"}`: "",
+	} {
+		if w := DescribeTool("check_page", args, "site"); w.Note != want {
+			t.Errorf("%s: note = %q, want %q", args, w.Note, want)
+		}
+	}
+}
