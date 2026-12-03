@@ -44,7 +44,8 @@ func (r *Registry) checkPageTool() Tool {
 			"parts that never show because their fade-in never fires, " +
 			"pages that scroll sideways on a phone, text too faint to read, and failed fonts; " +
 			"also text below AA contrast, text that overlaps other text or is cut off by its box, stretched images, " +
-			"tap targets too small for a phone, text under 12px, and #links to a part of the page that isn't there. You also get screenshots when the model can see images. " +
+			"tap targets too small for a phone, text under 12px, and #links to a part of the page that isn't there. " +
+			"A problem's fix names the CSS rule to change, by file and line, and a value that passes, such as a colour that reaches 4.5:1. You also get screenshots when the model can see images. " +
 			"Use it after building or changing a page, before telling the user it's done; fix what it finds, then check again. " +
 			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url. " +
 			"To check a whole site, pass pages \"all\": it also opens the pages this one links to and finds links that lead nowhere. " +
@@ -580,7 +581,7 @@ func (c *PageCheck) Summary() string {
 func (c *PageCheck) Report(logErrors []string) string {
 	b := c.Findings(logErrors)
 	if len(c.Problems) > 0 {
-		return b + "\n\nFix each problem at its cause (not by hiding the element), then run check_page again to confirm."
+		return b + "\n\nFix each problem at its cause (not by hiding the element): where a fix names a file and line, change that rule. Then run check_page again to confirm."
 	}
 	return b + "\n\nIf you can see the screenshots, also make sure the layout and look match what the user asked for."
 }

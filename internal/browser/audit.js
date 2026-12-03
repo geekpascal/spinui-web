@@ -4,11 +4,14 @@
 (async (isPhone, screenW) => {
   const problems = [];
   const seen = new Set();
-  const add = (kind, message, where) => {
+  // fixes, when given, are the CSS changes that fix it (see fixOf below).
+  const add = (kind, message, where, fixes) => {
     const key = kind + "|" + message + "|" + (where || "");
     if (seen.has(key) || problems.length >= 40) return;
     seen.add(key);
-    problems.push({ kind, message, where: where || "" });
+    const pr = { kind, message, where: where || "" };
+    if (fixes && fixes.length) pr.fixes = fixes.slice(0, 3);
+    problems.push(pr);
   };
   // The real screen width: on a phone Chrome zooms out to fit a page that is
   // too wide, which would hide the overflow from innerWidth.
@@ -42,6 +45,37 @@
   };
   const textOf = (el) => snip(el.innerText || el.textContent);
   const andList = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+
+  // A fix is a CSS change on one element. check.go finds the rule that
+  // gives the element props (at is a selector for it) and says which file
+  // and line to change, and how: put set in place of what's there, or
+  // beside it, or (add) in the element's own rule when nothing sets props.
+  const pathOf = (el) => {
+    const parts = [];
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      if (n === document.documentElement) { parts.unshift("html"); break; }
+      if (n.id && document.getElementById(n.id) === n) { parts.unshift("#" + CSS.escape(n.id)); break; }
+      let i = 1;
+      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) i++;
+      parts.unshift(`${CSS.escape(n.localName)}:nth-child(${i})`);
+    }
+    return parts.join(" > ");
+  };
+  // A selector for a new rule for el: its own, or with its parent's when
+  // it's a bare tag (footer a, not every a on the page).
+  const scopeOf = (el) => {
+    const own = short(el);
+    if (own !== el.localName) return own;
+    if (el.localName === "img" && el.getAttribute("src") && !el.getAttribute("src").startsWith("data:")) return `img[src="${el.getAttribute("src").replace(/"/g, '\\"')}"]`;
+    const up = el.parentElement;
+    return !up || up === document.body || up === document.documentElement ? own : short(up) + " " + own;
+  };
+  const upOf = (el) => {
+    const out = [];
+    for (let n = el.parentElement; n && n !== document.documentElement && out.length < 8; n = n.parentElement) out.push(short(n));
+    return out;
+  };
+  const fixOf = (el, props, set, more) => ({ at: pathOf(el), el: short(el), up: upOf(el), scope: scopeOf(el), props, set, ...(more || {}) });
   // Elements moving right now (a marquee, a pulse, a fade still running).
   const moving = (document.getAnimations ? document.getAnimations() : [])
     .filter((a) => a.playState === "running" && a.effect && a.effect.target)
@@ -76,6 +110,40 @@
   const contrast = (a, b) => {
     const l1 = lum(a), l2 = lum(b);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const ratioText = (r) => (Math.floor(r * 10) / 10).toFixed(1) + ":1";
+
+  // The colour nearest fg, in the same hue, that reaches need:1 on bg:
+  // darker text on a light background, lighter on a dark one.
+  const hslOf = ([r, g, b]) => {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l];
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h / 6, s, l];
+  };
+  const rgbOf = (h, s, l) => {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = (t) => {
+      t = (t + 1) % 1;
+      return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    };
+    return [f(h + 1 / 3), f(h), f(h - 1 / 3)].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
+  };
+  const passing = (fg, bg, need) => {
+    const [h, s, l] = hslOf(fg);
+    const along = (dir) => {
+      for (let k = 1; k <= 100; k++) {
+        const L = Math.round((l + dir * k / 100) * 1000) / 1000;
+        if (L < 0 || L > 1) break;
+        const c = rgbOf(h, s, L);
+        if (contrast(c, bg) >= need) return c;
+      }
+      return null;
+    };
+    const dir = lum(fg) <= lum(bg) ? -1 : 1;
+    return along(dir) || along(-dir) || (contrast([0, 0, 0], bg) >= contrast([255, 255, 255], bg) ? [0, 0, 0] : [255, 255, 255]);
   };
 
   // The solid colour behind an element, or null when an image or gradient
@@ -132,6 +200,30 @@
     let o = 1;
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) o *= ownOpacity(n);
     return o;
+  };
+
+  // How to make el (text, or an icon: what) at colour c reach need:1 on bg:
+  // undo the opacity that fades it, then give it a colour that passes.
+  // props is the property to set (color, or an svg's fill); words says the
+  // same in a sentence, for when check.go finds no rule to point at.
+  const colourFixes = (el, c, bg, need, what, props, at) => {
+    const fixes = [], words = [];
+    let hider = null, low = 0.95;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const o = ownOpacity(n);
+      if (o < low) { low = o; hider = n; }
+    }
+    if (hider) {
+      fixes.push(fixOf(hider, ["opacity"], "opacity: 1"));
+      words.push(`raise the opacity of ${short(hider)} to 1`);
+      if (contrast(over(c, bg), bg) >= need) return { fixes, words: words[0] };
+    }
+    const to = passing(over(c, bg), bg, need);
+    const dark = lum(to) < lum(bg);
+    const prop = (props || ["color"])[0];
+    fixes.push(fixOf(at || el, props || ["color"], `${prop}: ${hex(to)}`, { inherit: true, add: true, note: `${ratioText(contrast(to, bg))} on ${hex(bg)}` }));
+    words.push(`make ${what} ${hex(to)} (${ratioText(contrast(to, bg))}) or ${dark ? "darker" : "lighter"}, or the background ${dark ? "lighter" : "darker"}`);
+    return { fixes, words: words.join(", and ") };
   };
 
   // Text and icons at opacity near 0 are mostly hidden on purpose (a hover
@@ -203,9 +295,11 @@
     return false;
   };
   const owner = (el) => el.closest("button, a, [role=button], label, li, h1, h2, h3, .card") || el;
-  const iconProblem = (el, msg) => add("icon", msg, describe(owner(el)) + (owner(el) !== el ? " → " + describe(el) : ""));
+  const iconProblem = (el, msg, fixes) => add("icon", msg, describe(owner(el)) + (owner(el) !== el ? " → " + describe(el) : ""), fixes);
 
-  const colourCheck = (el, colour) => {
+  // An icon needs 3:1 against its background (WCAG's non-text contrast).
+  // at and props say what paints it: the svg's color, a path's fill.
+  const colourCheck = (el, colour, at, props) => {
     if (opacityOf(el) < 0.15) {
       noteHidden(el);
       return;
@@ -214,7 +308,8 @@
     if (!bg || colour[3] < 0.05) return;
     const fg = over(colour, bg);
     if (contrast(fg, bg) < 1.35) {
-      iconProblem(el, `Icon is the same colour as its background (${hex(fg)} on ${hex(bg)}), so it's invisible`);
+      const fx = colourFixes(el, colour, bg, 3, "it", props, at);
+      iconProblem(el, `Icon is the same colour as its background (${hex(fg)} on ${hex(bg)}), so it's invisible. Fix: ${fx.words}`, fx.fixes);
     }
   };
 
@@ -260,7 +355,10 @@
       const ps = getComputedStyle(p);
       const stroked = ps.stroke && ps.stroke !== "none" && parseFloat(ps.strokeWidth || "0") > 0;
       const paint = stroked ? ps.stroke : ps.fill;
-      if (paint && !paint.startsWith("url(") && paint !== "none") colourCheck(el, rgba(paint));
+      if (paint && !paint.startsWith("url(") && paint !== "none") {
+        const viaColour = paint === ps.color; // fill="currentColor"
+        colourCheck(el, rgba(paint), viaColour ? el : p, viaColour ? ["color"] : [stroked ? "stroke" : "fill"]);
+      }
       continue;
     }
 
@@ -326,20 +424,24 @@
     if (px < 12 && !el.closest("sup, sub") && ownText(el).length >= 20) tiny.push(el);
     const bg = backgroundOf(el);
     if (!bg) continue;
-    const fg = over(rgba(st.color), bg);
+    const c = rgba(st.color);
+    const fg = over(c, bg);
     const ratio = contrast(fg, bg);
+    // AA asks 4.5:1 of text under 24px (under 18.66px when bold), 3:1 of
+    // larger text.
+    const large = px >= 24 || (px >= 18.66 && parseInt(st.fontWeight, 10) >= 700);
     if (ratio < 1.6) {
-      if (++faint <= 6) add("contrast", `Text is almost the same colour as its background (${hex(fg)} on ${hex(bg)}, ${ratio.toFixed(1)}:1)`, describe(el));
+      if (++faint <= 6) {
+        const fx = colourFixes(el, c, bg, large ? 3 : 4.5, "the text");
+        add("contrast", `Text is almost the same colour as its background (${hex(fg)} on ${hex(bg)}, ${ratio.toFixed(1)}:1). Fix: ${fx.words}`, describe(el), fx.fixes);
+      }
       continue;
     }
-    // AA asks 4.5:1 of text under 24px (under 18.66px when bold). Larger
-    // text, controls that are switched off and code blocks are let go.
-    const large = px >= 24 || (px >= 18.66 && parseInt(st.fontWeight, 10) >= 700);
+    // Large text, controls that are switched off and code blocks are let go.
     if (large || el.closest(":disabled, [aria-disabled=true], pre") || animating(el)) continue;
-    const c = rgba(st.color);
     const seen = over([c[0], c[1], c[2], c[3] * opacityOf(el)], bg);
     const r2 = contrast(seen, bg);
-    if (r2 < 4.5) low.push({ el, fg: seen, bg, ratio: r2 });
+    if (r2 < 4.5) low.push({ el, c, fg: seen, bg, ratio: r2 });
   }
 
   // The worst colour pairs first, at most three, each with how often it's used.
@@ -352,21 +454,33 @@
     }
     const worst = [...pairs.values()].sort((a, b) => a[0].ratio - b[0].ratio).slice(0, 3);
     for (const list of worst) {
-      const { el, fg, bg, ratio } = list[0];
+      const { el, c, fg, bg, ratio } = list[0];
       const n = list.length;
-      const fix = lum(fg) < lum(bg) ? "make the text darker or the background lighter" : "make the text lighter or the background darker";
+      const fx = colourFixes(el, c, bg, 4.5, "the text");
+      // The same colours set by another rule get their own fix.
+      const other = list.find((x) => short(x.el) !== short(el));
+      const more = other ? colourFixes(other.el, other.c, bg, 4.5, "the text").fixes : [];
       add("low-contrast",
-        `Text has too little contrast: ${hex(fg)} on ${hex(bg)} is ${(Math.floor(ratio * 10) / 10).toFixed(1)}:1, below the 4.5:1 that text this size needs${n > 1 ? `, in ${n} places` : ""}. Fix: ${fix} until they reach 4.5:1`,
-        describe(el) + (n > 1 ? `, and ${n - 1} more` : ""));
+        `Text has too little contrast: ${hex(fg)} on ${hex(bg)} is ${ratioText(ratio)}, below the 4.5:1 that text this size needs${n > 1 ? `, in ${n} places` : ""}. Fix: ${fx.words}`,
+        describe(el) + (n > 1 ? `, and ${n - 1} more` : ""), fx.fixes.concat(more));
     }
   }
 
   if (tiny.length) {
     const sizes = [...new Set(tiny.map((e) => Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10))].sort((a, b) => a - b);
     const n = tiny.length;
+    const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const fixes = [], named = new Set();
+    for (const e of tiny) {
+      const key = short(e) + "|" + getComputedStyle(e).fontSize;
+      if (named.has(key)) continue;
+      named.add(key);
+      fixes.push(fixOf(e, ["font-size"], "font-size: 12px", { inherit: true, add: true, rem: `font-size: ${+(12 / rootPx).toFixed(4)}rem` }));
+      if (fixes.length >= 3) break;
+    }
     add("small-text",
       `Text is too small to read comfortably: ${n === 1 ? "1 place uses" : `${n} places use`} ${andList(sizes.map((x) => x + "px"))}, under 12px. Fix: make it at least 12px (14–16px for body text)`,
-      tiny.slice(0, 3).map(describe).join("; ") + (n > 3 ? `, and ${n - 3} more` : ""));
+      tiny.slice(0, 3).map(describe).join("; ") + (n > 3 ? `, and ${n - 3} more` : ""), fixes);
   }
 
   // ── Fits the screen ──────────────────────────────────────────────────────
@@ -390,10 +504,29 @@
     }
     const outer = offenders.filter((el) => !offenders.some((o) => o !== el && o.contains(el)));
     const list = outer.slice(0, 4).map((el) => `${describe(el)} (${Math.round(el.getBoundingClientRect().width)}px wide, ends at ${Math.round(el.getBoundingClientRect().right)}px)`).join("; ");
+    // The part that ends furthest right is the one to fix: a min-width wider
+    // than the screen, a row of boxes that doesn't wrap, grid columns of a
+    // fixed size, or a width to cap with max-width: 100%.
+    const fixes = [];
+    const widest = outer.slice().sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
+    if (widest) {
+      const st = getComputedStyle(widest);
+      const up = widest.parentElement, ps = up && getComputedStyle(up);
+      const media = /^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|svg)$/.test(widest.tagName);
+      if (parseFloat(st.minWidth) > vw) {
+        fixes.push(fixOf(widest, ["min-width", "min-inline-size"], "min-width: 0"));
+      } else if (ps && /flex$/.test(ps.display) && ps.flexDirection.startsWith("row") && ps.flexWrap === "nowrap" && up !== document.body) {
+        fixes.push(fixOf(up, ["flex-wrap"], "flex-wrap: wrap", { add: true, note: "its boxes go onto a new line on a phone" }));
+      } else if (ps && /grid$/.test(ps.display) && up !== document.body) {
+        fixes.push(fixOf(up, ["grid-template-columns"], "grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr))", { note: "the columns fold onto new rows on a phone" }));
+      } else {
+        fixes.push(fixOf(widest, ["width", "inline-size"], media ? "max-width: 100%; height: auto" : "max-width: 100%", { beside: true, add: media }));
+      }
+    }
     if (docW > vw + 2) {
-      add("overflow", `The page is ${docW}px wide on a ${vw}px screen, so it scrolls sideways`, list);
+      add("overflow", `The page is ${docW}px wide on a ${vw}px screen, so it scrolls sideways`, list, fixes);
     } else if (outer.some((el) => el.getBoundingClientRect().left < vw - 1)) {
-      add("overflow", `Content runs past the right edge of the ${vw}px screen and is cut off`, list);
+      add("overflow", `Content runs past the right edge of the ${vw}px screen and is cut off`, list, fixes);
     }
   }
 
@@ -475,6 +608,17 @@
     return v;
   };
 
+  // A box too short for its content: lift the max-height that caps it, or
+  // turn its height into a min-height so it can grow to the need px.
+  const growFix = (el, need) => {
+    // height and max-height as written: the content box, or with
+    // box-sizing: border-box the border box.
+    const st = getComputedStyle(el), h = Math.round(parseFloat(st.height));
+    const note = `it grows to the ${Math.ceil(need)}px its content needs`;
+    if (st.maxHeight !== "none" && h >= parseFloat(st.maxHeight) - 1) return fixOf(el, ["max-height", "max-block-size"], "max-height: none", { note });
+    return fixOf(el, ["height", "block-size"], `min-height: ${h}px`, { note });
+  };
+
   // Text on top of other text: a box too short for its words spilling into
   // the next section, something positioned on top, a negative margin. A
   // fixed header over the start of the page is the same bug.
@@ -506,7 +650,8 @@
       under.add(bar);
       add("overlap",
         `The fixed ${short(bar)} covers the top of the page: "${textOf(hit.el)}" is under it. Fix: add padding-top: ${Math.round(r.bottom)}px to body (or to the first section) so the page starts below it`,
-        `${describe(bar)} over ${describe(hit.el)}`);
+        `${describe(bar)} over ${describe(hit.el)}`,
+        [fixOf(document.body, ["padding-top", "padding-block-start"], `padding-top: ${Math.round(r.bottom)}px`, { add: true, note: `the height of the ${short(bar)}` })]);
     }
 
     const causeOf = (el) => {
@@ -516,11 +661,14 @@
           return { why: `${short(p)} is position: absolute`, fix: `leave room for ${short(p)} (padding on its container), or don't position it absolutely` };
         }
         if (parseFloat(s.marginTop) < -2) {
-          return { why: `${short(p)} has margin-top: ${s.marginTop}`, fix: `remove the negative margin on ${short(p)}` };
+          return { why: `${short(p)} has margin-top: ${s.marginTop}`, fix: `remove the negative margin on ${short(p)}`,
+            fixes: [fixOf(p, ["margin-top", "margin-block-start"], "margin-top: 0")] };
         }
         if (!s.display.startsWith("inline") && s.overflowY === "visible" && p.clientHeight > 0 && p.scrollHeight > p.clientHeight + 4) {
           const borders = p.offsetHeight - p.clientHeight; // sizes as you see them, borders included
-          return { why: `${short(p)} is ${p.offsetHeight}px tall but its content needs ${p.scrollHeight + borders}px`, fix: `let ${short(p)} grow with its content: min-height instead of height, or no fixed height` };
+          const need = p.scrollHeight + borders;
+          return { why: `${short(p)} is ${p.offsetHeight}px tall but its content needs ${need}px`, fix: `let ${short(p)} grow with its content: min-height instead of height, or no fixed height`,
+            fixes: [growFix(p, need)] };
         }
       }
       return null;
@@ -558,7 +706,7 @@
         const cause = causeOf(second) || causeOf(first);
         add("overlap",
           `Text overlaps other text: "${textOf(first)}" runs into "${textOf(second)}"${cause ? `, because ${cause.why}` : ""}. Fix: ${cause ? cause.fix : "give each its own space: look for a fixed height, a negative margin or position: absolute around them"}`,
-          `${describe(first)} and ${describe(second)}`);
+          `${describe(first)} and ${describe(second)}`, cause && cause.fixes);
       }
     }
   }
@@ -588,7 +736,7 @@
     const nodes = new Map(); // a text node in a short box → {box, seen, hidden}
     const note = (c, axis, end, el) => {
       const was = cut.get(c);
-      if (!was) cut.set(c, { axis, end, text: textOf(el) });
+      if (!was) cut.set(c, { axis, end, text: textOf(el), el });
       else if (was.axis === axis) was.end = Math.max(was.end, end);
     };
     for (const ln of lines) {
@@ -622,12 +770,19 @@
         const need = x.end - (box.top + scrollY) + parseFloat(st.paddingBottom) + parseFloat(st.borderBottomWidth);
         add("clipped",
           `Text is cut off: ${short(c.el)} is ${Math.round(box.height)}px tall with overflow: ${st.overflowY}, but its text needs ${Math.ceil(need)}px, so the end of "${x.text}" is hidden. Fix: let it grow with its text (min-height instead of height, or no max-height), or make the text shorter`,
-          describe(c.el));
+          describe(c.el), [growFix(c.el, need)]);
       } else {
         const need = x.end - (box.left + scrollX) + parseFloat(st.paddingRight) + parseFloat(st.borderRightWidth);
+        // Kept on one line by white-space: nowrap, or held in by a width.
+        const ws = getComputedStyle(x.el);
+        const fix = (ws.textWrapMode || ws.whiteSpace) === "nowrap" || /^(nowrap|pre)$/.test(ws.whiteSpace)
+          ? fixOf(x.el, ["white-space", "text-wrap-mode"], "white-space: normal", { inherit: true, note: "the text wraps" })
+          : st.maxWidth !== "none" && parseFloat(st.width) >= parseFloat(st.maxWidth) - 1
+            ? fixOf(c.el, ["max-width", "max-inline-size"], "max-width: none", { note: `it grows to the ${Math.ceil(need)}px its text needs` })
+            : fixOf(c.el, ["width", "inline-size"], `min-width: ${Math.round(parseFloat(st.width))}px`, { note: `it grows to the ${Math.ceil(need)}px its text needs` });
         add("clipped",
           `Text is cut off: ${short(c.el)} is ${Math.round(box.width)}px wide with overflow: ${st.overflowX}, but "${x.text}" needs ${Math.ceil(need)}px. Fix: let the text wrap (no white-space: nowrap or fixed width), make it shorter, or add text-overflow: ellipsis if cutting it is meant`,
-          describe(c.el));
+          describe(c.el), [fix]);
       }
     }
   }
@@ -651,7 +806,7 @@
       const file = /^data:/.test(src) ? "The image" : src.split(/[?#]/)[0].split("/").pop().slice(0, 60) || "The image";
       add("stretched",
         `Image is stretched out of shape: ${file} is ${img.naturalWidth}×${img.naturalHeight} but drawn at ${Math.round(w)}×${Math.round(h)}, so it looks ${drawn > own ? "stretched wide" : "squeezed narrow"}. Fix: add object-fit: cover to keep its shape (it crops to fit), or set height: auto`,
-        describe(img));
+        describe(img), [fixOf(img, ["object-fit"], "object-fit: cover", { add: true, note: "it keeps its shape and crops to fit" })]);
     }
   }
 
@@ -731,9 +886,27 @@
     }
     if (crowded.length) {
       const n = crowded.length;
+      // An inline link grows with padding; any other box with min-width
+      // and min-height, which win over a smaller width or height.
+      const px = (v) => (Math.round(v) ? Math.round(v) + "px" : "0");
+      const box4 = ([t, r, b, l]) => (t === b && r === l ? (t === r ? t : `${t} ${r}`) : `${t} ${r} ${b} ${l}`);
+      const fixes = [], named = new Set();
+      for (const x of crowded) {
+        if (named.has(scopeOf(x.el))) continue;
+        named.add(scopeOf(x.el));
+        const st = getComputedStyle(x.el);
+        const addW = Math.max(0, Math.ceil((24 - x.w) / 2)), addH = Math.max(0, Math.ceil((24 - x.h) / 2));
+        if (st.display === "inline") {
+          const pad = box4([parseFloat(st.paddingTop) + addH, parseFloat(st.paddingRight) + addW, parseFloat(st.paddingBottom) + addH, parseFloat(st.paddingLeft) + addW].map(px));
+          fixes.push(fixOf(x.el, ["padding", "padding-top", "padding-bottom", "padding-block", "padding-left", "padding-right", "padding-inline"], `padding: ${pad}`, { add: true }));
+        } else {
+          fixes.push(fixOf(x.el, [], [x.w < 23.5 && "min-width: 24px", x.h < 23.5 && "min-height: 24px"].filter(Boolean).join("; "), { add: true }));
+        }
+        if (fixes.length >= 3) break;
+      }
       add("tap-target",
         `${n === 1 ? "A link or button is" : `${n} links and buttons are`} too small to tap reliably on a phone: under 24×24px, with another one close by. Fix: make each at least 24×24px (44×44px is better) with padding or min-width and min-height, or move them further apart`,
-        crowded.slice(0, 4).map((x) => `${describe(x.el)} (${Math.round(x.w)}×${Math.round(x.h)}px)`).join("; ") + (n > 4 ? `, and ${n - 4} more` : ""));
+        crowded.slice(0, 4).map((x) => `${describe(x.el)} (${Math.round(x.w)}×${Math.round(x.h)}px)`).join("; ") + (n > 4 ? `, and ${n - 4} more` : ""), fixes);
     }
   }
 

@@ -55,7 +55,7 @@ func TestCheckPageFindsTheEmptyIconButton(t *testing.T) {
 			t.Errorf("report is missing %q:\n%s", want, res.Output)
 		}
 	}
-	if _, problems, _ := strings.Cut(res.Output, "problems:"); strings.Contains(problems, "css/style.css") {
+	if strings.Contains(res.Output, "[failed-request] Stylesheet") {
 		t.Errorf("the stylesheet loaded but was reported:\n%s", res.Output)
 	}
 	if !strings.Contains(res.Output, "Styles and scripts it loads: css/style.css") {
@@ -63,6 +63,32 @@ func TestCheckPageFindsTheEmptyIconButton(t *testing.T) {
 	}
 	if len(res.Images) != 2 || !strings.HasPrefix(res.Images[0].DataURL, "data:image/jpeg;base64,") {
 		t.Errorf("want a desktop and a phone screenshot, got %d", len(res.Images))
+	}
+}
+
+// A fix names the project's own file, as the model would open it, even for
+// a page in a folder that links to ../styles.css.
+func TestCheckPageFixesNameTheProjectFile(t *testing.T) {
+	needPageBrowser(t)
+	_, r := outsideSetup(t)
+	root, _ := r.ProjectAbsPath("app")
+	put(t, filepath.Join(root, "styles.css"), "body { margin: 0; font-family: sans-serif; }\n.lead { color: #9a9a9a; }\n")
+	put(t, filepath.Join(root, "blog", "post.html"), pageHead+`
+		<link rel="stylesheet" href="../styles.css"></head><body>
+		<h1>Six friends, one plan</h1><p class="lead">How we planned a week in Porto without a single group chat.</p></body></html>`)
+
+	res := run(t, r, "check_page", map[string]any{"path": "blog/post.html", "size": "desktop"})
+	if res.Error != "" {
+		t.Fatalf("check_page failed: %s", res.Error)
+	}
+	for _, want := range []string{
+		"[low-contrast] Text has too little contrast: #9a9a9a on #ffffff is 2.8:1",
+		"Fix: in styles.css:2 (.lead), change color: #9a9a9a to color: #767676 (4.5:1 on #ffffff)",
+		"where a fix names a file and line, change that rule",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Errorf("report is missing %q:\n%s", want, res.Output)
+		}
 	}
 }
 

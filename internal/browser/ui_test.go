@@ -170,7 +170,7 @@ func TestCheckFindsLowContrastText(t *testing.T) {
 	if !strings.HasPrefix(low[0].Message, "Text has too little contrast: #aaaaaa on #ffffff is 2.3:1, below the 4.5:1") {
 		t.Errorf("the worst pair should come first: %s", low[0].Message)
 	}
-	if findProblem(rep, "low-contrast", "#999999 on #ffffff is 2.8:1, below the 4.5:1 that text this size needs, in 2 places. Fix: make the text darker or the background lighter") == nil {
+	if findProblem(rep, "low-contrast", "#999999 on #ffffff is 2.8:1, below the 4.5:1 that text this size needs, in 2 places. Fix: in contrast.html:4 (.a), change color:#999 to color: #757575 (4.6:1 on #ffffff)") == nil {
 		t.Errorf("missed the grey used twice:%s", dump(rep))
 	}
 	for _, p := range rep.Problems {
@@ -217,7 +217,7 @@ func TestCheckFindsOverlappingText(t *testing.T) {
 		t.Errorf("missed the card spilling into the next section:%s", dump(rep))
 	}
 	head := check(t, srv.URL+"/header.html", Desktop)
-	p := findProblem(head, "overlap", `The fixed header covers the top of the page: "Plan the trip, not the group c…" is under it. Fix: add padding-top: 64px to body`)
+	p := findProblem(head, "overlap", `The fixed header covers the top of the page: "Plan the trip, not the group c…" is under it. Fix: in header.html:3 (body), add padding-top: 64px (the height of the header)`)
 	if p == nil || len(head.Problems) != 1 {
 		t.Errorf("want only the header over the heading:%s", dump(head))
 	}
@@ -241,7 +241,7 @@ func TestCheckFindsStretchedImages(t *testing.T) {
 	needBrowser(t)
 	rep := check(t, uiServer(t).URL+"/stretch.html", Desktop)
 	got := problemsOf(rep, "stretched")
-	if len(got) != 1 || !strings.HasPrefix(got[0].Message, "Image is stretched out of shape: wide.png is 200×100 but drawn at 120×120, so it looks squeezed narrow. Fix: add object-fit: cover") ||
+	if len(got) != 1 || !strings.HasPrefix(got[0].Message, "Image is stretched out of shape: wide.png is 200×100 but drawn at 120×120, so it looks squeezed narrow. Fix: in the style attribute of img, add object-fit: cover (it keeps its shape and crops to fit)") ||
 		!strings.Contains(got[0].Where, "Porto") {
 		t.Errorf("want only the squeezed image, not the cropped or auto-height ones:%s", dump(rep))
 	}

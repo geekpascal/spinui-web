@@ -7939,7 +7939,9 @@ const PAGE_CHECK_KINDS = {
 // </body>, calls such as lucide.createIcons()) in a code font.
 function pageCheckRichText(text) {
   const s = String(text || "");
-  const re = /<[^<>]+>(?:[^<>\s]*<[^<>]+>)*|\b[\w$.]+\(\)/g;
+  // Tags to paste, calls like AOS.init(), and the file and line of the CSS
+  // to change (css/style.css:12).
+  const re = /<[^<>]+>(?:[^<>\s]*<[^<>]+>)*|\b[\w$.]+\(\)|\b[\w./-]+\.(?:css|scss|less|html?)(?::\d+)?\b/g;
   let out = "";
   let last = 0;
   for (const m of s.matchAll(re)) {
