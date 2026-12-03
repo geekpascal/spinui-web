@@ -29,6 +29,24 @@
     return s;
   };
   const shown = (el) => (el.checkVisibility ? el.checkVisibility({ checkVisibilityCSS: true }) : true);
+  // tag#id.class, for naming an element inside a sentence.
+  const short = (el) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += "#" + el.id;
+    const cls = classOf(el).split(/\s+/).filter(Boolean).slice(0, 2);
+    return cls.length ? s + "." + cls.join(".") : s;
+  };
+  const snip = (t) => {
+    const s = String(t || "").replace(/\s+/g, " ").trim();
+    return s.length > 32 ? s.slice(0, 30).trim() + "…" : s;
+  };
+  const textOf = (el) => snip(el.innerText || el.textContent);
+  const andList = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+  // Elements moving right now (a marquee, a pulse, a fade still running).
+  const moving = (document.getAnimations ? document.getAnimations() : [])
+    .filter((a) => a.playState === "running" && a.effect && a.effect.target)
+    .map((a) => a.effect.target);
+  const animating = (el) => moving.some((t) => t === el || (t.nodeType === 1 && t.contains(el)));
 
   // Any CSS colour (rgb, hex, oklch, color-mix…) to [r, g, b, a] via a canvas.
   const cv = document.createElement("canvas");
@@ -61,9 +79,33 @@
   };
 
   // The solid colour behind an element, or null when an image or gradient
-  // is in the way (then we can't judge contrast).
+  // is in the way (then we can't judge contrast). Besides its parents, a
+  // positioned layer laid under it counts: a dark backdrop, a hero photo.
+  // Such a layer paints under the text only when the text's own branch is
+  // positioned too (or the layer has a negative z-index); otherwise it
+  // paints on top, like a fixed header over the page.
+  const PICTURE = /^(IMG|VIDEO|CANVAS|PICTURE|IFRAME|svg)$/;
+  const zOf = (st) => (st.zIndex === "auto" ? 0 : parseInt(st.zIndex, 10) || 0);
   const backgroundOf = (el) => {
     const layers = [];
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let pathZ = null; // z-index of the nearest positioned element on el's branch so far
+    const under = (n) => { // what a positioned earlier sibling paints under n: a colour, null for a picture, or nothing
+      let k = 0;
+      for (let sib = n.previousElementSibling; sib && k < 20; sib = sib.previousElementSibling, k++) {
+        const ss = getComputedStyle(sib);
+        if (ss.position !== "absolute" && ss.position !== "fixed") continue;
+        const sz = zOf(ss);
+        if (!(sz < 0 || (pathZ !== null && sz <= pathZ))) continue; // it paints over n, not under
+        const b = sib.getBoundingClientRect();
+        if (x < b.left || x > b.right || y < b.top || y > b.bottom || !shown(sib) || parseFloat(ss.opacity) < 0.1) continue;
+        if (PICTURE.test(sib.tagName) || (ss.backgroundImage && ss.backgroundImage !== "none") || sib.querySelector("img, video, canvas, picture")) return null;
+        const c = rgba(ss.backgroundColor);
+        if (c[3] > 0) return [c[0], c[1], c[2], c[3] * parseFloat(ss.opacity)];
+      }
+      return undefined;
+    };
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
       const st = getComputedStyle(n);
       if (st.backgroundImage && st.backgroundImage !== "none") return null;
@@ -71,6 +113,14 @@
       if (c[3] > 0) {
         layers.push(c);
         if (c[3] >= 0.99) break;
+      }
+      if (n === document.body || n === document.documentElement) continue;
+      if (st.position !== "static") pathZ = zOf(st);
+      const u = under(n);
+      if (u === null) return null;
+      if (u) {
+        layers.push(u);
+        if (u[3] >= 0.99) break;
       }
     }
     let base = [255, 255, 255, 1];
@@ -248,6 +298,9 @@
   // ── Text you can't read ──────────────────────────────────────────────────
   const checked = new Set();
   let faint = 0;
+  const low = []; // text under AA contrast: {el, fg, bg, ratio}
+  const tiny = []; // text under 12px
+  const ownText = (el) => [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("").replace(/\s+/g, " ").trim();
   const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(), count = 0; n && count < 3000; n = walker.nextNode(), count++) {
     if (!n.textContent || n.textContent.trim().length < 2) continue;
@@ -269,13 +322,51 @@
       continue;
     }
     const st = getComputedStyle(el);
+    const px = parseFloat(st.fontSize);
+    if (px < 12 && !el.closest("sup, sub") && ownText(el).length >= 20) tiny.push(el);
     const bg = backgroundOf(el);
     if (!bg) continue;
     const fg = over(rgba(st.color), bg);
     const ratio = contrast(fg, bg);
-    if (ratio < 1.6 && ++faint <= 6) {
-      add("contrast", `Text is almost the same colour as its background (${hex(fg)} on ${hex(bg)}, ${ratio.toFixed(1)}:1)`, describe(el));
+    if (ratio < 1.6) {
+      if (++faint <= 6) add("contrast", `Text is almost the same colour as its background (${hex(fg)} on ${hex(bg)}, ${ratio.toFixed(1)}:1)`, describe(el));
+      continue;
     }
+    // AA asks 4.5:1 of text under 24px (under 18.66px when bold). Larger
+    // text, controls that are switched off and code blocks are let go.
+    const large = px >= 24 || (px >= 18.66 && parseInt(st.fontWeight, 10) >= 700);
+    if (large || el.closest(":disabled, [aria-disabled=true], pre") || animating(el)) continue;
+    const c = rgba(st.color);
+    const seen = over([c[0], c[1], c[2], c[3] * opacityOf(el)], bg);
+    const r2 = contrast(seen, bg);
+    if (r2 < 4.5) low.push({ el, fg: seen, bg, ratio: r2 });
+  }
+
+  // The worst colour pairs first, at most three, each with how often it's used.
+  {
+    const pairs = new Map();
+    for (const x of low) {
+      const key = hex(x.fg) + hex(x.bg);
+      if (!pairs.has(key)) pairs.set(key, []);
+      pairs.get(key).push(x);
+    }
+    const worst = [...pairs.values()].sort((a, b) => a[0].ratio - b[0].ratio).slice(0, 3);
+    for (const list of worst) {
+      const { el, fg, bg, ratio } = list[0];
+      const n = list.length;
+      const fix = lum(fg) < lum(bg) ? "make the text darker or the background lighter" : "make the text lighter or the background darker";
+      add("low-contrast",
+        `Text has too little contrast: ${hex(fg)} on ${hex(bg)} is ${(Math.floor(ratio * 10) / 10).toFixed(1)}:1, below the 4.5:1 that text this size needs${n > 1 ? `, in ${n} places` : ""}. Fix: ${fix} until they reach 4.5:1`,
+        describe(el) + (n > 1 ? `, and ${n - 1} more` : ""));
+    }
+  }
+
+  if (tiny.length) {
+    const sizes = [...new Set(tiny.map((e) => Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10))].sort((a, b) => a - b);
+    const n = tiny.length;
+    add("small-text",
+      `Text is too small to read comfortably: ${n === 1 ? "1 place uses" : `${n} places use`} ${andList(sizes.map((x) => x + "px"))}, under 12px. Fix: make it at least 12px (14–16px for body text)`,
+      tiny.slice(0, 3).map(describe).join("; ") + (n > 3 ? `, and ${n - 3} more` : ""));
   }
 
   // ── Fits the screen ──────────────────────────────────────────────────────
@@ -327,6 +418,322 @@
         add("repeat", `The same part of the page is there twice ("${text.slice(0, 50)}…"): an edit probably added it again. Keep one copy and remove the other`, describe(el));
         reported.push(first, el);
       }
+    }
+  }
+
+  // ── Layout: text on text, text cut off, stretched images ────────────────
+  // Every line of text on the page, in page coordinates. The checks below
+  // use the part of each line you can actually see.
+  const lines = [];
+  {
+    const tw = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let n = tw.nextNode(), count = 0; n && count < 2500 && lines.length < 4000; n = tw.nextNode(), count++) {
+      if (!n.textContent || n.textContent.trim().length < 2) continue;
+      const el = n.parentElement;
+      if (!el || el.closest("svg, script, style, noscript, template, [aria-hidden=true], .sr-only, .visually-hidden") || !shown(el)) continue;
+      if (opacityOf(el) * rgba(getComputedStyle(el).color)[3] < 0.3) continue; // faded out, or a faint backdrop word
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (r.width < 2 || r.height < 2) continue;
+        lines.push({ n, el, l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY });
+      }
+    }
+  }
+
+  // The boxes that clip an element (overflow other than visible), nearest
+  // first, as padding boxes in page coordinates. A fixed element escapes
+  // the boxes around it.
+  const clipCache = new Map();
+  const clipsOf = (el) => {
+    if (!el || el === document.body || el === document.documentElement) return [];
+    if (clipCache.has(el)) return clipCache.get(el);
+    const st = getComputedStyle(el);
+    let list = st.position === "fixed" ? [] : clipsOf(el.parentElement);
+    if (st.overflowX !== "visible" || st.overflowY !== "visible") {
+      const r = el.getBoundingClientRect();
+      const l = r.left + el.clientLeft + scrollX, t = r.top + el.clientTop + scrollY;
+      list = [{ el, hx: /hidden|clip/.test(st.overflowX), hy: /hidden|clip/.test(st.overflowY), l, t, r: l + el.clientWidth, b: t + el.clientHeight }, ...list];
+    }
+    clipCache.set(el, list);
+    return list;
+  };
+  const seenPart = (ln) => {
+    let { l, t, r, b } = ln;
+    for (const c of clipsOf(ln.el)) {
+      l = Math.max(l, c.l); t = Math.max(t, c.t); r = Math.min(r, c.r); b = Math.min(b, c.b);
+    }
+    return r - l > 1 && b - t > 1 ? { l, t, r, b } : null;
+  };
+  const pinCache = new Map();
+  const pinnedOf = (el) => { // the nearest fixed or sticky element around el
+    if (!el || el === document.body || el === document.documentElement) return null;
+    if (pinCache.has(el)) return pinCache.get(el);
+    const pos = getComputedStyle(el).position;
+    const v = pos === "fixed" || pos === "sticky" ? el : pinnedOf(el.parentElement);
+    pinCache.set(el, v);
+    return v;
+  };
+
+  // Text on top of other text: a box too short for its words spilling into
+  // the next section, something positioned on top, a negative margin. A
+  // fixed header over the start of the page is the same bug.
+  {
+    const scrolled = scrollY > 1 || scrollX > 1; // fixed and sticky parts sit over the page by design then
+    const vis = [];
+    for (const ln of lines) {
+      const s = seenPart(ln);
+      if (!s || (s.r - s.l) * (s.b - s.t) < 0.5 * (ln.r - ln.l) * (ln.b - ln.t)) continue; // mostly clipped away
+      if (scrolled && pinnedOf(ln.el)) continue;
+      vis.push({ el: ln.el, ...s });
+    }
+
+    const bars = new Set();
+    if (!scrolled) {
+      for (const v of vis) {
+        const p = pinnedOf(v.el);
+        if (p && getComputedStyle(p).position === "fixed") bars.add(p);
+      }
+    }
+    const under = new Set(); // bars reported, so their text isn't reported again below
+    for (const bar of bars) {
+      const r = bar.getBoundingClientRect();
+      if (r.top > 2 || r.width < vw * 0.5 || r.height < 16 || r.height > innerHeight * 0.4) continue;
+      if (rgba(getComputedStyle(bar).backgroundColor)[3] < 0.9) continue; // see-through: the page shows through it
+      const hit = vis.find((v) => !bar.contains(v.el) && !pinnedOf(v.el) && v.l < r.right && v.r > r.left &&
+        Math.min(v.b, r.bottom) - Math.max(v.t, r.top) > 0.4 * (v.b - v.t));
+      if (!hit) continue;
+      under.add(bar);
+      add("overlap",
+        `The fixed ${short(bar)} covers the top of the page: "${textOf(hit.el)}" is under it. Fix: add padding-top: ${Math.round(r.bottom)}px to body (or to the first section) so the page starts below it`,
+        `${describe(bar)} over ${describe(hit.el)}`);
+    }
+
+    const causeOf = (el) => {
+      for (let p = el, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
+        const s = getComputedStyle(p);
+        if (s.position === "absolute") {
+          return { why: `${short(p)} is position: absolute`, fix: `leave room for ${short(p)} (padding on its container), or don't position it absolutely` };
+        }
+        if (parseFloat(s.marginTop) < -2) {
+          return { why: `${short(p)} has margin-top: ${s.marginTop}`, fix: `remove the negative margin on ${short(p)}` };
+        }
+        if (!s.display.startsWith("inline") && s.overflowY === "visible" && p.clientHeight > 0 && p.scrollHeight > p.clientHeight + 4) {
+          const borders = p.offsetHeight - p.clientHeight; // sizes as you see them, borders included
+          return { why: `${short(p)} is ${p.offsetHeight}px tall but its content needs ${p.scrollHeight + borders}px`, fix: `let ${short(p)} grow with its content: min-height instead of height, or no fixed height` };
+        }
+      }
+      return null;
+    };
+    const inBar = (el) => [...under].some((b) => b.contains(el));
+    vis.sort((a, b) => a.t - b.t);
+    const found = new Set();
+    let overlaps = 0;
+    for (let i = 0; i < vis.length && overlaps < 3; i++) {
+      const a = vis[i];
+      for (let j = i + 1; j < vis.length && vis[j].t < a.b && overlaps < 3; j++) {
+        const b = vis[j];
+        if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el) || inBar(a.el) || inBar(b.el)) continue;
+        const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+        const h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        if (w <= 2 || h < 0.4 * Math.min(a.b - a.t, b.b - b.t)) continue;
+        // On screen, ask the browser what's painted there. Something else on
+        // top of both (a slide over the others), or a solid box between them
+        // (a dialog over the page), means only one of them, or neither, shows.
+        const x = (Math.max(a.l, b.l) + Math.min(a.r, b.r)) / 2 - scrollX, y = (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2 - scrollY;
+        if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
+          const stack = document.elementsFromPoint(x, y);
+          const at = (e) => stack.findIndex((s) => s === e || e.contains(s));
+          const ia = at(a.el), ib = at(b.el);
+          if (ia < 0 || ib < 0 || Math.min(ia, ib) > 0 && !stack.slice(0, Math.min(ia, ib)).every((s) => s.contains(a.el) || s.contains(b.el))) continue;
+          const lower = ia < ib ? b.el : a.el;
+          const between = stack.slice(Math.min(ia, ib) + 1, Math.max(ia, ib));
+          if (between.some((s) => !s.contains(lower) && rgba(getComputedStyle(s).backgroundColor)[3] >= 0.9)) continue;
+        }
+        const [first, second] = a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? [a.el, b.el] : [b.el, a.el];
+        const key = short(first) + "|" + short(second);
+        if (found.has(key)) continue;
+        found.add(key);
+        overlaps++;
+        const cause = causeOf(second) || causeOf(first);
+        add("overlap",
+          `Text overlaps other text: "${textOf(first)}" runs into "${textOf(second)}"${cause ? `, because ${cause.why}` : ""}. Fix: ${cause ? cause.fix : "give each its own space: look for a fixed height, a negative margin or position: absolute around them"}`,
+          `${describe(first)} and ${describe(second)}`);
+      }
+    }
+  }
+
+  // Text cut off by its box: a button too narrow for its label, a card too
+  // short for its words. Cutting on purpose ("…", line-clamp, a "Read more"
+  // panel, a slider, a marquee) is let go.
+  {
+    const ON_PURPOSE = /collaps|truncat|clamp|excerpt|preview|marquee|ticker|slider|carousel|swiper|slick|splide|glide|track|fade|more|accordion|expand|teaser/i;
+    const meant = new Map();
+    const onPurpose = (box) => {
+      if (meant.has(box)) return meant.get(box);
+      let yes = false;
+      for (let p = box, i = 0; p && i < 3 && !yes; p = p.parentElement, i++) {
+        if (ON_PURPOSE.test(classOf(p) + " " + (p.id || ""))) yes = true;
+      }
+      const st = getComputedStyle(box);
+      if (st.webkitLineClamp && st.webkitLineClamp !== "none") yes = true;
+      for (const pseudo of ["::before", "::after"]) {
+        if (/gradient/.test(getComputedStyle(box, pseudo).backgroundImage || "")) yes = true; // a fade-out over the cut
+      }
+      if (box.parentElement && box.parentElement.querySelector("[aria-expanded=false]")) yes = true;
+      meant.set(box, yes);
+      return yes;
+    };
+    const cut = new Map(); // box → {axis, end, text}: where its text ends, in page coordinates
+    const nodes = new Map(); // a text node in a short box → {box, seen, hidden}
+    const note = (c, axis, end, el) => {
+      const was = cut.get(c);
+      if (!was) cut.set(c, { axis, end, text: textOf(el) });
+      else if (was.axis === axis) was.end = Math.max(was.end, end);
+    };
+    for (const ln of lines) {
+      const c = clipsOf(ln.el)[0];
+      if (!c || c.r - c.l < 4 || c.b - c.t < 4) continue; // not clipped, or a collapsed or screen-reader-only box
+      const across = ln.r > c.l && ln.l < c.r, along = ln.b > c.t && ln.t < c.b;
+      if (c.hy && across && ln.t < c.b - 1 && ln.b > c.b + 1) {
+        note(c, "y", ln.b, ln.el); // a line cut through at the bottom
+      } else if (c.hx && along && ln.l < c.r - 1 && ln.r > c.r + 1) {
+        if (getComputedStyle(c.el).textOverflow === "clip") note(c, "x", ln.r, ln.el); // cut at the right, with no "…"
+      } else if (c.hy && across && c.b - c.t < 80) {
+        // In a button-sized box, a label that wraps onto a line below the
+        // box: its first line shows and the rest is gone.
+        const e = nodes.get(ln.n) || { box: c, seen: false, hidden: 0, el: ln.el };
+        if (ln.t >= c.b - 1) e.hidden = Math.max(e.hidden, ln.b); else e.seen = true;
+        nodes.set(ln.n, e);
+      }
+    }
+    for (const e of nodes.values()) {
+      if (e.seen && e.hidden) note(e.box, "y", e.hidden, e.el);
+    }
+    let shownCuts = 0;
+    for (const [c, x] of cut) {
+      if (shownCuts >= 3) break;
+      if (onPurpose(c.el) || animating(c.el)) continue;
+      shownCuts++;
+      // Sizes of the whole box, borders and padding included, as you see it.
+      const st = getComputedStyle(c.el);
+      const box = c.el.getBoundingClientRect();
+      if (x.axis === "y") {
+        const need = x.end - (box.top + scrollY) + parseFloat(st.paddingBottom) + parseFloat(st.borderBottomWidth);
+        add("clipped",
+          `Text is cut off: ${short(c.el)} is ${Math.round(box.height)}px tall with overflow: ${st.overflowY}, but its text needs ${Math.ceil(need)}px, so the end of "${x.text}" is hidden. Fix: let it grow with its text (min-height instead of height, or no max-height), or make the text shorter`,
+          describe(c.el));
+      } else {
+        const need = x.end - (box.left + scrollX) + parseFloat(st.paddingRight) + parseFloat(st.borderRightWidth);
+        add("clipped",
+          `Text is cut off: ${short(c.el)} is ${Math.round(box.width)}px wide with overflow: ${st.overflowX}, but "${x.text}" needs ${Math.ceil(need)}px. Fix: let the text wrap (no white-space: nowrap or fixed width), make it shorter, or add text-overflow: ellipsis if cutting it is meant`,
+          describe(c.el));
+      }
+    }
+  }
+
+  // Images drawn at another shape than their own, so they look squashed.
+  {
+    let stretched = 0;
+    for (const img of document.images) {
+      if (stretched >= 3) break;
+      if (!shown(img) || !img.complete || !img.naturalWidth || !img.naturalHeight) continue;
+      const src = img.currentSrc || img.getAttribute("src") || "";
+      if (/\.svg([?#]|$)|^data:image\/svg/i.test(src)) continue; // a drawing keeps its own shape
+      const st = getComputedStyle(img);
+      if (st.objectFit !== "fill") continue;
+      const w = img.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+      const h = img.clientHeight - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom);
+      if (w < 24 || h < 24) continue;
+      const own = img.naturalWidth / img.naturalHeight, drawn = w / h;
+      if (Math.max(own / drawn, drawn / own) < 1.1) continue;
+      stretched++;
+      const file = /^data:/.test(src) ? "The image" : src.split(/[?#]/)[0].split("/").pop().slice(0, 60) || "The image";
+      add("stretched",
+        `Image is stretched out of shape: ${file} is ${img.naturalWidth}×${img.naturalHeight} but drawn at ${Math.round(w)}×${Math.round(h)}, so it looks ${drawn > own ? "stretched wide" : "squeezed narrow"}. Fix: add object-fit: cover to keep its shape (it crops to fit), or set height: auto`,
+        describe(img));
+    }
+  }
+
+  // ── Links to a part of the page that isn't there ─────────────────────────
+  {
+    const missing = new Map(); // id → the links to it
+    const here = location.href.split("#")[0];
+    for (const a of document.querySelectorAll("a[href]")) {
+      if (a.closest("template")) continue;
+      const href = a.getAttribute("href").trim();
+      if (!href.includes("#")) continue;
+      let u;
+      try { u = new URL(href, document.baseURI); } catch { continue; }
+      if (u.href.split("#")[0] !== here) continue;
+      const frag = u.hash.slice(1);
+      // "#" alone, "#top" (the top of the page), routes like #/about or #!/about,
+      // and links a script turns into tabs or toggles are fine.
+      if (!frag || /^[!/]/.test(frag) || frag.toLowerCase() === "top") continue;
+      if (a.matches("[data-toggle], [data-bs-toggle], [aria-controls], [role=tab], [role=button]")) continue;
+      let id = frag;
+      try { id = decodeURIComponent(frag); } catch {}
+      if (document.getElementById(id) || document.getElementsByName(id).length) continue;
+      if (!missing.has(id)) missing.set(id, []);
+      missing.get(id).push(a);
+    }
+    for (const [id, links] of [...missing].slice(0, 3)) {
+      const a = links[0];
+      const label = snip(a.innerText || a.getAttribute("aria-label") || a.getAttribute("title") || "");
+      const more = links.length - 1;
+      add("broken-link",
+        `Link ${label ? `"${label}"` : `to #${id}`} leads nowhere: nothing on the page has id="${id}"${more ? `, and ${more} more link${more > 1 ? "s go" : " goes"} there too` : ""}. Fix: add id="${id}" to the part of the page it should jump to, or point the link at an id that's there`,
+        describe(a));
+    }
+  }
+
+  // ── Tap targets (phone) ──────────────────────────────────────────────────
+  // WCAG's 24×24px minimum: a smaller link or button is fine only with
+  // room around it (a 24px circle on it touches no other target). Links
+  // inside a sentence are exempt; they can't be bigger than their words.
+  if (isPhone) {
+    const TARGET = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [onclick], [tabindex]:not([tabindex="-1"])';
+    const inSentence = (a) => {
+      let p = a.parentElement;
+      while (p && getComputedStyle(p).display.startsWith("inline")) p = p.parentElement;
+      if (!p) return false;
+      let rest = p.textContent || "";
+      for (const t of p.querySelectorAll("a, button")) rest = rest.replace(t.textContent || "", "");
+      return rest.replace(/[\s|·•/,–—-]+/g, "").length >= 12;
+    };
+    const targets = [];
+    for (const el of document.querySelectorAll(TARGET)) {
+      if (targets.length >= 400) break;
+      if ((el.parentElement && el.parentElement.closest(TARGET)) || el.closest("[aria-hidden=true], [inert]") || el.matches(":disabled, [aria-disabled=true]")) continue;
+      if (!shown(el) || opacityOf(el) < 0.2 || getComputedStyle(el).pointerEvents === "none") continue;
+      let r = el.getBoundingClientRect();
+      const label = el.matches("input[type=checkbox], input[type=radio]") && el.closest("label");
+      if (label) r = label.getBoundingClientRect(); // its label is part of what you tap
+      if (r.width < 2 || r.height < 2 || r.right <= 0 || r.left >= vw) continue; // screen-reader-only, or off to the side
+      if (el.tagName === "A" && inSentence(el)) continue;
+      targets.push({ el, l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY, w: r.width, h: r.height });
+    }
+    const small = (x) => x.w < 23.5 || x.h < 23.5;
+    const mid = (x) => [(x.l + x.r) / 2, (x.t + x.b) / 2];
+    const crowded = [];
+    for (const s of targets) {
+      if (!small(s)) continue;
+      const [cx, cy] = mid(s);
+      const near = targets.some((o) => {
+        if (o === s || o.el.contains(s.el) || s.el.contains(o.el)) return false;
+        if (small(o)) {
+          const [ox, oy] = mid(o);
+          return Math.hypot(cx - ox, cy - oy) < 24; // their circles touch
+        }
+        return Math.hypot(Math.max(o.l - cx, 0, cx - o.r), Math.max(o.t - cy, 0, cy - o.b)) < 12; // its circle touches o
+      });
+      if (near) crowded.push(s);
+    }
+    if (crowded.length) {
+      const n = crowded.length;
+      add("tap-target",
+        `${n === 1 ? "A link or button is" : `${n} links and buttons are`} too small to tap reliably on a phone: under 24×24px, with another one close by. Fix: make each at least 24×24px (44×44px is better) with padding or min-width and min-height, or move them further apart`,
+        crowded.slice(0, 4).map((x) => `${describe(x.el)} (${Math.round(x.w)}×${Math.round(x.h)}px)`).join("; ") + (n > 4 ? `, and ${n - 4} more` : ""));
     }
   }
 

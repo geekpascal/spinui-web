@@ -18,11 +18,11 @@ const head = `<!doctype html><html><head><meta charset="utf-8">
 var pages = map[string]string{
 	"/clean.html": head + `</head><body>
 		<header><nav><a href="#a">Features</a> <a href="#b">Pricing</a></nav></header>
-		<h1>Blood Tracker</h1>
+		<h1 id="a">Blood Tracker</h1>
 		<button style="background:#e11d48;color:#fff;border:0;padding:8px">
 		  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="6"/></svg> Launch
 		</button>
-		<p>Track every reading.</p></body></html>`,
+		<p id="b">Track every reading.</p></body></html>`,
 
 	// The bug from the screenshot: an icon button whose icon never shows.
 	"/icons.html": head + `
