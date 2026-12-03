@@ -1262,8 +1262,27 @@ li > .code-block {
   word-break: normal;
 }
 
-.command-card .command-input.long-line {
-  min-height: 0;
+/* One line scrolls sideways only; its height is fitted in configureCommandInput. */
+.command-card .command-input:not(.multiline) {
+  overflow-y: hidden;
+}
+
+/* The same thin scrollbar as the command output. It takes room under a long
+   line (an overlay one covered the text), and the fitted height includes it.
+   scrollbar-color is inherited from the wrapper, and while it is set Chrome
+   ignores the ::-webkit-scrollbar rules, so it is reset here. */
+.command-card .command-input {
+  scrollbar-color: auto;
+}
+
+.command-card .command-input::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.command-card .command-input::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 4px;
 }
 
 .command-card .command-input.multiline {
