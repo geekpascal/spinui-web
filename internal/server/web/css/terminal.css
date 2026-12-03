@@ -1259,6 +1259,12 @@
   background: var(--surface-2);
   border: 1px solid var(--border-muted);
   border-radius: 999px;
+  cursor: pointer;
+}
+
+.brain-skill-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 .brain-skill-chip.is-project {
@@ -1394,6 +1400,159 @@
   border-radius: 6px;
   outline: none;
   resize: vertical;
+}
+
+.brain-skill-install {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.brain-skill-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brain-skill-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.brain-skill-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 9px;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  outline: none;
+}
+
+.brain-skill-input:focus {
+  border-color: var(--accent);
+}
+
+.brain-skill-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 140px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: var(--surface-2);
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  outline: none;
+  resize: vertical;
+}
+
+.brain-skill-textarea:focus {
+  border-color: var(--accent);
+}
+
+.brain-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brain-skill-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+}
+
+.brain-skill-row.is-project {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-muted));
+}
+
+.brain-skill-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.brain-skill-row-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.brain-skill-row-name {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.brain-skill-scope-badge {
+  padding: 1px 6px;
+  font-size: 10px;
+  color: var(--muted);
+  background: var(--surface-1, var(--surface-3));
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+}
+
+.brain-skill-scope-badge.is-project {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.brain-skill-row-desc {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.brain-skill-row-triggers {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+
+.brain-skill-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+}
+
+.brain-skill-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.brain-skill-global-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-muted);
 }
 
 /* ── Usage panel ──────────────────────────────────────────────────────────

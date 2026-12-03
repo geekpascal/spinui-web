@@ -78,7 +78,7 @@ Use the project_brain tool to draft, read, append, and maintain structured proje
 - .spinui/practices.md (doc="practices") — Concrete engineering & UI best practices for this project (a11y, contrast, responsive breakpoints, security, performance, clean code rules).
 - .spinui/deliverables.md (doc="deliverables") — Concrete screens, interactive flows, edge states (empty/loading/error), and verification checklist ticked off as verified.
 - .spinui/notes.md (doc="notes") — Working project notes, architectural decision records (ADRs), trade-offs, and open questions.
-- .spinui/skills/<name>/SKILL.md — Optional project-local skills (automatically discovered alongside global skills).
+- .spinui/skills/<name>/SKILL.md — Project-local skills (repeatable playbooks scoped to THIS project — e.g. new-page-blueprint, component-craft, brand-voice). Author or update them with project_brain(action="save_skill", skill_name="...", skill_description="...", content="...") or install external skills for this project via spinui_skills(action="install", scope="project", ...). They are automatically discovered alongside global skills and loaded on demand with use_skill.
 - .spinui/plan.md — Detailed implementation plan (markdown file). Use manage_plan to create, view, and update it for complex tasks.
   CRITICAL PLAN FLOW:
   1. For any non-trivial task, call manage_plan action="set" FIRST with a detailed markdown plan (not a vague checklist-only dump).

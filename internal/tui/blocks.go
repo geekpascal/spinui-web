@@ -699,8 +699,17 @@ func DescribeTool(name, args, project string) ToolWords {
 			w = verbs(name, [3]string{"Scaffold brain", "Scaffolding brain", "Scaffolded brain"})
 		case "append":
 			w = verbs(name, [3]string{"Append to brain", "Appending to brain", "Appended to brain"})
+		case "save_skill":
+			w = verbs(name, [3]string{"Save project skill", "Saving project skill", "Saved project skill"})
+		case "delete_skill":
+			w = verbs(name, [3]string{"Delete project skill", "Deleting project skill", "Deleted project skill"})
 		}
-		if doc := get("doc"); doc != "" {
+		if sk := get("skill_name"); sk != "" {
+			w.Target = ".spinui/skills/" + sk
+			if f := get("skill_file"); f != "" {
+				w.Note = f
+			}
+		} else if doc := get("doc"); doc != "" {
 			w.Target = ".spinui/" + doc + ".md"
 			if doc == "all" {
 				w.Target = ".spinui/*"

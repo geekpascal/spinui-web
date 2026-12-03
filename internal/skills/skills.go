@@ -432,6 +432,24 @@ func mustReal(p string) string {
 // into the global skills folder, replacing same-named skills. Nothing in the
 // skill is run.
 func Install(src string) ([]Skill, error) {
+	dest, err := GlobalDir()
+	if err != nil {
+		return nil, err
+	}
+	return installInto(src, dest, "global")
+}
+
+// InstallProject copies the skill(s) at src into <projectAbs>/.spinui/skills/,
+// scoping them to that project only (where they override same-named global skills).
+func InstallProject(projectAbs, src string) ([]Skill, error) {
+	projectAbs = strings.TrimSpace(projectAbs)
+	if projectAbs == "" {
+		return nil, errors.New("no active project for project-scoped skill")
+	}
+	return installInto(src, ProjectDir(projectAbs), "project")
+}
+
+func installInto(src, dest, scope string) ([]Skill, error) {
 	src = strings.TrimSpace(src)
 	if src == "" {
 		return nil, errors.New("give a skill folder or a git repository URL")
@@ -480,10 +498,6 @@ func Install(src string) ([]Skill, error) {
 		return nil, errors.New("no SKILL.md found there")
 	}
 
-	dest, err := GlobalDir()
-	if err != nil {
-		return nil, err
-	}
 	var installed []Skill
 	for _, dir := range found {
 		sk, _, err := Parse(filepath.Join(dir, "SKILL.md"))
@@ -497,24 +511,188 @@ func Install(src string) ([]Skill, error) {
 		if err := copyTree(dir, target); err != nil {
 			return installed, err
 		}
-		sk.Dir, sk.Scope, sk.Files = target, "global", bundledFiles(target)
+		sk.Dir, sk.Scope, sk.Files = target, scope, bundledFiles(target)
 		installed = append(installed, sk)
 	}
 	return installed, nil
 }
 
+// FormatSKILLMD renders a valid SKILL.md file with YAML front matter and body.
+func FormatSKILLMD(name, description string, triggers []string, body string) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "name: %s\n", strings.TrimSpace(name))
+	desc := strings.TrimSpace(strings.ReplaceAll(description, "\r\n", "\n"))
+	if strings.ContainsAny(desc, "\n:#\"'") {
+		b.WriteString("description: >\n")
+		for _, line := range strings.Split(desc, "\n") {
+			b.WriteString("  " + strings.TrimSpace(line) + "\n")
+		}
+	} else {
+		fmt.Fprintf(&b, "description: %s\n", desc)
+	}
+	var cleanTriggers []string
+	for _, t := range triggers {
+		if t = strings.TrimSpace(t); t != "" {
+			cleanTriggers = append(cleanTriggers, t)
+		}
+	}
+	if len(cleanTriggers) > 0 {
+		b.WriteString("triggers:\n")
+		for _, t := range cleanTriggers {
+			fmt.Fprintf(&b, "  - %s\n", t)
+		}
+	}
+	b.WriteString("---\n\n")
+	b.WriteString(strings.TrimSpace(body))
+	b.WriteString("\n")
+	return b.String()
+}
+
+// normalizeSkillName trims and converts spaces/underscores to hyphens so
+// friendly names like "Brand Craft" save cleanly as "brand-craft", while
+// still rejecting path separators or invalid characters via ValidName.
+func normalizeSkillName(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	var b strings.Builder
+	prevDash := false
+	for _, r := range s {
+		if r == ' ' || r == '_' || r == '\t' || r == '-' {
+			if b.Len() > 0 && !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+			continue
+		}
+		b.WriteRune(r)
+		prevDash = false
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// SaveProject creates or updates a project-local skill in
+// <projectAbs>/.spinui/skills/<name>/SKILL.md.
+func SaveProject(projectAbs, name, description string, triggers []string, body string) (Skill, error) {
+	projectAbs = strings.TrimSpace(projectAbs)
+	if projectAbs == "" {
+		return Skill{}, errors.New("no active project")
+	}
+	name = normalizeSkillName(name)
+	if !ValidName(name) {
+		return Skill{}, fmt.Errorf("skill name %q: use lowercase letters, digits and hyphens (max 64 chars)", name)
+	}
+	description = strings.TrimSpace(description)
+	if description == "" {
+		return Skill{}, errors.New("description is required so the agent knows when to load this skill")
+	}
+	if len(description) > 1024 {
+		description = description[:1024]
+	}
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return Skill{}, errors.New("skill instructions body is required")
+	}
+	content := FormatSKILLMD(name, description, triggers, body)
+	if len(content) > maxSkillMD {
+		return Skill{}, errors.New("SKILL.md is too large")
+	}
+
+	targetDir := filepath.Join(ProjectDir(projectAbs), name)
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return Skill{}, err
+	}
+	skillPath := filepath.Join(targetDir, "SKILL.md")
+	tmp, err := os.CreateTemp(targetDir, ".skill-tmp-*")
+	if err != nil {
+		return Skill{}, err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		return Skill{}, err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return Skill{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return Skill{}, err
+	}
+	if err := os.Rename(tmpPath, skillPath); err != nil {
+		return Skill{}, err
+	}
+	cleanup = false
+
+	sk, _, err := Parse(skillPath)
+	if err != nil {
+		return Skill{}, err
+	}
+	sk.Scope = "project"
+	sk.Files = bundledFiles(targetDir)
+	return sk, nil
+}
+
+// SaveProjectFile writes a bundled text reference file inside an existing
+// project skill folder (<projectAbs>/.spinui/skills/<name>/<rel>).
+func SaveProjectFile(projectAbs, name, rel, content string) error {
+	projectAbs = strings.TrimSpace(projectAbs)
+	if projectAbs == "" {
+		return errors.New("no active project")
+	}
+	name = normalizeSkillName(name)
+	if !ValidName(name) {
+		return fmt.Errorf("%q is not a valid skill name", name)
+	}
+	skillDir := filepath.Join(ProjectDir(projectAbs), name)
+	if _, err := os.Stat(filepath.Join(skillDir, "SKILL.md")); err != nil {
+		return fmt.Errorf("project skill %q does not exist yet — create SKILL.md first", name)
+	}
+	clean := filepath.Clean(filepath.FromSlash(strings.TrimSpace(rel)))
+	if clean == "." || clean == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) || strings.EqualFold(clean, "SKILL.md") {
+		return errors.New("file must be a relative path inside the skill folder (and not SKILL.md)")
+	}
+	if len(content) > maxBundled {
+		return fmt.Errorf("%s is too large (%d bytes, max %d)", rel, len(content), maxBundled)
+	}
+	abs := filepath.Join(skillDir, clean)
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(abs, []byte(content), 0o644)
+}
+
 // Remove deletes a globally installed skill.
 func Remove(name string) error {
-	if !ValidName(name) {
-		return fmt.Errorf("%q is not a skill name", name)
-	}
 	dir, err := GlobalDir()
 	if err != nil {
 		return err
 	}
+	return removeFrom(dir, name, "installed")
+}
+
+// RemoveProject deletes a project-local skill from <projectAbs>/.spinui/skills/.
+func RemoveProject(projectAbs, name string) error {
+	projectAbs = strings.TrimSpace(projectAbs)
+	if projectAbs == "" {
+		return errors.New("no active project")
+	}
+	return removeFrom(ProjectDir(projectAbs), name, "project")
+}
+
+func removeFrom(dir, name, label string) error {
+	name = strings.TrimSpace(name)
+	if !ValidName(name) {
+		return fmt.Errorf("%q is not a skill name", name)
+	}
 	target := filepath.Join(dir, name)
 	if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil {
-		return fmt.Errorf("no installed skill named %q", name)
+		return fmt.Errorf("no %s skill named %q", label, name)
 	}
 	return os.RemoveAll(target)
 }

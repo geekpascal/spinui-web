@@ -2069,7 +2069,7 @@ func mcpSummary() string {
 func skillsSummary(dir string) string {
 	list := skills.Discover(dir)
 	if len(list) == 0 {
-		return "**No skills yet.** Install one with `spinui skills add <folder | git URL>`, or put a folder with a `SKILL.md` in `.spinui/skills/` here."
+		return "**No skills yet.** Install globally with `spinui skills add <folder | git URL>`, or for this project only with `spinui skills add --project <folder | git URL>` (or ask the agent to create one in `.spinui/skills/`)."
 	}
 	var b strings.Builder
 	b.WriteString("**Skills** — the agent loads one when a task matches its description.\n\n")

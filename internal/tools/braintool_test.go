@@ -100,3 +100,58 @@ func TestSkillsDigestForTaskHighlightsMatchedSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectBrainSaveAndDeleteSkill(t *testing.T) {
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	t.Setenv("SPINUI_DATA_DIR", t.TempDir())
+	reg, err := NewRegistry("brain-skill-test-" + t.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(reg.WorkspaceRoot())
+
+	projDir, err := reg.ProjectAbsPath("studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reg.SetActiveProject("studio")
+
+	// Reject secrets in project skills.
+	sec := reg.Run("project_brain", `{"action":"save_skill","skill_name":"bad","skill_description":"Bad skill","content":"token ghp_abcdefghijklmnopqrstuvwxyz0123"}`)
+	if sec.Error == "" || !strings.Contains(sec.Error, "credential") {
+		t.Fatalf("expected secret rejection, got %+v", sec)
+	}
+
+	// Save a project skill + bundled file.
+	saveRes := reg.Run("project_brain", `{"action":"save_skill","skill_name":"card-playbook","skill_description":"Build consistent pricing and feature cards.","skill_triggers":["pricing","cards"],"content":"# Card Playbook\nUse 16px padding and subtle borders."}`)
+	if saveRes.Error != "" || !strings.Contains(saveRes.Output, ".spinui/skills/card-playbook/SKILL.md") {
+		t.Fatalf("save_skill failed: %+v", saveRes)
+	}
+	fileRes := reg.Run("project_brain", `{"action":"save_skill","skill_name":"card-playbook","skill_file":"references/examples.md","content":"Example pricing card markup"}`)
+	if fileRes.Error != "" || !strings.Contains(fileRes.Output, "references/examples.md") {
+		t.Fatalf("save_skill bundled file failed: %+v", fileRes)
+	}
+
+	// use_skill can immediately load it and read the bundled file.
+	useRes := reg.Run("use_skill", `{"name":"card-playbook"}`)
+	if useRes.Error != "" || !strings.Contains(useRes.Output, "Use 16px padding") {
+		t.Fatalf("use_skill failed: %+v", useRes)
+	}
+	refRes := reg.Run("use_skill", `{"name":"card-playbook","file":"references/examples.md"}`)
+	if refRes.Error != "" || !strings.Contains(refRes.Output, "Example pricing card markup") {
+		t.Fatalf("use_skill bundled file failed: %+v", refRes)
+	}
+
+	// Delete the project skill.
+	delRes := reg.Run("project_brain", `{"action":"delete_skill","skill_name":"card-playbook"}`)
+	if delRes.Error != "" {
+		t.Fatalf("delete_skill failed: %+v", delRes)
+	}
+	afterDel := reg.Run("use_skill", `{"name":"card-playbook"}`)
+	if afterDel.Error == "" {
+		t.Fatalf("expected use_skill to fail after delete_skill, got %+v", afterDel)
+	}
+}

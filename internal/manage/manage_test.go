@@ -141,3 +141,37 @@ func TestInstallingAndRemovingASkill(t *testing.T) {
 		t.Fatalf("after remove: %+v", res)
 	}
 }
+
+func TestInstallingAndRemovingProjectSkill(t *testing.T) {
+	setup(t)
+	proj := t.TempDir()
+	src := filepath.Join(t.TempDir(), "design-audit")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	md := "---\nname: design-audit\ndescription: Audit spacing and contrast\n---\n\nCheck contrast ratios.\n"
+	if err := os.WriteFile(filepath.Join(src, "SKILL.md"), []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := skillsTool(func() string { return proj })
+	install := map[string]any{"action": "install", "source": src, "scope": "project"}
+	if title, detail := tool.Describe(install); title != "Install skills" || !strings.Contains(detail, ".spinui/skills/") {
+		t.Fatalf("approval: %q %q", title, detail)
+	}
+	if res := run(t, tool, install); res.Error != "" || !strings.Contains(res.Output, ".spinui/skills/") {
+		t.Fatalf("project install: %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(proj, ".spinui", "skills", "design-audit", "SKILL.md")); err != nil {
+		t.Fatalf("expected project skill on disk: %v", err)
+	}
+	if res := run(t, tool, map[string]any{"action": "list"}); !strings.Contains(res.Output, "- design-audit (project)") {
+		t.Fatalf("list: %+v", res)
+	}
+	if res := run(t, tool, map[string]any{"action": "remove", "name": "design-audit", "scope": "project"}); res.Error != "" {
+		t.Fatalf("project remove: %+v", res)
+	}
+	if res := run(t, tool, map[string]any{"action": "list"}); res.Output != "No skills are installed." {
+		t.Fatalf("after project remove: %+v", res)
+	}
+}

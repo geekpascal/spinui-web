@@ -224,6 +224,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/image/serve", s.handleImageServe)
 	mux.HandleFunc("/api/usage", s.handleUsage)
 	mux.HandleFunc("/api/brain", s.handleBrain)
+	mux.HandleFunc("/api/brain/skills", s.handleBrainSkills)
 	mux.HandleFunc("/api/memory", s.handleMemory)
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
 	s.initGitHubRoutes(mux)

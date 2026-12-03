@@ -213,3 +213,54 @@ func TestMatchForTaskRanksRelevantSkills(t *testing.T) {
 		t.Fatalf("expected no matches for generic task, got %+v", none)
 	}
 }
+
+func TestProjectSkillLifecycle(t *testing.T) {
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	proj := t.TempDir()
+
+	// SaveProject creates .spinui/skills/<name>/SKILL.md with valid frontmatter.
+	sk, err := SaveProject(proj, "Brand Craft", "Build branded landing sections with our tokens.", []string{"hero", "brand"}, "# Brand Craft\nUse `.spinui/design.md` tokens.")
+	if err != nil {
+		t.Fatalf("SaveProject: %v", err)
+	}
+	if sk.Name != "brand-craft" || sk.Scope != "project" || len(sk.Triggers) != 2 {
+		t.Fatalf("unexpected skill: %+v", sk)
+	}
+
+	// SaveProjectFile adds a bundled reference file and rejects traversal.
+	if err := SaveProjectFile(proj, "brand-craft", "references/tokens.md", "primary: 215 75% 45%"); err != nil {
+		t.Fatalf("SaveProjectFile: %v", err)
+	}
+	if err := SaveProjectFile(proj, "brand-craft", "../escape.txt", "bad"); err == nil {
+		t.Fatal("expected traversal error from SaveProjectFile")
+	}
+
+	found, ok := Find(proj, "brand-craft")
+	if !ok || len(found.Files) != 1 || found.Files[0] != "references/tokens.md" {
+		t.Fatalf("expected bundled file on Find, got ok=%v %+v", ok, found)
+	}
+
+	// InstallProject installs from a local skill folder into .spinui/skills/.
+	src := filepath.Join(t.TempDir(), "chart-kit")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "SKILL.md"), []byte("---\nname: chart-kit\ndescription: Interactive SVG charts\n---\n\nBuild crisp charts.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := InstallProject(proj, src)
+	if err != nil || len(installed) != 1 || installed[0].Scope != "project" {
+		t.Fatalf("InstallProject: installed=%+v err=%v", installed, err)
+	}
+
+	// RemoveProject removes the skill cleanly and rejects traversal.
+	if err := RemoveProject(proj, "brand-craft"); err != nil {
+		t.Fatalf("RemoveProject: %v", err)
+	}
+	if _, ok := Find(proj, "brand-craft"); ok {
+		t.Fatal("brand-craft should be gone after RemoveProject")
+	}
+	if err := RemoveProject(proj, "../outside"); err == nil {
+		t.Fatal("expected error for invalid skill name")
+	}
+}

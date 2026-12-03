@@ -680,7 +680,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					skillsUsed = append(skillsUsed, sk.Name)
 					emit(Event{Type: "skills", Content: strings.Join(skillsUsed, ",")})
 				}
-			} else if !lean && (toolName == "spinui_skills" || (fileChange.Path != "" && strings.Contains(fileChange.Path, ".spinui/skills/"))) {
+			} else if !lean && (toolName == "spinui_skills" || toolName == "project_brain" || (fileChange.Path != "" && strings.Contains(fileChange.Path, ".spinui/skills/"))) {
 				// Refresh tool definitions so use_skill becomes callable in this
 				// same turn right after installing or creating a skill.
 				toolDefs = toLLMTools(a.tools.Definitions())
