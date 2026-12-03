@@ -1409,9 +1409,11 @@ function addCommandResultCard(message, output, isError) {
     feed.querySelector(".command-card.resolved:last-of-type");
 
   if (card) {
+    // A failed command shows what it printed under its error, as it does
+    // when the chat is reopened, not only "exit status 1".
     setCommandCardResult(card, {
       isError,
-      output: isError ? "" : output || message,
+      output: isError ? (output !== message ? output : "") : output || message,
       error: isError ? message || output : "",
     });
     return;
