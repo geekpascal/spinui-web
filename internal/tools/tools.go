@@ -33,6 +33,7 @@ type Result struct {
 type Shot struct {
 	Label string `json:"label"` // e.g. "desktop" or "phone"
 	File  string `json:"file"`
+	Page  string `json:"page,omitempty"` // which page, in a check of several
 }
 
 // Tool is one capability the agent can invoke.

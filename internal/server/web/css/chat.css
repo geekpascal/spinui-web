@@ -1901,6 +1901,77 @@ button.page-check-item-head:focus-visible,
   to { background-position: -100% 0; }
 }
 
+/* A check of the whole site: a tab per page, with its problem count, above
+   that page's screenshots and problems. The row scrolls sideways when the
+   pages don't fit. */
+.page-check-pages {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.page-check-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  max-width: 220px;
+  padding: 3px 9px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+  font: 500 11px/1.4 var(--font-mono);
+  cursor: pointer;
+}
+
+.page-check-page:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.page-check-page[aria-selected="true"] {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--outline-strong);
+}
+
+.page-check-page:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.page-check-page-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-check-page-count {
+  color: #e2c08d;
+  font-family: var(--font-body);
+}
+
+.page-check-page .codicon {
+  color: var(--green);
+  font-size: 11px !important;
+}
+
+.page-check-clean {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--muted);
+}
+
+.page-check-clean .codicon {
+  color: var(--green);
+  font-size: 12px !important;
+}
+
 /* What was found. */
 .page-check-list {
   margin: 10px 0 0;

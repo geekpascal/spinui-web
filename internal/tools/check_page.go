@@ -43,7 +43,8 @@ func (r *Registry) checkPageTool() Tool {
 			"parts that never show because their fade-in never fires, " +
 			"pages that scroll sideways on a phone, text too faint to read, and failed fonts. You also get screenshots when the model can see images. " +
 			"Use it after building or changing a page, before telling the user it's done; fix what it finds, then check again. " +
-			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url.",
+			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url. " +
+			"To check a whole site, pass pages \"all\": it also opens the pages this one links to and finds links that lead nowhere.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -60,28 +61,44 @@ func (r *Registry) checkPageTool() Tool {
 					"enum":        []string{"both", "desktop", "phone"},
 					"description": "Screen sizes to check (default both)",
 				},
+				"pages": map[string]any{
+					"type": "string",
+					"enum": []string{"this", "all"},
+					"description": fmt.Sprintf("all: also open the pages of the same site that this page links to, nearest first, up to %d, "+
+						"and report each page's problems and the links that lead nowhere. About 10 seconds a page. Default this", sitePages),
+				},
 			},
 		},
 		ExecuteContext: func(ctx context.Context, args map[string]any) Result {
-			check, err := r.CheckPage(ctx, argString(args, "path"), argString(args, "url"), argString(args, "size"))
-			if err != nil {
-				return Result{Error: err.Error()}
-			}
-			return check.Result(r.DevLogErrors())
+			return r.runCheckPage(ctx, args)
 		},
 		Execute: func(args map[string]any) Result {
-			check, err := r.CheckPage(context.Background(), argString(args, "path"), argString(args, "url"), argString(args, "size"))
-			if err != nil {
-				return Result{Error: err.Error()}
-			}
-			return check.Result(r.DevLogErrors())
+			return r.runCheckPage(context.Background(), args)
 		},
 	}
 }
 
-// CheckPage opens a project page (or a local URL) in a headless browser and
-// checks it.
-func (r *Registry) CheckPage(ctx context.Context, pagePath, pageURL, size string) (*PageCheck, error) {
+func (r *Registry) runCheckPage(ctx context.Context, args map[string]any) Result {
+	pagePath, pageURL, size := argString(args, "path"), argString(args, "url"), argString(args, "size")
+	if strings.EqualFold(strings.TrimSpace(argString(args, "pages")), "all") {
+		site, err := r.CheckSite(ctx, pagePath, pageURL, size)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		return site.Result(r.DevLogErrors())
+	}
+	check, err := r.CheckPage(ctx, pagePath, pageURL, size)
+	if err != nil {
+		return Result{Error: err.Error()}
+	}
+	return check.Result(r.DevLogErrors())
+}
+
+// checkViews is the screen sizes a check's size argument asks for.
+func checkViews(size string) ([]browser.Viewport, error) {
+	if browser.Find() == "" {
+		return nil, errors.New("can't open the page: " + browser.ErrNotFound.Error() + ". Check the code by reading it instead, and tell the user the page wasn't checked in a browser")
+	}
 	views := []browser.Viewport{browser.Desktop, browser.Phone}
 	switch strings.ToLower(strings.TrimSpace(size)) {
 	case "desktop":
@@ -89,8 +106,15 @@ func (r *Registry) CheckPage(ctx context.Context, pagePath, pageURL, size string
 	case "phone", "mobile":
 		views = views[1:]
 	}
-	if browser.Find() == "" {
-		return nil, errors.New("can't open the page: " + browser.ErrNotFound.Error() + ". Check the code by reading it instead, and tell the user the page wasn't checked in a browser")
+	return views, nil
+}
+
+// CheckPage opens a project page (or a local URL) in a headless browser and
+// checks it.
+func (r *Registry) CheckPage(ctx context.Context, pagePath, pageURL, size string) (*PageCheck, error) {
+	views, err := checkViews(size)
+	if err != nil {
+		return nil, err
 	}
 
 	target, label, stop, err := r.pageTarget(pagePath, pageURL)
@@ -109,25 +133,31 @@ func (r *Registry) CheckPage(ctx context.Context, pagePath, pageURL, size string
 }
 
 // keepShots is how many check screenshots a session keeps; older ones are
-// removed as new ones are saved.
-const keepShots = 40
+// removed as new ones are saved. A site check saves up to 16.
+const keepShots = 60
 
 // saveShots writes each view's screenshot to the session's uploads folder,
 // where the IDE serves it, and removes the oldest beyond keepShots.
 func (r *Registry) saveShots(views []browser.View) []Shot {
+	return r.saveShotsAs(views, fmt.Sprint(time.Now().UnixNano()), "")
+}
+
+// saveShotsAs saves screenshots as check-<stem>-<size>.jpg, for page (""
+// in a check of one page). The stem starts with a timestamp, so the names
+// sort oldest first.
+func (r *Registry) saveShotsAs(views []browser.View, stem, page string) []Shot {
 	dir := filepath.Join(r.workspace.rootAbs, ".uploads")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil
 	}
-	stamp := time.Now().UnixNano()
 	var shots []Shot
 	for _, v := range views {
 		if len(v.Screenshot) == 0 {
 			continue
 		}
-		name := fmt.Sprintf("check-%d-%s.jpg", stamp, v.Viewport.Name)
+		name := fmt.Sprintf("check-%s-%s.jpg", stem, v.Viewport.Name)
 		if os.WriteFile(filepath.Join(dir, name), v.Screenshot, 0o644) == nil {
-			shots = append(shots, Shot{Label: v.Viewport.Name, File: name})
+			shots = append(shots, Shot{Label: v.Viewport.Name, File: name, Page: page})
 		}
 	}
 	if old, _ := filepath.Glob(filepath.Join(dir, "check-*.jpg")); len(old) > keepShots {
@@ -545,23 +575,32 @@ func (c *PageCheck) Findings(logErrors []string) string {
 		}
 		b.WriteString(":\n")
 		for i, p := range c.Problems {
-			fmt.Fprintf(&b, "%d. [%s] %s", i+1, p.Kind, p.Message)
-			if p.Where != "" {
-				fmt.Fprintf(&b, " — at %s", p.Where)
-			}
-			if len(p.Views) > 0 && len(p.Views) < len(c.Views) {
-				fmt.Fprintf(&b, " (%s only)", strings.Join(p.Views, ", "))
-			}
-			b.WriteString("\n")
+			writeProblem(&b, i+1, p, len(c.Views))
 		}
 	}
+	writeLogErrors(&b, logErrors)
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// writeProblem writes one numbered problem of a report.
+func writeProblem(b *strings.Builder, n int, p browser.Problem, views int) {
+	fmt.Fprintf(b, "%d. [%s] %s", n, p.Kind, p.Message)
+	if p.Where != "" {
+		fmt.Fprintf(b, " — at %s", p.Where)
+	}
+	if len(p.Views) > 0 && len(p.Views) < views {
+		fmt.Fprintf(b, " (%s only)", strings.Join(p.Views, ", "))
+	}
+	b.WriteString("\n")
+}
+
+func writeLogErrors(b *strings.Builder, logErrors []string) {
 	if len(logErrors) > 0 {
 		b.WriteString("\nRecent errors in the dev server's log:\n")
 		for _, l := range logErrors {
-			fmt.Fprintf(&b, "  %s\n", clipText(l, 240))
+			fmt.Fprintf(b, "  %s\n", clipText(l, 240))
 		}
 	}
-	return strings.TrimRight(b.String(), "\n")
 }
 
 // Result is the tool result: the report plus a screenshot per screen size.
@@ -575,6 +614,7 @@ type PageProblem struct {
 	Fix    string   `json:"fix,omitempty"`
 	Where  string   `json:"where,omitempty"`
 	Views  []string `json:"views,omitempty"`
+	Page   string   `json:"page,omitempty"` // which page, in a check of several
 }
 
 // uiProblem splits a problem's message, which is written for the model, into

@@ -712,6 +712,9 @@ func DescribeTool(name, args, project string) ToolWords {
 		if size := get("size"); size == "desktop" || size == "phone" {
 			w.Note = "on " + size
 		}
+		if strings.EqualFold(get("pages"), "all") {
+			w.Note = strings.TrimSuffix("and the pages it links to, "+w.Note, ", ")
+		}
 		if auto, _ := m["auto"].(bool); auto {
 			w.Note = "in a browser before finishing"
 		}
@@ -922,6 +925,8 @@ var (
 	checkedSecond  = regexp.MustCompile(` and (\w+) \(\d+×\d+\)\.`)
 	checkProblems  = regexp.MustCompile(`(?m)^(\d+) problems?:$`)
 	checkProblemLn = regexp.MustCompile(`^\d+\. \[`)
+	checkPages     = regexp.MustCompile(`^Opened (\d+) pages? of the site`)
+	checkPageHead  = regexp.MustCompile(`^.+ — \d+ problems?:$`)
 )
 
 // checkPageSummary turns check_page's report into "no problems · desktop +
@@ -948,6 +953,13 @@ func checkPageSummary(out string) string {
 	default:
 		return ""
 	}
+	if m := checkPages.FindStringSubmatch(first); m != nil {
+		if m[1] == "1" {
+			found += " · 1 page"
+		} else {
+			found += " · " + m[1] + " pages"
+		}
+	}
 	if len(sizes) == 0 {
 		return found
 	}
@@ -958,14 +970,23 @@ func checkPageSummary(out string) string {
 // first five, then how many more.
 func CheckPageProblems(out string) string {
 	var lines []string
+	shown, more := 0, 0
 	for _, l := range strings.Split(out, "\n") {
-		if checkProblemLn.MatchString(l) {
+		switch {
+		case checkProblemLn.MatchString(l):
+			if shown == 5 {
+				more++
+				continue
+			}
+			shown++
+			lines = append(lines, l)
+		case checkPageHead.MatchString(l) && shown < 5:
+			// A check of the whole site lists problems under each page.
 			lines = append(lines, l)
 		}
 	}
-	if len(lines) > 5 {
-		more := len(lines) - 5
-		lines = append(lines[:5], fmt.Sprintf("… and %d more", more))
+	if more > 0 {
+		lines = append(lines, fmt.Sprintf("… and %d more", more))
 	}
 	return strings.Join(lines, "\n")
 }
