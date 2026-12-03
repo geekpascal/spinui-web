@@ -157,7 +157,10 @@ func wantFix(t *testing.T, rep *Report, kind, want string) *Problem {
 	return p
 }
 
-var newColour = regexp.MustCompile(`color: (#[0-9a-f]{6})(?: \})? \((\d\.\d):1 on #ffffff\)`)
+var (
+	newColour = regexp.MustCompile(`color: (#[0-9a-f]{6})(?: \})? \((\d\.\d):1 on #ffffff\)`)
+	grows     = regexp.MustCompile(`\(it grows to the (\d+)px its content needs\)`)
+)
 
 // passes checks that the colour a fix suggests reaches 4.5:1 on white, as
 // it says, and isn't far past it: the nearest colour that passes.
@@ -223,7 +226,17 @@ func TestCheckFixesNameTheRuleForSizes(t *testing.T) {
 		"in css/small.css:5 (.meta), change font-size: 0.625rem to font-size: 0.75rem")
 
 	rep = check(t, site+"/layout.html", Desktop)
-	wantFix(t, rep, "clipped", "Fix: in css/layout.css:3 (.card), change height: 40px to min-height: 40px (it grows to the 59px its content needs)")
+	// The height three lines need depends on the fonts: 59px on macOS, 58px
+	// on Linux.
+	if p := wantFix(t, rep, "clipped", "Fix: in css/layout.css:3 (.card), change height: 40px to min-height: 40px (it grows to the "); p != nil {
+		px := 0
+		if m := grows.FindStringSubmatch(p.Message); m != nil {
+			px, _ = strconv.Atoi(m[1])
+		}
+		if px < 55 || px > 65 {
+			t.Errorf("the card's three lines need about 60px: %s", p.Message)
+		}
+	}
 	wantFix(t, rep, "overlap", `because p.pull has margin-top: -30px. Fix: in css/layout.css:8 (.pull), change margin: -30px 0 0 so its margin-top is 0`)
 	wantFix(t, rep, "stretched", "Fix: in css/layout.css:9 (.hero), add object-fit: cover (it keeps its shape and crops to fit)")
 
