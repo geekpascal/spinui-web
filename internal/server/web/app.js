@@ -1591,8 +1591,7 @@ function updateComposerChrome() {
 
 function selectionChipLabel(item) {
   if (item.source === "preview") {
-    const el = item.element || {};
-    return `<${el.name || "element"}> \u00b7 ${el.width || 0}\u00d7${el.height || 0}`;
+    return `${item.element?.name || "element"} \u00b7 ${previewElementSize(item.element)}`;
   }
   if (item.source === "plan") return "Plan";
   if (item.source === "terminal") return item.path || "Terminal";
@@ -3051,13 +3050,17 @@ function renderUserBriefSelections(selections) {
       ${selections.map((sel) => {
         const label = escapeHTML(selectionChipLabel(sel));
         const icon = fileIconSrc(sel.path ? sel.path.split("/").pop() : "selection", false, false);
-        const thumb =
-          sel.source === "preview" && sel.element?.shot?.state === "ready"
-            ? previewElementThumbHTML(sel)
-            : `<span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>`;
+        if (sel.source === "preview") {
+          return `
+          <span class="image-chip element-chip" title="${escapeHTML(sel.path || "selection")}">
+            ${previewElementThumbHTML(sel)}
+            ${previewElementLabelHTML(sel)}
+          </span>
+        `;
+        }
         return `
           <span class="image-chip" title="${escapeHTML(sel.path || "selection")}">
-            ${thumb}
+            <span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>
             <span class="image-chip-name">${label}</span>
           </span>
         `;
@@ -4278,7 +4281,7 @@ function renderImageChips() {
       return `
       <span class="image-chip element-chip">
         ${previewElementThumbHTML(item)}
-        <span class="image-chip-name">${label}</span>
+        ${previewElementLabelHTML(item)}
         <button type="button" class="image-chip-remove" aria-label="Remove ${label}" data-index="${i}">
           <span class="codicon codicon-close"></span>
         </button>
@@ -4322,13 +4325,7 @@ function renderImageChips() {
       removeImageChip(Number(btn.dataset.index));
     });
   });
-  // A picked element's card opens its picture full size, as its thumbnail does.
-  chipBar.querySelectorAll(".element-card-picture").forEach((btn) => {
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      btn.closest(".element-chip")?.querySelector(".image-preview-trigger")?.click();
-    });
-  });
+  wirePreviewElementChips(chipBar);
 }
 
 const imagePreviewState = {

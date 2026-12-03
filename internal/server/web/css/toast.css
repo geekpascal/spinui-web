@@ -556,17 +556,41 @@
   background: var(--hover-overlay);
 }
 
-/* An element picked in the preview: its picture on the chip (a shimmer
-   while it's taken), and a card of it above the composer on hover. */
-/* An element's picture starts at its left edge, where its content does;
-   the middle of a wide heading is often just the page. */
-.element-chip-thumb img {
+/* An element picked in the preview: a chip with its picture (a shimmer while
+   it's taken) and its name coloured as the editor colours code, and over it
+   on hover a card with the picture on a canvas, its file and its selector. */
+.element-chip {
+  gap: 6px;
+  padding: 3px 4px 3px 3px;
+  transition: background-color 0.12s;
+}
+
+.element-chip:hover,
+.element-chip:focus-within {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.element-chip-thumb,
+button.element-chip-thumb img {
+  width: 30px;
+  height: 22px;
+  border-radius: 4px;
+}
+
+button.element-chip-thumb img {
+  object-fit: cover;
+  /* An element's content starts at its left edge; the middle of a wide
+     heading is often just the page. */
   object-position: left center;
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
+}
+
+.image-chip-fallback.element-chip-thumb {
+  background: var(--surface-2);
 }
 
 .element-chip-thumb.is-loading {
-  width: 22px;
-  height: 22px;
   cursor: default;
 }
 
@@ -587,26 +611,76 @@
   to { background-position: 0 0; }
 }
 
+@keyframes element-fade-in {
+  from { opacity: 0; }
+}
+
+.element-chip-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 220px;
+}
+
+.element-name {
+  overflow: hidden;
+  min-width: 0;
+  font: 500 11px/1.3 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-name-tag {
+  color: #569cd6;
+}
+
+.element-name-attr {
+  color: #4ec9b0;
+}
+
+.element-size {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .element-card {
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 12px;
+  bottom: calc(100% + 7px);
+  left: var(--element-card-left, 12px);
   z-index: 30;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   box-sizing: border-box;
-  width: min(320px, calc(100% - 24px));
-  padding: 8px;
+  width: min(340px, calc(100% - 24px));
+  padding: 10px;
   background: var(--surface-2);
   border: 1px solid var(--outline-strong);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
   opacity: 0;
   visibility: hidden;
-  transform: translateY(4px);
-  transition: opacity 0.12s, transform 0.12s, visibility 0s linear 0.12s;
+  transform: translateY(6px) scale(0.98);
+  transform-origin: var(--element-card-pointer, 24px) bottom;
+  transition: opacity 0.1s, transform 0.1s, visibility 0s linear 0.1s;
   pointer-events: none;
+}
+
+/* The pointer, at the chip's thumbnail. */
+.element-card::before {
+  position: absolute;
+  bottom: -6px;
+  left: calc(var(--element-card-pointer, 24px) - 5px);
+  width: 10px;
+  height: 10px;
+  content: "";
+  background: var(--surface-2);
+  border-right: 1px solid var(--outline-strong);
+  border-bottom: 1px solid var(--outline-strong);
+  border-bottom-right-radius: 2px;
+  transform: rotate(45deg);
 }
 
 /* Keeps the card open while the pointer crosses from the chip to it. */
@@ -615,7 +689,7 @@
   top: 100%;
   right: 0;
   left: 0;
-  height: 16px;
+  height: 18px;
   content: "";
 }
 
@@ -624,57 +698,101 @@
   opacity: 1;
   visibility: visible;
   transform: none;
-  transition-delay: 0s;
+  /* A short wait, so passing over chips doesn't flash their cards. */
+  transition: opacity 0.14s ease-out 0.08s, transform 0.14s ease-out 0.08s, visibility 0s linear 0.08s;
   pointer-events: auto;
 }
 
-.element-card-picture {
+.element-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.element-card-head .element-name {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.element-card-size {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  color: var(--text-secondary, var(--text));
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-3);
+  border-radius: 999px;
+}
+
+.element-card-stage {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
-  max-height: 200px;
+  padding: 14px;
+  background-color: #161616;
+  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.07) 1px, transparent 0);
+  background-size: 14px 14px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+}
+
+/* The element's shape from the start: as wide as the stage, 170px tall, or
+   twice its own size (the picture's resolution), whichever is smallest. */
+.element-card-picture {
+  display: block;
+  box-sizing: border-box;
+  width: min(100%, calc(170px * var(--element-ratio, 1.6)), var(--element-width, 100%));
+  aspect-ratio: var(--element-ratio, 1.6);
   padding: 0;
   overflow: hidden;
-  color: var(--muted);
-  font-size: 11px;
   background: var(--surface-1);
-  border: 1px solid var(--outline);
+  border: 0;
   border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
   cursor: zoom-in;
 }
 
 .element-card-picture img {
   display: block;
-  max-width: 100%;
-  max-height: 198px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+  animation: element-fade-in 0.2s ease-out;
 }
 
 .element-card-picture.is-loading {
-  height: 88px;
   cursor: default;
 }
 
-.element-card-meta {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.element-card-missing {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 2px 0;
 }
 
-.element-card-selector {
-  overflow: hidden;
-  margin-top: -3px;
+.element-card-missing .codicon {
+  flex-shrink: 0;
+  margin-top: 1px;
   color: var(--muted);
-  font: 10px/1.4 var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 15px;
 }
 
-.element-card-note {
+.element-card-missing-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.element-card-missing-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.element-card-missing-why {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
@@ -682,26 +800,107 @@
 
 .element-card-html {
   display: block;
-  max-height: 132px;
+  max-height: 120px;
   margin: 0;
   overflow: hidden;
-  padding: 6px 8px;
-  color: var(--text-secondary, var(--text));
-  font: 10px/1.45 var(--font-mono);
+  padding: 8px 10px;
+  color: #d4d4d4;
+  font: 11px/1.5 var(--font-mono);
   white-space: pre-wrap;
-  word-break: break-all;
-  background: var(--surface-1);
+  word-break: break-word;
+  background: #1a1a1a;
   border: 1px solid var(--outline);
-  border-radius: 6px;
+  border-radius: 8px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+}
+
+.element-card-html .hl-tag { color: #569cd6; }
+.element-card-html .hl-attr { color: #9cdcfe; }
+.element-card-html .hl-value { color: #d69d85; }
+.element-card-html .hl-punct { color: #808080; }
+.element-card-html .hl-comment { color: #57a64a; font-style: italic; }
+
+.element-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.element-card-source {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  max-width: 60%;
+  margin: -2px -4px;
+  padding: 2px 6px 2px 4px;
+  color: var(--text);
+  font-size: 11px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.element-card-source:hover {
+  background: var(--hover-overlay);
+}
+
+.element-card-source:hover .element-card-file {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.element-card-source.is-route {
+  color: var(--muted);
+  cursor: default;
+}
+
+.element-card-source.is-route:hover {
+  background: transparent;
+}
+
+.element-card-where {
+  display: inline-flex;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.element-card-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-card-line {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.element-card-selector {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--muted);
+  font: 10px/1.4 var(--font-mono);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .element-chip-thumb.is-loading,
-  .element-card-picture.is-loading {
+  .element-card-picture.is-loading,
+  .element-card-picture img {
     animation: none;
   }
 
-  .element-card {
+  .element-card,
+  .element-chip:hover .element-card,
+  .element-chip:focus-within .element-card {
+    transform: none;
     transition: none;
   }
 }

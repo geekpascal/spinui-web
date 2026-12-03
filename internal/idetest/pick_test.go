@@ -50,9 +50,7 @@ func TestPreviewPickAddsAnElementToTheChat(t *testing.T) {
 
 	p.mouse("mousePressed", x, y)
 	p.mouse("mouseReleased", x, y)
-	chip := "<a.cta> · " + size
-	p.waitFor("the element's chip in the chat", fmt.Sprintf(
-		`[...document.querySelectorAll("#composerImageChips .image-chip-name")].some((n) => n.textContent === %q)`, chip))
+	p.waitFor("the element's chip in the chat", elementChipJS("a.cta", size))
 	p.waitFor("the Pick button to come up", pickPressed+` === "false"`)
 	if got := p.frameText(src, `[document.body.dataset.clicked || "not clicked", location.hash || "no hash",
   document.querySelector("spinui-picker") ? "outlined" : "no outline", getComputedStyle(document.body).cursor].join(", ")`); got != "not clicked, no hash, no outline, auto" {
@@ -138,11 +136,13 @@ func TestPreviewPickStopsAndNeedsTheBridge(t *testing.T) {
 var pickShotPage = strings.Replace(pickPage, "</main>",
 	"<button id=\"more\" onclick=\"this.insertAdjacentHTML('afterend', '<p class=&quot;later&quot;>Added later</p>')\">More</button>\n</main>", 1)
 
-// A picked element's chip shows a picture of it, taken afresh. Hovering
-// the chip shows the picture bigger, with the element's name, size, place
-// and selector; clicking it opens it full size; and a model that can see
-// gets it with the message. An element the page only adds once it's used
-// has no picture, so its card shows its HTML.
+// A picked element's chip shows a picture of it, taken afresh, and its
+// name coloured as the editor colours code. Hovering the chip shows a card
+// over it: the picture in the element's shape, its size, and the file and
+// line it's on, which open it in the editor. Clicking the picture opens it
+// full size, and a model that can see gets it with the message. An element
+// the page only adds once it's used has no picture, so its card says why
+// and shows its HTML.
 func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 	e := start(t)
 	e.model.script("pickshot", script{reply: "That's the sign-up button."})
@@ -152,6 +152,10 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 	src := openPickablePreview(p)
 
 	size := pickElement(p, src, ".cta", "a.cta")
+	if got := p.text(`[...document.querySelectorAll("#composerImageChips .element-chip-label .element-name > span")]
+  .map((s) => s.textContent + " " + getComputedStyle(s).color).join(", ")`); got != "a rgb(86, 156, 214), .cta rgb(78, 201, 176)" {
+		t.Errorf("the chip's name is %q; want its tag and class in the editor's colours", got)
+	}
 	p.waitFor("the element's picture on its chip",
 		`document.querySelector("#composerImageChips .element-chip-thumb img")?.src.startsWith("data:image/png;base64,")`,
 		`document.querySelector("#composerImageChips .element-chip")?.outerHTML.slice(0, 600) || "no element chip"`)
@@ -181,18 +185,24 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 		t.Errorf("just inside the button's left edge the picture is rgb(%d, %d, %d), want its blue, rgb(37, 99, 235)", got.R, got.G, got.B)
 	}
 
-	// Hovering the chip shows the card above the composer, on top of the chat.
-	p.hover("#composerImageChips .element-chip .image-chip-name")
-	p.waitFor("the card over the chip", `getComputedStyle(document.querySelector(".element-chip .element-card")).opacity === "1"`)
+	// Hovering the chip shows its card above the composer, on top of the chat.
+	const chip = "#composerImageChips .element-chip"
+	openCard(p, chip)
 	line := strings.Count(pickShotPage[:strings.Index(pickShotPage, `<a class="cta"`)], "\n") + 1
-	if got, want := p.text(`document.querySelector(".element-card-meta").textContent`), "<a.cta> · "+size+" · index.html:"+strconv.Itoa(line); got != want {
+	if got, want := p.text(`[".element-card-head .element-name", ".element-card-size", ".element-card-file", ".element-card-line"]
+  .map((s) => document.querySelector(s)?.textContent || "-").join(" | ")`), "a.cta | "+spaced(size)+" | index.html | :"+strconv.Itoa(line); got != want {
 		t.Errorf("the card says %q, want %q", got, want)
 	}
-	if got := p.text(`document.querySelector(".element-card-selector").textContent`); got != "a.cta" {
-		t.Errorf("the card's selector is %q, want a.cta", got)
+	if p.text(`document.querySelector(".element-card-selector")?.textContent || ""`) != "" {
+		t.Error("the card shows a selector that only repeats the element's name")
 	}
 	if got := p.text(`document.querySelector(".element-card-picture img")?.src || "no picture"`); got != shot {
 		t.Errorf("the card's picture isn't the chip's: %.80s", got)
+	}
+	var box struct{ W, H float64 }
+	_ = json.Unmarshal(p.eval(`(() => { const r = document.querySelector(".element-card-picture").getBoundingClientRect(); return { W: r.width, H: r.height }; })()`), &box)
+	if want := float64(w+16) / float64(h+16); box.H == 0 || box.W/box.H < want*0.97 || box.W/box.H > want*1.03 {
+		t.Errorf("the card's picture is %.0f×%.0f, want the element's shape, %d×%d", box.W, box.H, w+16, h+16)
 	}
 	if got := p.text(`(() => {
   const card = document.querySelector(".element-card").getBoundingClientRect();
@@ -205,9 +215,8 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 	}
 
 	// Clicking the thumbnail, or the card's picture, opens it full size.
-	for _, sel := range []string{"#composerImageChips .element-chip-thumb", ".element-card-picture"} {
-		p.hover("#composerImageChips .element-chip .image-chip-name")
-		p.waitFor("the card over the chip", `getComputedStyle(document.querySelector(".element-chip .element-card")).opacity === "1"`)
+	for _, sel := range []string{chip + " .element-chip-thumb", ".element-card-picture"} {
+		openCard(p, chip)
 		x, y := center(p, sel)
 		p.mouse("mousePressed", x, y)
 		p.mouse("mouseReleased", x, y)
@@ -227,24 +236,74 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 	if msg := e.model.lastMessage("pickshot"); !strings.Contains(msg, "- a picture of it, taken as the page first loads, is attached") {
 		t.Errorf("the model isn't told the picture is the element's; it got:\n%s", msg)
 	}
-	if got := p.text(`document.querySelector("#messages .user-brief-files .element-chip-thumb img")?.src || "no picture"`); got != shot {
-		t.Errorf("the sent message's chip has no picture of the element: %.80s", got)
+	if got := p.text(`[...document.querySelectorAll("#messages .user-brief-files .element-chip")]
+  .map((c) => c.querySelector(".element-name").textContent + " " + (c.querySelector(".element-chip-thumb img")?.src === ` + strconv.Quote(shot) + ` ? "with its picture" : "without its picture")).join(", ")`); got != "a.cta with its picture" {
+		t.Errorf("the sent message's chips are %q, want a.cta with its picture", got)
 	}
 
-	// An element the page adds once it's used isn't there for the picture.
+	// With two chips, each card opens over its own chip. An element the
+	// page adds once it's used isn't there for the picture: its card says
+	// why and shows its HTML, coloured.
 	p.frameText(src, `(document.querySelector("#more").click(), "")`)
 	waitForFrameValue(p, src, "the added paragraph", `document.querySelector(".later")?.textContent || ""`, "Added later")
+	pickElement(p, src, "h1", "h1")
 	pickElement(p, src, ".later", "p.later")
-	p.waitFor("the chip to give up on a picture", `document.querySelector("#composerImageChips .element-chip .element-card-note")`)
-	if got := p.text(`document.querySelector("#composerImageChips .element-chip .image-chip-fallback img") ? "the page's icon" : "no icon"`); got != "the page's icon" {
+	const first, second = chip + ":nth-of-type(1)", chip + ":nth-of-type(2)"
+	p.waitFor("the chip to give up on a picture", `document.querySelector(`+strconv.Quote(second+" .element-card-missing")+`)`)
+	openCard(p, second)
+	if got := p.text(`(() => {
+  const chip = document.querySelector(` + strconv.Quote(second) + `);
+  const card = chip.querySelector(".element-card");
+  const thumb = chip.querySelector(".element-chip-thumb").getBoundingClientRect();
+  const box = card.getBoundingClientRect();
+  const bar = document.querySelector("#composerImageChips").getBoundingClientRect();
+  const pointer = box.left + parseFloat(card.style.getPropertyValue("--element-card-pointer"));
+  const other = getComputedStyle(document.querySelector(` + strconv.Quote(first+" .element-card") + `)).opacity;
+  return [Math.abs(pointer - (thumb.left + thumb.width / 2)) <= 2 ? "points at its chip" : "points at " + pointer + ", chip at " + (thumb.left + thumb.width / 2),
+    box.left >= bar.left && box.right <= bar.right ? "inside the composer" : "out of the composer",
+    other === "0" ? "the other card hidden" : "the other card showing"].join(", ");
+})()`); got != "points at its chip, inside the composer, the other card hidden" {
+		t.Errorf("the second chip's card %s", got)
+	}
+	if got := p.text(`document.querySelector(` + strconv.Quote(second+" .image-chip-fallback img") + `) ? "the page's icon" : "no icon"`); got != "the page's icon" {
 		t.Errorf("without a picture the chip shows %s, want the page's icon", got)
 	}
-	if got := p.text(`document.querySelector(".element-card-note").textContent`); got != "No picture: nothing on the page matches p.later when it first loads" {
+	if got := p.text(`[".element-card-missing-title", ".element-card-missing-why", ".element-card-html"]
+  .map((s) => document.querySelector(` + strconv.Quote(second) + ` + " " + s).textContent).join(" | ")`); got != `Not on the page when it first loads | Pictures come from a fresh load, before anything is clicked or opened. | <p class="later">Added later</p>` {
 		t.Errorf("the card says %q", got)
 	}
-	if got := p.text(`document.querySelector(".element-card-html").textContent`); got != `<p class="later">Added later</p>` {
-		t.Errorf("the card's HTML is %q, want the paragraph's", got)
+	if got := p.text(`["hl-tag", "hl-attr", "hl-value"].map((c) => c + ": " + [...document.querySelectorAll(` + strconv.Quote(second+" .element-card-html .") + ` + c)].map((s) => s.textContent).join(" ")).join(", ")`); got != `hl-tag: p p, hl-attr: class, hl-value: "later"` {
+		t.Errorf("the card's HTML is coloured as %q; want its tags, attribute and value marked", got)
 	}
+
+	// The card's file and line open the file in the editor, at that line.
+	openCard(p, first)
+	x, y := center(p, first+" .element-card-source")
+	p.mouse("mousePressed", x, y)
+	p.mouse("mouseReleased", x, y)
+	h1 := strings.Count(pickShotPage[:strings.Index(pickShotPage, "<h1>")], "\n") + 1
+	p.waitFor("index.html open at the h1's line", fmt.Sprintf(`currentFilePath === "index.html" &&
+  document.querySelector("#editorTabButton").classList.contains("active") &&
+  SpinEditor.lineAt(SpinEditor.selection().start).line === %d`, h1),
+		`"the editor has " + currentFilePath + " at line " + SpinEditor.lineAt(SpinEditor.selection().start).line`)
+}
+
+// openCard hovers the chip sel picks and waits for its card.
+func openCard(p *page, sel string) {
+	p.t.Helper()
+	p.mouse("mouseMoved", 1, 1)
+	p.hover(sel + " .element-chip-label")
+	p.waitFor("the card over "+sel, fmt.Sprintf(`getComputedStyle(document.querySelector(%q)).opacity === "1"`, sel+" .element-card"))
+}
+
+// spaced is a size as "W×H" written as the chips write it, "W × H".
+func spaced(size string) string { return strings.Replace(size, "×", " × ", 1) }
+
+// elementChipJS is true once the chat has a chip for the element named
+// name, of size "W×H".
+func elementChipJS(name, size string) string {
+	return fmt.Sprintf(`[...document.querySelectorAll("#composerImageChips .element-chip")].some((c) =>
+  c.querySelector(".element-name")?.textContent === %q && c.querySelector(".element-size")?.textContent === %q)`, name, spaced(size))
 }
 
 // pickElement picks the element sel finds in the frame at src, named name,
@@ -261,8 +320,7 @@ func pickElement(p *page, src, sel, name string) string {
 	p.mouse("mouseMoved", x, y)
 	p.mouse("mousePressed", x, y)
 	p.mouse("mouseReleased", x, y)
-	p.waitFor("the "+name+" chip in the chat", fmt.Sprintf(
-		`[...document.querySelectorAll("#composerImageChips .image-chip-name")].some((n) => n.textContent === %q)`, "<"+name+"> · "+size))
+	p.waitFor("the "+name+" chip in the chat", elementChipJS(name, size))
 	return size
 }
 

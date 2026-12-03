@@ -806,45 +806,181 @@ function pickedElementShots(selections) {
     }));
 }
 
-/** The thumbnail for a picked element's chip: its picture, a shimmer while it's taken, or the file's icon. */
+/** An element's name ("a.cta", "div#app"), coloured as the editor colours code: its tag, then its id or class. */
+function previewElementNameHTML(name) {
+  const text = String(name || "element");
+  const at = text.search(/[#.]/);
+  const tag = at < 0 ? text : text.slice(0, at);
+  const rest = at < 0 ? "" : `<span class="element-name-attr">${escapeHTML(text.slice(at))}</span>`;
+  return `<span class="element-name"><span class="element-name-tag">${escapeHTML(tag)}</span>${rest}</span>`;
+}
+
+/** A picked element's size, "134 × 43". */
+function previewElementSize(el) {
+  return `${el?.width || 0} × ${el?.height || 0}`;
+}
+
+/** A picked element's chip label: its coloured name and its size. */
+function previewElementLabelHTML(item) {
+  const el = item.element || {};
+  return `<span class="image-chip-name element-chip-label">${previewElementNameHTML(el.name)}<span class="element-size">${previewElementSize(el)}</span></span>`;
+}
+
+/** The thumbnail for a picked element's chip: its picture, a shimmer while it's taken, or the page's icon. */
 function previewElementThumbHTML(item) {
   const el = item.element || {};
   const shot = el.shot || {};
-  const name = escapeHTML(`<${el.name || "element"}>`);
   if (shot.state === "ready") {
     const src = escapeHTML(shot.dataUrl);
     const caption = escapeHTML(selectionChipLabel(item));
     return `<button type="button" class="image-preview-trigger image-chip-thumb element-chip-thumb" data-image-src="${src}" aria-label="Preview ${caption}">
-      <img src="${src}" alt="" width="22" height="22" />
+      <img src="${src}" alt="" width="30" height="22" />
     </button>`;
   }
   if (shot.state === "loading") {
-    return `<span class="image-chip-thumb element-chip-thumb is-loading" role="img" aria-label="Taking a picture of ${name}"></span>`;
+    return `<span class="image-chip-thumb element-chip-thumb is-loading" role="img" aria-label="Taking a picture of ${escapeHTML(el.name || "the element")}"></span>`;
   }
   const icon = fileIconSrc(item.path ? item.path.split("/").pop() : "index.html", false, false);
-  return `<span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>`;
+  return `<span class="image-chip-fallback element-chip-thumb"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>`;
 }
 
-/** The card a picked element's chip shows on hover: its picture (or its HTML), name, size, place and selector. */
+/**
+ * The card a picked element's chip shows on hover: its name and size, its
+ * picture on a canvas (a shimmer the element's shape while it's taken), or,
+ * when there's none, why and its HTML; then the file and line it's on, which
+ * opens it, and its selector when that says more than its name.
+ */
 function previewElementCardHTML(item) {
   const el = item.element || {};
   const shot = el.shot || {};
-  const file = item.path ? item.path.split("/").pop() : "";
-  const meta = [`<${el.name || "element"}>`, `${el.width || 0}\u00d7${el.height || 0}`, file && item.startLine ? `${file}:${item.startLine}` : file]
-    .filter(Boolean)
-    .map(escapeHTML)
-    .join(" \u00b7 ");
-  let picture;
-  if (shot.state === "ready") {
-    picture = `<button type="button" class="element-card-picture" tabindex="-1" aria-hidden="true"><img src="${escapeHTML(shot.dataUrl)}" alt="" /></button>`;
-  } else if (shot.state === "loading") {
-    picture = `<span class="element-card-picture is-loading">Taking a picture\u2026</span>`;
+  const head = `<span class="element-card-head">${previewElementNameHTML(el.name)}<span class="element-card-size">${previewElementSize(el)}</span></span>`;
+  let body;
+  if (shot.state === "ready" || shot.state === "loading") {
+    // The picture's shape is known before it comes: the element and its margin.
+    const ratio = ((el.width || 1) + 16) / ((el.height || 1) + 16);
+    const picture =
+      shot.state === "ready"
+        ? `<button type="button" class="element-card-picture" tabindex="-1" aria-hidden="true"><img src="${escapeHTML(shot.dataUrl)}" alt="" /></button>`
+        : `<span class="element-card-picture is-loading"></span>`;
+    const width = ((el.width || 1) + 16) * 2;
+    body = `<span class="element-card-stage" style="--element-ratio: ${ratio.toFixed(4)}; --element-width: ${width}px">${picture}</span>`;
   } else {
-    const note = shot.reason ? `<span class="element-card-note">No picture: ${escapeHTML(shot.reason)}</span>` : "";
-    picture = `${note}<code class="element-card-html">${escapeHTML(String(item.text || "").slice(0, 600))}</code>`;
+    const reason = String(shot.reason || "");
+    const kind = /^nothing on the page matches/.test(reason) ? "missing" : /isn't shown/.test(reason) ? "hidden" : "";
+    const title =
+      kind === "missing" ? "Not on the page when it first loads" : kind === "hidden" ? "Hidden when the page first loads" : "No picture";
+    const why = kind
+      ? "Pictures come from a fresh load, before anything is clicked or opened."
+      : reason
+        ? reason.charAt(0).toUpperCase() + reason.slice(1)
+        : "";
+    body = `<span class="element-card-missing">
+        <span class="codicon codicon-eye-closed" aria-hidden="true"></span>
+        <span class="element-card-missing-text"><span class="element-card-missing-title">${title}</span>${why ? `<span class="element-card-missing-why">${escapeHTML(why)}</span>` : ""}</span>
+      </span>
+      <code class="element-card-html">${highlightHTMLSnippet(String(item.text || "").slice(0, 800))}</code>`;
   }
-  const selector = el.selector ? `<code class="element-card-selector">${escapeHTML(el.selector)}</code>` : "";
-  return `<span class="element-card" role="tooltip">${picture}<span class="element-card-meta">${meta}</span>${selector}</span>`;
+  const selector =
+    el.selector && el.selector !== el.name
+      ? `<code class="element-card-selector" title="${escapeHTML(el.selector)}">${escapeHTML(el.selector)}</code>`
+      : "";
+  return `<span class="element-card" role="tooltip">${head}${body}<span class="element-card-foot">${previewElementSourceHTML(item)}${selector}</span></span>`;
+}
+
+/** Where a picked element is: a button that opens its file at its line, or the route it was picked on. */
+function previewElementSourceHTML(item) {
+  const path = String(item.path || "");
+  if (!path || path.startsWith("/")) {
+    return `<span class="element-card-source is-route"><span class="codicon codicon-globe" aria-hidden="true"></span>${escapeHTML(path || "/")}</span>`;
+  }
+  const name = path.split("/").pop();
+  const line = Number(item.startLine) || 0;
+  const title = line ? `Open ${path} at line ${line}` : `Open ${path}`;
+  return `<button type="button" class="element-card-source" data-path="${escapeHTML(path)}" data-line="${line}" title="${escapeHTML(title)}">
+      <img src="${fileIconSrc(name, false, false)}" alt="" width="14" height="14" />
+      <span class="element-card-where"><span class="element-card-file">${escapeHTML(name)}</span>${line ? `<span class="element-card-line">:${line}</span>` : ""}</span>
+    </button>`;
+}
+
+/** HTML source, escaped, with its tags, attributes, values and comments coloured as the editor colours them. */
+function highlightHTMLSnippet(html) {
+  const out = [];
+  const tags = /<!--[\s\S]*?(?:-->|$)|<\/?[a-zA-Z][^>]*>?/g;
+  let last = 0;
+  for (let m = tags.exec(html); m; m = tags.exec(html)) {
+    out.push(escapeHTML(html.slice(last, m.index)));
+    out.push(highlightHTMLTag(m[0]));
+    last = m.index + m[0].length;
+  }
+  out.push(escapeHTML(html.slice(last)));
+  return out.join("");
+}
+
+function highlightHTMLTag(tag) {
+  if (tag.startsWith("<!--")) return `<span class="hl-comment">${escapeHTML(tag)}</span>`;
+  const m = tag.match(/^<(\/?)([a-zA-Z][\w:-]*)([\s\S]*?)(\/?>)?$/);
+  if (!m) return escapeHTML(tag);
+  const punct = (text) => `<span class="hl-punct">${escapeHTML(text)}</span>`;
+  const attrs = [];
+  const attr = /(\s+)([^\s=/>]+)(?:(\s*=\s*)("[^"]*"?|'[^']*'?|[^\s>]+))?|([\s\S])/g;
+  for (let a = attr.exec(m[3]); a; a = attr.exec(m[3])) {
+    if (a[5] !== undefined) {
+      attrs.push(escapeHTML(a[5]));
+      continue;
+    }
+    attrs.push(escapeHTML(a[1]), `<span class="hl-attr">${escapeHTML(a[2])}</span>`);
+    if (a[3]) attrs.push(punct(a[3]), `<span class="hl-value">${escapeHTML(a[4])}</span>`);
+  }
+  return `${punct(`<${m[1]}`)}<span class="hl-tag">${escapeHTML(m[2])}</span>${attrs.join("")}${m[4] ? punct(m[4]) : ""}`;
+}
+
+/** Put a chip's card over the chip, inside the chip bar, with its pointer at the chip's thumbnail. */
+function placeElementCard(chip) {
+  const card = chip.querySelector(".element-card");
+  const bar = chip.closest(".composer-image-chips");
+  if (!card || !bar) return;
+  const inset = 12;
+  const barBox = bar.getBoundingClientRect();
+  const chipBox = chip.getBoundingClientRect();
+  const thumbBox = (chip.querySelector(".element-chip-thumb") || chip).getBoundingClientRect();
+  const width = card.offsetWidth;
+  const left = Math.min(Math.max(chipBox.left - barBox.left, inset), Math.max(inset, barBox.width - width - inset));
+  const pointer = thumbBox.left + thumbBox.width / 2 - barBox.left - left;
+  card.style.setProperty("--element-card-left", `${Math.round(left)}px`);
+  card.style.setProperty("--element-card-pointer", `${Math.round(Math.min(Math.max(pointer, 16), width - 16))}px`);
+}
+
+/** Wire the picked-element chips renderImageChips drew: their cards' placement, pictures and file links. */
+function wirePreviewElementChips(chipBar) {
+  chipBar.querySelectorAll(".element-chip").forEach((chip) => {
+    const place = () => placeElementCard(chip);
+    chip.addEventListener("mouseenter", place);
+    chip.addEventListener("focusin", place);
+  });
+  // The card's picture opens full size, as the thumbnail does.
+  chipBar.querySelectorAll(".element-card-picture").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      btn.closest(".element-chip")?.querySelector(".image-preview-trigger")?.click();
+    });
+  });
+  chipBar.querySelectorAll(".element-card-source[data-path]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void openPickedElementSource(btn.dataset.path, Number(btn.dataset.line) || 0);
+    });
+  });
+}
+
+/** Open the file a picked element is in, at its line, as the Problems panel does. */
+async function openPickedElementSource(path, line) {
+  try {
+    const opened = await openFile(path, false, { source: "preview" });
+    setEditorView("editor");
+    if (opened && line) SpinEditor.goToLine(line);
+  } catch {
+    showToast(`Could not open ${path}`, "error");
+  }
 }
 
 function initPreviewToolbar() {
