@@ -270,9 +270,12 @@ func TestTerminalSurvivesAReload(t *testing.T) {
 	p.waitFor("the command's output", terminalShows("before-42"))
 	id := p.text(`getActiveTerminal().id`)
 
-	p.eval(`setTimeout(() => location.reload(), 0)`)
-	p.waitFor("the IDE to start again", `document.readyState === "complete" && typeof getActiveTerminal === "function" &&
-		!!document.querySelector("#explorerTree [data-path='index.html']")`)
+	// The old page stays up until the new one replaces it, and on a slow
+	// machine that's long enough for every check below to pass on it. So
+	// mark it, and wait for a page without the mark.
+	p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
+	p.waitFor("the IDE to start again", `!window.smokeBeforeReload && document.readyState === "complete" &&
+		typeof getActiveTerminal === "function" && !!document.querySelector("#explorerTree [data-path='index.html']")`)
 	p.quiet(500 * time.Millisecond)
 	p.click("#terminalTabButton")
 	p.waitFor("the earlier output, replayed", terminalShows("before-42"))
