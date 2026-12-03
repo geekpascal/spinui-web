@@ -408,6 +408,10 @@
                     <span class="panel-tab-label">Ports</span>
                     <span class="panel-badge hidden" id="portsBadge">0</span>
                   </button>
+                  <button type="button" class="panel-tab" data-panel="brain" role="tab" aria-selected="false">
+                    <span class="panel-tab-label">Brain</span>
+                    <span class="panel-badge hidden" id="brainBadge">0</span>
+                  </button>
                   <button type="button" class="panel-tab" data-panel="memory" role="tab" aria-selected="false">
                     <span class="panel-tab-label">Memory</span>
                     <span class="panel-badge hidden" id="memoryBadge">0</span>
@@ -469,6 +473,9 @@
                 <!-- Ports -->
                 <section class="panel-pane" id="panelPorts" role="tabpanel" aria-label="Ports">
                   <div class="panel-scroll" id="portsList"></div>
+                </section>
+                <section class="panel-pane" id="panelBrain" role="tabpanel" aria-label="Project brain">
+                  <div class="panel-scroll" id="brainBody"></div>
                 </section>
                 <section class="panel-pane" id="panelMemory" role="tabpanel" aria-label="Agent memory">
                   <div class="panel-scroll" id="memoryList"></div>

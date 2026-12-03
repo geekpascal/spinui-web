@@ -20,19 +20,66 @@ func (r *Registry) activeProjectAbs() string {
 // SkillsDigest is the system-prompt section naming the available skills, and
 // their names. Only names and descriptions go in; use_skill loads the rest.
 func (r *Registry) SkillsDigest() (string, []string) {
+	return r.SkillsDigestForTask("")
+}
+
+// SkillsDigestForTask builds the system-prompt Skills section with task-aware
+// matching so installed skills relevant to the current request are highlighted
+// prominently and actually invoked before planning or coding.
+func (r *Registry) SkillsDigestForTask(task string) (string, []string) {
 	list := skills.Discover(r.activeProjectAbs())
 	if len(list) == 0 {
 		return "", nil
 	}
+
+	matched := skills.MatchForTask(list, task)
+	matchedSet := make(map[string]bool, len(matched))
+	for _, sk := range matched {
+		matchedSet[sk.Name] = true
+	}
+
 	var b strings.Builder
-	b.WriteString("## Skills\n")
-	b.WriteString("These skills are installed. Each packages instructions for one kind of task. When a request matches a skill's description, call use_skill with its name BEFORE starting, then follow what it says.\n")
+	b.WriteString("## Installed Skills (use_skill)\n")
+	b.WriteString("Skills are installed playbooks with domain instructions and bundled references. ")
+	b.WriteString("IMPORTANT: Check this list FIRST. Whenever the user's request overlaps with a skill's description (or if a skill is recommended below), ")
+	b.WriteString("call `use_skill(name=\"<name>\")` BEFORE planning or writing code — you may call multiple `use_skill` calls in parallel — and follow the instructions it returns over generic defaults.\n")
+
+	if len(matched) > 0 {
+		b.WriteString("\n### Matched for this request (load BEFORE starting)\n")
+		for _, sk := range matched {
+			writeSkillDigestLine(&b, sk)
+		}
+	}
+
+	b.WriteString("\n### All installed skills\n")
 	names := make([]string, 0, len(list))
 	for _, sk := range list {
-		fmt.Fprintf(&b, "- %s: %s\n", sk.Name, oneLineText(sk.Description))
 		names = append(names, sk.Name)
+		if matchedSet[sk.Name] {
+			continue
+		}
+		writeSkillDigestLine(&b, sk)
 	}
-	return b.String(), names
+	if len(matched) == len(list) {
+		b.WriteString("(All installed skills are listed under Matched above.)\n")
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n", names
+}
+
+func writeSkillDigestLine(b *strings.Builder, sk skills.Skill) {
+	scope := ""
+	if sk.Scope == "project" {
+		scope = " [project]"
+	}
+	extra := ""
+	if len(sk.Files) > 0 {
+		noun := "bundled file"
+		if len(sk.Files) > 1 {
+			noun = "bundled files"
+		}
+		extra = fmt.Sprintf(" (%d %s)", len(sk.Files), noun)
+	}
+	fmt.Fprintf(b, "- `%s`%s%s: %s\n", sk.Name, scope, extra, oneLineText(sk.Description))
 }
 
 func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -40,12 +87,12 @@ func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") 
 func (r *Registry) useSkillTool() Tool {
 	return Tool{
 		Name: "use_skill",
-		Description: "Load an installed skill — packaged instructions for a kind of task — by name. The skills are listed in your instructions under Skills. " +
-			"Call it before starting a task a skill covers and follow the instructions it returns. Pass file to read one of the skill's bundled files.",
+		Description: "Load an installed skill — packaged domain instructions and bundled references — by name. Installed skills are listed in your instructions under Installed Skills. " +
+			"Call this BEFORE planning or writing code whenever a skill matches the user's task, then follow its instructions closely. Pass file to read one of the skill's bundled files.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"name": map[string]any{"type": "string", "description": "The skill's name, e.g. pdf-forms"},
+				"name": map[string]any{"type": "string", "description": "The skill's name, e.g. frontend-design or pdf-forms"},
 				"file": map[string]any{"type": "string", "description": "Optional: a bundled file to read, as listed when the skill loads, e.g. reference/forms.md"},
 			},
 			"required": []string{"name"},
@@ -72,9 +119,9 @@ func (r *Registry) useSkillTool() Tool {
 			if err != nil {
 				return Result{Error: err.Error()}
 			}
-			out := fmt.Sprintf("# Skill: %s\n\n%s", sk.Name, body)
+			out := fmt.Sprintf("# Skill: %s (%s)\n\nFollow these instructions for this task:\n\n%s", sk.Name, sk.Scope, body)
 			if len(sk.Files) > 0 {
-				out += "\n\n---\nBundled files (read one with use_skill name=" + sk.Name + " file=<path>):\n- " + strings.Join(sk.Files, "\n- ")
+				out += "\n\n---\nBundled files (load any relevant file with `use_skill(name=\"" + sk.Name + "\", file=\"<path>\")`):\n- " + strings.Join(sk.Files, "\n- ")
 			}
 			return Result{Output: out}
 		},

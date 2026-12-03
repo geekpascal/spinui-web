@@ -84,14 +84,19 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// memory and skills digests point at tools lean mode doesn't offer.
 		enrichedPrompt = ""
 	} else if a.tools != nil {
-		if digest := a.tools.MemoryDigest(task, 8); digest != "" {
-			enrichedPrompt += "\n\n" + digest
+		if brainDigest := a.tools.BrainDigest(task); brainDigest != "" {
+			enrichedPrompt += "\n\n" + brainDigest
 		}
-		if digest, _ := a.tools.SkillsDigest(); digest != "" {
+		if digest := a.tools.MemoryDigest(task, 8); digest != "" {
 			enrichedPrompt += "\n\n" + digest
 		}
 		if rules := loadProjectInstructions(a.tools); rules != "" {
 			enrichedPrompt += "\n\n" + rules
+		}
+		// Skills land close to the end of the system prompt so matched skills
+		// stay top-of-mind and get loaded via use_skill before coding starts.
+		if digest, _ := a.tools.SkillsDigestForTask(task); digest != "" {
+			enrichedPrompt += "\n\n" + digest
 		}
 	}
 	var leanDefs []llm.ToolDefinition
@@ -675,6 +680,10 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					skillsUsed = append(skillsUsed, sk.Name)
 					emit(Event{Type: "skills", Content: strings.Join(skillsUsed, ",")})
 				}
+			} else if !lean && (toolName == "spinui_skills" || toolName == "project_brain" || (fileChange.Path != "" && strings.Contains(fileChange.Path, ".spinui/skills/"))) {
+				// Refresh tool definitions so use_skill becomes callable in this
+				// same turn right after installing or creating a skill.
+				toolDefs = toLLMTools(a.tools.Definitions())
 			}
 
 			if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {

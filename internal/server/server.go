@@ -223,6 +223,8 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/image/upload", s.handleImageUpload)
 	mux.HandleFunc("/api/image/serve", s.handleImageServe)
 	mux.HandleFunc("/api/usage", s.handleUsage)
+	mux.HandleFunc("/api/brain", s.handleBrain)
+	mux.HandleFunc("/api/brain/skills", s.handleBrainSkills)
 	mux.HandleFunc("/api/memory", s.handleMemory)
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
 	s.initGitHubRoutes(mux)
@@ -786,10 +788,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		// Build workspace context header
 		ctx := agent.WorkspaceContextPrefix(active)
 
-		// Inject .spinui memory files when they exist.
-		// plan.md is live only for an agent that already has chat history.
-		// Brand-new agents get a short stale notice (not the checklist) so they
-		// do not inherit another session's work as something to finish.
+		// Inject .spinui/plan.md status (live vs stale depends on chat history).
+		// The rest of the .spinui/ Project Brain (context, research, design,
+		// icons, arch, practices, deliverables, notes) is injected uniformly by
+		// agent.RunWithMessages across Web IDE, TUI, and CLI.
 		var memParts []string
 		if agentContinuing {
 			if data, err := readAgentMemoryFile(sessionID, active, agentPlanRelPath(agentID)); err == nil && len(data) > 0 {
@@ -797,18 +799,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if data, err := readAgentMemoryFile(sessionID, active, agentPlanRelPath(agentID)); err == nil && len(data) > 0 {
 			memParts = append(memParts, "Stopped plan exists in .spinui/plan.md from a previous session — STALE. Do NOT read or continue it unless the user explicitly asks to resume. Start fresh with manage_plan for new work.")
-		}
-		for _, spec := range []struct {
-			rel   string
-			intro string
-		}{
-			{agentMemoryDir + "/design.md", "Project design DNA (.spinui/design.md) — USE THESE EXACT palette values; do NOT override:"},
-			{agentMemoryDir + "/arch.md", "Project architecture (.spinui/arch.md) — follow this structure:"},
-		} {
-			data, err := readAgentMemoryFile(sessionID, active, spec.rel)
-			if err == nil && len(data) > 0 {
-				memParts = append(memParts, spec.intro+"\n"+string(data))
-			}
 		}
 		if len(memParts) > 0 {
 			ctx += "\n\nProject memory:"

@@ -72,6 +72,8 @@ func CallName(name string) string {
 		return "Ask"
 	case "use_skill":
 		return "Skill"
+	case "project_brain":
+		return "Brain"
 	case "remember", "recall":
 		return "Memory"
 	case "lint_code":

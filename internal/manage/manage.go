@@ -261,8 +261,8 @@ func mcpDescribe(args map[string]any) (string, string) {
 func skillsTool(projectDir func() string) tools.Tool {
 	return tools.Tool{
 		Name: "spinui_skills",
-		Description: "Manage SpinUI's skills: instructions SpinUI can use in every project, stored in SpinUI's settings. " +
-			"Use this whenever the user asks to add, install or remove a skill; never copy skill files by hand. " +
+		Description: "Manage SpinUI's skills: instructions SpinUI can use in every project (scope='global', default) or only in the open project (scope='project', stored in .spinui/skills/). " +
+			"Use this whenever the user asks to add, install or remove a skill from a folder or git URL; never copy skill files by hand. " +
 			"install takes a git repository URL or a folder; one repository may hold several skills. Installing copies files only and runs nothing. " +
 			"Installing and removing wait for the user's approval.",
 		Parameters: map[string]any{
@@ -271,16 +271,18 @@ func skillsTool(projectDir func() string) tools.Tool {
 				"action": map[string]any{"type": "string", "enum": []string{"list", "install", "remove"}},
 				"source": map[string]any{"type": "string", "description": "install: a git repository URL (https://… or git@…) or a folder"},
 				"name":   map[string]any{"type": "string", "description": "remove: the skill's name"},
+				"scope":  map[string]any{"type": "string", "enum": []string{"global", "project"}, "description": "Optional: 'global' (default, all projects) or 'project' (only this project, in .spinui/skills/)"},
 			},
 			"required": []string{"action"},
 		},
 		Execute: func(args map[string]any) tools.Result {
+			dir := ""
+			if projectDir != nil {
+				dir = projectDir()
+			}
+			scope := strings.ToLower(str(args, "scope"))
 			switch action(args) {
 			case "list":
-				dir := ""
-				if projectDir != nil {
-					dir = projectDir()
-				}
 				found := skills.Discover(dir)
 				if len(found) == 0 {
 					return tools.Result{Output: "No skills are installed."}
@@ -291,31 +293,59 @@ func skillsTool(projectDir func() string) tools.Tool {
 				}
 				return tools.Result{Output: strings.TrimRight(b.String(), "\n")}
 			case "install":
-				installed, err := skills.Install(str(args, "source"))
+				var installed []skills.Skill
+				var err error
+				if scope == "project" {
+					installed, err = skills.InstallProject(dir, str(args, "source"))
+				} else {
+					installed, err = skills.Install(str(args, "source"))
+				}
 				if err != nil {
 					return tools.Result{Error: err.Error()}
 				}
 				var b strings.Builder
-				b.WriteString("Installed:")
+				if scope == "project" {
+					b.WriteString("Installed into this project (.spinui/skills/):")
+				} else {
+					b.WriteString("Installed:")
+				}
 				for _, sk := range installed {
 					fmt.Fprintf(&b, "\n- %s: %s", sk.Name, sk.Description)
 				}
 				return tools.Result{Output: b.String()}
 			case "remove":
-				if err := skills.Remove(str(args, "name")); err != nil {
+				name := str(args, "name")
+				var err error
+				if scope == "project" {
+					err = skills.RemoveProject(dir, name)
+				} else {
+					err = skills.Remove(name)
+				}
+				if err != nil {
 					return tools.Result{Error: err.Error()}
 				}
-				return tools.Result{Output: "Removed the " + str(args, "name") + " skill."}
+				if scope == "project" {
+					return tools.Result{Output: "Removed the " + name + " project skill from .spinui/skills/."}
+				}
+				return tools.Result{Output: "Removed the " + name + " skill."}
 			}
 			return tools.Result{Error: "action must be list, install or remove"}
 		},
 		NeedsApproval: func(args map[string]any) bool { return action(args) != "list" },
 		ApprovalLabel: Label,
 		Describe: func(args map[string]any) (string, string) {
+			projectScoped := strings.EqualFold(str(args, "scope"), "project")
 			switch action(args) {
 			case "install":
-				return "Install skills", "from " + str(args, "source") + "\nIt copies the skill's files; nothing in it runs."
+				dest := "for all projects"
+				if projectScoped {
+					dest = "for this project (.spinui/skills/)"
+				}
+				return "Install skills", "from " + str(args, "source") + " " + dest + "\nIt copies the skill's files; nothing in it runs."
 			case "remove":
+				if projectScoped {
+					return "Remove project skill " + str(args, "name"), "from .spinui/skills/"
+				}
 				return "Remove skill " + str(args, "name"), ""
 			}
 			return "List skills", ""

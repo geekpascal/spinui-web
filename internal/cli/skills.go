@@ -11,17 +11,17 @@ import (
 
 const skillsUsage = `Usage:
   spinui skills list
-  spinui skills add <folder | git URL>
-  spinui skills remove <name>
+  spinui skills add [--project] <folder | git URL>
+  spinui skills remove [--project] <name>
 
 A skill is a folder with a SKILL.md — front matter with a name and a
 description, then instructions. The agent loads a skill when a task matches
-its description. Installed skills work in every project; a project can also
-keep its own in .spinui/skills/.
+its description. Installed skills work in every project; pass --project (-p)
+to install or remove skills scoped to the current project in .spinui/skills/.
 
 Examples:
   spinui skills add ~/my-skills/release-notes
-  spinui skills add https://github.com/anthropics/skills
+  spinui skills add --project https://github.com/anthropics/skills
 `
 
 // cmdSkills manages installed skills.
@@ -40,37 +40,68 @@ func cmdSkills(args []string) int {
 		printSkills(skills.Discover(cwd))
 		return 0
 	case "add", "install":
-		if len(args) != 2 {
+		projectScoped, rest := parseProjectScopeFlag(args[1:])
+		if len(rest) != 1 {
 			fmt.Print(skillsUsage)
 			return 2
 		}
-		src := args[1]
+		src := rest[0]
 		if !strings.Contains(src, "://") && !strings.HasPrefix(src, "git@") && !strings.HasPrefix(src, "~/") {
 			if abs, err := filepath.Abs(src); err == nil {
 				src = abs
 			}
 		}
-		installed, err := skills.Install(src)
+		var installed []skills.Skill
+		var err error
+		if projectScoped {
+			cwd, _ := os.Getwd()
+			installed, err = skills.InstallProject(cwd, src)
+		} else {
+			installed, err = skills.Install(src)
+		}
 		if err != nil {
 			return fail(err)
 		}
+		where := ""
+		if projectScoped {
+			where = " (this project)"
+		}
 		for _, sk := range installed {
-			fmt.Printf("%s installed %s %s\n", okStyle.Render("✓"), boldStyle.Render(sk.Name), mutedStyle.Render("— "+sk.Description))
+			fmt.Printf("%s installed %s%s %s\n", okStyle.Render("✓"), boldStyle.Render(sk.Name), mutedStyle.Render(where), mutedStyle.Render("— "+sk.Description))
 		}
 		return 0
 	case "remove", "rm":
-		if len(args) != 2 {
+		projectScoped, rest := parseProjectScopeFlag(args[1:])
+		if len(rest) != 1 {
 			fmt.Print(skillsUsage)
 			return 2
 		}
-		if err := skills.Remove(args[1]); err != nil {
+		var err error
+		if projectScoped {
+			cwd, _ := os.Getwd()
+			err = skills.RemoveProject(cwd, rest[0])
+		} else {
+			err = skills.Remove(rest[0])
+		}
+		if err != nil {
 			return fail(err)
 		}
-		fmt.Printf("%s removed %s\n", okStyle.Render("✓"), args[1])
+		fmt.Printf("%s removed %s\n", okStyle.Render("✓"), rest[0])
 		return 0
 	}
 	fmt.Print(skillsUsage)
 	return 2
+}
+
+func parseProjectScopeFlag(args []string) (projectScoped bool, rest []string) {
+	for _, a := range args {
+		if a == "--project" || a == "-p" {
+			projectScoped = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return projectScoped, rest
 }
 
 func printSkills(list []skills.Skill) {
