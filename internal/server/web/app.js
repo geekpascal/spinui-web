@@ -269,9 +269,14 @@ let isRunning = false;
 /** Whether TAVILY_API_KEY is set server-side, i.e. whether web_search works. */
 let webSearchAvailable = false;
 let currentSessionId = localStorage.getItem(storage.sessionId) || crypto.randomUUID();
+// The last chat of any session (storage.agentId) is reopened only if it is one
+// of this session's chats: the server keeps a chat in the session it was first
+// saved in, so a session with no chat of its own starts one.
 let currentAgentId =
   localStorage.getItem(`spinui.agentId.${currentSessionId}`) ||
-  localStorage.getItem(storage.agentId) ||
+  [localStorage.getItem(storage.agentId)].find(
+    (id) => id && loadAgentThreadsForSession(currentSessionId).some((agent) => agent.id === id)
+  ) ||
   crypto.randomUUID();
 let currentConfig = loadConfig();
 let currentProject =
