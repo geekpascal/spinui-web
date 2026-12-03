@@ -1262,8 +1262,27 @@ li > .code-block {
   word-break: normal;
 }
 
-.command-card .command-input.long-line {
-  min-height: 0;
+/* One line scrolls sideways only; its height is fitted in configureCommandInput. */
+.command-card .command-input:not(.multiline) {
+  overflow-y: hidden;
+}
+
+/* The same thin scrollbar as the command output. It takes room under a long
+   line (an overlay one covered the text), and the fitted height includes it.
+   scrollbar-color is inherited from the wrapper, and while it is set Chrome
+   ignores the ::-webkit-scrollbar rules, so it is reset here. */
+.command-card .command-input {
+  scrollbar-color: auto;
+}
+
+.command-card .command-input::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.command-card .command-input::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 4px;
 }
 
 .command-card .command-input.multiline {
@@ -1866,6 +1885,67 @@ button.page-check-item-head:focus-visible,
   font-size: 12px !important;
 }
 
+/* A screenshot cropped to one element: no browser or phone around it, and
+   shown whole on a neutral ground, since it isn't the top of a page. */
+.page-check-frame.is-zoomed {
+  flex: 1 1 0;
+  max-width: 340px;
+}
+
+.page-check-frame.is-zoomed .page-check-device {
+  padding: 0;
+  border-radius: 7px;
+}
+
+.page-check-frame.is-zoomed .page-check-screen {
+  width: auto;
+  height: 150px;
+  background: #e4e4e7;
+  border-radius: 0;
+}
+
+.page-check-frame.is-zoomed .page-check-screen img {
+  object-fit: contain;
+  object-position: center;
+}
+
+/* What the check did before looking: click the menu, type in a field. */
+.page-check-steps {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.page-check-steps > span:first-child {
+  color: var(--muted);
+  font: 600 9.5px/1.8 var(--font-body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.page-check-steps code {
+  padding: 0 4px;
+  color: #d4d4d4;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  font: 10.5px/1.55 var(--font-mono);
+}
+
+.page-check-steps + .page-check-shots {
+  margin-top: 8px;
+}
+
+.page-check-then {
+  margin: 0 5px;
+  color: var(--muted);
+}
+
 .page-check-frame.is-loading .page-check-device {
   background: #28282b;
   box-shadow: none;
@@ -1880,6 +1960,77 @@ button.page-check-item-head:focus-visible,
 @keyframes page-check-shimmer {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
+}
+
+/* A check of the whole site: a tab per page, with its problem count, above
+   that page's screenshots and problems. The row scrolls sideways when the
+   pages don't fit. */
+.page-check-pages {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.page-check-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  max-width: 220px;
+  padding: 3px 9px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+  font: 500 11px/1.4 var(--font-mono);
+  cursor: pointer;
+}
+
+.page-check-page:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.page-check-page[aria-selected="true"] {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--outline-strong);
+}
+
+.page-check-page:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.page-check-page-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-check-page-count {
+  color: #e2c08d;
+  font-family: var(--font-body);
+}
+
+.page-check-page .codicon {
+  color: var(--green);
+  font-size: 11px !important;
+}
+
+.page-check-clean {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--muted);
+}
+
+.page-check-clean .codicon {
+  color: var(--green);
+  font-size: 12px !important;
 }
 
 /* What was found. */

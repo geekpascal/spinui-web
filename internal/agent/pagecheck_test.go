@@ -279,7 +279,27 @@ func TestPageWatchFollowsPageFiles(t *testing.T) {
 	if len(w.order) != 1 {
 		t.Errorf("a check with problems must not clear the project")
 	}
-	w.noteOwnCheck(reg, `{"path":"site/about.html"}`, tools.Result{Output: "Opened about.html…\n\nNo problems found: …"})
+	// A clean check of another state of the page (dark mode, an open menu)
+	// says nothing about the page as it opens.
+	clean := tools.Result{Output: "Opened about.html…\n\nNo problems found: …"}
+	for _, args := range []string{
+		`{"path":"site/about.html","dark":true}`,
+		`{"path":"site/about.html","actions":[{"click":".menu"}]}`,
+		`{"path":"site/about.html","actions":"click .menu"}`,
+	} {
+		w.noteOwnCheck(reg, args, clean)
+		if len(w.order) != 1 {
+			t.Fatalf("a clean check with %s must not clear the project", args)
+		}
+	}
+	// Nor does it confirm the fixes for problems an earlier check sent back.
+	w.recheck = map[string][]string{"site": {"site/index.html"}}
+	w.noteOwnCheck(reg, `{"path":"site/about.html"}`, clean)
+	if len(w.order) != 1 {
+		t.Fatalf("a page waiting to be checked again must keep the project")
+	}
+	w.recheck = nil
+	w.noteOwnCheck(reg, `{"path":"site/about.html","dark":false,"actions":[]}`, clean)
 	if len(w.order) != 0 {
 		t.Errorf("the agent's own clean check should clear the project")
 	}
@@ -373,5 +393,143 @@ func TestAutoCheckKeepsAFileNoPageLoadsOpen(t *testing.T) {
 	}
 	if !strings.Contains(answer, "script.js is never loaded by a page") {
 		t.Errorf("the answer should say script.js is never loaded:\n%s", answer)
+	}
+}
+
+// A page with a dark mode is checked in it too. The model hears what only
+// dark mode gets wrong, with the rule to change, and not again what the
+// check in light mode already said.
+func TestAutoCheckChecksDarkModeToo(t *testing.T) {
+	needCheckBrowser(t)
+	t.Setenv("SPINUI_AUTO_CHECK", "")
+	reg, _ := newTestRegistry(t, "site")
+	const page = `<!doctype html><html><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width, initial-scale=1"><title>Trips</title>` +
+		`<link rel="stylesheet" href="style.css"></head><body><h1>Trips</h1>` +
+		`<p class="note">Six friends, one week in Porto, and not one group chat.</p>` +
+		`<p class="fine">Prices include VAT and can change without notice.</p></body></html>`
+	const style = "body { margin: 0; padding: 24px; font-family: sans-serif; background: #fff; color: #222; }\n" +
+		".fine { font-size: 10px; }\n" +
+		"@media (prefers-color-scheme: dark) {\n" +
+		"  body { background: #111; color: #eee; }\n" +
+		"  .note { color: #555; }\n" +
+		"}\n"
+	fixed := strings.NewReplacer("10px", "12px", "#555", "#aaa").Replace(style)
+	model := &standInModel{turn: func(n int, last string) (string, string, string) {
+		switch {
+		case n == 1:
+			return writeCall("site/style.css", style)
+		case n == 2:
+			return writeCall("site/index.html", page)
+		case strings.Contains(last, "[auto-check]"):
+			return writeCall("site/style.css", fixed)
+		case n == 3:
+			return "Built the page.", "", ""
+		}
+		return "Fixed the fine print and the note in dark mode.", "", ""
+	}}
+	srv := model.serve(t)
+	answer, events := runStandIn(t, llm.Config{Provider: "openai", BaseURL: srv.URL, Model: "gpt-4o", APIKey: "test"}, reg, "Build a page for the Porto trip")
+
+	checks := checkResults(events)
+	if len(checks) != 4 {
+		t.Fatalf("want light and dark checks before and after the fix, got %d", len(checks))
+	}
+	dark := checks[1]
+	if !strings.Contains(dark.Args, `"dark":true`) {
+		t.Errorf("the second check should be in dark mode: %s", dark.Args)
+	}
+	for _, want := range []string{
+		"Dark mode was on",
+		"Left out: 1 problem the check in light mode found too.",
+		"(.note), change color: #555 to color: #",
+	} {
+		if !strings.Contains(dark.Output, want) {
+			t.Errorf("dark-mode check is missing %q:\n%s", want, dark.Output)
+		}
+	}
+	if strings.Contains(dark.Output, "(.fine)") {
+		t.Errorf("the dark-mode check repeated what the light check found:\n%s", dark.Output)
+	}
+	for _, c := range checks[2:] {
+		if !strings.Contains(c.Output, "No problems found") {
+			t.Errorf("after the fix the page should be clean:\n%s", c.Output)
+		}
+	}
+
+	var feedback string
+	for _, last := range model.requests() {
+		if strings.Contains(last, "[auto-check]") {
+			feedback = last
+		}
+	}
+	for _, want := range []string{
+		"in style.css:2 (.fine), change font-size: 10px to font-size: 12px",
+		"Dark mode was on",
+		"in style.css:5 (.note), change color: #555 to color: #",
+		"Where a fix names a file and line, make that change there",
+	} {
+		if !strings.Contains(feedback, want) {
+			t.Errorf("the model should hear %q:\n%s", want, feedback)
+		}
+	}
+	if n := strings.Count(feedback, "(.fine)"); n != 1 {
+		t.Errorf("the fine print should be sent once, not %d times:\n%s", n, feedback)
+	}
+	if strings.Contains(answer, "still open") {
+		t.Errorf("answer should not report open problems after the fix:\n%s", answer)
+	}
+}
+
+// Live run in the IDE: the model fixed the stylesheet the check named, added
+// the missing page and checked that page itself. The page the problems were
+// on must be checked again, or the fix is never confirmed and the answer
+// still calls the problem open.
+func TestAutoCheckConfirmsTheFixOnThePageItWasFor(t *testing.T) {
+	needCheckBrowser(t)
+	t.Setenv("SPINUI_AUTO_CHECK", "")
+	reg, _ := newTestRegistry(t, "site")
+	const head = `<!doctype html><html><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width, initial-scale=1"><title>Trips</title>` +
+		`<link rel="stylesheet" href="style.css"></head><body>`
+	const page = head + `<h1>Trips</h1><p class="lead">Six friends, one week in Porto, and not one group chat.</p>` +
+		`<a href="about.html">About us</a></body></html>`
+	const style = "body { margin: 0; padding: 24px; font-family: sans-serif; background: #fff; }\n.lead { color: #9a9a9a; }\n"
+	model := &standInModel{turn: func(n int, last string) (string, string, string) {
+		switch n {
+		case 1:
+			return writeCall("site/style.css", style)
+		case 2:
+			return writeCall("site/index.html", page)
+		case 3:
+			return "Built the page.", "", ""
+		case 4: // the auto-check's message
+			return writeCall("site/style.css", strings.Replace(style, "#9a9a9a", "#767676", 1))
+		case 5:
+			return writeCall("site/about.html", head+`<h1>About us</h1><p>We plan trips for groups.</p></body></html>`)
+		case 6:
+			return "", "check_page", `{"path":"site/about.html"}`
+		}
+		return "Fixed the grey text and added the About page.", "", ""
+	}}
+	srv := model.serve(t)
+	answer, events := runStandIn(t, llm.Config{Provider: "openai", BaseURL: srv.URL, Model: "gpt-4o", APIKey: "test"}, reg, "Build a page for the Porto trip")
+
+	var paths []string
+	for _, c := range checkResults(events) {
+		var a struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal([]byte(c.Args), &a)
+		paths = append(paths, a.Path)
+		if strings.Contains(c.Args, `"auto":true`) && a.Path == "site/index.html" && len(paths) > 1 && !strings.Contains(c.Output, "No problems found") {
+			t.Errorf("after the fix index.html should be clean:\n%s", c.Output)
+		}
+	}
+	if got := strings.Join(paths, ", "); got != "site/index.html, site/about.html, site/index.html, site/about.html" {
+		t.Errorf("want index.html, the model's own check of about.html, then both again, got %s", got)
+	}
+	if strings.Contains(answer, "still open") {
+		t.Errorf("the fix was confirmed, so nothing is open:\n%s", answer)
 	}
 }

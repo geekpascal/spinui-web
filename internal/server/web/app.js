@@ -7060,12 +7060,13 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   const card = document.createElement("div");
   card.className = "command-card state-pending";
   card.dataset.approvalId = approvalId;
+  // No "Awaiting approval" badge: the Run and Cancel buttons say it, and the
+  // badge wrapped onto two lines in a narrow panel.
   card.innerHTML = `
     <div class="command-card-head">
       <span class="codicon codicon-terminal command-card-icon"></span>
       <div class="command-card-meta">
         <span class="command-card-title">Shell command</span>
-        <span class="change-badge badge-modified">Awaiting approval</span>
       </div>
       <div class="command-card-actions">
         <button class="cmd-inline cancel" type="button">Cancel</button>
@@ -7082,9 +7083,21 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   `;
 
   const input = card.querySelector(".command-input");
-  configureCommandInput(input);
+  // The box is fitted once the card is on the page (a detached box has no
+  // height to measure), and again when the panel's width changes: a narrower
+  // panel can make a line scroll sideways, and its scrollbar needs room.
+  let fitWidth = 0;
+  const widthWatch = window.ResizeObserver
+    ? new ResizeObserver(([entry]) => {
+        const width = Math.round(entry.contentRect.width);
+        if (width === fitWidth) return;
+        fitWidth = width;
+        requestAnimationFrame(() => configureCommandInput(input));
+      })
+    : null;
 
   const resolve = async (approved) => {
+    widthWatch?.disconnect();
     const cmd = input.value.trim();
     if (approved) {
       setCommandCardRunning(card, cmd);
@@ -7107,6 +7120,8 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   card.querySelector(".cmd-inline.run").addEventListener("click", () => resolve(true));
   card.querySelector(".cmd-inline.cancel").addEventListener("click", () => resolve(false));
   feed.appendChild(card);
+  configureCommandInput(input);
+  widthWatch?.observe(input);
 }
 
 /**
@@ -7752,20 +7767,21 @@ function addAskUserOutputSummary(output, questions) {
   }
 }
 
+// Fits the command box to the command: one line is one line tall, a script
+// grows up to 160px and then scrolls. A line too long for the card scrolls
+// sideways; where scrollbars take room (not the overlay kind), the box grows
+// by the scrollbar's height so it doesn't cover the text.
 function configureCommandInput(input) {
   if (!input) return;
-  const value = input.value || "";
-  const hasNewline = value.includes("\n");
-  const isLongLine = !hasNewline && value.length > 60;
-
+  const hasNewline = (input.value || "").includes("\n");
   input.classList.toggle("multiline", hasNewline);
-  input.classList.toggle("long-line", isLongLine);
   input.setAttribute("wrap", hasNewline ? "soft" : "off");
+  if (!input.isConnected) return; // nothing to measure yet
 
-  input.style.height = "auto";
-  const minHeight = hasNewline ? 56 : isLongLine ? 52 : 44;
-  const maxHeight = hasNewline ? 160 : 96;
-  input.style.height = `${Math.min(Math.max(input.scrollHeight, minHeight), maxHeight)}px`;
+  input.style.height = "0px";
+  input.style.height = `${input.scrollHeight}px`;
+  const scrollbar = input.offsetHeight - input.clientHeight;
+  input.style.height = `${Math.min(input.scrollHeight + scrollbar, 160)}px`;
 }
 
 function setCommandCardRunning(card, command) {
@@ -7932,7 +7948,17 @@ const PAGE_CHECK_KINDS = {
   blank: ["Blank page", "bad"],
   "js-error": ["Script error", "bad"],
   "broken-image": ["Broken image", "bad"],
+  hidden: ["Never shows", "bad"],
   "failed-request": ["File didn't load", "bad"],
+  "broken-link": ["Broken link", "bad"],
+  action: ["Step", "bad"],
+  covered: ["Covered", "bad"],
+  overlap: ["Overlap", "warn"],
+  clipped: ["Cut off", "warn"],
+  stretched: ["Stretched", "warn"],
+  "low-contrast": ["Low contrast", "warn"],
+  "tap-target": ["Small target", "warn"],
+  "small-text": ["Small text", "warn"],
   icon: ["Icon", "warn"],
   viewport: ["Phone layout", "warn"],
   overflow: ["Too wide", "warn"],
@@ -7945,7 +7971,9 @@ const PAGE_CHECK_KINDS = {
 // </body>, calls such as lucide.createIcons()) in a code font.
 function pageCheckRichText(text) {
   const s = String(text || "");
-  const re = /<[^<>]+>(?:[^<>\s]*<[^<>]+>)*|\b[\w$.]+\(\)/g;
+  // Tags to paste, calls like AOS.init(), and the file and line of the CSS
+  // to change (css/style.css:12).
+  const re = /<[^<>]+>(?:[^<>\s]*<[^<>]+>)*|\b[\w$.]+\(\)|\b[\w./-]+\.(?:css|scss|less|html?)(?::\d+)?\b/g;
   let out = "";
   let last = 0;
   for (const m of s.matchAll(re)) {
@@ -7985,6 +8013,39 @@ function pageCheckReason(error) {
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : "The check couldn't run.";
 }
 
+// pageCheckPages lists the pages a check of several (pages "all") opened, in
+// order, from its screenshots and problems. A check of one page has none.
+function pageCheckPages(shots, problems) {
+  const pages = [];
+  for (const item of [...shots, ...problems]) {
+    if (item.page && !pages.includes(item.page)) pages.push(item.page);
+  }
+  return pages;
+}
+
+// pageCheckSetup is what a check did besides opening the page (check_page's
+// actions, dark and selector): from its arguments while it runs, and from
+// its report once done.
+function pageCheckSetup(args, output = "") {
+  const text = String(output || "");
+  let actions = args.actions;
+  if (typeof actions === "string") actions = safeJSONParse(actions);
+  const did = text.match(/^Before checking it did, in order: (.+?)\. The screenshots and problems are of the page after that\.$/m);
+  const steps = did ? did[1].split("; then ") : [];
+  const count = steps.length || (Array.isArray(actions) ? actions.length : 0);
+  const dark = args.dark === true || String(args.dark).toLowerCase() === "true" || /^Dark mode was on/m.test(text);
+  const crop = text.match(/^The screenshots show only (.+)\.$/m)?.[1] || (typeof args.selector === "string" ? args.selector.trim() : "");
+  const parts = [];
+  if (dark) parts.push("in dark mode");
+  if (count) parts.push(`after ${count === 1 ? "1 step" : `${count} steps`}`);
+  return {
+    steps,
+    after: text.match(/^The steps led to another page: (.+)$/m)?.[1] || "",
+    crop,
+    tail: parts.join(" "),
+  };
+}
+
 function pageCheckShotURL(file) {
   return `/api/image/serve?session=${encodeURIComponent(currentSessionId)}&filename=${encodeURIComponent(file)}`;
 }
@@ -7995,6 +8056,13 @@ function addPageCheckCard(event, { running = false } = {}) {
   const args = safeJSONParse(event.args) || {};
   const page = args.url ? String(args.url).replace(/^https?:\/\//, "") : args.path ? fileNameFromPath(args.path) : "the page";
   const who = args.auto ? "SpinUI checked" : "Checked";
+  const wholeSite = String(args.pages || "").toLowerCase() === "all";
+  const setup = pageCheckSetup(args, event.output);
+  // The words after the page's name. "in a browser" folds away in a narrow
+  // panel; dark mode and the steps stay, as they say what the check saw.
+  const tail = (plain, lead = "") => setup.tail
+    ? `${lead ? `<span class="page-check-tail"> ${lead}</span>` : ""}<span class="page-check-state"> ${escapeHTML(setup.tail)}</span>`
+    : `<span class="page-check-tail"> ${[lead, plain].filter(Boolean).join(" ")}</span>`;
 
   let card = running ? null : feed.querySelector(".page-check-card.state-running");
   if (!card) {
@@ -8019,7 +8087,7 @@ function addPageCheckCard(event, { running = false } = {}) {
   if (running) {
     card.className = "command-card page-check-card state-running is-open";
     card.innerHTML = `
-      ${head('<span class="codicon codicon-loading page-check-spin"></span>', `Opening <code>${escapeHTML(page)}</code><span class="page-check-tail"> in a browser</span>`, '<span class="page-check-chip is-muted">Desktop · Phone</span>', { toggle: false })}
+      ${head('<span class="codicon codicon-loading page-check-spin"></span>', `Opening <code>${escapeHTML(page)}</code>${wholeSite ? tail("", "and the pages it links to") : tail("in a browser")}`, `<span class="page-check-chip is-muted">${wholeSite ? "Whole site" : "Desktop · Phone"}</span>`, { toggle: false })}
       <div class="page-check-body">
         <div class="page-check-shots">
           <div class="page-check-frame is-desktop is-loading"><span class="page-check-device"><span class="page-check-bar"><i></i><i></i><i></i></span><span class="page-check-screen"></span></span><span class="page-check-frame-label"><span class="codicon codicon-device-desktop"></span>Desktop</span></div>
@@ -8042,6 +8110,8 @@ function addPageCheckCard(event, { running = false } = {}) {
   const opened = String(event.output || "").match(/^Opened (.+?) in a browser/);
   const shown = opened ? fileNameFromPath(opened[1]) : page;
   const shots = Array.isArray(event.shots) ? event.shots : [];
+  const pages = pageCheckPages(shots, problems);
+  const site = pages.length > 0;
   const found = problems.length === 1 ? "1 problem" : `${problems.length} problems`;
   const chip = problems.length
     ? `<span class="page-check-chip is-warn">${found}</span>`
@@ -8051,26 +8121,29 @@ function addPageCheckCard(event, { running = false } = {}) {
     : '<span class="codicon codicon-pass-filled"></span>';
   const show = 4;
 
-  const frame = (shot, i) => {
+  // A screenshot cropped to one element (selector) is shown whole, not cut
+  // to the top of the frame like a page.
+  const zoomed = setup.crop ? " is-zoomed" : "";
+  const frame = (shot, i, name) => {
     const label = shot.label === "phone" ? "Phone" : "Desktop";
-    const img = `<img src="${pageCheckShotURL(shot.file)}" alt="${escapeHTML(shown)} on a ${label.toLowerCase()}" loading="lazy" decoding="async">`;
+    const img = `<img src="${pageCheckShotURL(shot.file)}" alt="${escapeHTML(setup.crop || name)} on a ${label.toLowerCase()}" loading="lazy" decoding="async">`;
     return `
-      <button type="button" class="page-check-frame is-${shot.label === "phone" ? "phone" : "desktop"}" data-shot="${i}" title="Open the ${label.toLowerCase()} screenshot">
+      <button type="button" class="page-check-frame is-${shot.label === "phone" ? "phone" : "desktop"}${zoomed}" data-shot="${i}" title="Open the ${label.toLowerCase()} screenshot${setup.crop ? ` of ${escapeHTML(setup.crop)}` : ""}">
         <span class="page-check-device">
-          ${shot.label === "phone" ? "" : `<span class="page-check-bar"><i></i><i></i><i></i><span class="page-check-url">${escapeHTML(shown)}</span></span>`}
+          ${shot.label === "phone" || zoomed ? "" : `<span class="page-check-bar"><i></i><i></i><i></i><span class="page-check-url">${escapeHTML(name)}</span></span>`}
           <span class="page-check-screen">${img}</span>
         </span>
         <span class="page-check-frame-label"><span class="codicon codicon-device-${shot.label === "phone" ? "mobile" : "desktop"}"></span>${label}</span>
       </button>`;
   };
 
-  const row = (p, i) => {
+  const row = (p, i, list) => {
     const [name, tone] = PAGE_CHECK_KINDS[p.kind] || [String(p.kind || "Problem").replace(/-/g, " "), "warn"];
     const views = Array.isArray(p.views) ? p.views : [];
     const hasMore = Boolean(p.detail || p.where || p.fix);
     return `
-      <li class="page-check-item${i >= show ? " is-extra" : ""}${problems.length === 1 ? " is-open" : ""}">
-        <${hasMore ? 'button type="button"' : "div"} class="page-check-item-head"${hasMore ? ` aria-expanded="${problems.length === 1}"` : ""}>
+      <li class="page-check-item${i >= show ? " is-extra" : ""}${list.length === 1 ? " is-open" : ""}">
+        <${hasMore ? 'button type="button"' : "div"} class="page-check-item-head"${hasMore ? ` aria-expanded="${list.length === 1}"` : ""}>
           <span class="page-check-tag is-${tone}">${escapeHTML(name)}</span>
           <span class="page-check-item-title">${pageCheckRichText(p.title)}</span>
           <span class="page-check-views">${views.map((v) => `<span class="codicon codicon-device-${v === "phone" ? "mobile" : "desktop"}" title="Seen on ${v === "phone" ? "a phone" : "desktop"}"></span>`).join("")}</span>
@@ -8084,13 +8157,48 @@ function addPageCheckCard(event, { running = false } = {}) {
       </li>`;
   };
 
+  // One page's screenshots and problems. A check of several pages shows
+  // one page at a time, picked from a row of tabs.
+  const pageView = (name) => {
+    const pageShots = site ? shots.filter((shot) => shot.page === name) : shots;
+    const list = site ? problems.filter((p) => p.page === name) : problems;
+    const label = site ? name : shown;
+    return {
+      shots: pageShots,
+      label,
+      html: `
+        ${steps}
+        ${pageShots.length ? `<div class="page-check-shots">${pageShots.map((shot, i) => frame(shot, i, label)).join("")}</div>` : ""}
+        ${list.length ? `<ol class="page-check-list">${list.map((p, i) => row(p, i, list)).join("")}</ol>` : ""}
+        ${list.length > show ? `<button type="button" class="page-check-more">Show ${list.length - show} more</button>` : ""}
+        ${site && !list.length ? '<p class="page-check-clean"><span class="codicon codicon-check"></span>Nothing wrong on this page</p>' : ""}`,
+    };
+  };
+  // The steps the check did before looking, where they led, and the one
+  // element the screenshots show.
+  const steps = [
+    setup.steps.length
+      ? `<p class="page-check-steps"><span>Steps</span><span>${setup.steps.map((s) => `<code>${escapeHTML(s)}</code>`).join('<span class="page-check-then" aria-label="then">→</span>')}${setup.after ? '<span class="page-check-then">→</span>' + `on <code>${escapeHTML(setup.after)}</code>` : ""}</span></p>`
+      : "",
+    setup.crop && !site ? `<p class="page-check-steps"><span>Shows</span><span><code>${escapeHTML(setup.crop)}</code> only</span></p>` : "",
+  ].join("");
+  const tab = (name) => {
+    const n = problems.filter((p) => p.page === name).length;
+    return `
+      <button type="button" role="tab" class="page-check-page" data-page="${escapeHTML(name)}" aria-selected="false" title="${escapeHTML(name)}${n ? ` · ${n === 1 ? "1 problem" : `${n} problems`}` : " · no problems"}">
+        <span class="page-check-page-name">${escapeHTML(name)}</span>
+        ${n ? `<span class="page-check-page-count">${n}</span>` : '<span class="codicon codicon-check" aria-hidden="true"></span>'}
+      </button>`;
+  };
+
   card.className = `command-card page-check-card state-done is-open ${problems.length ? "has-problems" : "is-success"}`;
   card.innerHTML = `
-    ${head(icon, `${who} <code>${escapeHTML(shown)}</code><span class="page-check-tail"> in a browser</span>`, chip)}
+    ${head(icon, site
+      ? `${who} <code>${pages.length === 1 ? "1 page" : `${pages.length} pages`}</code>${tail("in a browser", "of the site")}`
+      : `${who} <code>${escapeHTML(shown)}</code>${tail("in a browser")}`, chip)}
     <div class="page-check-body">
-      ${shots.length ? `<div class="page-check-shots">${shots.map(frame).join("")}</div>` : ""}
-      ${problems.length ? `<ol class="page-check-list">${problems.map(row).join("")}</ol>` : ""}
-      ${problems.length > show ? `<button type="button" class="page-check-more">Show ${problems.length - show} more</button>` : ""}
+      ${site ? `<div class="page-check-pages" role="tablist" aria-label="Pages checked">${pages.map(tab).join("")}</div>` : ""}
+      <div class="page-check-page-view"></div>
     </div>`;
 
   // Only the newest check in this answer stays open; earlier rounds fold to
@@ -8103,24 +8211,38 @@ function addPageCheckCard(event, { running = false } = {}) {
   }
 
   wireToggle();
-  card.querySelectorAll(".page-check-frame[data-shot]").forEach((btn) => {
-    btn.addEventListener("click", () => openPageCheckViewer(shots, Number(btn.dataset.shot), shown));
-  });
-  card.querySelectorAll("button.page-check-item-head").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const open = btn.parentElement.classList.toggle("is-open");
-      btn.setAttribute("aria-expanded", String(open));
+  // A narrow panel cuts the head short ("in dark m…"): the whole of it on hover.
+  const titleEl = card.querySelector(".page-check-title");
+  titleEl.title = titleEl.textContent.replace(/\s+/g, " ").trim();
+  const viewEl = card.querySelector(".page-check-page-view");
+  const showPage = (name) => {
+    const view = pageView(name);
+    viewEl.innerHTML = view.html;
+    card.classList.remove("show-all");
+    card.querySelectorAll(".page-check-page").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.page === name)));
+    viewEl.querySelectorAll(".page-check-frame[data-shot]").forEach((btn) => {
+      btn.addEventListener("click", () => openPageCheckViewer(view.shots, Number(btn.dataset.shot), view.label, { zoomed: Boolean(setup.crop) }));
     });
-  });
-  card.querySelector(".page-check-more")?.addEventListener("click", (e) => {
-    card.classList.add("show-all");
-    e.currentTarget.remove();
-  });
+    viewEl.querySelectorAll("button.page-check-item-head").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const open = btn.parentElement.classList.toggle("is-open");
+        btn.setAttribute("aria-expanded", String(open));
+      });
+    });
+    viewEl.querySelector(".page-check-more")?.addEventListener("click", (e) => {
+      card.classList.add("show-all");
+      e.currentTarget.remove();
+    });
+  };
+  card.querySelectorAll(".page-check-page").forEach((t) => t.addEventListener("click", () => showPage(t.dataset.page)));
+  // Open on the first page with problems.
+  showPage(site ? pages.find((name) => problems.some((p) => p.page === name)) || pages[0] : null);
 }
 
 // openPageCheckViewer shows a check's screenshots full size, with a tab for
-// each screen size. Esc, the close button or a click outside closes it.
-function openPageCheckViewer(shots, index, page) {
+// each screen size. Esc, the close button or a click outside closes it. A
+// screenshot cropped to one element (zoomed) is shown at its own size.
+function openPageCheckViewer(shots, index, page, { zoomed = false } = {}) {
   if (!shots.length) return;
   document.querySelector(".page-check-viewer")?.remove();
   const viewer = document.createElement("div");
@@ -8147,7 +8269,7 @@ function openPageCheckViewer(shots, index, page) {
     const shot = shots[i];
     img.src = pageCheckShotURL(shot.file);
     img.alt = `${page} on a ${shot.label === "phone" ? "phone" : "desktop"}`;
-    img.className = shot.label === "phone" ? "is-phone" : "is-desktop";
+    img.className = zoomed ? "is-zoomed" : shot.label === "phone" ? "is-phone" : "is-desktop";
     link.href = img.src;
     body.scrollTop = 0;
     viewer.querySelectorAll("[role=tab]").forEach((tab) => tab.setAttribute("aria-selected", String(Number(tab.dataset.shot) === i)));

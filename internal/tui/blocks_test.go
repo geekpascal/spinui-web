@@ -293,3 +293,37 @@ func TestCheckPageLine(t *testing.T) {
 		t.Errorf("words = %+v", w)
 	}
 }
+
+func TestCheckSiteLine(t *testing.T) {
+	report := "Opened 3 pages of the site in a browser at desktop (1280×800).\n" +
+		"Started at index.html and followed its links to about.html, contact.html.\n\n" +
+		"What's on each page:\n- index.html: title \"Kitebird\"\n\n2 problems:\n\n" +
+		"index.html — 1 problem:\n1. [broken-link] Link \"Blog\" leads nowhere: /blog.html returns 404 Not Found\n\n" +
+		"about.html — 1 problem:\n2. [broken-image] Image didn't load: images/team.jpg\n\n" +
+		"Nothing wrong on contact.html."
+	if got := ToolResultSummary("check_page", report); got != "2 problems · 3 pages · desktop" {
+		t.Errorf("summary = %q", got)
+	}
+	want := "index.html — 1 problem:\n1. [broken-link] Link \"Blog\" leads nowhere: /blog.html returns 404 Not Found\n" +
+		"about.html — 1 problem:\n2. [broken-image] Image didn't load: images/team.jpg"
+	if got := CheckPageProblems(report); got != want {
+		t.Errorf("problems =\n%s\nwant\n%s", got, want)
+	}
+	w := DescribeTool("check_page", `{"path":"site/index.html","pages":"all","size":"desktop"}`, "site")
+	if w.Target != "index.html" || w.Note != "and the pages it links to, on desktop" {
+		t.Errorf("words = %+v", w)
+	}
+}
+
+func TestCheckPageStateLine(t *testing.T) {
+	for args, want := range map[string]string{
+		`{"path":"site/index.html","size":"phone","dark":true,"actions":[{"do":"click","selector":".menu-toggle"}]}`: "on phone, in dark mode, after 1 step",
+		`{"path":"site/index.html","actions":"[{\"do\":\"type\"},{\"do\":\"press\"}]"}`:                              "after 2 steps",
+		`{"path":"site/index.html","pages":"all","dark":"true"}`:                                                     "and the pages it links to, in dark mode",
+		`{"path":"site/index.html"}`: "",
+	} {
+		if w := DescribeTool("check_page", args, "site"); w.Note != want {
+			t.Errorf("%s: note = %q, want %q", args, w.Note, want)
+		}
+	}
+}
