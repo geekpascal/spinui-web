@@ -2,6 +2,7 @@ package idetest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -28,6 +29,15 @@ func pressShortcut(p *page, key, code string, keyCode int) {
 	if p.text(`/Mac/.test(navigator.platform) ? "mac" : ""`) == "mac" {
 		modifier = 4 // Meta
 	}
+	// Note where the key lands and whether anything handles it, for
+	// waitForEditor to report.
+	p.eval(describeElementJS + `window.__lastKey = "no key reached the page";
+document.addEventListener("keydown", (e) => {
+  const where = describeElement(e.target);
+  setTimeout(() => {
+    window.__lastKey = "the key went to " + where + " and " + (e.defaultPrevented ? "was handled" : "nothing handled it");
+  });
+}, { capture: true, once: true });`)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, typ := range []string{"rawKeyDown", "keyUp"} {
@@ -35,6 +45,36 @@ func pressShortcut(p *page, key, code string, keyCode int) {
 		if _, err := p.p.Call(ctx, "Input.dispatchKeyEvent", params); err != nil {
 			p.t.Fatal(err)
 		}
+	}
+}
+
+// describeElementJS defines describeElement(el), which names an element by
+// its id or its tag and first class.
+const describeElementJS = `function describeElement(el) {
+  if (!(el instanceof Element)) return "nothing";
+  return el.id ? "#" + el.id : el.tagName.toLowerCase() + (el.classList[0] ? "." + el.classList[0] : "");
+}
+`
+
+// waitForEditor waits up to 10 seconds for js to be true of the editor. If it
+// isn't, it says which file is open, what has focus, the editor's first line
+// and where the last shortcut went.
+func waitForEditor(p *page, what, js string) {
+	p.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var ok bool
+		_ = json.Unmarshal(p.eval("!!("+js+")"), &ok)
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			p.t.Fatalf("waited 10s for %s: %s", what, p.text(describeElementJS+`"the open file is " + document.querySelector("#openFileLabel").textContent.trim() +
+  ", the editor " + (SpinEditor.hasFocus() ? "has" : "doesn't have") + " focus (" + describeElement(document.activeElement) + " has it)" +
+  ", its first line is " + JSON.stringify(SpinEditor.getValue().split("\n")[0]) +
+  ", and " + (window.__lastKey || "no shortcut was pressed")`))
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -68,6 +108,7 @@ func TestEditorHighlightsAndEdits(t *testing.T) {
 
 	p.eval(`SpinEditor.select(0, 0, { focus: true })`)
 	pressShortcut(p, "/", "Slash", 191)
+	waitForEditor(p, "Ctrl/Cmd+/ to comment the first line", `SpinEditor.getValue().startsWith("// const greet = (name)")`)
 	waitForFile(t, filepath.Join(dir, "app.js"), "// const greet = (name)")
 
 	selectText(p, "greet", 0)

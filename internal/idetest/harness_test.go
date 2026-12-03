@@ -328,12 +328,14 @@ func (e *ide) open(t *testing.T, dir string) *page {
 	if _, err := bp.Call(ctx, "Page.navigate", map[string]any{"url": launch.URL}); err != nil {
 		t.Fatal(err)
 	}
-	// Ready once start-up has opened index.html and loaded the model list;
-	// a click or a message before then can lose to start-up.
+	// Ready once start-up has opened index.html, loaded the model list and,
+	// as its last step, put the cursor in the chat box; a click, a message
+	// or a key press before then can lose to start-up.
 	p.waitFor("the IDE to finish starting", `!!document.querySelector("#explorerTree [data-path='index.html']") &&
 		document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
 		document.querySelector("#composerModelLabel").textContent.trim() !== "" &&
-		!document.querySelector("#taskInput").disabled`)
+		!document.querySelector("#taskInput").disabled &&
+		document.activeElement === document.querySelector("#taskInput")`)
 	// Opening a folder chains requests the IDE doesn't all wait for, so
 	// it's settled once its API calls have gone quiet.
 	p.quiet(500 * time.Millisecond)
