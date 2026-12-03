@@ -52,6 +52,8 @@ const els = {
   debugInput: document.getElementById("debugInput"),
   portsBadge: document.getElementById("portsBadge"),
   portsList: document.getElementById("portsList"),
+  brainBadge: document.getElementById("brainBadge"),
+  brainBody: document.getElementById("brainBody"),
   memoryBadge: document.getElementById("memoryBadge"),
   memoryList: document.getElementById("memoryList"),
   usageBody: document.getElementById("usageBody"),
@@ -5577,6 +5579,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       await openFile(openPath, true, { silent: true });
     }
     await refreshAgents();
+    scheduleBrainPanelRefresh();
     scheduleMemoryPanelRefresh();
     scheduleUsagePanelRefresh();
     els.taskInput.focus();
@@ -5814,6 +5817,10 @@ function handleEvent(event, assistantBody, appendToken) {
       } else if (event.name === "remember") {
         if (!event.error) {
           scheduleMemoryPanelRefresh();
+        }
+      } else if (event.name === "project_brain") {
+        if (!event.error) {
+          scheduleBrainPanelRefresh();
         }
       } else if (event.name === "check_page") {
         addPageCheckCard(event);
@@ -6104,6 +6111,12 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "design_tool") {
     icon = "codicon-paintcan";
     text = "Designing UI...";
+  } else if (toolName === "project_brain") {
+    icon = "codicon-book";
+    text = "Updating project brain (.spinui)...";
+  } else if (toolName === "use_skill") {
+    icon = "codicon-extensions";
+    text = "Loading skill...";
   } else if (toolName === "check_page") {
     icon = "codicon-browser";
     text = "Checking the page in a browser...";
@@ -11828,7 +11841,7 @@ async function stopTerminalRun(term) {
 // right, the way VS Code and Cursor lay it out.
 // ?????????????????????????????????????????????????????????????????????????????
 
-const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports", "memory", "usage"];
+const PANEL_TABS = ["problems", "output", "debug", "terminal", "ports", "brain", "memory", "usage"];
 let activePanelTab = "terminal";
 let panelPollTimer = null;
 
@@ -11872,6 +11885,9 @@ const PANEL_ACTIONS = {
   ports: [
     { icon: "codicon-refresh", title: "Refresh ports", run: () => void refreshPorts() },
   ],
+  brain: [
+    { icon: "codicon-refresh", title: "Reload project brain", run: () => void refreshBrain() },
+  ],
   memory: [
     { icon: "codicon-refresh", title: "Reload memory", run: () => void refreshMemory() },
     { icon: "codicon-clear-all", title: "Forget everything in this project", run: () => void clearProjectMemory() },
@@ -11909,6 +11925,8 @@ function setPanelTab(name) {
     els.debugInput?.focus();
   } else if (name === "ports") {
     void refreshPorts();
+  } else if (name === "brain") {
+    void refreshBrain();
   } else if (name === "memory") {
     void refreshMemory();
   } else if (name === "usage") {
@@ -11922,6 +11940,7 @@ const PANEL_LABELS = {
   debug: "Debug Console",
   terminal: "Terminal",
   ports: "Ports",
+  brain: "Project brain (.spinui)",
   memory: "Agent memory",
   usage: "Token usage",
 };
@@ -12710,10 +12729,284 @@ async function refreshPanelData({ force = false } = {}) {
     if (activePanelTab === "ports" || force) await refreshPorts();
     if (activePanelTab === "debug") updateDebugTargetLabel();
   }
-  // Memory/usage badges live on the tab bar — keep them current even if
+  // Brain/memory/usage badges live on the tab bar — keep them current even if
   // another tab (or the editor) is showing.
+  await refreshBrain();
   await refreshMemory();
   await refreshUsage();
+}
+
+// ── Project Brain (.spinui/) ─────────────────────────────────────────────────
+// Structured markdown blueprints for context, research, design DNA, icons &
+// assets, architecture, best practices, deliverables, and working notes.
+
+let projectBrain = { docs: [], skills: [], filledCount: 0, totalCount: 8 };
+let brainSelectedKey = "design";
+let brainEditing = false;
+let brainRefreshTimer = null;
+
+function scheduleBrainPanelRefresh() {
+  if (brainRefreshTimer) return;
+  brainRefreshTimer = setTimeout(() => {
+    brainRefreshTimer = null;
+    void refreshBrain();
+  }, 200);
+}
+
+async function refreshBrain() {
+  if (!currentProject) {
+    projectBrain = { docs: [], skills: [], filledCount: 0, totalCount: 8 };
+    brainEditing = false;
+    updateBrainBadge();
+    if (activePanelTab === "brain") renderBrain();
+    return;
+  }
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
+    const res = await fetch(`/api/brain?${params}`, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      projectBrain = {
+        docs: Array.isArray(data.docs) ? data.docs : [],
+        skills: Array.isArray(data.skills) ? data.skills : [],
+        filledCount: Number(data.filledCount) || 0,
+        totalCount: Number(data.totalCount) || 8,
+      };
+      if (!projectBrain.docs.some((d) => d.spec?.key === brainSelectedKey)) {
+        const firstFilled = projectBrain.docs.find((d) => d.exists);
+        brainSelectedKey = firstFilled?.spec?.key || projectBrain.docs[0]?.spec?.key || "design";
+      }
+    }
+  } catch {
+    /* keep last snapshot on transient error */
+  }
+  updateBrainBadge();
+  if (activePanelTab === "brain" && !brainEditing) renderBrain();
+}
+
+function updateBrainBadge() {
+  const badge = els.brainBadge;
+  if (!badge) return;
+  badge.textContent = String(projectBrain.filledCount || 0);
+  badge.classList.toggle("hidden", !projectBrain.filledCount);
+}
+
+async function brainRequest(method, body) {
+  const params = new URLSearchParams({ session: currentSessionId, project: currentProject });
+  const res = await fetch(`/api/brain?${params}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Project brain request failed");
+  return data;
+}
+
+function renderBrain() {
+  const host = els.brainBody;
+  if (!host) return;
+
+  if (!currentProject) {
+    host.innerHTML = `<div class="panel-empty">Open a project to inspect and edit its .spinui/ Project Brain (design, icons, architecture, research, best practices, deliverables).</div>`;
+    return;
+  }
+
+  const docs = projectBrain.docs || [];
+  const skillsList = projectBrain.skills || [];
+  const selected = docs.find((d) => d.spec?.key === brainSelectedKey) || docs[0];
+  if (selected) brainSelectedKey = selected.spec.key;
+
+  host.innerHTML = "";
+  const view = document.createElement("div");
+  view.className = "brain-view";
+
+  // Top summary + skills strip
+  const header = document.createElement("div");
+  header.className = "brain-header";
+  const summary = document.createElement("span");
+  summary.className = "brain-summary";
+  const skillCount = skillsList.length;
+  summary.textContent = `${projectBrain.filledCount}/${projectBrain.totalCount} docs ready · ${skillCount} ${skillCount === 1 ? "skill" : "skills"} available · auto-injected every run`;
+  header.appendChild(summary);
+
+  if (skillCount > 0) {
+    const skillStrip = document.createElement("div");
+    skillStrip.className = "brain-skills-strip";
+    for (const sk of skillsList) {
+      const chip = document.createElement("span");
+      chip.className = "brain-skill-chip" + (sk.scope === "project" ? " is-project" : "");
+      chip.textContent = sk.name;
+      chip.title = `${sk.scope === "project" ? "Project skill (.spinui/skills/)" : "Global skill"}: ${sk.description || ""}`;
+      skillStrip.appendChild(chip);
+    }
+    header.appendChild(skillStrip);
+  }
+  view.appendChild(header);
+
+  // Doc selector pills
+  const pills = document.createElement("div");
+  pills.className = "brain-pills";
+  for (const d of docs) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className =
+      "brain-pill" +
+      (d.exists ? " is-filled" : "") +
+      (d.spec.key === brainSelectedKey ? " active" : "");
+    btn.title = `.spinui/${d.spec.filename} — ${d.spec.summary}`;
+    const dot = document.createElement("span");
+    dot.className = "brain-pill-dot";
+    btn.appendChild(dot);
+    const label = document.createElement("span");
+    label.textContent = d.spec.title;
+    btn.appendChild(label);
+    if (d.checklistTotal > 0) {
+      const progress = document.createElement("span");
+      progress.className = "brain-pill-meta";
+      progress.textContent = `${d.checklistDone}/${d.checklistTotal}`;
+      btn.appendChild(progress);
+    }
+    btn.addEventListener("click", () => {
+      brainSelectedKey = d.spec.key;
+      brainEditing = false;
+      renderBrain();
+    });
+    pills.appendChild(btn);
+  }
+  view.appendChild(pills);
+
+  // Active doc pane
+  if (selected) {
+    const card = document.createElement("div");
+    card.className = "brain-doc";
+
+    const bar = document.createElement("div");
+    bar.className = "brain-doc-bar";
+    const meta = document.createElement("div");
+    meta.className = "brain-doc-meta";
+    const fileCode = document.createElement("code");
+    fileCode.textContent = `.spinui/${selected.spec.filename}`;
+    meta.appendChild(fileCode);
+    const desc = document.createElement("span");
+    desc.className = "brain-doc-desc";
+    desc.textContent = selected.spec.summary;
+    meta.appendChild(desc);
+    bar.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "brain-doc-actions";
+    if (!brainEditing) {
+      if (!selected.exists) {
+        const tmplBtn = document.createElement("button");
+        tmplBtn.type = "button";
+        tmplBtn.className = "memory-add-btn";
+        tmplBtn.innerHTML = `<span class="codicon codicon-sparkle" aria-hidden="true"></span>Use template`;
+        tmplBtn.addEventListener("click", async () => {
+          try {
+            await brainRequest("POST", { doc: selected.spec.key, action: "template" });
+            showToast(`Seeded .spinui/${selected.spec.filename}`, "success");
+            await refreshBrain();
+            renderBrain();
+          } catch (err) {
+            showToast(err.message || "Could not seed template", "error");
+          }
+        });
+        actions.appendChild(tmplBtn);
+      }
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "memory-add-btn";
+      editBtn.innerHTML = `<span class="codicon codicon-edit" aria-hidden="true"></span>${selected.exists ? "Edit" : "Write"}`;
+      editBtn.addEventListener("click", () => {
+        brainEditing = true;
+        renderBrain();
+      });
+      actions.appendChild(editBtn);
+
+      if (selected.exists) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "panel-icon-btn";
+        delBtn.title = `Clear .spinui/${selected.spec.filename}`;
+        delBtn.innerHTML = `<span class="codicon codicon-trash" aria-hidden="true"></span>`;
+        delBtn.addEventListener("click", async () => {
+          try {
+            await brainRequest("DELETE", { doc: selected.spec.key });
+            showToast(`Cleared .spinui/${selected.spec.filename}`, "success");
+            await refreshBrain();
+            renderBrain();
+          } catch (err) {
+            showToast(err.message || "Could not clear doc", "error");
+          }
+        });
+        actions.appendChild(delBtn);
+      }
+    }
+    bar.appendChild(actions);
+    card.appendChild(bar);
+
+    if (brainEditing) {
+      const editor = document.createElement("div");
+      editor.className = "brain-editor";
+      const ta = document.createElement("textarea");
+      ta.rows = 10;
+      ta.value = selected.content || "";
+      ta.placeholder = `Draft .spinui/${selected.spec.filename} in Markdown...`;
+      editor.appendChild(ta);
+
+      const edActions = document.createElement("div");
+      edActions.className = "memory-editor-actions";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "cmd-inline cancel";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", () => {
+        brainEditing = false;
+        renderBrain();
+      });
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "cmd-inline run";
+      saveBtn.textContent = "Save";
+      saveBtn.addEventListener("click", async () => {
+        const val = ta.value.trim();
+        if (!val) {
+          showToast("Content cannot be empty", "error");
+          return;
+        }
+        try {
+          await brainRequest("PUT", { doc: selected.spec.key, content: val });
+          brainEditing = false;
+          showToast(`Saved .spinui/${selected.spec.filename}`, "success");
+          await refreshBrain();
+          renderBrain();
+        } catch (err) {
+          showToast(err.message || "Could not save doc", "error");
+        }
+      });
+      edActions.appendChild(cancelBtn);
+      edActions.appendChild(saveBtn);
+      editor.appendChild(edActions);
+      card.appendChild(editor);
+      setTimeout(() => ta.focus(), 0);
+    } else if (selected.exists) {
+      const body = document.createElement("div");
+      body.className = "brain-doc-body markdown-body";
+      body.innerHTML = typeof renderMarkdown === "function"
+        ? renderMarkdown(selected.content || "")
+        : `<pre>${escapeHTML(selected.content || "")}</pre>`;
+      card.appendChild(body);
+    } else {
+      const empty = document.createElement("div");
+      empty.className = "memory-empty";
+      empty.textContent = `Not drafted yet. Ask the agent to research and build this project (it writes .spinui/${selected.spec.filename} automatically), or click “Use template” to start it yourself.`;
+      card.appendChild(empty);
+    }
+    view.appendChild(card);
+  }
+
+  host.appendChild(view);
 }
 
 // ── Memory ───────────────────────────────────────────────────────────────────
@@ -13219,6 +13512,7 @@ function initPanel() {
     debug: "panelDebug",
     terminal: "panelTerminal",
     ports: "panelPorts",
+    brain: "panelBrain",
     memory: "panelMemory",
     usage: "panelUsage",
   };
@@ -13282,6 +13576,7 @@ function initPanel() {
   renderOutputChannelSelect();
   setPanelTab("terminal");
   updateProblemsBadge();
+  void refreshBrain();
   void refreshMemory();
   void refreshUsage();
 

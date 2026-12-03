@@ -1222,6 +1222,180 @@
   margin-top: 6px;
 }
 
+/* ── Project Brain panel (.spinui/) ─────────────────────────────────────── */
+.brain-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 14px;
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+.brain-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.brain-summary {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.brain-skills-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.brain-skill-chip {
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+}
+
+.brain-skill-chip.is-project {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.brain-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.brain-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.brain-pill:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.brain-pill.active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
+}
+
+.brain-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-muted);
+}
+
+.brain-pill.is-filled .brain-pill-dot {
+  background: var(--accent);
+}
+
+.brain-pill-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.brain-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-1, var(--surface-2));
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+}
+
+.brain-doc-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.brain-doc-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.brain-doc-meta code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.brain-doc-desc {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.brain-doc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brain-doc-body {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  overflow-x: auto;
+}
+
+.brain-doc-body h1,
+.brain-doc-body h2,
+.brain-doc-body h3 {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+}
+
+.brain-doc-body p,
+.brain-doc-body ul,
+.brain-doc-body ol {
+  margin: 4px 0;
+}
+
+.brain-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 160px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  outline: none;
+  resize: vertical;
+}
+
 /* ── Usage panel ──────────────────────────────────────────────────────────
    Process-wide token/cost ledger from internal/llm/meter.go. */
 .usage-summary {

@@ -32,7 +32,8 @@ import (
 type Skill struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
-	Scope       string   `json:"scope"` // "global" or "project"
+	Triggers    []string `json:"triggers,omitempty"` // optional keywords/tags from front matter
+	Scope       string   `json:"scope"`              // "global" or "project"
 	Dir         string   `json:"-"`
 	Files       []string `json:"files,omitempty"` // bundled files besides SKILL.md
 }
@@ -83,19 +84,70 @@ func Parse(path string) (Skill, string, error) {
 	body = strings.TrimLeft(body, "-\n")
 
 	var sk Skill
+	var descLines []string
+	var descBlockStyle string // "", ">", "|"
+	var activeKey string
 	sc := bufio.NewScanner(strings.NewReader(front))
 	for sc.Scan() {
-		key, value, ok := strings.Cut(sc.Text(), ":")
-		if !ok || strings.HasPrefix(key, " ") || strings.HasPrefix(key, "\t") {
-			continue // nested YAML (metadata, allowed-tools) is not needed here
+		raw := sc.Text()
+		trimmed := strings.TrimSpace(raw)
+		isIndented := strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t")
+
+		if isIndented {
+			switch activeKey {
+			case "description":
+				if trimmed == "" {
+					if descBlockStyle == "|" {
+						descLines = append(descLines, "")
+					}
+					continue
+				}
+				descLines = append(descLines, trimmed)
+			case "triggers", "tags", "keywords":
+				if strings.HasPrefix(trimmed, "- ") {
+					item := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")), `"'`)
+					if item != "" {
+						sk.Triggers = append(sk.Triggers, item)
+					}
+				}
+			}
+			continue
 		}
-		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		switch strings.TrimSpace(key) {
+
+		activeKey = ""
+		descBlockStyle = ""
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(raw, ":")
+		if !ok {
+			continue
+		}
+		k := strings.TrimSpace(key)
+		v := strings.TrimSpace(value)
+		switch k {
 		case "name":
-			sk.Name = value
+			sk.Name = strings.Trim(v, `"'`)
 		case "description":
-			sk.Description = value
+			activeKey = "description"
+			switch v {
+			case ">", ">-", ">+":
+				descBlockStyle = ">"
+			case "|", "|-", "|+":
+				descBlockStyle = "|"
+			case "":
+				descBlockStyle = ">"
+			default:
+				descLines = []string{strings.Trim(v, `"'`)}
+			}
+		case "triggers", "tags", "keywords":
+			activeKey = k
+			sk.Triggers = append(sk.Triggers, parseInlineList(v)...)
 		}
+	}
+	if len(descLines) > 0 {
+		sk.Description = strings.TrimSpace(strings.Join(descLines, " "))
+		sk.Description = strings.Trim(sk.Description, `"'`)
 	}
 	if sk.Name == "" {
 		sk.Name = filepath.Base(filepath.Dir(path))
@@ -111,6 +163,161 @@ func Parse(path string) (Skill, string, error) {
 	}
 	sk.Dir = filepath.Dir(path)
 	return sk, strings.TrimSpace(body), nil
+}
+
+func parseInlineList(v string) []string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	v = strings.TrimPrefix(v, "[")
+	v = strings.TrimSuffix(v, "]")
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		item := strings.Trim(strings.TrimSpace(part), `"'`)
+		if item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// skillStopWords are common English/prompt glue words ignored during task-to-skill
+// matching so generic phrasing doesn't trigger false-positive matches.
+var skillStopWords = map[string]bool{
+	"the": true, "and": true, "for": true, "with": true, "that": true, "this": true,
+	"from": true, "into": true, "your": true, "our": true, "use": true, "using": true,
+	"when": true, "where": true, "what": true, "how": true, "can": true, "will": true,
+	"make": true, "build": true, "create": true, "add": true, "update": true, "change": true,
+	"fix": true, "please": true, "need": true, "want": true, "help": true, "should": true,
+	"task": true, "user": true, "asks": true, "about": true, "have": true, "has": true,
+	"are": true, "was": true, "were": true, "not": true, "but": true, "all": true,
+	"any": true, "new": true, "app": true, "project": true, "file": true, "files": true,
+	"code": true, "work": true, "good": true, "great": true, "best": true, "like": true,
+}
+
+func skillTokens(s string) map[string]bool {
+	out := map[string]bool{}
+	s = strings.ToLower(s)
+	var b strings.Builder
+	flush := func() {
+		w := b.String()
+		b.Reset()
+		if len(w) < 2 || skillStopWords[w] {
+			return
+		}
+		out[w] = true
+		// Lightweight plural normalization ("components" -> "component", "forms" -> "form").
+		if len(w) > 4 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") {
+			out[strings.TrimSuffix(w, "s")] = true
+		}
+	}
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+// MatchForTask ranks installed skills relevant to task and returns the top
+// matches (up to 5). A skill matches when the task mentions its name, explicit
+// triggers, or enough meaningful domain terms from its description.
+func MatchForTask(list []Skill, task string) []Skill {
+	task = strings.TrimSpace(task)
+	if len(list) == 0 || task == "" {
+		return nil
+	}
+	lowerTask := strings.ToLower(task)
+	taskToks := skillTokens(task)
+	if len(taskToks) == 0 {
+		return nil
+	}
+
+	type scored struct {
+		sk    Skill
+		score int
+	}
+	var matches []scored
+	for _, sk := range list {
+		score := 0
+		nameLower := strings.ToLower(sk.Name)
+
+		// Direct mention of the skill name (e.g. "frontend-design" or "pdf forms").
+		if strings.Contains(lowerTask, nameLower) || strings.Contains(lowerTask, strings.ReplaceAll(nameLower, "-", " ")) {
+			score += 20
+		}
+		// Token overlap on skill name parts.
+		nameToks := skillTokens(strings.ReplaceAll(nameLower, "-", " "))
+		nameHits := 0
+		for tok := range nameToks {
+			if taskToks[tok] {
+				nameHits++
+				score += 6
+			}
+		}
+		// Explicit triggers/tags/keywords.
+		for _, tr := range sk.Triggers {
+			tl := strings.ToLower(strings.TrimSpace(tr))
+			if tl == "" {
+				continue
+			}
+			if strings.Contains(lowerTask, tl) {
+				score += 10
+				continue
+			}
+			for tok := range skillTokens(tl) {
+				if taskToks[tok] {
+					score += 5
+				}
+			}
+		}
+		// Description keyword overlap.
+		descToks := skillTokens(sk.Description)
+		descHits := 0
+		for tok := range descToks {
+			if taskToks[tok] {
+				descHits++
+			}
+		}
+		score += descHits * 3
+
+		// Bundled file names (e.g. "charts.md", "tailwind.md").
+		for _, f := range sk.Files {
+			base := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+			for tok := range skillTokens(base) {
+				if taskToks[tok] {
+					score += 2
+				}
+			}
+		}
+
+		// Require a meaningful signal: direct/name/trigger hit OR >=2 description tokens.
+		if score >= 6 || (nameHits >= 1 && score >= 6) || descHits >= 2 {
+			if sk.Scope == "project" {
+				score += 2 // slight preference for project-local skills
+			}
+			matches = append(matches, scored{sk: sk, score: score})
+		}
+	}
+
+	sort.SliceStable(matches, func(i, j int) bool {
+		if matches[i].score != matches[j].score {
+			return matches[i].score > matches[j].score
+		}
+		return matches[i].sk.Name < matches[j].sk.Name
+	})
+	if len(matches) > 5 {
+		matches = matches[:5]
+	}
+	out := make([]Skill, len(matches))
+	for i, m := range matches {
+		out[i] = m.sk
+	}
+	return out
 }
 
 // Discover lists the skills available to a project (projectAbs may be "").

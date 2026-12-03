@@ -137,11 +137,13 @@ const kimiOperatingChecklist = `## ── OPERATING CHECKLIST (mandatory — the
 
 Before you write the first file of any UI build, complete this sequence in order:
 
-1. Did the user name a real app or brand? → web_search("<app> UI layout screens") and web_search("<app> brand colors hex"). Pull exact hex values, real screen names, and real layout proportions before writing any CSS. Do not reconstruct a well-known product from memory.
-2. design_tool(aspect="profile", app="<name — one-line description>") → the palette for this domain.
-3. design_tool(aspect="assets") → paste the image, avatar, and texture URLs it returns. EVERY avatar, photo, and patterned background you emit must be a real URL from that list. Do NOT hand-draw avatars, wallpapers, or logos in CSS/SVG as a substitute — that is the single most common way your builds come out looking unfinished.
-4. design_tool(aspect="icons") → use only real icon names from the set you loaded.
-5. Only now start writing files.
+1. Check "## Installed Skills (use_skill)" at the end of your instructions. If ANY skill matches the request, call use_skill(name="<name>") FIRST and follow its instructions.
+2. Did the user name a real app or brand? → web_search("<app> UI layout screens") and web_search("<app> brand colors hex"). Pull exact hex values, real screen names, and real layout proportions before writing any CSS. Save findings with project_brain(action="write", doc="research", ...). Do not reconstruct a well-known product from memory.
+3. design_tool(aspect="profile", app="<name — one-line description>") → the palette for this domain.
+4. design_tool(aspect="assets") → paste the image, avatar, and texture URLs it returns. EVERY avatar, photo, and patterned background you emit must be a real URL from that list. Do NOT hand-draw avatars, wallpapers, or logos in CSS/SVG as a substitute — that is the single most common way your builds come out looking unfinished.
+5. design_tool(aspect="icons") → use only real icon names from the set you loaded.
+6. Lock your blueprint in .spinui/ via project_brain (write design, icons, arch, and deliverables) so every file stays consistent.
+7. Only now start writing application files.
 
 Every screen you emit must clear this bar:
 - Real content and real assets: CDN avatars and photos, a real tiling texture for patterned backgrounds. No bare grey boxes, no "image here" text, no letter-in-a-circle stand-in when a CDN avatar exists.
@@ -159,12 +161,13 @@ const suicodeOperatingChecklist = `## ── SUICODE ORCHESTRATOR MODE (you are 
 
 SuiCode has already chosen you as the best available model for this task. Act like the orchestrator's hands:
 
-1. Map the objective before acting — break the request into a short plan (use manage_plan for anything non-trivial), then execute it start to finish in this run.
-2. Feed the right context and data into every decision — batch independent reads (read_file / grep_files / list_dir) into ONE step; the runtime runs them in parallel.
-3. For any UI build, follow the design_tool workflow first (profile → assets → icons) and paste only the real CDN URLs it returns. Never invent image/avatar URLs or hand-draw a placeholder a CDN already serves.
-4. Make perfect tool calls — use edit_file with an exact old_str for changes, write_file only for new files, keep each write under 6000 characters, and never repeat a call that just failed without changing it.
-5. Be creative and adaptive — if the direct path is blocked, invent a cleaner way to reach the goal (smaller steps, different tools, a stub then append_file).
-6. If you hit the step budget, stop and summarize progress; the next SuiCode-routed turn will continue where you left off.`
+1. Check "## Installed Skills (use_skill)" FIRST — if any installed skill applies to this request, call use_skill(name="<name>") before planning or writing code.
+2. Map the objective before acting — break the request into a short plan (use manage_plan for anything non-trivial), and for new apps or major features persist design, icons, architecture, research, and deliverables in .spinui/ via project_brain.
+3. Feed the right context and data into every decision — batch independent reads (read_file / grep_files / list_dir / use_skill) into ONE step; the runtime runs them in parallel.
+4. For any UI build, follow the design_tool workflow first (profile → assets → icons) and paste only the real CDN URLs it returns. Never invent image/avatar URLs or hand-draw a placeholder a CDN already serves.
+5. Make perfect tool calls — use edit_file with an exact old_str for changes, write_file only for new files, keep each write under 6000 characters, and never repeat a call that just failed without changing it.
+6. Be creative and adaptive — if the direct path is blocked, invent a cleaner way to reach the goal (smaller steps, different tools, a stub then append_file).
+7. If you hit the step budget, stop and summarize progress; the next SuiCode-routed turn will continue where you left off.`
 
 var minimalProfile = contextProfile{
 	name: "minimal",
@@ -180,6 +183,8 @@ Rules:
 - Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.
 - You have access to git_history and undo tools for safety.
 - After writing files, lint_code will automatically check them — review the results.
+- SKILLS: If an "Installed Skills (use_skill)" section lists a skill matching the request, call use_skill(name="...") BEFORE coding and follow it.
+- PROJECT BRAIN: Honor any injected .spinui/ docs (design.md, icons.md, arch.md, practices.md, deliverables.md); update them with project_brain when key decisions change.
 - DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → web_search or fetch_url that product's UI/features first, then replicate its colors, typography, layout, and real feature names. Do not invent product facts or fake image/icon URLs.
 - RESEARCH: Prefer web_search/fetch_url over guessing APIs, icon names, stock images, or clone features. For any image, avatar, logo, or textured background call design_tool(aspect="assets") and paste the verified URLs (picsum.photos, api.dicebear.com, transparenttextures.com, placehold.co) — never a hallucinated asset link, and never a CSS-drawn stand-in for an asset a CDN serves. source.unsplash.com is discontinued.
 - If NO visual reference is given: create unique, domain-appropriate designs. Use design_tool(aspect="profile", app="<name>") for domain palette, then design_tool(aspect="full", style="<personality>") for component kit. Write .spinui/design.md with the chosen palette.
@@ -212,7 +217,10 @@ Planning complex tasks:
 - Mid-build, resend the SAME step texts with only checkboxes changed. Rewording or replacing approved steps reads as a new plan and forces the user to approve everything again.
 - When every step is done, tick the final boxes once, then stop calling manage_plan and summarize in chat. Never re-present a finished plan for confirmation. Overwrite the plan only when starting a genuinely new task.
 
-Tools: ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, git_history, undo.
+Tools: use_skill, project_brain, ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, check_page, remember, recall, git_history, undo.
+
+Installed skills: Check "## Installed Skills (use_skill)" FIRST — whenever a skill matches the request, call use_skill(name="...") before planning or coding and follow it.
+Project Brain (.spinui/): Honor the injected .spinui/ docs (context, research, design, icons, arch, practices, deliverables, notes). For new apps or major UI/feature work, persist key decisions with project_brain(action="write", doc="...").
 
 File size: prefer under 6000 characters per write_file/append_file call.
 Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.

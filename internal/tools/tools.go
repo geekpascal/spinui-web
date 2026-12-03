@@ -193,6 +193,7 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.readDevLogsTool())
 	r.register(r.checkPageTool())
 	r.register(r.managePlanTool())
+	r.register(r.projectBrainTool())
 	r.register(r.rememberTool())
 	r.register(r.recallTool())
 	r.register(r.askUserTool())

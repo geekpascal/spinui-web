@@ -132,3 +132,84 @@ func TestInstallFromFolderAndRemove(t *testing.T) {
 		t.Fatal("a non-folder, non-URL source was accepted")
 	}
 }
+
+func TestParseMultilineDescriptionAndTriggers(t *testing.T) {
+	dir := t.TempDir()
+	skDir := filepath.Join(dir, "frontend-design")
+	if err := os.MkdirAll(skDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	md := `---
+name: frontend-design
+description: >
+  Create distinctive, production-grade frontend interfaces
+  with high design quality and bold typography.
+triggers:
+  - landing page
+  - dashboard ui
+tags: [css, design-system]
+---
+
+# Frontend Design
+Always establish a strong visual hierarchy.
+`
+	if err := os.WriteFile(filepath.Join(skDir, "SKILL.md"), []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sk, body, err := Parse(filepath.Join(skDir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	wantDesc := "Create distinctive, production-grade frontend interfaces with high design quality and bold typography."
+	if sk.Description != wantDesc {
+		t.Fatalf("description = %q, want %q", sk.Description, wantDesc)
+	}
+	if len(sk.Triggers) != 4 {
+		t.Fatalf("triggers = %v, want 4 entries", sk.Triggers)
+	}
+	if !strings.Contains(body, "# Frontend Design") {
+		t.Fatalf("unexpected body: %q", body)
+	}
+}
+
+func TestMatchForTaskRanksRelevantSkills(t *testing.T) {
+	list := []Skill{
+		{
+			Name:        "frontend-design",
+			Description: "Build distinctive web interfaces, landing pages, typography, and color palettes.",
+			Triggers:    []string{"landing page", "dashboard"},
+			Scope:       "global",
+		},
+		{
+			Name:        "pdf-forms",
+			Description: "Fill and extract fields from PDF documents and tax forms.",
+			Scope:       "global",
+		},
+		{
+			Name:        "stripe-billing",
+			Description: "Integrate Stripe checkout, subscriptions, and webhook billing flows.",
+			Scope:       "project",
+			Files:       []string{"references/webhooks.md"},
+		},
+	}
+
+	uiMatches := MatchForTask(list, "Create a sleek SaaS landing page with custom typography and palette")
+	if len(uiMatches) == 0 || uiMatches[0].Name != "frontend-design" {
+		t.Fatalf("expected frontend-design first for UI task, got %+v", uiMatches)
+	}
+	for _, m := range uiMatches {
+		if m.Name == "pdf-forms" {
+			t.Fatalf("pdf-forms should not match a SaaS landing page task: %+v", uiMatches)
+		}
+	}
+
+	billingMatches := MatchForTask(list, "Set up Stripe subscription webhooks")
+	if len(billingMatches) == 0 || billingMatches[0].Name != "stripe-billing" {
+		t.Fatalf("expected stripe-billing first, got %+v", billingMatches)
+	}
+
+	// Generic glue words alone should not trigger unrelated skills.
+	if none := MatchForTask(list, "Please help me fix this file in the project"); len(none) != 0 {
+		t.Fatalf("expected no matches for generic task, got %+v", none)
+	}
+}

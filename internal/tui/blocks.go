@@ -575,6 +575,7 @@ var toolVerbs = map[string][3]string{
 	"recall":             {"Search memory", "Searching memory", "Searched memory"},
 	"design_tool":        {"Check design guide", "Checking design guide", "Checked design guide"},
 	"use_skill":          {"Load skill", "Loading skill", "Loaded skill"},
+	"project_brain":      {"Update project brain", "Updating project brain", "Updated project brain"},
 	"manage_plan":        {"Update plan", "Updating plan", "Updated plan"},
 	"undo":               {"Undo", "Undoing", "Undid"},
 }
@@ -685,6 +686,28 @@ func DescribeTool(name, args, project string) ToolWords {
 		}
 	case "use_skill":
 		w.Target, w.Note = get("name"), get("file")
+	case "project_brain":
+		act := strings.ToLower(get("action"))
+		switch act {
+		case "read":
+			w = verbs(name, [3]string{"Read brain", "Reading brain", "Read brain"})
+		case "status":
+			w = verbs(name, [3]string{"Check brain", "Checking brain", "Checked brain"})
+		case "template":
+			w = verbs(name, [3]string{"Load template", "Loading template", "Loaded template"})
+		case "scaffold":
+			w = verbs(name, [3]string{"Scaffold brain", "Scaffolding brain", "Scaffolded brain"})
+		case "append":
+			w = verbs(name, [3]string{"Append to brain", "Appending to brain", "Appended to brain"})
+		}
+		if doc := get("doc"); doc != "" {
+			w.Target = ".spinui/" + doc + ".md"
+			if doc == "all" {
+				w.Target = ".spinui/*"
+			}
+		} else if act != "" {
+			w.Target = act
+		}
 	case "rename_project":
 		w.Target = get("from") + " → " + get("to")
 	case "ask_user":

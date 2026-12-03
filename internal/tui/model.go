@@ -26,6 +26,7 @@ import (
 	"github.com/rivo/uniseg"
 
 	"spinui/internal/agent"
+	"spinui/internal/brain"
 	"spinui/internal/llm"
 	"spinui/internal/localrun"
 	"spinui/internal/mcp"
@@ -1211,6 +1212,8 @@ func (m *model) command(line string) tea.Cmd {
 		} else {
 			m.push(&block{kind: kindNotice, tone: "ok", text: "Opened this folder in the browser IDE."})
 		}
+	case "/brain":
+		m.push(&block{kind: kindAssistant, text: brainSummary(m.sess.Dir)})
 	case "/memory":
 		m.push(&block{kind: kindAssistant, text: m.memorySummary()})
 	case "/remember":
@@ -1497,6 +1500,7 @@ const helpText = `**Commands**
 | ` + "`/model [provider] [model]`" + ` | show or switch the model |
 | ` + "`/mcp`" + ` | MCP servers and their tools |
 | ` + "`/skills`" + ` | installed skills |
+| ` + "`/brain`" + ` | this project's .spinui/ brain (design, arch, icons, research, deliverables) |
 | ` + "`/memory`" + ` | what SpinUI remembers about this project |
 | ` + "`/remember <text>`" + ` | add a note the agent follows every run |
 | ` + "`/forget <n>`" + ` | remove memory number n from /memory |
@@ -2077,6 +2081,17 @@ func skillsSummary(dir string) string {
 		fmt.Fprintf(&b, "- **%s**%s — %s\n", sk.Name, scope, sk.Description)
 	}
 	return b.String()
+}
+
+// brainSummary lists this project's .spinui/ Project Brain documents.
+func brainSummary(dir string) string {
+	var projSkills []string
+	for _, sk := range skills.Discover(dir) {
+		if sk.Scope == "project" {
+			projSkills = append(projSkills, sk.Name)
+		}
+	}
+	return brain.StatusMarkdown(dir, projSkills)
 }
 
 // argsJSON shows a tool call's arguments as indented JSON in the order the
