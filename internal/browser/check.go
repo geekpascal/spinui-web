@@ -35,7 +35,7 @@ var (
 
 // Problem is one thing wrong with the page.
 type Problem struct {
-	Kind    string `json:"kind"` // js-error, failed-request, broken-image, icon, font, contrast, overflow, viewport, blank, load
+	Kind    string `json:"kind"` // js-error, failed-request, broken-image, hidden, icon, font, contrast, overflow, viewport, repeat, blank, load
 	Message string `json:"message"`
 	Where   string `json:"where,omitempty"`
 	// Views lists the screen sizes it was seen at, filled in by Check.
@@ -548,8 +548,8 @@ func evaluate(ctx context.Context, p *Page, expr string) (json.RawMessage, error
 
 // severity orders problem kinds, most serious first.
 var severity = map[string]int{
-	"load": 0, "blank": 1, "js-error": 2, "broken-image": 3, "icon": 4, "failed-request": 5,
-	"viewport": 6, "overflow": 7, "repeat": 8, "font": 9, "contrast": 10,
+	"load": 0, "blank": 1, "js-error": 2, "broken-image": 3, "hidden": 4, "icon": 5, "failed-request": 6,
+	"viewport": 7, "overflow": 8, "repeat": 9, "font": 10, "contrast": 11,
 }
 
 // mergeProblems folds the same problem seen at several sizes into one entry

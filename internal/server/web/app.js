@@ -7916,6 +7916,7 @@ const PAGE_CHECK_KINDS = {
   blank: ["Blank page", "bad"],
   "js-error": ["Script error", "bad"],
   "broken-image": ["Broken image", "bad"],
+  hidden: ["Never shows", "bad"],
   "failed-request": ["File didn't load", "bad"],
   "broken-link": ["Broken link", "bad"],
   action: ["Step", "bad"],
