@@ -22,9 +22,11 @@ func openInEditor(p *page, path, want string) {
 }
 
 // pressShortcut presses Ctrl+key, or Cmd+key on macOS, where CodeMirror's
-// shortcuts use Cmd.
+// shortcuts use Cmd. Most of them only work with the cursor in the editor,
+// so it makes sure the editor has focus first.
 func pressShortcut(p *page, key, code string, keyCode int) {
 	p.t.Helper()
+	focusEditor(p)
 	modifier := 2 // Ctrl
 	if p.text(`/Mac/.test(navigator.platform) ? "mac" : ""`) == "mac" {
 		modifier = 4 // Meta
@@ -45,6 +47,35 @@ document.addEventListener("keydown", (e) => {
 		if _, err := p.p.Call(ctx, "Input.dispatchKeyEvent", params); err != nil {
 			p.t.Fatal(err)
 		}
+	}
+}
+
+// focusEditor puts focus in the editor and waits until the editor has kept
+// it for two checks in a row, 200ms apart, so a step the IDE finishes late
+// (start-up ends by focusing the chat box) can't take it back just before a
+// key press. On the macOS CI runner, the first Cmd+/ of a run didn't
+// comment the line, while shortcuts the page also handles worked.
+func focusEditor(p *page) {
+	p.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	held, took := 0, ""
+	for {
+		// "" while the editor has focus; otherwise what has it, before
+		// focusing the editor again.
+		holder := p.text(describeElementJS + `SpinEditor.hasFocus() ? "" :
+  ((who) => (SpinEditor.focus(), who + (document.hasFocus() ? "" : ", and the page doesn't have focus")))(describeElement(document.activeElement))`)
+		if holder == "" {
+			held++
+		} else {
+			held, took = 0, holder
+		}
+		if held == 2 {
+			return
+		}
+		if time.Now().After(deadline) {
+			p.t.Fatalf("the editor didn't keep focus for 5s: %s took it", took)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
