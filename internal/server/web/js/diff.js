@@ -250,7 +250,7 @@ function renderDiffLines(lines, type) {
     state.open = false;
     syncButton();
     deps.updateEditorPanels();
-    document.getElementById("codeEditor")?.focus();
+    window.SpinEditor?.focus();
   }
 
   async function toggle() {

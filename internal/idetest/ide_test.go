@@ -22,7 +22,7 @@ func TestIDEOpensAProject(t *testing.T) {
 		p.waitFor(f+" in the explorer", visible(fmt.Sprintf(`#explorerTree [data-path=%q]`, f)))
 	}
 	p.waitFor("index.html in the editor", `document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
-		document.querySelector("#codeEditor").value.includes("<h1>Opens</h1>")`)
+		SpinEditor.getValue().includes("<h1>Opens</h1>")`)
 	if got := p.text(`document.querySelector("#composerModelLabel").textContent.trim()`); got != fakeModelName {
 		t.Errorf("the composer's model is %q, want %q", got, fakeModelName)
 	}
@@ -35,12 +35,8 @@ func TestEditorSavesWhatYouType(t *testing.T) {
 	p := e.open(t, dir)
 	p.click(`#explorerTree [data-path="styles.css"]`)
 	p.waitFor("styles.css in the editor", `document.querySelector("#openFileLabel").textContent.trim() === "styles.css" &&
-		document.querySelector("#codeEditor").value.includes("font-family")`)
-	p.eval(`(() => {
-  const ed = document.querySelector("#codeEditor");
-  ed.focus();
-  ed.setSelectionRange(ed.value.length, ed.value.length);
-})()`)
+		SpinEditor.getValue().includes("font-family")`)
+	p.eval(`SpinEditor.select(SpinEditor.getValue().length, undefined, { focus: true })`)
 	p.insertText("h1 { color: teal; }\n")
 	waitForFile(t, filepath.Join(dir, "styles.css"), "h1 { color: teal; }")
 }

@@ -1527,7 +1527,7 @@ async function promptDeleteFileItem(project, targetPath, isDir) {
         currentFilePath = null;
         currentFileContent = "";
         currentFileViewMode = "text";
-        els.codeEditor.value = "";
+        SpinEditor.setValue("");
         clearFilePreviewMedia();
         els.filePreviewArea?.classList.add("hidden");
         els.editorEmpty.classList.remove("hidden");

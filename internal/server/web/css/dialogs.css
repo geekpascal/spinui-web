@@ -392,7 +392,7 @@
 /* ── confirm.css                              Confirm + prompt dialogs ── */
 .editor-area {
   display: grid;
-  grid-template-columns: 48px 1fr;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -404,98 +404,11 @@
   background: var(--editor-bg);
 }
 
-/*
-  Overlay editor: transparent textarea on top, syntax <pre> underneath.
-  Both must share identical font metrics or caret/selection drift.
-*/
-.code-highlight,
+/* The code editor is CodeMirror (js/code-editor.js), which draws its own
+   gutter, highlighting and selection; its colours are in its theme there. */
 #codeEditor {
   position: absolute;
-  top: 0;
-  left: 0;
-  margin: 0;
-  padding: 16px;
-  border: 0;
-  box-sizing: border-box;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 400;
-  font-style: normal;
-  font-variant-ligatures: none;
-  font-feature-settings: "liga" 0, "calt" 0;
-  line-height: 20px;
-  letter-spacing: normal;
-  tab-size: 2;
-  -moz-tab-size: 2;
-  white-space: pre;
-  word-wrap: normal;
-  overflow-wrap: normal;
-  word-break: normal;
-  overflow: auto;
-  background: transparent;
-}
-
-.code-highlight {
-  z-index: 0;
-  pointer-events: none;
-  color: var(--text);
-  /* Sized in JS to textarea.clientWidth/Height so scrollbar width can't skew glyphs. */
-  scrollbar-width: none;
-}
-
-.code-highlight::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
-}
-
-.code-highlight code,
-.code-highlight .hljs,
-.code-highlight span {
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  font-family: inherit !important;
-  font-size: inherit !important;
-  font-weight: 400 !important;
-  font-style: normal !important;
-  line-height: inherit !important;
-  letter-spacing: inherit !important;
-  tab-size: inherit !important;
-  white-space: inherit !important;
-}
-
-.code-highlight code,
-.code-highlight .hljs {
-  display: block;
-  overflow: visible !important;
-  min-height: 100%;
-}
-
-#codeEditor {
-  z-index: 1;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  caret-color: var(--caret);
-  outline: 0;
-  resize: none;
-}
-
-#codeEditor::selection {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  /* Cursor-like wash: light enough that syntax colors stay readable underneath. */
-  background-color: rgba(255, 255, 255, 0.14);
-}
-
-#codeEditor::-moz-selection {
-  color: transparent;
-  background-color: rgba(255, 255, 255, 0.14);
 }
 
 .editor-selection-toolbar {
