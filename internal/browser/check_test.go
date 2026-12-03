@@ -58,6 +58,52 @@ var pages = map[string]string{
 		<div class="ticker"><ul><li><h4>Trusted by clinics</h4> across the country, from small labs to big hospitals.</li></ul></div>
 		<div class="ticker" aria-hidden="true"><ul><li><h4>Trusted by clinics</h4> across the country, from small labs to big hospitals.</li></ul></div>
 		</body></html>`,
+
+	// Things a landing page hides on purpose, none of them a problem: colour
+	// bars and dots drawn with empty <i>s, an arrow that shows on hover, the
+	// text of closed tabs, a line that fades in after a delay, a tooltip, and
+	// a section that fades in only while it's on screen.
+	"/on-purpose.html": head + `<style>
+		.strip{display:flex;height:8px;width:200px}.strip i.g{background:#16a34a}.strip i.r{background:#dc2626}
+		.dots i{display:inline-block;width:8px;height:8px;border-radius:50%}.dots i.ok{background:#16a34a}
+		.cell .arr{opacity:0;transition:opacity .2s}.cell:hover .arr{opacity:1}
+		.col .desc{opacity:0;transition:opacity .3s}.col.is-active .desc{opacity:1}
+		.term .line{opacity:0;transition:opacity .3s}.term.is-live .line{opacity:1}.term.is-live .line:nth-child(2){transition-delay:30s}
+		.tip{position:absolute;opacity:0;pointer-events:none}
+		.reveal{opacity:0;transition:opacity .2s}.reveal.visible{opacity:1}
+		</style></head><body>
+		<h1>Status</h1>
+		<div class="strip"><i class="g" style="flex:62"></i><i class="r" style="flex:38"></i></div>
+		<span class="dots"><i class="ok"></i> All good</span>
+		<a class="cell" href="#">Docs <span class="arr">open them</span></a>
+		<div class="col is-active"><h3>One</h3><p class="desc">The first column's text</p></div>
+		<div class="col"><h3>Two</h3><p class="desc">The second column's text</p></div>
+		<div class="term"><p class="line">npm run build</p><p class="line">Built in 2.1s</p></div>
+		<span class="tip">Copied to clipboard</span>
+		<div style="height:1600px"></div>
+		<section class="reveal"><h2>Fades in on screen</h2></section>
+		<script>
+		  // After the first paint, so the second line really waits out its delay.
+		  addEventListener("load", () => setTimeout(() => document.querySelector(".term").classList.add("is-live"), 50));
+		  new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("visible", e.isIntersecting)))
+		    .observe(document.querySelector(".reveal"));
+		</script>
+		</body></html>`,
+
+	// Fade-ins whose trigger never fires, so the parts stay invisible.
+	"/stuck.html": head + `<style>
+		.reveal{opacity:0;transition:opacity .6s}.reveal.visible{opacity:1}
+		.hero-title{opacity:0;animation:fadeInUp .3s forwards}
+		[data-aos]{opacity:0}
+		.badge{opacity:0;animation:pop .05s}@keyframes pop{from{opacity:0}to{opacity:1}}
+		</style></head><body>
+		<h1 class="hero-title">Blood-Tracker</h1>
+		<p>Track every reading.</p>
+		<section class="reveal"><h2>Features</h2><p>Charts for every reading.</p></section>
+		<section class="reveal"><h2>Pricing</h2><p>Free for one clinic.</p></section>
+		<div data-aos="fade-up"><h2>Testimonials</h2></div>
+		<span class="badge">New this week</span>
+		</body></html>`,
 }
 
 func testServer(t *testing.T) *httptest.Server {
@@ -222,5 +268,40 @@ func TestCheckReportsPageThatWontLoad(t *testing.T) {
 	rep := check(t, url, Desktop)
 	if findProblem(rep, "load", "didn't load") == nil {
 		t.Errorf("missed the refused connection:%s", dump(rep))
+	}
+}
+
+func TestCheckLetsThingsHiddenOnPurposeGo(t *testing.T) {
+	needBrowser(t)
+	srv := testServer(t)
+	rep := check(t, srv.URL+"/on-purpose.html")
+	if len(rep.Problems) != 0 {
+		t.Fatalf("things hidden on purpose were reported:%s", dump(rep))
+	}
+}
+
+func TestCheckFindsPartsThatNeverShow(t *testing.T) {
+	needBrowser(t)
+	srv := testServer(t)
+	rep := check(t, srv.URL+"/stuck.html")
+	for _, want := range []struct{ name, text, fix string }{
+		{"the reveal sections", `2 parts of the page never show: they wait at opacity 0 for a "visible" class`, `classList.add("visible")`},
+		{"the missing @keyframes", "no @keyframes fadeInUp", "@keyframes fadeInUp {"},
+		{"AOS that never loaded", `AOS (data-aos="fade-up") but AOS's script never loaded`, "AOS.init()"},
+		{"the animation without forwards", `shows for a moment, then vanishes: the "pop" animation ends`, "animation-fill-mode: forwards"},
+	} {
+		p := findProblem(rep, "hidden", want.text)
+		if p == nil {
+			t.Errorf("missed %s:%s", want.name, dump(rep))
+			continue
+		}
+		if !strings.Contains(p.Message, "Fix: ") || !strings.Contains(p.Message, want.fix) {
+			t.Errorf("%s: the fix should mention %q, got %q", want.name, want.fix, p.Message)
+		}
+	}
+	for _, p := range rep.Problems {
+		if p.Kind != "hidden" {
+			t.Errorf("only the parts that never show should be reported, got %s: %s", p.Kind, p.Message)
+		}
 	}
 }
