@@ -1590,6 +1590,10 @@ function updateComposerChrome() {
 }
 
 function selectionChipLabel(item) {
+  if (item.source === "preview") {
+    const el = item.element || {};
+    return `<${el.name || "element"}> \u00b7 ${el.width || 0}\u00d7${el.height || 0}`;
+  }
   if (item.source === "plan") return "Plan";
   if (item.source === "terminal") return item.path || "Terminal";
   const name = item.path ? item.path.split("/").pop() : "selection";
@@ -1615,6 +1619,7 @@ function buildSelectionContextPrefix(selections) {
             "\n```"
           );
         }
+        if (sel.source === "preview") return previewElementContext(sel, text);
         if (sel.source === "terminal") {
           const title = sel.path && sel.path !== "terminal" ? sel.path : "Terminal";
           return (
@@ -1634,6 +1639,26 @@ function buildSelectionContextPrefix(selections) {
       })
       .join("\n\n") + "\n\n"
   );
+}
+
+/** What the model reads for an element picked in the preview: where it is, what it looks like, its HTML. */
+function previewElementContext(sel, html) {
+  const el = sel.element || {};
+  const route = el.route || "/";
+  let where = `the preview of ${route}`;
+  if (sel.path && sel.path !== route) {
+    where += sel.startLine ? ` (\`${sel.path}\`, around line ${sel.startLine})` : ` (\`${sel.path}\`)`;
+  }
+  const lines = [`The user pointed at this element in ${where}; it's the element they mean:`];
+  if (el.selector) lines.push(`- selector: \`${el.selector}\``);
+  lines.push(`- size: ${el.width || 0}\u00d7${el.height || 0}px`);
+  if (el.text) lines.push(`- text: ${JSON.stringify(el.text)}`);
+  const styles = Object.entries(el.styles || {})
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join("; ");
+  if (styles) lines.push(`- computed styles: ${styles}`);
+  return `${lines.join("\n")}\n\n\`\`\`html\n${html}\n\`\`\``;
 }
 
 function partitionAttachedContext() {
@@ -4244,7 +4269,7 @@ function renderImageChips() {
       const label = escapeHTML(isSelection ? selectionChipLabel(item) : fileName);
       const icon = fileIconSrc(fileName, !isSelection && item.isDir, false);
       return `
-      <span class="image-chip" title="${escapeHTML(item.path || item.project || "selection")}">
+      <span class="image-chip" title="${escapeHTML((item.source === "preview" && item.element?.selector) || item.path || item.project || "selection")}">
         <span class="image-chip-fallback"><img src="${icon}" alt="" width="16" height="16" decoding="async" /></span>
         <span class="image-chip-name">${label}</span>
         <button type="button" class="image-chip-remove" aria-label="Remove ${label}" data-index="${i}">
