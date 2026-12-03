@@ -40,6 +40,7 @@ func (r *Registry) checkPageTool() Tool {
 		Name: "check_page",
 		Description: "Open a web page you built in a real browser, at desktop (1280×800) and phone (390×844) size, and see what's wrong with it: " +
 			"JavaScript errors, files that fail to load, images that don't show, icons that never drew or match their background, " +
+			"parts that never show because their fade-in never fires, " +
 			"pages that scroll sideways on a phone, text too faint to read, and failed fonts. You also get screenshots when the model can see images. " +
 			"Use it after building or changing a page, before telling the user it's done; fix what it finds, then check again. " +
 			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url.",
