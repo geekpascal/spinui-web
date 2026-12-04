@@ -122,6 +122,22 @@ func Wordmark(width int) string {
 }
 
 func renderMark(size markSize, trueColor bool) string {
+	return renderLitMark(size, trueColor, markAtRest)
+}
+
+// markLight is how the mark is lit while it moves (intro.go): how much of
+// its speed lines show, growing out of the S, and where a band of light
+// crossing it is. Both need true colour.
+type markLight struct {
+	trail float64 // 0–1 of the speed lines drawn
+	band  float64 // the band's centre, in pixel columns from the mark's left; NaN for none
+	glow  float64 // how much the band whitens, 0–1
+}
+
+// markAtRest is the mark as it stays.
+var markAtRest = markLight{trail: 1, band: math.NaN()}
+
+func renderLitMark(size markSize, trueColor bool, light markLight) string {
 	rows, tittle, ui := letterPixels()
 	width := len(rows[0])
 
@@ -170,12 +186,38 @@ func renderMark(size markSize, trueColor bool) string {
 		px[0][lead+tittle] = markTittle
 	}
 	if lead > 0 {
+		from := float64(trailWidth) * (1 - light.trail)
 		for y, span := range trailSpans {
 			for x := span[0]; x < span[1]; x++ {
+				if float64(x) < from {
+					continue // not grown this far yet
+				}
 				a := 0.08 + 0.92*math.Pow(float64(x)/float64(trailWidth-1), 2.2)
 				px[y][x] = lipgloss.AdaptiveColor{
 					Light: blendRGB(fadeInto.Light, markFrom.Light, a),
 					Dark:  blendRGB(fadeInto.Dark, markFrom.Dark, a),
+				}
+			}
+		}
+	}
+
+	// The band of light: a soft diagonal stripe that whitens what it
+	// crosses.
+	if trueColor && !math.IsNaN(light.band) && light.glow > 0 {
+		for y := range px {
+			for x, c := range px[y] {
+				ac, ok := c.(lipgloss.AdaptiveColor)
+				if !ok {
+					continue
+				}
+				d := (float64(x) + 0.5*float64(y) - light.band) / 2.2
+				g := light.glow * math.Exp(-d*d)
+				if g < 0.02 {
+					continue
+				}
+				px[y][x] = lipgloss.AdaptiveColor{
+					Light: blendRGB(ac.Light, "#FFFFFF", g*0.55),
+					Dark:  blendRGB(ac.Dark, "#FFFFFF", g),
 				}
 			}
 		}
