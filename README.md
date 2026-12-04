@@ -26,8 +26,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/ide.png" width="100%" alt="The SpinUI browser IDE: the agent planned and built a landing page for a trip planner. The chat on the right shows its summary, then a browser check of the page that found three links going nowhere, the agent fixing index.html and styles.css, a second check with no problems, the commit and the finished plan; the live preview in the middle shows the site.">
+  <img src="docs/images/ide.gif" width="100%" alt="An animation of the SpinUI browser IDE. spinui open . is typed in a terminal and the folder opens in the browser. A brief for a trip planner's landing page is typed into the chat; the agent's plan opens for review and is approved; it writes styles.css, app.js and index.html, and the live preview shows the page. SpinUI then checks the page in a browser at desktop and phone size, finds three links that go nowhere, the agent fixes index.html and styles.css, a second check finds no problems, and the work is committed.">
 </p>
+
+<p align="center"><sub><code>spinui open .</code> opens a folder in the browser IDE. Here the agent plans a landing page, waits for the plan to be approved, builds it in the live preview, checks it in a browser, fixes the links that went nowhere and commits.</sub></p>
 
 ## Install
 
@@ -60,13 +62,15 @@ spinui open .     # or work on it in the browser IDE
 - **Use the model you want.** Pick Claude, GPT, Gemini, DeepSeek, Kimi, Groq or OpenRouter, or run a model on your own computer with Ollama or LM Studio, free and private. Switch whenever you like.
 - **Terminal or browser, same agent.** Stay in a full-screen terminal app, or open the browser IDE with a file explorer, editor, terminal and live preview of what the agent builds.
 - **You stay in control.** Shell commands wait for your OK, every change can be undone, the agent never commits to your own repository, and your API keys stay on your machine and out of the commands the agent runs.
-- **It checks its own work.** Linters, compilers and your tests run after each change, and the agent fixes what they report.
+- **It checks its own work.** Linters, compilers and your tests run after each change. Pages it builds are opened in a real browser at desktop and phone size, and the agent fixes what it finds before it says it's done.
 - **Make it yours.** Add tools from any MCP server, teach it your team's conventions with skills, and let it search the web.
 - **Open source, one program.** SpinUI is MIT-licensed, ships as a single binary, runs entirely on your machine, and tells you when an update is out.
 
 <p align="center">
-  <img src="docs/images/terminal.png" width="88%" alt="SpinUI's terminal UI adding a light theme: each step shows as a call with its result underneath (reading and searching the styles, editing three files, running Prettier), then a summary of the change, a check of the page in a browser on desktop and phone, and a commit">
+  <img src="docs/images/terminal.gif" width="88%" alt="An animation of SpinUI's terminal UI. spinui is typed in a project folder, the SpinUI mark assembles from dots, turns and settles on the welcome screen, and a task is typed: add a light theme with a toggle in the nav. Each step shows as it happens: reading and searching the styles, then editing styles.css, index.html and app.js with the added lines. A shell command waits under Run this command? until y is pressed, then its output, a summary, a check of the page in a browser on desktop and phone with no problems, the commit and the three files changed.">
 </p>
+
+<p align="center"><sub><code>spinui</code> in any folder starts the terminal UI. Here it adds a light theme, asks before running a command, checks the page in a browser and commits.</sub></p>
 
 ## Features
 
@@ -75,6 +79,8 @@ spinui open .     # or work on it in the browser IDE
 - **Live preview and dev server**: SpinUI detects the project type and serves it, so you see the app as the agent builds it.
 - **Plan before code**: the agent drafts an implementation plan you can edit, approve, or send back for revision.
 - **Self-healing loop**: linters and compilers run on generated code and feed their errors back to the agent automatically.
+- **Page checks**: when the agent changes a page, SpinUI opens it in a headless browser at desktop and phone size, and again in dark mode if the page has one. It hands the agent what it finds, with screenshots: errors, failed requests, broken images, links that go nowhere, overflow, overlapping or clipped content, low contrast, small text and small tap targets. Colour and size problems name the fix and where it goes, such as `styles.css:59 (.more h2)`. The agent can also check the other pages a page links to, or click and type on a page before it's checked.
+- **Project Brain**: each project's `.spinui/` folder holds what the agent knows about it: context, research, design, icons, architecture, practices, deliverables and notes, plus the project's own skills. The agent reads a digest of it with every task and keeps it up to date, and the IDE's **Brain** panel shows it. SpinUI adds `.spinui/` to the project's `.gitignore`.
 - **Git that knows whose repo it is**: in a project SpinUI creates, each task becomes one commit. In a repository you open, nothing is committed for you: the changes wait in `git status` for you to review. Either way, undo a chat turn to rewind conversation and files together, or open **File history** to restore the files to any earlier commit on their own.
 - **Approval gates**: file reads and writes run automatically; shell commands wait for your explicit approval.
 - **Terminal UI**: the same agent in a full-screen terminal app, with `spinui` in any folder.
@@ -144,6 +150,8 @@ Pick a provider and paste its API key, or choose **Local models** to use one run
 
 `spinui` streams the agent's replies as rendered markdown, shows each tool call as it happens (files read and edited with `+/−` line counts, commands and their output, commits), and keeps a running token and cost count in the status bar.
 
+- **The intro:** on start, the SpinUI mark assembles from dots, turns and settles on the welcome screen, in about four seconds. Any key skips it and still types. It doesn't play over SSH, in CI, with `NO_COLOR` set, or when the output isn't a terminal. Set `SPINUI_NO_ANIMATION=1` to turn it off.
+
 - Shell commands wait for you: **y** run, **e** edit first, **a** allow for the rest of the session, **n** skip.
 - Plans wait for **y** (build it) or **n** (tell the agent what to change).
 - Questions from the agent are answered inline — type an option's number or your own answer.
@@ -206,7 +214,7 @@ spinui skills list
 
 The agent can do the same when you ask it to install or remove a skill. Each change waits for your yes.
 
-Installed skills (`~/.config/spinui/skills/`) work in every project; a project can keep its own in `.spinui/skills/`, which win on a name clash. **Settings → Skills** and `/skills` in the terminal UI list them. Installing only copies files — nothing in a skill runs until the agent decides to use it, and shell commands still ask first.
+Installed skills (`~/.config/spinui/skills/`) work in every project; a project can keep its own in `.spinui/skills/`, which win on a name clash. `spinui skills add --project …` installs one there, and the agent can write project skills too, such as a playbook for adding a page the way this project does it. **Settings → Skills** and `/skills` in the terminal UI list them. Installing only copies files — nothing in a skill runs until the agent decides to use it, and shell commands still ask first.
 
 ### Developing SpinUI
 
