@@ -1,11 +1,13 @@
 package idetest
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every test also fails if the IDE throws a script error or one of its own
@@ -195,16 +197,117 @@ func TestSettingsTabsShowTheirPanels(t *testing.T) {
 	p.waitFor("the Settings dialog to close", `!document.querySelector("#settingsDialog").open`)
 }
 
-// The terminal runs a command in the project and shows its output.
+// The terminal is a real shell in the project: a command's output shows, a
+// command that asks a question gets its answer, and the chat's Run buttons
+// type into it.
 func TestTerminalRunsACommand(t *testing.T) {
 	e := start(t)
 	p := e.open(t, e.project(t, "terminal", site("Terminal")))
 	p.click("#terminalTabButton")
-	p.waitFor("the terminal's input", visible("#panelTerminal .terminal-input"))
-	p.typeInto("#panelTerminal .terminal-input", "echo smoke-terminal-ok")
+	p.waitFor("the terminal's shell", terminalStarted)
+	typeInTerminal(p, "echo smoke-$((40+2))")
+	p.waitFor("the command's output", terminalShows("smoke-42"))
+
+	// The question is built by printf, so it can't be the typed line's echo.
+	typeInTerminal(p, `read -p "$(printf 'Na%s? ' me)" name; echo "hi-$name-end"`)
+	p.waitFor("the question", terminalShows("Name? "))
+	typeInTerminal(p, "Ada")
+	p.waitFor("the answer", terminalShows("hi-Ada-end"))
+
+	p.eval(`runCommandInTerminal("echo run-button-$((1+2))")`)
+	p.waitFor("the Run button's command", terminalShows("run-button-3"))
+
+	// Ctrl+C stops a running command, and a stopped command isn't a problem.
+	typeInTerminal(p, "sleep 30")
+	p.waitFor("sleep to be running", `getActiveTerminal().busy && getActiveTerminal().command === "sleep 30"`)
+	pressCtrlC(p)
+	p.waitFor("sleep to stop", `!getActiveTerminal().busy`)
+	if n := p.text(`String(problems.length)`); n != "0" {
+		t.Errorf("%s problems after Ctrl+C, want 0: %s", n, p.text(`JSON.stringify(problems)`))
+	}
+}
+
+// pressCtrlC presses Ctrl+C in whatever has focus, as a keyboard does.
+func pressCtrlC(p *page) {
+	p.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, typ := range []string{"keyDown", "keyUp"} {
+		params := map[string]any{"type": typ, "key": "c", "code": "KeyC", "windowsVirtualKeyCode": 67, "modifiers": 2}
+		if _, err := p.p.Call(ctx, "Input.dispatchKeyEvent", params); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+}
+
+// A command that fails in the terminal becomes a problem, and one that makes
+// a file shows it in the explorer.
+func TestTerminalFailedCommandIsAProblem(t *testing.T) {
+	e := start(t)
+	p := e.open(t, e.project(t, "terminal-problem", site("Terminal Problem")))
+	p.click("#terminalTabButton")
+	p.waitFor("the terminal's shell", terminalStarted)
+	typeInTerminal(p, "ls no-such-file")
+	p.waitFor("the failure in Problems", `problems.some((p) =>
+		p.source.startsWith("Terminal 1: ls no-such-file (exit ") && /no-such-file/.test(p.message))`)
+
+	typeInTerminal(p, "touch made-in-terminal.txt")
+	p.waitFor("the new file in the explorer", visible(`#explorerTree [data-path="made-in-terminal.txt"]`))
+	if n := p.text(`String(problems.length)`); n != "1" {
+		t.Errorf("%s problems, want just the failed ls: %s", n, p.text(`JSON.stringify(problems)`))
+	}
+}
+
+// The shell outlives the page: after a reload the terminal is the same shell,
+// with what it showed before.
+func TestTerminalSurvivesAReload(t *testing.T) {
+	e := start(t)
+	p := e.open(t, e.project(t, "terminal-reload", site("Terminal Reload")))
+	p.click("#terminalTabButton")
+	p.waitFor("the terminal's shell", terminalStarted)
+	typeInTerminal(p, "export SMOKE_MARK=kept-$((20+1))")
+	typeInTerminal(p, "echo before-$((40+2))")
+	p.waitFor("the command's output", terminalShows("before-42"))
+	id := p.text(`getActiveTerminal().id`)
+
+	// The old page stays up until the new one replaces it, and on a slow
+	// machine that's long enough for every check below to pass on it. So
+	// mark it, and wait for a page without the mark.
+	p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
+	p.waitFor("the IDE to start again", `!window.smokeBeforeReload && document.readyState === "complete" &&
+		typeof getActiveTerminal === "function" && !!document.querySelector("#explorerTree [data-path='index.html']")`)
+	p.quiet(500 * time.Millisecond)
+	p.click("#terminalTabButton")
+	p.waitFor("the earlier output, replayed", terminalShows("before-42"))
+	if got := p.text(`getActiveTerminal().id`); got != id {
+		t.Errorf("after the reload the terminal's shell is %q, want the same one, %q", got, id)
+	}
+	typeInTerminal(p, "echo $SMOKE_MARK")
+	p.waitFor("the shell's variable, still set", terminalShows("kept-21\n"))
+}
+
+// terminalStarted is true once the active terminal is attached to its shell.
+const terminalStarted = `(() => {
+  const term = getActiveTerminal();
+  return !!term?.id && term.socket?.readyState === WebSocket.OPEN && !term.replaying;
+})()`
+
+// terminalShows is true when the active terminal's text has s.
+func terminalShows(s string) string {
+	return fmt.Sprintf(`(() => {
+  const buffer = getActiveTerminal()?.xterm?.buffer.active;
+  if (!buffer) return false;
+  let text = "";
+  for (let y = 0; y < buffer.length; y++) text += buffer.getLine(y).translateToString(true) + "\n";
+  return text.includes(%q);
+})()`, s)
+}
+
+// typeInTerminal types line into the active terminal and presses Enter.
+func typeInTerminal(p *page, line string) {
+	p.t.Helper()
+	p.typeInto("#terminalMain .terminal-instance:not(.hidden) .xterm-helper-textarea", line)
 	p.press("Enter")
-	// The command line shows it once and its output once more.
-	p.waitFor("the command's output", `document.querySelector("#terminalMain").textContent.split("smoke-terminal-ok").length - 1 >= 2`)
 }
 
 // The preview shows the project's page.

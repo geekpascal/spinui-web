@@ -364,11 +364,13 @@ function reportTerminalProblem(term, commandStr, message, exitCode) {
   const text = stripANSI(String(message || "")).trim();
   if (!text) return;
   // Prefer the line that names the failure; runtimes like Node print several
-  // lines of stack framing first. Full output stays in the terminal either way.
+  // lines of stack framing first. Otherwise a command's last line, not its
+  // first, which can be the echo of the next command typed while it ran.
+  // Full output stays in the terminal either way.
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const summary =
-    lines.find((l) => /(^|\s)(error|fatal|exception|failed|cannot|not found)\b/i.test(l)) ||
-    lines[0];
+    lines.find((l) => /(^|\s)(error|fatal|exception|failed|cannot|not found|no such file)\b/i.test(l)) ||
+    lines[lines.length - 1];
   const status = typeof exitCode === "number" && exitCode > 0 ? ` (exit ${exitCode})` : "";
   addProblem({
     severity: "error",
