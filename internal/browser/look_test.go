@@ -213,3 +213,74 @@ func TestLookAtNeverReachesAPrivateAddress(t *testing.T) {
 		t.Errorf("the private servers got %d requests", n)
 	}
 }
+
+const partsPage = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Parts</title>
+<style>
+body { margin: 0; font: 16px/1.5 Arial, sans-serif; color: #222222; }
+header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 16px 40px; background: #ffffff; }
+#features { padding: 64px 40px; background: #f4f4f8; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; max-width: 960px; margin: 0 auto; }
+.card { background: #ffffff; border-radius: 12px; padding: 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); transition: box-shadow .2s; }
+.card:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, .15); }
+footer { padding: 40px; background: #111111; color: #eeeeee; }
+</style></head><body>
+<header><a class="logo" href="#">Kite</a><nav><a href="#features">Features</a> <a href="#">Pricing</a></nav></header>
+<section id="features"><h2>Why Kite</h2><div class="grid">
+  <div class="card"><h3>Fast</h3><p>Up in a minute.</p></div>
+  <div class="card"><h3>Light</h3><p>Folds into a bag.</p></div>
+  <div class="card"><h3>Strong</h3><p>Flies in any wind.</p></div>
+</div></section>
+<footer>Kite, 2026</footer>
+</body></html>`
+
+// Any part of a page can be looked at closely, not only a button: the page's
+// parts come with selectors, and a grid or a card gives its layout, what's
+// inside it and its hover.
+func TestLookAtAnyPartOfThePage(t *testing.T) {
+	needBrowser(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, partsPage)
+	}))
+	t.Cleanup(srv.Close)
+	opts := LookOptions{Dial: dialOnly(srv), Views: []Viewport{Desktop}, Selector: ".grid"}
+
+	look, err := lookAt(t, srv.URL+"/", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range look.Design.Parts {
+		got = append(got, fmt.Sprintf("%s|%s|%s|%s|%s|%s", p.Selector, p.Position, p.Background, p.Layout, p.Inside, p.Heading))
+	}
+	want := []string{
+		"header|sticky|#ffffff|flex row|1 × a.logo, 1 × nav|",
+		"#features||#f4f4f8||1 × h2, 1 × div.grid|Why Kite",
+		"footer||#111111|||",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("parts:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	el := look.Element
+	if el == nil {
+		t.Fatalf("no element: %s", look.Missing)
+	}
+	if el.Path != "div.grid" || el.Inside != "3 × div.card" {
+		t.Errorf("path %q, inside %q", el.Path, el.Inside)
+	}
+	if el.Styles["display"] != "grid" || len(strings.Fields(el.Styles["grid-template-columns"])) != 3 ||
+		el.Styles["gap"] != "24px" || el.Styles["max-width"] != "960px" {
+		t.Errorf("grid styles: %v", el.Styles)
+	}
+
+	opts.Selector = ".card"
+	look, err = lookAt(t, srv.URL+"/", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if el := look.Element; el == nil || el.Path != "div.card:nth-of-type(1)" || el.Styles["border-radius"] != "12px" ||
+		el.Hover["box-shadow"] != [2]string{"#000000 at 10% 0px 1px 2px 0px", "#000000 at 15% 0px 8px 24px 0px"} {
+		t.Errorf("card: %+v", el)
+	}
+}

@@ -129,3 +129,31 @@ h1 { font: 700 56px/1.1 Arial, sans-serif; letter-spacing: -1px; margin: 40px; }
 		t.Errorf("the private server got %d requests", n)
 	}
 }
+
+// The result lists the page's parts with their selectors, and says how a
+// section is laid out and what's in it.
+func TestLookResultListsThePartsOfThePage(t *testing.T) {
+	res := lookResult(&browser.Look{
+		URL: "https://kite.example/",
+		Design: &browser.Design{Title: "Kite", Parts: []browser.Part{
+			{Selector: "header", Top: 0, Height: 64, Position: "sticky", Background: "#ffffff", Layout: "flex row", Inside: "1 × a.logo, 1 × nav"},
+			{Selector: "#features", Top: 64, Height: 480, Background: "#f4f4f8", Inside: "1 × h2, 1 × div.grid", Heading: "Why Kite"},
+			{Selector: "footer", Top: 544, Height: 120},
+		}},
+		Element: &browser.Element{Tag: "div", Path: "div.grid", Inside: "3 × div.card", Styles: map[string]string{
+			"size": "960×200", "display": "grid", "grid-template-columns": "304px 304px 304px", "gap": "24px", "max-width": "960px", "margin": "0px 160px",
+		}},
+	})
+	for _, want := range []string{
+		"\nParts of the page, top to bottom (pass a selector to look at one closely)\n" +
+			"- header: at 0px, 64px tall, sticky, #ffffff, flex row, inside: 1 × a.logo, 1 × nav\n" +
+			"- #features: at 64px, 480px tall, #f4f4f8, inside: 1 × h2, 1 × div.grid; \"Why Kite\"\n" +
+			"- footer: at 544px, 120px tall\n",
+		"\nThe element: <div> \"\" (div.grid), 960×200\n- inside: 3 × div.card\n" +
+			"- display: grid\n- grid-template-columns: 304px 304px 304px\n- gap: 24px\n- max-width: 960px\n- margin: 0px 160px\n",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Errorf("the result doesn't say %q:\n%s", want, res.Output)
+		}
+	}
+}

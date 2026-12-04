@@ -36,9 +36,11 @@ func (r *Registry) lookAtSiteTool() Tool {
 	return Tool{
 		Name: "look_at_site",
 		Description: "Open a public website in a real browser to use as a design reference: see it at desktop (1280×800) and phone (390×844) size, " +
-			"and get its real fonts and type sizes, text and background colours, corner radius, shadows, buttons and CSS variables. " +
-			"Pass text (an element's visible text, e.g. \"Get started\") or selector to also get that element's exact styles, how it changes on hover, and a close-up. " +
-			"Use it when the user names a site to take inspiration from, or asks for something \"like the button on stripe.com\", before you write the CSS. " +
+			"and get its real fonts and type sizes, text and background colours, corner radius, shadows, buttons, CSS variables, " +
+			"and its parts top to bottom (header, sections, footer), each with a selector. " +
+			"To look closely at any one part, a button, the nav bar, the hero, a pricing card, a grid of features, a form or the footer, " +
+			"pass its selector (from that list) or its visible text: you get its exact styles and layout (grid or flex, columns, gap, max width), what's inside it, how it changes on hover, and a close-up. " +
+			"Use it when the user names a site to take inspiration from, or asks for any part \"like the one on stripe.com\", before you write the CSS. " +
 			"Public websites only: never this computer or a local network (use check_page for pages you built). " +
 			"It only looks: it doesn't click, type, sign in or submit anything. " +
 			"Take style values and layout ideas from it; don't copy the site's logo, images or text.",
@@ -51,11 +53,11 @@ func (r *Registry) lookAtSiteTool() Tool {
 				},
 				"text": map[string]any{
 					"type":        "string",
-					"description": "The visible text of one element to look at closely, e.g. Get started. Buttons and links are tried first",
+					"description": "The visible text of one element to look at closely, e.g. Get started. Buttons and links are tried first; for a section, card or nav bar, pass selector instead",
 				},
 				"selector": map[string]any{
 					"type":        "string",
-					"description": "Instead of text: a CSS selector for the element, e.g. header nav or .pricing-card",
+					"description": "Instead of text: a CSS selector for the part to look at closely, e.g. header, #pricing or .feature-grid. Looking at the site once without one lists its parts with selectors",
 				},
 				"size": map[string]any{
 					"type":        "string",
@@ -114,7 +116,9 @@ func runLookAtSite(ctx context.Context, args map[string]any) Result {
 var styleOrder = []string{
 	"color", "background-color", "background-image", "font-family", "font-size", "font-weight", "line-height",
 	"letter-spacing", "text-transform", "text-decoration", "padding", "border", "border-radius", "box-shadow",
-	"outline", "opacity", "transform", "filter", "backdrop-filter", "display", "gap", "cursor", "transition",
+	"outline", "opacity", "transform", "filter", "backdrop-filter", "display", "flex-direction", "flex-wrap",
+	"justify-content", "align-items", "grid-template-columns", "gap", "max-width", "margin", "text-align", "position",
+	"z-index", "overflow", "cursor", "transition",
 }
 
 // lookResult puts what look_at_site saw into words, with its screenshots
@@ -163,6 +167,12 @@ func lookResult(look *browser.Look) Result {
 			writeCounts(&b, "corner radius", d.Radii)
 			writeCounts(&b, "shadows", d.Shadows)
 		}
+		if len(d.Parts) > 0 {
+			b.WriteString("\nParts of the page, top to bottom (pass a selector to look at one closely)\n")
+			for _, pt := range d.Parts {
+				fmt.Fprintf(&b, "- %s: %s\n", pt.Selector, partLine(pt))
+			}
+		}
 		if len(d.Buttons) > 0 {
 			b.WriteString("\nButtons\n")
 			for _, btn := range d.Buttons {
@@ -186,6 +196,9 @@ func lookResult(look *browser.Look) Result {
 
 	if el := look.Element; el != nil {
 		fmt.Fprintf(&b, "\nThe element: <%s> %q (%s), %s\n", el.Tag, el.Text, el.Path, el.Styles["size"])
+		if el.Inside != "" {
+			fmt.Fprintf(&b, "- inside: %s\n", el.Inside)
+		}
 		for _, k := range styleOrder {
 			if v, ok := el.Styles[k]; ok {
 				fmt.Fprintf(&b, "- %s: %s\n", k, v)
@@ -250,6 +263,25 @@ func typeLine(t browser.Type) string {
 	s += ", " + t.Color
 	if t.Background != "" {
 		s += " on " + t.Background
+	}
+	return s
+}
+
+// partLine is one part of the page in a line, e.g. "at 0px, 64px tall,
+// sticky, #ffffff, flex row, inside: 1 × a.logo, 1 × nav; "Kite"".
+func partLine(pt browser.Part) string {
+	parts := []string{fmt.Sprintf("at %dpx, %dpx tall", pt.Top, pt.Height)}
+	for _, v := range []string{pt.Position, pt.Background, pt.Layout} {
+		if v != "" {
+			parts = append(parts, v)
+		}
+	}
+	if pt.Inside != "" {
+		parts = append(parts, "inside: "+pt.Inside)
+	}
+	s := strings.Join(parts, ", ")
+	if pt.Heading != "" {
+		s += fmt.Sprintf("; %q", pt.Heading)
 	}
 	return s
 }

@@ -68,13 +68,30 @@
 			filter: cs.filter,
 			"backdrop-filter": cs.backdropFilter,
 			display: cs.display,
+			"flex-direction": cs.flexDirection,
+			"flex-wrap": cs.flexWrap,
+			"justify-content": cs.justifyContent,
+			"align-items": cs.alignItems,
+			"grid-template-columns": cs.gridTemplateColumns,
 			gap: cs.gap,
+			"max-width": cs.maxWidth,
+			margin: sides(cs, "margin-*"),
+			"text-align": cs.textAlign,
+			position: cs.position === "sticky" || cs.position === "fixed" ? `${cs.position}, top ${cs.top}` : cs.position,
+			"z-index": cs.zIndex,
+			overflow: cs.overflow,
 			cursor: cs.cursor,
 			transition: cs.transition,
 		};
+		const flex = /flex/.test(cs.display), grid = /grid/.test(cs.display);
+		if (!flex) for (const k of ["flex-direction", "flex-wrap"]) delete out[k];
+		if (!flex && !grid) for (const k of ["justify-content", "align-items", "gap"]) delete out[k];
+		if (!grid) delete out["grid-template-columns"];
 		const plain = { "background-image": "none", "text-transform": "none", "text-decoration": "none", "box-shadow": "none",
 			outline: "none", opacity: "1", transform: "none", filter: "none", "backdrop-filter": "none", gap: "normal",
-			"letter-spacing": "normal", transition: "all 0s ease 0s", cursor: "auto" };
+			"letter-spacing": "normal", transition: "all 0s ease 0s", cursor: "auto", "flex-wrap": "nowrap",
+			"justify-content": "normal", "align-items": "normal", "grid-template-columns": "none", "max-width": "none",
+			margin: "0px", "text-align": "start", position: "static", "z-index": "auto", overflow: "visible" };
 		for (const [k, v] of Object.entries(plain)) if (out[k] === v || out[k] === "") delete out[k];
 		return out;
 	};
@@ -85,6 +102,42 @@
 		const ms = (v) => String(v).split(",").map((s) => (s.trim().endsWith("ms") ? parseFloat(s) : parseFloat(s) * 1000) || 0);
 		const d = ms(cs.transitionDuration), w = ms(cs.transitionDelay);
 		return Math.min(1500, Math.max(0, ...d.map((x, i) => x + (w[i % w.length] || 0))));
+	};
+
+	// selectorFor is a CSS selector that matches el and nothing else, as short
+	// as it can be, to pass back as look_at_site's selector.
+	const selectorFor = (el) => {
+		const one = (sel) => { try { return document.querySelectorAll(sel).length === 1; } catch { return false; } };
+		const part = (e) => {
+			if (e.id && one(`#${CSS.escape(e.id)}`)) return `#${CSS.escape(e.id)}`;
+			const tag = e.tagName.toLowerCase();
+			const classes = typeof e.className === "string" ? e.className.trim().split(/\s+/).filter((c) => c && c.length < 40 && !/\d{3,}|[:[]/.test(c)) : [];
+			for (const n of [1, 2, 3]) {
+				const sel = tag + classes.slice(0, n).map((c) => "." + CSS.escape(c)).join("");
+				if (n <= classes.length && one(sel)) return sel;
+			}
+			if (one(tag)) return tag;
+			const same = e.parentElement ? [...e.parentElement.children].filter((c) => c.tagName === e.tagName) : [];
+			const base = tag + (classes[0] ? "." + CSS.escape(classes[0]) : "");
+			return same.length > 1 ? `${base}:nth-of-type(${same.indexOf(e) + 1})` : base;
+		};
+		let sel = part(el);
+		for (let e = el.parentElement, i = 0; !one(sel) && e && e !== document.documentElement && i < 4; e = e.parentElement, i++) {
+			sel = `${part(e)} > ${sel}`;
+		}
+		return sel;
+	};
+
+	// What's directly inside an element, e.g. "3 × div.card, 1 × h2".
+	const inside = (el) => {
+		const groups = new Map();
+		for (const c of el.children) {
+			if (!shown(c)) continue;
+			const cls = typeof c.className === "string" ? c.className.trim().split(/\s+/)[0] : "";
+			const key = c.tagName.toLowerCase() + (cls ? "." + cls : "");
+			groups.set(key, (groups.get(key) || 0) + 1);
+		}
+		return [...groups.entries()].slice(0, 8).map(([k, n]) => `${n} × ${k}`).join(", ");
 	};
 
 	const find = (selector, text) => {
@@ -113,13 +166,11 @@
 		globalThis.__spinuiLook = el;
 		el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
 		const r = el.getBoundingClientRect();
-		let path = el.tagName.toLowerCase();
-		if (el.id) path += `#${el.id}`;
-		else if (typeof el.className === "string" && el.className.trim()) path += "." + el.className.trim().split(/\s+/).slice(0, 3).join(".");
 		return {
 			tag: el.tagName.toLowerCase(),
 			text: label(el).slice(0, 80),
-			path,
+			path: selectorFor(el),
+			inside: inside(el),
 			x: r.left + r.width / 2,
 			y: r.top + r.height / 2,
 			box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height },
@@ -168,7 +219,6 @@
 			if (rad !== "0px") add(radii, rad, 1);
 			if (cs.boxShadow !== "none") add(shadows, colours(cs.boxShadow).slice(0, 160), 1);
 		}
-		const bodyCS = getComputedStyle(document.body || document.documentElement);
 		const pageBg = [document.documentElement, document.body].map((e) => e && hex(getComputedStyle(e).backgroundColor)).find((c) => c && c !== "transparent") || "#ffffff";
 		const type = (el) => {
 			const cs = getComputedStyle(el);
@@ -180,6 +230,29 @@
 			const el = [...document.querySelectorAll(tag)].find(shown);
 			if (el) headings.push({ tag, text: label(el).slice(0, 70), ...type(el) });
 		}
+		const parts = [];
+		const big = [...document.querySelectorAll('header, nav, main > *, body > section, body > div > section, section, footer, aside, form, [role="banner"], [role="navigation"], [role="contentinfo"], [role="dialog"]')]
+			.filter((e, i, all) => all.indexOf(e) === i && shown(e))
+			.filter((e) => { const r = e.getBoundingClientRect(); return r.height >= 40 && r.width >= innerWidth * 0.5; });
+		for (const e of big) {
+			if (parts.length >= 14) break;
+			if (big.some((o) => o !== e && o.contains(e) && o.tagName !== "MAIN")) continue;
+			const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+			const h = e.querySelector("h1, h2, h3");
+			const layout = /grid/.test(cs.display) ? `grid of ${cs.gridTemplateColumns.split(" ").length} columns`
+				: /flex/.test(cs.display) ? `flex ${cs.flexDirection}` : "";
+			parts.push({
+				selector: selectorFor(e),
+				top: Math.round(r.top + scrollY),
+				height: Math.round(r.height),
+				position: cs.position === "sticky" || cs.position === "fixed" ? cs.position : "",
+				background: hex(cs.backgroundColor) === "transparent" ? (cs.backgroundImage.includes("gradient") ? "a gradient" : "") : hex(cs.backgroundColor),
+				layout,
+				inside: inside(e),
+				heading: h && shown(h) ? label(h).slice(0, 60) : (e.getAttribute("aria-label") || "").slice(0, 60),
+			});
+		}
+		parts.sort((a, b) => a.top - b.top);
 		const buttons = [];
 		for (const el of document.querySelectorAll('button, a, [role="button"], input[type="submit"]')) {
 			if (buttons.length >= 4) break;
@@ -218,6 +291,7 @@
 			borders: top(borders, 4).map(([value, count]) => ({ value, count })),
 			radii: top(radii, 6).map(([value, count]) => ({ value, count })),
 			shadows: top(shadows, 4).map(([value, count]) => ({ value, count })),
+			parts,
 			buttons,
 			vars,
 			varCount: all.length,

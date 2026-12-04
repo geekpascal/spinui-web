@@ -59,6 +59,7 @@ type Design struct {
 	Borders     []Count    `json:"borders"`
 	Radii       []Count    `json:"radii"`
 	Shadows     []Count    `json:"shadows"`
+	Parts       []Part     `json:"parts"`    // the page's main parts, top to bottom
 	Buttons     []Button   `json:"buttons"`  // the first few that look like buttons
 	Vars        [][]string `json:"vars"`     // CSS custom properties on :root, name and value, the brand, colour, type and shape ones first
 	VarCount    int        `json:"varCount"` // how many custom properties :root has in all
@@ -92,6 +93,18 @@ type Count struct {
 	Count int    `json:"count"`
 }
 
+// Part is one of the page's main parts: its header, a section, its footer.
+type Part struct {
+	Selector   string `json:"selector"` // matches it and nothing else
+	Top        int    `json:"top"`      // CSS pixels from the top of the page
+	Height     int    `json:"height"`
+	Position   string `json:"position"`   // sticky or fixed, if it is
+	Background string `json:"background"` // its own background colour, if it has one
+	Layout     string `json:"layout"`     // e.g. "grid of 3 columns" or "flex row"
+	Inside     string `json:"inside"`     // what's directly in it, e.g. "3 × div.card"
+	Heading    string `json:"heading"`    // its first heading, or its label
+}
+
 // Button is one of the page's buttons.
 type Button struct {
 	Tag    string            `json:"tag"`
@@ -103,7 +116,8 @@ type Button struct {
 type Element struct {
 	Tag    string            `json:"tag"`
 	Text   string            `json:"text"`
-	Path   string            `json:"path"` // tag, id or first classes, e.g. a.btn.btn-primary
+	Path   string            `json:"path"`   // a selector that matches it and nothing else
+	Inside string            `json:"inside"` // what's directly in it, e.g. "3 × div.card"
 	Styles map[string]string `json:"styles"`
 	// Hover holds the styles that change while the pointer is over it, old
 	// value and new.
