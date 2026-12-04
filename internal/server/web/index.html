@@ -32,6 +32,7 @@
   <link rel="stylesheet" href="/css/terminal.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
   <link rel="stylesheet" href="/css/start.css" />
+  <link rel="stylesheet" href="/css/source-control.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -113,6 +114,11 @@
             <span class="project-switcher-name" id="projectSwitcherName">No project</span>
             <span class="codicon codicon-chevron-down"></span>
           </button>
+          <button class="branch-switcher" id="branchSwitcher" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
+            <span class="codicon codicon-git-branch" aria-hidden="true"></span>
+            <span class="branch-switcher-name" id="branchSwitcherName"></span>
+            <span class="branch-switcher-dot" aria-hidden="true"></span>
+          </button>
         </div>
       </div>
 
@@ -161,6 +167,10 @@
             <div class="sidebar-actions">
               <button class="sidebar-action" id="collapseAllButton" type="button" title="Collapse all folders">
                 <span class="codicon codicon-collapse-all"></span>
+              </button>
+              <button class="sidebar-action sc-open-button" id="sourceControlButton" type="button" title="Source control" aria-label="Source control">
+                <span class="codicon codicon-source-control"></span>
+                <span class="sc-count" id="sourceControlCount" hidden></span>
               </button>
               <button class="sidebar-action" id="historyButton" type="button" title="File history">
                 <span class="codicon codicon-history"></span>
@@ -219,6 +229,37 @@
             <p class="history-empty">Open a project to see its history.</p>
           </div>
           <p class="history-hint">Files only — chat is unchanged.</p>
+        </div>
+
+        <div class="sidebar-view hidden" id="sourceControlView">
+          <div class="sidebar-header">
+            <div class="sidebar-header-copy">
+              <span class="sidebar-title">Source Control</span>
+            </div>
+            <div class="sidebar-actions">
+              <button class="sidebar-action" id="scRefreshButton" type="button" title="Refresh" aria-label="Refresh source control">
+                <span class="codicon codicon-refresh"></span>
+              </button>
+              <button class="sidebar-action" id="scBackButton" type="button" title="Back to explorer" aria-label="Back to explorer">
+                <span class="codicon codicon-files"></span>
+              </button>
+            </div>
+          </div>
+          <div class="sc-progress" aria-hidden="true"></div>
+          <div class="sc-branch-row" id="scBranchRow" hidden></div>
+          <div class="sc-commit hidden" id="scCommitBox">
+            <textarea class="sc-message" id="scMessage" rows="1" placeholder="Commit message" aria-label="Commit message"></textarea>
+            <div class="sc-commit-bar">
+              <button class="sc-suggest" id="scSuggestButton" type="button">
+                <span class="codicon codicon-sparkle" aria-hidden="true"></span>Suggest
+              </button>
+              <button class="sc-commit-button" id="scCommitButton" type="button">
+                <span class="codicon codicon-check" aria-hidden="true"></span><span id="scCommitLabel">Commit</span>
+              </button>
+            </div>
+          </div>
+          <div class="sc-notice" id="scNotice" role="status" hidden></div>
+          <div class="sc-body" id="scBody"></div>
         </div>
 
       </aside>
@@ -1108,6 +1149,7 @@
   <script src="/js/sessions.js"></script>
   <script src="/js/start.js"></script>
   <script src="/js/history.js"></script>
+  <script src="/js/source-control.js"></script>
   <script src="/js/github.js"></script>
   <script src="/js/clone.js"></script>
   <script src="/js/panes.js"></script>

@@ -541,6 +541,7 @@ async function init() {
   initEditorSelectionActions();
   initPlanAndTerminalSelectionActions();
   window.FileHistory?.bindUI?.();
+  window.SourceControl?.bindUI?.();
   window.GitHub?.bindUI?.();
   window.CloneRepo?.bindUI?.();
   preloadCommonHljsLanguages();
@@ -1037,6 +1038,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   void refreshActivePlan();
   void refreshMemory();
   window.FileHistory?.onProjectChange?.(name);
+  window.SourceControl?.onProjectChange?.(name);
 }
 
 function splitWorkspacePath(workspacePath) {
@@ -3970,6 +3972,7 @@ async function refreshGitFileStatus() {
       if (stateCode) fileStates[`${currentProject}/${filePath}`] = stateCode;
     });
     await renderExplorer({ preserveScroll: true });
+    window.SourceControl?.onFilesChanged?.();
   } catch (err) {
     console.debug("Failed to fetch git status:", err);
   }

@@ -61,6 +61,10 @@ type Server struct {
 	onReady               func(url string)
 	onRestart             func() // set by the CLI; nil when SpinUI can't restart itself
 	launches              *launchRegistry
+	// commitMessageClient makes the model client the Source Control panel's
+	// Suggest asks; nil means llm.NewClient. Tests set it so no real
+	// provider is called.
+	commitMessageClient func() (*llm.Client, error)
 	// allowedTools holds session|agent|tool keys for MCP tools the user chose
 	// to always allow in that chat.
 	allowedTools sync.Map
@@ -232,6 +236,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/git/log", s.handleGitLog)
 	mux.HandleFunc("/api/git/diff", s.handleGitDiff)
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
+	s.initSourceControlRoutes(mux)
 	mux.HandleFunc("/api/terminal/pty", s.handleTerminalPTY)
 	mux.HandleFunc("/api/terminal/close", s.handleTerminalClose)
 
