@@ -24,3 +24,6 @@ bin/
 
 # Release archives (scripts/build-release.sh)
 /dist/
+
+# The CodeMirror bundle's lockfile is kept, so the bundle can be rebuilt exactly.
+!scripts/codemirror/package-lock.json

@@ -113,16 +113,6 @@
     right: 0;
   }
 
-  .preview-toolbar {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .preview-toolbar button {
-    font-size: 12px;
-    padding: 6px 10px;
-  }
-
   .toast-stack {
     right: 8px;
     left: 8px;

@@ -502,7 +502,7 @@ func (g *GitService) saveStateLocked(projectPath, label string) (string, error) 
 	if head == "" {
 		return "", nil
 	}
-	ref := safetyRefPrefix + time.Now().UTC().Format("20060102-150405.000000000")
+	ref := safetyRefPrefix + refStamp()
 	if _, err := gitExec(projectPath, nil, "update-ref", ref, head); err != nil {
 		return "", err
 	}

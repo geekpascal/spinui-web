@@ -346,6 +346,8 @@ func (s *Server) writePreviewFile(w http.ResponseWriter, r *http.Request, sessio
 		doc := string(data)
 		if !atOrigin {
 			doc = injectPreviewBase(doc, previewBasePath(sessionID, project))
+		} else if origin := previewBridgeOrigin(r); origin != "" {
+			doc = injectPreviewBridge(doc, origin)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(doc))

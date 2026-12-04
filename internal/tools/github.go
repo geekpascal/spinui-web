@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -103,7 +104,36 @@ type RemoteState struct {
 	Diverged bool `json:"diverged"`
 }
 
-const githubAPI = "https://api.github.com"
+const defaultGitHubAPI = "https://api.github.com"
+
+// githubAPIBase is GitHub's API address: GITHUB_API_URL when set (the same
+// variable GitHub Actions uses), else api.github.com. The token goes there,
+// so anything but https is refused unless it's this machine (tests).
+func githubAPIBase() (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_API_URL")), "/")
+	if base == "" {
+		return defaultGitHubAPI, nil
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("GITHUB_API_URL isn't a URL: %q", base)
+	}
+	local := u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1"
+	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
+		return "", fmt.Errorf("GITHUB_API_URL must use https, so the token isn't sent in the clear")
+	}
+	return base, nil
+}
+
+// GitHubAPIError is an answer from GitHub that wasn't a success. Its message
+// is the one GitHub gave, made readable; Status lets a caller tell a merge
+// refused because the branch moved (409) from one that can't merge (405).
+type GitHubAPIError struct {
+	Status  int
+	Message string
+}
+
+func (e *GitHubAPIError) Error() string { return e.Message }
 
 func githubRequest(method, path string, body any, dest any) error {
 	token := GitHubToken()
@@ -120,7 +150,11 @@ func githubRequest(method, path string, body any, dest any) error {
 		reader = bytes.NewReader(raw)
 	}
 
-	req, err := http.NewRequest(method, githubAPI+path, reader)
+	base, err := githubAPIBase()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(method, base+path, reader)
 	if err != nil {
 		return err
 	}
@@ -144,7 +178,7 @@ func githubRequest(method, path string, body any, dest any) error {
 	}
 
 	if res.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("GitHub rejected the token — check GITHUB_TOKEN has the 'repo' scope")
+		return &GitHubAPIError{Status: res.StatusCode, Message: "GitHub rejected the token — check GITHUB_TOKEN has the 'repo' scope"}
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		var payload struct {
@@ -155,12 +189,12 @@ func githubRequest(method, path string, body any, dest any) error {
 		}
 		_ = json.Unmarshal(raw, &payload)
 		if len(payload.Errors) > 0 && payload.Errors[0].Message != "" {
-			return fmt.Errorf("GitHub: %s", payload.Errors[0].Message)
+			return &GitHubAPIError{Status: res.StatusCode, Message: "GitHub: " + payload.Errors[0].Message}
 		}
 		if payload.Message != "" {
-			return fmt.Errorf("GitHub: %s", payload.Message)
+			return &GitHubAPIError{Status: res.StatusCode, Message: "GitHub: " + payload.Message}
 		}
-		return fmt.Errorf("GitHub returned HTTP %d", res.StatusCode)
+		return &GitHubAPIError{Status: res.StatusCode, Message: fmt.Sprintf("GitHub returned HTTP %d", res.StatusCode)}
 	}
 
 	if dest == nil {

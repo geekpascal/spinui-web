@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"spinui/internal/agent"
@@ -33,14 +33,26 @@ type Session struct {
 	Mu             sync.Mutex
 	Registry       *tools.Registry
 
-	// running marks that an agent run owns this session's Registry.
-	//
-	// The Registry is cached per session but SetActiveProject/SetActiveAgent
-	// are per-run state on it. Two runs at once — two browser tabs share a
-	// session id through localStorage — would each overwrite the other's
-	// project scope and plan path, so the agent writes into the wrong project.
-	// The mutex on Registry prevents a data race but not this logical one.
-	running atomic.Bool
+	// The Registry above serves the session's panels. Each agent run gets a
+	// registry of its own (Registry.ForRun), so runs in two tabs at once
+	// don't change each other's project; undo is each agent tab's own undo
+	// stack, kept from run to run.
+	undo map[string]*tools.UndoService
+}
+
+// undoFor returns an agent tab's undo stack, made from base the first time.
+func (sess *Session) undoFor(agentID string, base *tools.Registry) *tools.UndoService {
+	sess.Mu.Lock()
+	defer sess.Mu.Unlock()
+	if sess.undo == nil {
+		sess.undo = make(map[string]*tools.UndoService)
+	}
+	u := sess.undo[agentID]
+	if u == nil {
+		u = base.NewUndo()
+		sess.undo[agentID] = u
+	}
+	return u
 }
 
 // Server hosts the web UI and chat API.
@@ -57,14 +69,24 @@ type Server struct {
 	planExecutionApproved map[string]bool
 	planExecMu            sync.Mutex
 	devServers            *devServerBroker
-	terminalRuns          *terminalRunRegistry
+	ptys                  *ptyRegistry
 	httpServer            *http.Server // stored for graceful shutdown
 	onReady               func(url string)
 	onRestart             func() // set by the CLI; nil when SpinUI can't restart itself
 	launches              *launchRegistry
+	// commitMessageClient makes the model client the Source Control panel's
+	// Suggest asks; nil means llm.NewClient. Tests set it so no real
+	// provider is called.
+	commitMessageClient func() (*llm.Client, error)
+	// revealFolder shows a folder in the file manager; nil means
+	// revealInFileManager. Tests set it so no window opens.
+	revealFolder func(folder string) error
 	// allowedTools holds session|agent|tool keys for MCP tools the user chose
 	// to always allow in that chat.
 	allowedTools sync.Map
+	// runs holds each agent tab's latest run, by session and agent (runs.go).
+	runs   map[string]*agentRun
+	runsMu sync.Mutex
 }
 
 // New creates a server.
@@ -80,8 +102,9 @@ func New(port string) *Server {
 		askUsers:              newAskUserBroker(),
 		planExecutionApproved: make(map[string]bool),
 		devServers:            newDevServerBroker(),
-		terminalRuns:          newTerminalRunRegistry(),
+		ptys:                  newPTYRegistry(),
 		launches:              newLaunchRegistry(),
+		runs:                  make(map[string]*agentRun),
 	}
 }
 
@@ -211,6 +234,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/project/mkdir", s.handleProjectMkdir)
 	mux.HandleFunc("/api/project/raw", s.handleProjectRaw)
 	mux.HandleFunc("/api/project/preview/", s.handleProjectPreview)
+	mux.HandleFunc("/api/preview/element-shot", s.handlePreviewElementShot)
 	mux.HandleFunc("/api/project/dev", s.handleDevServer)
 	mux.HandleFunc("/api/project/dev/logs", s.handleDevServerLogs)
 	mux.HandleFunc("/api/ports", s.handlePorts)
@@ -232,10 +256,13 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/git/log", s.handleGitLog)
 	mux.HandleFunc("/api/git/diff", s.handleGitDiff)
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
-	mux.HandleFunc("/api/terminal/start", s.handleTerminalStart)
-	mux.HandleFunc("/api/terminal/output", s.handleTerminalOutput)
-	mux.HandleFunc("/api/terminal/stream", s.handleTerminalStream)
-	mux.HandleFunc("/api/terminal/stop", s.handleTerminalStop)
+	s.initSourceControlRoutes(mux)
+	s.initPullRequestRoutes(mux)
+	s.initWorktreeRoutes(mux)
+	s.initTaskRoutes(mux)
+	s.initRunRoutes(mux)
+	mux.HandleFunc("/api/terminal/pty", s.handleTerminalPTY)
+	mux.HandleFunc("/api/terminal/close", s.handleTerminalClose)
 
 	// File operations (rename, delete, copy, move) for the explorer context menu
 	mux.HandleFunc("/api/project/file/delete", s.handleFileDelete)
@@ -312,10 +339,11 @@ func (s *Server) OnReady(fn func(url string)) {
 }
 
 // Shutdown gracefully stops the HTTP server, along with anything it started.
-// Terminal commands and dev servers outlive a request by design, so they have
+// Terminal shells and dev servers outlive a request by design, so they have
 // to be stopped explicitly or they survive the app that spawned them.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.terminalRuns.stopAll()
+	s.stopAllRuns(5 * time.Second)
+	s.ptys.stopAll()
 	s.devServers.stopAll()
 	if s.httpServer != nil {
 		return s.httpServer.Shutdown(ctx)
@@ -453,58 +481,74 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agentId is required"})
 		return
 	}
-	// Claim the session's Registry for this run. Rejecting here — before the
-	// streaming header goes out, so the client gets a real status code — is
-	// better than letting a second run silently repoint the first one's
-	// project.
 	sess := s.getSession(sessionID)
-	if !sess.running.CompareAndSwap(false, true) {
-		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "another agent is already running in this session — wait for it to finish before starting a new run",
-		})
-		return
-	}
-	defer sess.running.Store(false)
-
-	// Streaming chat turns can legitimately run longer than the server's
-	// default WriteTimeout; clear the write deadline for this stream only.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
-
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		_ = json.NewEncoder(w).Encode(agent.Event{Type: "error", Error: "streaming unsupported"})
-		return
-	}
-
-	enc := json.NewEncoder(w)
-	ctx := r.Context()
-
-	client := llm.NewClientFromConfig(cfg)
-	registry, err := s.getRegistry(sessionID)
+	base, err := s.getRegistry(sessionID)
 	if err != nil {
-		_ = enc.Encode(agent.Event{Type: "error", Error: err.Error()})
-		flusher.Flush()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	// Pick up any folders the user opened after this session's registry was
 	// first created (the open-folder endpoint writes .mounts.json via a
 	// separate workspace instance).
-	if err := registry.ReloadMounts(); err != nil {
-		_ = enc.Encode(agent.Event{Type: "error", Error: err.Error()})
-		flusher.Flush()
+	if err := base.ReloadMounts(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	// Always set (or clear) the active project so a registry shared across
-	// multiple agents in the same session doesn't carry over the project from
-	// a previous agent's run.
+	// The run's own registry: its project, agent and model client are its
+	// own, so another tab's run can't repoint them.
+	client := llm.NewClientFromConfig(cfg)
+	registry := base.ForRun(sess.undoFor(agentID, base))
+	manage.Register(registry)
+	s.attachPreviewLogs(sessionID, registry)
 	registry.SetActiveProject(strings.TrimSpace(req.ActiveProject))
 	registry.SetActiveAgent(agentID)
 	registry.SetLLMClient(client)
+	folder := ""
+	if name := registry.ActiveProjectName(); name != "" {
+		if abs, err := registry.ProjectAbsPath(name); err == nil {
+			folder = abs
+		}
+	}
+
+	// Claim the folder. Refused here — before the stream starts, so the page
+	// gets a real status code — when this tab is already running, or another
+	// run works in the same folder.
+	ctx, cancel := context.WithCancel(context.Background())
+	run, busy := s.startRun(sessionID, agentID, registry.ActiveProjectName(), folder, cancel)
+	if run == nil {
+		cancel()
+		s.refuseRun(w, sessionID, agentID, busy)
+		return
+	}
+
+	// The run goes on by itself; this request only follows it, like a page
+	// that attaches later.
+	go s.runChat(ctx, run, sess, req, cfg, client, registry, task)
+	s.streamRun(w, r, run)
+}
+
+// runChat is one agent turn, from the message to the answer. It writes its
+// events into the run, for whichever pages follow it.
+func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req chatRequest, cfg llm.Config, client *llm.Client, registry *tools.Registry, task string) {
+	sessionID, agentID := run.sessionID, run.agentID
+	enc := json.NewEncoder(run)
+	endState := runFailed
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("agent run %s/%s: %v", sessionID, agentID, rec)
+			run.emit(agent.Event{Type: "error", Error: fmt.Sprintf("internal error: %v", rec)})
+			endState = runFailed
+		}
+		run.cancel()
+		agent.Forget(registry)
+		run.saveMu.Lock()
+		run.saved = true
+		run.saveMu.Unlock()
+		run.emit(agent.Event{Type: "run_end", Content: endState})
+		run.finish(endState)
+		time.AfterFunc(runEventsKept, run.releaseEvents)
+	}()
+
 	active := strings.TrimSpace(req.ActiveProject)
 	// Fresh chat turn: require plan approval again if the agent proposes a new plan.
 	// Within this turn, approval is granted once and subsequent manage_plan updates
@@ -515,6 +559,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	prevHistory := append([]llm.Message{}, s.getAgentHistory(sessionID, agentID)...)
 	agentContinuing := len(prevHistory) > 0
 	ag := agent.New(client, registry)
+	// settle marks an approval or question answered in the run's events, so
+	// a page that replays the run later shows it decided, not asking again.
+	settle := func(approvalID string, err error, approved bool) {
+		run.setWaiting(-1)
+		outcome := "declined"
+		switch {
+		case err != nil:
+			outcome = "cancelled"
+		case approved:
+			outcome = "approved"
+		}
+		run.emit(agent.Event{Type: "approval_done", ApprovalID: approvalID, Content: outcome})
+	}
 	ag.SetApprovalHandler(func(ctx context.Context, toolName, args string) (bool, string, error) {
 		if toolName == "ask_user" {
 			payload, err := tools.ParseAskUserArgsJSON(args)
@@ -523,6 +580,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}
 			approvalID := newApprovalID()
 			questionsJSON, _ := json.Marshal(payload.Questions)
+			run.setWaiting(1)
 			if err := enc.Encode(agent.Event{
 				Type:       "user_question",
 				ApprovalID: approvalID,
@@ -531,9 +589,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}); err != nil {
 				return false, args, err
 			}
-			flusher.Flush()
 
 			res, err := s.waitForAskUser(ctx, approvalID)
+			settle(approvalID, err, res.Approved && !res.Cancelled)
 			if err != nil {
 				return false, args, err
 			}
@@ -588,6 +646,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				_ = writePlanMarkdown(sessionID, active, agentID, content)
 			}
 			approvalID := newApprovalID()
+			run.setWaiting(1)
 			if err := enc.Encode(agent.Event{
 				Type:       "plan_approval",
 				ApprovalID: approvalID,
@@ -598,9 +657,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}); err != nil {
 				return false, args, err
 			}
-			flusher.Flush()
 
 			res, err := s.waitForPlanApproval(ctx, approvalID)
+			settle(approvalID, err, res.Approved)
 			if err != nil {
 				return false, args, err
 			}
@@ -635,6 +694,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				label = manage.Label
 			}
 			approvalID := newApprovalID()
+			run.setWaiting(1)
 			if err := enc.Encode(agent.Event{
 				Type:       "tool_approval",
 				ApprovalID: approvalID,
@@ -644,8 +704,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}); err != nil {
 				return false, args, err
 			}
-			flusher.Flush()
 			res, err := s.waitForCommandApproval(ctx, approvalID, title)
+			settle(approvalID, err, res.Approved)
 			if err != nil {
 				return false, args, err
 			}
@@ -664,6 +724,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}
 			server, tool := tools.DescribeExternal(toolName)
 			approvalID := newApprovalID()
+			run.setWaiting(1)
 			if err := enc.Encode(agent.Event{
 				Type:       "tool_approval",
 				ApprovalID: approvalID,
@@ -674,8 +735,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}); err != nil {
 				return false, args, err
 			}
-			flusher.Flush()
 			res, err := s.waitForCommandApproval(ctx, approvalID, server+"/"+tool)
+			settle(approvalID, err, res.Approved)
 			if err != nil {
 				return false, args, err
 			}
@@ -709,6 +770,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 
 		approvalID := newApprovalID()
+		run.setWaiting(1)
 		if err := enc.Encode(agent.Event{
 			Type:       "command_approval",
 			ApprovalID: approvalID,
@@ -719,9 +781,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}); err != nil {
 			return false, args, err
 		}
-		flusher.Flush()
 
 		res, err := s.waitForCommandApproval(ctx, approvalID, command)
+		settle(approvalID, err, res.Approved)
 		if err != nil {
 			return false, args, err
 		}
@@ -839,7 +901,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	title := resolveAgentTitle(existingTitle, proposedTitle)
 	if title != existingTitle || (len(prevHistory) == 0 && title != "") {
 		_ = enc.Encode(agent.Event{Type: "agent_title", Content: title})
-		flusher.Flush()
 	}
 
 	s.setAgentHistory(sessionID, agentID, savedHistory)
@@ -851,7 +912,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		Name:    cfg.Model,
 		Output:  cfg.BaseURL,
 	})
-	flusher.Flush()
 
 	var turnEvents []agent.Event
 	var partialAnswer strings.Builder
@@ -860,7 +920,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		if err := enc.Encode(e); err != nil {
 			return false
 		}
-		flusher.Flush()
 
 		// Store traces for reload
 		if e.Type == "token" {
@@ -870,6 +929,18 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 		return true
 	})
+
+	switch {
+	case err == nil:
+		endState = runDone
+	case ctx.Err() != nil:
+		endState = runStopped
+	}
+	// The turn goes to disk with saved set at once, so a page that loads the
+	// agent either finds the turn there or follows the run for it.
+	run.saveMu.Lock()
+	defer run.saveMu.Unlock()
+	run.saved = true
 
 	if err != nil {
 		// Save whatever was generated so far before returning!

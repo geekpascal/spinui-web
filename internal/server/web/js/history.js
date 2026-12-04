@@ -83,6 +83,8 @@ const FileHistory = {
     const history = document.getElementById("historyView");
     if (!history) return;
 
+    window.SourceControl?.close?.();
+    window.PullRequests?.close?.();
     explorer?.classList.add("hidden");
     history.classList.remove("hidden");
     document.getElementById("historyButton")?.classList.add("is-active");
