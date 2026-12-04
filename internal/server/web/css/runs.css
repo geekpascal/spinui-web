@@ -1,0 +1,109 @@
+/* Agents side by side (js/sessions.js, app.js): each agent tab's run, on its
+ * tab, and the card for a run another agent's folder holds. */
+
+/* ── A tab's badge: working, needs you, done, failed ── */
+
+.session-tab-badge {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+}
+
+.session-tab-badge[hidden] {
+  display: none;
+}
+
+.session-tab-badge.is-running {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--accent-text) 28%, transparent);
+  border-top-color: var(--accent-text);
+  animation: session-tab-turn 0.8s linear infinite;
+}
+
+.session-tab-badge.is-done {
+  background: var(--green);
+}
+
+.session-tab-badge.is-failed {
+  background: var(--red);
+}
+
+/* Needs you says so: it's the one that waits on the person. */
+.session-tab-badge.is-waiting {
+  width: auto;
+  height: auto;
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: #1e1e1e;
+  background: var(--yellow);
+  font: 600 10px/14px var(--font-display);
+}
+
+.session-tab-badge.is-waiting::after {
+  content: "Needs you";
+}
+
+@keyframes session-tab-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-tab-badge.is-running {
+    animation: none;
+    border-color: var(--accent-text);
+  }
+}
+
+/* ── A run refused: another agent works in the folder ── */
+
+.run-refused-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.run-refused-icon {
+  margin-top: 1px;
+  color: var(--yellow);
+  font-size: 14px !important;
+}
+
+.run-refused-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.run-refused-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  color: var(--accent-foreground);
+  background: var(--accent);
+  border: 0;
+  border-radius: 4px;
+  font: 500 12px/18px var(--font-display);
+  cursor: pointer;
+}
+
+.run-refused-task:hover {
+  background: var(--accent-hover);
+}
+
+.run-refused-task .codicon {
+  font-size: 13px !important;
+}

@@ -302,7 +302,7 @@ func (s *Server) handlePullRequestMerge(w http.ResponseWriter, r *http.Request) 
 // committed.
 func (s *Server) handlePullRequestCheckout(w http.ResponseWriter, r *http.Request) {
 	req, absPath, gitSvc, repo, ok := s.prPost(w, r)
-	if !ok || !s.agentIdle(w, req.SessionID, "changing branches") {
+	if !ok || !s.agentIdle(w, req.SessionID, "changing branches", absPath) {
 		return
 	}
 	var branch, note string

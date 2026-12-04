@@ -76,16 +76,22 @@ func TestTaskAPIReviewsCommitsAndLands(t *testing.T) {
 		t.Errorf("the diff lists %s", got)
 	}
 
-	// Changes wait for the agent.
-	sess := s.getSession("sess")
-	sess.running.Store(true)
+	// Changes wait for an agent at work in the task's folder.
+	release := holdRun(t, s, "sess", "agent-task", task, path)
 	for _, endpoint := range []string{"/api/git/task/undo", "/api/git/task/commit", "/api/git/task/land"} {
 		code, out := taskCall(t, s, http.MethodPost, endpoint, map[string]any{"sessionId": "sess", "project": task, "path": "notes.txt"})
 		if code != http.StatusConflict || !strings.Contains(out["error"].(string), "wait for the agent") {
 			t.Errorf("%s while the agent works: %d %v", endpoint, code, out)
 		}
 	}
-	sess.running.Store(false)
+	release()
+	// Landing moves main's folder on, so it waits for an agent there too.
+	release = holdRun(t, s, "sess", "agent-main", "site", dir)
+	if code, out := taskCall(t, s, http.MethodPost, "/api/git/task/land", map[string]any{"sessionId": "sess", "project": task}); code != http.StatusConflict ||
+		!strings.Contains(out["error"].(string), "working in site ") {
+		t.Errorf("landing while an agent works in main's folder: %d %v", code, out)
+	}
+	release()
 
 	code, out = taskCall(t, s, http.MethodPost, "/api/git/task/undo",
 		map[string]any{"sessionId": "sess", "project": task, "path": "notes.txt", "fileId": diffFileID(out, "notes.txt")})

@@ -522,6 +522,14 @@ async function resolvePlanApproval(approved, opts = {}) {
     return;
   }
 
+  settlePlanApproval(approved, { content, feedback });
+}
+
+/**
+ * The plan review is over: approved (building) or not (revising). quiet is
+ * for one answered before this page saw it (settleApprovalFromRun).
+ */
+function settlePlanApproval(approved, { content = pendingPlanApproval?.content || activePlanContent, feedback = "", quiet = false } = {}) {
   activePlanContent = content;
   pendingPlanApproval = null;
   pendingPlanReviewPath = null;
@@ -536,7 +544,9 @@ async function resolvePlanApproval(approved, opts = {}) {
   } else {
     els.activePlanContainer?.classList.add("hidden");
     els.activePlanContainer.innerHTML = "";
-    showToast(feedback ? "Feedback sent. The agent is revising the plan." : "Plan rejected.", "info", { duration: 3200 });
+    if (!quiet) {
+      showToast(feedback ? "Feedback sent. The agent is revising the plan." : "Plan rejected.", "info", { duration: 3200 });
+    }
   }
 }
 

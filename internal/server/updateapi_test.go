@@ -89,11 +89,7 @@ func TestRestartEndpoint(t *testing.T) {
 	s.OnRestartRequest(func() { restarted <- struct{}{} })
 
 	// Never while an agent is working.
-	sess := &Session{}
-	sess.running.Store(true)
-	s.mu.Lock()
-	s.sessions["busy"] = sess
-	s.mu.Unlock()
+	release := holdRun(t, s, "busy", "agent-1", "", "")
 	if rec := post(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "agent is still working") {
 		t.Fatalf("running agent: %d %s", rec.Code, rec.Body)
 	}
@@ -103,7 +99,7 @@ func TestRestartEndpoint(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 
-	sess.running.Store(false)
+	release()
 	if rec := post(); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"restarting":true`) {
 		t.Fatalf("idle: %d %s", rec.Code, rec.Body)
 	}

@@ -176,19 +176,27 @@ func TestWorktreeAPIOpensAndReveals(t *testing.T) {
 }
 
 func TestWorktreeAPIWaitsForTheAgent(t *testing.T) {
-	s, _ := newPanelServer(t)
+	s, dir := newPanelServer(t)
 	code, out := wtCall(t, s, http.MethodPost, "/api/git/worktrees",
 		map[string]any{"sessionId": "sess", "project": "site", "name": "Busy"})
 	if code != http.StatusOK {
 		t.Fatalf("starting a task: %d %v", code, out)
 	}
 	path := out["worktree"].(map[string]any)["path"].(string)
-	sess := s.getSession("sess")
-	sess.running.Store(true)
-	defer sess.running.Store(false)
+	release := holdRun(t, s, "sess", "agent-task", "site-busy", path)
 	code, out = wtCall(t, s, http.MethodPost, "/api/git/worktrees/remove",
 		map[string]any{"sessionId": "sess", "project": "site", "path": path})
 	if code != http.StatusConflict || !strings.Contains(out["error"].(string), "wait for the agent") {
 		t.Errorf("removing while the agent works: %d %v", code, out)
+	}
+	release()
+
+	// An agent in the main checkout's folder isn't in the way.
+	release = holdRun(t, s, "sess", "agent-main", "site", dir)
+	defer release()
+	code, out = wtCall(t, s, http.MethodPost, "/api/git/worktrees/remove",
+		map[string]any{"sessionId": "sess", "project": "site", "path": path})
+	if code != http.StatusOK {
+		t.Errorf("removing the task while an agent works in main: %d %v", code, out)
 	}
 }

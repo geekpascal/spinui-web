@@ -155,12 +155,15 @@ func (s *Server) handleWorktreeOpen(w http.ResponseWriter, r *http.Request) {
 // which saves them under refs/spinui/safety/ first. It waits for the agent.
 func (s *Server) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 	req, absPath, gitSvc, ok := s.worktreeRequest(w, r)
-	if !ok || !s.agentIdle(w, req.SessionID, "removing a worktree") {
+	if !ok {
 		return
 	}
 	wt, err := gitSvc.FindWorktree(absPath, req.Path)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if !s.agentIdle(w, req.SessionID, "removing a worktree", wt.Path) {
 		return
 	}
 	// Found before it goes: a workspace loaded later skips a mounted folder

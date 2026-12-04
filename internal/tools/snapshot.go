@@ -2,6 +2,8 @@ package tools
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,6 +31,18 @@ const (
 	snapshotIdentity  = "SpinUI"
 	snapshotEmail     = "spinui@localhost"
 )
+
+// refStamp names a saved state: the time, then a random part. Two agents can
+// save states in one repository at the same moment (two worktrees share their
+// refs), and a name taken twice would quietly replace the first state.
+func refStamp() string {
+	stamp := time.Now().UTC().Format("20060102-150405.000000000")
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return stamp
+	}
+	return stamp + "-" + hex.EncodeToString(b)
+}
 
 // BeginTurn snapshots a project before an agent turn and remembers it, so the
 // turn's commits can leave the user's pending changes out (see PrepareCommit)
@@ -93,7 +107,7 @@ func (g *GitService) snapshotLocked(projectPath, prefix, label string) (string, 
 	if err != nil {
 		return "", err
 	}
-	ref := prefix + time.Now().UTC().Format("20060102-150405.000000000")
+	ref := prefix + refStamp()
 	if _, err := gitExec(projectPath, nil, "update-ref", ref, snap); err != nil {
 		return "", err
 	}

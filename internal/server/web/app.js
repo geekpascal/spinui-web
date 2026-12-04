@@ -590,7 +590,8 @@ window.TaskReview?.bindUI?.();
   }
 
   renderModelLabel();
-  setRunning(false);
+  // A run picked up at start-up (the open tab's, still going) keeps Stop.
+  setRunning(!!followedRun);
   els.taskInput?.focus();
 }
 
@@ -899,10 +900,8 @@ async function ensureProjectsLoaded() {
 }
 
 async function openApp(sessionId, projectName, { sourceCard = null } = {}) {
-  if (isRunning) {
-    addSystemNotice("Wait for the agent to finish before opening an app.", "error");
-    return;
-  }
+  // The open tab's run goes on; the page follows the tab it shows next.
+  detachFromRun();
 
   const token = ++projectOpenToken;
 
@@ -1938,11 +1937,78 @@ function setRunning(running) {
   }
 }
 
-function stopAgent() {
+/**
+ * Stop ends the agent's run on the server (leaving the page doesn't), then
+ * the page stops following it. The server answers once the run has ended.
+ */
+async function stopAgent() {
+  const run = followedRun;
   if (activeAskUser && !activeAskUser.resolved && !activeAskUser.historical) {
     void submitAskUserAnswers({ cancelled: true });
   }
-  chatAbortController?.abort();
+  if (run && !run.stopping) {
+    run.stopping = true;
+    try {
+      await fetch("/api/agent/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: currentSessionId, agentId: run.agentId }),
+      });
+    } catch {
+      /* the page stops following it all the same */
+    }
+  }
+  if (followedRun === run) chatAbortController?.abort();
+}
+
+// The run the page follows: the open agent tab's. Switching tabs leaves it
+// running on the server; the page detaches, and attaches again on return.
+let followedRun = null; // { agentId, controller, detached, stopping }
+
+/**
+ * Stop following the open tab's run without stopping it, before the chat
+ * shows another tab. A question it asks waits; it's asked again on return.
+ */
+function detachFromRun() {
+  const run = followedRun;
+  if (!run) return;
+  run.detached = true;
+  followedRun = null;
+  run.controller.abort();
+  clearAskUserCard();
+  chatAbortController = null;
+  currentAssistantBody = null;
+  currentActivityFeed = null;
+  setRunning(false);
+  void refreshRunBadges();
+}
+
+/** Follow an agent tab's run that's going (after a switch or a reload). */
+async function followAgentRun(agentId) {
+  if (agentId !== currentAgentId || followedRun) return;
+  hideWelcome();
+  els.messages.querySelector(".session-loading-spinner")?.remove();
+  const turns = els.messages.querySelectorAll(".chat-turn").length;
+  currentAssistantBody = addMessage("assistant", "", { index: turns });
+  currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
+  await executeChatRun("", [], [], { attach: true });
+}
+
+/** A run refused for a folder another agent works in: why, and a task to start. */
+function addRunRefusedCard(message, { suggestTask = false } = {}) {
+  const feed = getActivityFeed();
+  if (!feed) return;
+  const card = document.createElement("div");
+  card.className = "run-refused-card";
+  card.innerHTML = `
+    <span class="codicon codicon-lock run-refused-icon" aria-hidden="true"></span>
+    <div class="run-refused-text">${escapeHTML(message)}</div>
+    ${suggestTask ? `<button class="run-refused-task" type="button"><span class="codicon codicon-git-branch" aria-hidden="true"></span>Start a task</button>` : ""}
+  `;
+  card.querySelector(".run-refused-task")?.addEventListener("click", () => {
+    void window.Worktrees?.openCreate?.();
+  });
+  feed.appendChild(card);
 }
 
 function defaultSessionTitle(title) {
@@ -1977,14 +2043,16 @@ function resolveAgentTitleClient(serverTitle, localTitle, firstUserContent) {
 }
 
 async function syncProjectForAgent(meta) {
+  // The tab is chosen already: opening its project mustn't pick another tab
+  // of that project (several can work in one now, or wait on it).
   if (meta?.project) {
     if (meta.project !== currentProject) {
-      await selectProjectByName(meta.project, true);
+      await selectProjectByName(meta.project, true, false, { skipAgentSwitch: true });
     }
     return;
   }
   if (currentProject) {
-    await selectProjectByName("", true);
+    await selectProjectByName("", true, false, { skipAgentSwitch: true });
   }
 }
 
@@ -2064,6 +2132,8 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   currentContentBlock = "";
   lastBlockType = "text";
   chatAbortController = new AbortController();
+  const run = { agentId: currentAgentId, controller: chatAbortController, detached: false, stopping: false };
+  followedRun = run;
   // Show initial Thinking indicator in the chat bubble
   showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
@@ -2098,7 +2168,12 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   setRunning(true);
 
   try {
-    const res = await fetch("/api/chat", {
+    const res = opts.attach
+      ? await fetch(
+          `/api/agent/attach?session=${encodeURIComponent(currentSessionId)}&agent=${encodeURIComponent(run.agentId)}`,
+          { signal: chatAbortController.signal },
+        )
+      : await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2114,13 +2189,19 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       signal: chatAbortController.signal,
     });
 
-    attachedContext.length = 0;
-    renderImageChips();
+    if (!opts.attach) {
+      attachedContext.length = 0;
+      renderImageChips();
+    }
 
     if (!res.ok || !res.body) {
       const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `Request failed (${res.status})`);
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      err.suggestTask = !!data.suggestTask;
+      throw err;
     }
+    void refreshRunBadges();
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -2133,6 +2214,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     let renderScheduled = false;
     const flushRender = (final = false) => {
       renderScheduled = false;
+      if (run.detached) return;
       if (currentAssistantBody) {
         currentAssistantBody.innerHTML = renderMarkdown(currentContentBlock);
         // Syntax highlighting re-walks and re-tokenizes every code block in the
@@ -2201,7 +2283,9 @@ async function executeChatRun(task, images, files = [], opts = {}) {
 
     flushRender(true);
   } catch (error) {
-    if (error.name === "AbortError") {
+    if (run.detached) {
+      // Left for another tab: the run goes on, and nothing here changes.
+    } else if (error.name === "AbortError") {
       if (currentAssistantBody && !assistantHasContent) {
         currentAssistantBody.innerHTML = "";
         currentAssistantBody.classList.remove("streaming");
@@ -2209,14 +2293,24 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       }
       addStoppedBanner();
       errorShownThisRun = true;
+    } else if (opts.attach && error.status === 404) {
+      // The run went (its tab was closed elsewhere): nothing to follow.
+      currentAssistantBody?.closest(".chat-turn")?.remove();
+      currentAssistantBody = null;
+    } else if (error.status === 409) {
+      // Another run holds the folder, or this tab is already at work.
+      addRunRefusedCard(scSentence(error.message), { suggestTask: error.suggestTask });
+      errorShownThisRun = true;
     } else {
-      markServerUnreachable();
+      if (!error.status) markServerUnreachable();
       if (!errorShownThisRun) {
         addActivityItem(error.message, "error", null, error.message);
         errorShownThisRun = true;
       }
     }
   } finally {
+    if (run.detached) return;
+    followedRun = null;
     chatAbortController = null;
     if (currentAssistantBody) {
       const turnContent = currentAssistantBody.closest(".turn-content");
@@ -2578,14 +2672,56 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     case "error":
+      // Stop cancels the run, and what it was doing says so: that's the
+      // stop, said once by run_end, not something that went wrong.
+      if (followedRun?.stopping || /\bcontext canceled\b/.test(event.error || "")) break;
       resolveActivityItem(RECONNECT_ACTIVITY_KEY, "Connection failed", "error", "reconnect-failed");
       if (!errorShownThisRun) {
         addActivityItem(event.error || "Unknown error", "error", null, event.error);
         errorShownThisRun = true;
       }
       break;
+    case "approval_done":
+      // An approval or question was answered (here, in another page, or
+      // before this page attached): what it asked isn't asked any more.
+      settleApprovalFromRun(event.approvalId, event.content);
+      break;
+    case "run_end":
+      // Stopped from another page, or before this one attached.
+      if (event.content === "stopped" && !errorShownThisRun) {
+        addStoppedBanner();
+        errorShownThisRun = true;
+      }
+      break;
   }
   scrollChat();
+}
+
+/**
+ * Settles what an approval asked once the run says it was answered:
+ * outcome is approved, declined or cancelled. One answered on this page is
+ * settled already, and stays as it is.
+ */
+function settleApprovalFromRun(approvalId, outcome) {
+  if (!approvalId) return;
+  const approved = outcome === "approved";
+  const feed = getActivityFeed();
+  const card = [...(feed?.querySelectorAll(".command-card.state-pending") || [])].find(
+    (el) => el.dataset.approvalId === approvalId,
+  );
+  if (card?.classList.contains("tool-approval-card")) {
+    settleToolApprovalCard(card, approved ? "allow" : "deny", card.dataset.toolName || "", card.dataset.toolPreview || "");
+  } else if (card) {
+    const command = card.querySelector(".command-input")?.value.trim() || "";
+    if (approved) setCommandCardRunning(card, command);
+    else setCommandCardCancelled(card, command);
+  }
+  if (activeAskUser?.approvalId === approvalId && !activeAskUser.resolved) {
+    clearAskUserCard();
+  }
+  if (pendingPlanApproval?.approvalId === approvalId) {
+    settlePlanApproval(approved, { quiet: true });
+  }
 }
 
 function isFileTool(name) {
@@ -3786,9 +3922,10 @@ function upsertLocalAgent(agent) {
 }
 
 async function switchAgent(agentId) {
-  if (isRunning) return;
   if (agentId === currentAgentId) return;
 
+  // The tab left keeps running; its badge says how it's doing.
+  detachFromRun();
   clearMessageQueue();
 
   const emptyCurrent = agentThreads.find((agent) => agent.id === currentAgentId);
@@ -3817,8 +3954,6 @@ async function switchAgent(agentId) {
 }
 
 async function createNewAgent(withProjectContext = true) {
-  if (isRunning) return;
-
   // Don't stack empty agent tabs — reuse the current unused one.
   const current = agentThreads.find((agent) => agent.id === currentAgentId);
   const currentIsEmpty =
@@ -3831,6 +3966,7 @@ async function createNewAgent(withProjectContext = true) {
     return;
   }
 
+  detachFromRun();
   clearMessageQueue();
 
   const newId = crypto.randomUUID();
@@ -4685,7 +4821,10 @@ function renderPastEvents(feed, events, assistantBody = null) {
 
 // Override restoreChatFromAgent to fetch events and render traces on reload!
 restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
+  // Whatever the chat showed is replaced: stop following its run (it goes on).
+  detachFromRun();
   clearChatUI();
+  let follow = false;
   try {
     const res = await fetch(
       `/api/agent?session=${encodeURIComponent(currentSessionId)}&agent=${encodeURIComponent(agentId)}`
@@ -4697,6 +4836,9 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
     
     const messages = data.messages || [];
     const meta = data.agent;
+    // The agent's run hasn't saved its turn yet: the page follows the run
+    // for it, from its start, once the history is drawn.
+    follow = !!data.run;
     if (meta) {
       const localEntry = agentThreads.find((item) => item.id === agentId);
       const firstUser = messages.find((msg) => msg.role === "user");
@@ -4711,7 +4853,7 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
       });
     }
     if (adoptProject) await syncProjectForAgent(meta);
-    if (!messages.length) {
+    if (!messages.length && !follow) {
       if (currentProject) {
         const spinner = document.createElement("div");
         spinner.className = "session-loading-spinner";
@@ -4761,6 +4903,9 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
     // Land on the latest turn after history load; streaming later still respects unpin.
     scrollChat({ force: true });
   }
+  if (follow && agentId === currentAgentId) void followAgentRun(agentId);
+  // Opening a tab clears its done or failed badge (the server noted it).
+  void refreshRunBadges();
 }
 
 

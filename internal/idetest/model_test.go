@@ -26,7 +26,8 @@ type fakeModel struct {
 
 type script struct {
 	steps []step
-	reply string // the closing message, once every step has run
+	reply string        // the closing message, once every step has run
+	pause time.Duration // how long the model thinks before the reply
 }
 
 type step struct {
@@ -142,6 +143,7 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	finish := "stop"
+	var pause time.Duration
 
 	if len(req.Tools) == 0 {
 		say("Smoke test") // a title, a commit message, a summary
@@ -188,6 +190,7 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 			}}})
 			finish = "tool_calls"
 		default:
+			pause = s.pause
 			say(s.reply)
 		}
 	}
@@ -196,6 +199,11 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 		"usage":   map[string]any{"prompt_tokens": 1200, "completion_tokens": 80, "total_tokens": 1280},
 	})
 
+	select {
+	case <-time.After(pause):
+	case <-r.Context().Done():
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	flusher, _ := w.(http.Flusher)
 	for _, c := range chunks {

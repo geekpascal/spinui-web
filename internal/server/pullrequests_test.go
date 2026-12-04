@@ -247,11 +247,11 @@ func TestPullRequestCheckoutWaitsAndRefuses(t *testing.T) {
 	body := map[string]any{"sessionId": "sess", "project": "site", "number": pr.Number}
 
 	// Not under the agent.
-	s.getSession("sess").running.Store(true)
+	release := holdRun(t, s, "sess", "agent-1", "site", dir)
 	if code, out := prCall(t, s, "POST", "/api/github/pr/checkout", body); code != 409 || !strings.Contains(out["error"].(string), "agent") {
 		t.Fatalf("while the agent works: %d %v", code, out)
 	}
-	s.getSession("sess").running.Store(false)
+	release()
 
 	// Not with changes left uncommitted.
 	writeProjectFile(t, dir, "style.css", "h1 { color: blue; }\n")

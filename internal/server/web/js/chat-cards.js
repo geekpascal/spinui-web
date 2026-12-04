@@ -224,6 +224,10 @@ function addToolApprovalCard(approvalId, server, tool, args, { summary = "", his
   const name = tool || "MCP tool";
   const card = document.createElement("div");
   card.className = "command-card tool-approval-card state-pending";
+  // For a run that says it was answered elsewhere (settleApprovalFromRun).
+  card.dataset.approvalId = approvalId || "";
+  card.dataset.toolName = name;
+  card.dataset.toolPreview = toolArgPreview(args);
   if (historical) {
     settleToolApprovalCard(card, "asked", name, toolArgPreview(args));
     feed.appendChild(card);

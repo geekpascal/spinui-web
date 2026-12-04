@@ -117,6 +117,11 @@ func (s *Server) handleTaskLand(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Landing moves the base's folder on too: it waits for an agent there.
+	if task, err := gitSvc.Task(absPath); err == nil && task.BaseFolder != "" &&
+		!s.agentIdle(w, req.SessionID, "landing the task", task.BaseFolder) {
+		return
+	}
 	res, err := gitSvc.LandTask(absPath, req.Message)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -140,7 +145,7 @@ func (s *Server) taskRequest(w http.ResponseWriter, r *http.Request, doing strin
 	}
 	req.SessionID = firstNonEmpty(req.SessionID, "default")
 	absPath, gitSvc, ok := s.panelProject(w, req.SessionID, req.Project)
-	if !ok || !s.agentIdle(w, req.SessionID, doing) {
+	if !ok || !s.agentIdle(w, req.SessionID, doing, absPath) {
 		return req, "", nil, false
 	}
 	return req, absPath, gitSvc, true
