@@ -63,7 +63,7 @@ jobs:
             script -qec 'cat install.sh | dash' /dev/null | tee "$RUNNER_TEMP/live.log"
           "$RUNNER_TEMP/live/bin/spinui" version
           grep -q "Downloaded" "$RUNNER_TEMP/live.log"
-          grep -q "▀" "$RUNNER_TEMP/live.log"
+          grep -q "⣿" "$RUNNER_TEMP/live.log" # the wordmark's full braille cell
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
