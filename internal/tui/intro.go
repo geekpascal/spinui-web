@@ -14,15 +14,15 @@ import (
 // print the banner), the wordmark builds itself in 3D, then settles into
 // the mark drawn in wordmark.go.
 //
-//	0.00–0.85s  a cloud of points swirls in and condenses into the letters,
+//	0.00–1.20s  a cloud of points swirls in and condenses into the letters,
 //	            which turn solid
-//	0.85–2.15s  the solid lettering makes one full turn, tipping forward a
+//	1.20–3.00s  the solid lettering makes one full turn, tipping forward a
 //	            little on the way round, and ends facing you
-//	2.15–2.55s  it shrinks and glides to where the mark sits
-//	2.55s       it becomes the mark: the speed lines grow out of the S and a
+//	3.00–3.55s  it shrinks and glides to where the mark sits
+//	3.55s       it becomes the mark: the speed lines grow out of the S and a
 //	            band of light crosses it; the rest of the welcome has wiped
-//	            in from the top (2.30–2.80s)
-//	3.10s       done: the screen is exactly the still welcome
+//	            in from the top (3.20–3.90s)
+//	4.35s       done: the screen is exactly the still welcome
 //
 // The lettering is a solid: each pixel of the mark is a column logoDepth
 // pixels deep. Every frame is ray cast: one ray per dot of a 2×4 grid in
@@ -36,14 +36,14 @@ import (
 // so frames can be skipped, replayed and tested.
 
 const (
-	introAssembled = 850 * time.Millisecond  // the points have condensed
-	introTurned    = 2150 * time.Millisecond // the turn ends facing front
-	introLanded    = 2550 * time.Millisecond // it sits where the mark goes
-	introWipeFrom  = 2300 * time.Millisecond // the rest of the welcome wipes in
-	introWipeTo    = 2800 * time.Millisecond
-	introTrailFor  = 250 * time.Millisecond // the speed lines grow out of the S
-	introGlintFor  = 550 * time.Millisecond // the band of light as it lands
-	introLength    = 3100 * time.Millisecond
+	introAssembled = 1200 * time.Millisecond // the points have condensed
+	introTurned    = 3000 * time.Millisecond // the turn ends facing front
+	introLanded    = 3550 * time.Millisecond // it sits where the mark goes
+	introWipeFrom  = 3200 * time.Millisecond // the rest of the welcome wipes in
+	introWipeTo    = 3900 * time.Millisecond
+	introTrailFor  = 350 * time.Millisecond // the speed lines grow out of the S
+	introGlintFor  = 750 * time.Millisecond // the band of light as it lands
+	introLength    = 4350 * time.Millisecond
 
 	// Once the intro is over, a faint band of light crosses the mark every
 	// glintEvery while the welcome shows.
@@ -415,8 +415,10 @@ func (l *logo) cloud(c *canvas, p pose, sec float64, bg colorful.Color) {
 				angle := 2 * math.Pi * hash01(i, 1)
 				reach := 14 + 30*hash01(i, 2)
 				from := vec{reach * math.Cos(angle), 0.45 * reach * math.Sin(angle), 24 * (hash01(i, 3) - 0.5)}
-				start := 0.32 * hash01(i, 4)
-				e := easeOutCubic(clamp01((sec - start) / 0.5))
+				// Each point sets off in the first 38% of the assembly and
+				// takes 59% of it to arrive.
+				start := 0.38 * secs(introAssembled) * hash01(i, 4)
+				e := easeOutCubic(clamp01((sec - start) / (0.59 * secs(introAssembled))))
 				// The way left to go, turned back along a spiral.
 				left := 1 - e
 				a := left * 2.4
@@ -560,7 +562,7 @@ func (s *introScene) frame(t time.Duration) string {
 	if sec < secs(introAssembled) {
 		// The solid appears dot by dot as the points arrive; its dots go
 		// first so they keep their own colour where a point lands on one.
-		show := smoothstep(0.55, secs(introAssembled), sec)
+		show := smoothstep(0.65*secs(introAssembled), secs(introAssembled), sec)
 		if show > 0 {
 			c.shown = func(dx, dy int) bool { return hash01(dy*cols*2+dx, 7) < show }
 			l.solid(c, p, s.dark)

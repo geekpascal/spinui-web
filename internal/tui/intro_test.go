@@ -106,7 +106,14 @@ func TestIntroDrawsACloudThenTheSolid(t *testing.T) {
 	trueColour(t)
 	m, clock := introModel(t, 110, 34)
 	still := at(m, clock, introLength)
-	for _, d := range []time.Duration{300 * time.Millisecond, time.Second, 1500 * time.Millisecond, 2400 * time.Millisecond} {
+	turn := introTurned - introAssembled
+	moments := []time.Duration{
+		introAssembled / 3,              // the cloud
+		introAssembled + turn/3,         // turning
+		introAssembled + 2*turn/3,       // turning
+		(introTurned + introLanded) / 2, // gliding home
+	}
+	for _, d := range moments {
 		f := at(m, clock, d)
 		if f == still || showsTheMark(f, m) || !hasBraille(ansi.Strip(f)) || strings.ContainsAny(ansi.Strip(f), "▀▄█") {
 			t.Errorf("at %v the lettering isn't drawn in dots on its own:\n%s", d, ansi.Strip(f))
