@@ -63,7 +63,12 @@ function mergeAgentLists(serverAgents) {
     });
   }
 
-  if (serverAgents.length > 0 && !byId.has(currentAgentId)) {
+  // An agent the server doesn't know is still the open tab when it's one of
+  // this page's own (new, or its run was refused before anything was saved):
+  // switching the id here wouldn't redraw the chat. Another tab's run ending
+  // refreshes this list while such a tab is open.
+  const localCurrent = agentThreads.some((a) => a.id === currentAgentId);
+  if (serverAgents.length > 0 && !byId.has(currentAgentId) && !localCurrent) {
     currentAgentId = serverAgents[0].id;
     persistActiveAgentId(currentAgentId);
   }
@@ -155,7 +160,7 @@ function renderSessionBar() {
       ? DEFAULT_SESSION_TITLE
       : defaultSessionTitle(agent.title);
     main.title = label;
-    main.innerHTML = `<span class="session-tab-label">${escapeHTML(label)}</span>`;
+    main.innerHTML = `<span class="session-tab-badge" hidden></span><span class="session-tab-label">${escapeHTML(label)}</span>`;
     main.addEventListener("click", () => void switchAgent(agent.id));
     tab.appendChild(main);
 
@@ -174,7 +179,85 @@ function renderSessionBar() {
     track.appendChild(tab);
   }
 
+  paintRunBadges();
   scrollActiveSessionChipIntoView();
+}
+
+// ── Runs in the tabs ────────────────────────────────────────────────────
+// Each agent tab's run goes on when another tab is open. Its tab says how
+// it's doing: working, needs you (an approval or a question waits), and,
+// until the tab is opened, done or failed.
+
+let agentRuns = new Map(); // agent id → { state, seen, project, ended }
+let runPollTimer = null;
+const RUN_POLL_MS = 1500;
+
+const RUN_BADGES = {
+  running: { label: "Working", cls: "is-running" },
+  waiting: { label: "Needs you", cls: "is-waiting" },
+  done: { label: "Done", cls: "is-done" },
+  failed: { label: "Failed", cls: "is-failed" },
+};
+
+function runIsLive(run) {
+  return run?.state === "running" || run?.state === "waiting";
+}
+
+/** What an agent tab's badge shows, or null. Ends show until the tab is opened. */
+function runBadgeFor(agentId) {
+  const run = agentRuns.get(agentId);
+  if (!run) return null;
+  if (runIsLive(run)) return RUN_BADGES[run.state];
+  if (run.seen || agentId === currentAgentId) return null;
+  return RUN_BADGES[run.state] || null;
+}
+
+function paintRunBadges() {
+  els.sessionNavTrack?.querySelectorAll(".session-tab[data-agent-id]").forEach((tab) => {
+    const badge = tab.querySelector(".session-tab-badge");
+    if (!badge) return;
+    const shown = runBadgeFor(tab.dataset.agentId);
+    tab.dataset.run = shown ? shown.cls.slice(3) : "";
+    if (!shown) {
+      badge.hidden = true;
+      badge.className = "session-tab-badge";
+      badge.removeAttribute("title");
+      badge.removeAttribute("aria-label");
+      return;
+    }
+    badge.hidden = false;
+    badge.className = `session-tab-badge ${shown.cls}`;
+    badge.title = shown.label;
+    badge.setAttribute("aria-label", shown.label);
+    badge.setAttribute("role", "img");
+  });
+}
+
+/**
+ * Reads how the session's runs stand and paints the badges; it asks again
+ * while any run is going. A run that ended in another tab brings its title.
+ */
+async function refreshRunBadges() {
+  clearTimeout(runPollTimer);
+  runPollTimer = null;
+  let runs = [];
+  try {
+    const res = await fetch(`/api/agent/runs?session=${encodeURIComponent(currentSessionId)}`);
+    if (!res.ok) return;
+    runs = (await res.json()).runs || [];
+  } catch {
+    return;
+  }
+  const before = agentRuns;
+  agentRuns = new Map(runs.map((run) => [run.agentId, run]));
+  const endedElsewhere = runs.some(
+    (run) => !runIsLive(run) && runIsLive(before.get(run.agentId)) && run.agentId !== currentAgentId,
+  );
+  paintRunBadges();
+  if (endedElsewhere) void refreshAgents();
+  if (runs.some(runIsLive)) {
+    runPollTimer = setTimeout(() => void refreshRunBadges(), RUN_POLL_MS);
+  }
 }
 
 function scrollActiveSessionChipIntoView() {
@@ -192,7 +275,11 @@ function scrollActiveSessionChipIntoView() {
 }
 
 async function deleteAgent(agentId) {
-  if (isRunning) return;
+  // Closing a tab stops its run.
+  if (runIsLive(agentRuns.get(agentId)) && !window.confirm("This agent is still working. Closing its tab stops it.")) {
+    return;
+  }
+  if (agentId === currentAgentId) detachFromRun();
 
   agentThreads = agentThreads.filter((agent) => agent.id !== agentId);
   saveAgentOrder();

@@ -111,7 +111,7 @@ func (s *Server) handleGitUnstage(w http.ResponseWriter, r *http.Request) {
 // writing isn't one to throw away under it.
 func (s *Server) handleGitDiscard(w http.ResponseWriter, r *http.Request) {
 	req, absPath, gitSvc, ok := s.panelRequest(w, r)
-	if !ok || !s.agentIdle(w, req.SessionID, "discarding changes") {
+	if !ok || !s.agentIdle(w, req.SessionID, "discarding changes", absPath) {
 		return
 	}
 	saved, err := gitSvc.Discard(absPath, req.Paths)
@@ -126,7 +126,7 @@ func (s *Server) handleGitDiscard(w http.ResponseWriter, r *http.Request) {
 // handleGitCommit commits what's staged with the user's message.
 func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 	req, absPath, gitSvc, ok := s.panelRequest(w, r)
-	if !ok || !s.agentIdle(w, req.SessionID, "committing") {
+	if !ok || !s.agentIdle(w, req.SessionID, "committing", absPath) {
 		return
 	}
 	hash, err := gitSvc.CommitStagedWith(absPath, req.Message)
@@ -197,7 +197,7 @@ func (s *Server) handleGitBranches(w http.ResponseWriter, r *http.Request) {
 // handleGitBranch switches to a branch, or makes one and switches to it.
 func (s *Server) handleGitBranch(w http.ResponseWriter, r *http.Request) {
 	req, absPath, gitSvc, ok := s.panelRequest(w, r)
-	if !ok || !s.agentIdle(w, req.SessionID, "changing branches") {
+	if !ok || !s.agentIdle(w, req.SessionID, "changing branches", absPath) {
 		return
 	}
 	var err error
@@ -263,11 +263,16 @@ func (s *Server) panelProject(w http.ResponseWriter, sessionID, project string) 
 	return absPath, gitSvc, true
 }
 
-// agentIdle refuses what would change files under an agent at work in the
-// session.
-func (s *Server) agentIdle(w http.ResponseWriter, sessionID, doing string) bool {
-	if s.getSession(firstNonEmpty(sessionID, "default")).running.Load() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "wait for the agent to finish before " + doing})
+// agentIdle refuses what would change files under an agent at work: one
+// whose project folder is one of folders, or inside one, or holds one, in
+// any session (a run with no project open holds its whole session).
+func (s *Server) agentIdle(w http.ResponseWriter, sessionID, doing string, folders ...string) bool {
+	if run := s.folderBusy(firstNonEmpty(sessionID, "default"), folders...); run != nil {
+		msg := "wait for the agent to finish before " + doing
+		if run.project != "" {
+			msg = "wait for the agent working in " + run.project + " to finish before " + doing
+		}
+		writeJSON(w, http.StatusConflict, map[string]string{"error": msg})
 		return false
 	}
 	return true

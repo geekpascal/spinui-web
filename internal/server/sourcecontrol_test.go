@@ -202,11 +202,12 @@ func TestSourceControlAPIBranches(t *testing.T) {
 	}
 }
 
-// While the agent works in the session, nothing changes files under it.
+// While an agent works in the folder, nothing changes files under it.
 func TestSourceControlAPIWaitsForTheAgent(t *testing.T) {
 	s, dir := newPanelServer(t)
 	writeProjectFile(t, dir, "index.html", "<h1>Agent at work</h1>\n")
-	s.getSession("sess").running.Store(true)
+	release := holdRun(t, s, "sess", "agent-1", "site", dir)
+	defer release()
 	for _, c := range []struct {
 		target string
 		body   map[string]any
@@ -223,7 +224,6 @@ func TestSourceControlAPIWaitsForTheAgent(t *testing.T) {
 	if code, _ := panelCall(t, s, http.MethodPost, "/api/git/stage", map[string]any{"sessionId": "sess", "project": "site"}); code != http.StatusOK {
 		t.Errorf("staging while the agent works: %d; staging changes no file", code)
 	}
-	s.getSession("sess").running.Store(false)
 }
 
 // A folder git doesn't track can be started as a repository.

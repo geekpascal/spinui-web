@@ -1,0 +1,148 @@
+/* Agents side by side (js/sessions.js, app.js): each agent tab's run, on its
+ * tab, and the card for a run another agent's folder holds. */
+
+/* ── A tab's badge: working, needs you, done, failed ── */
+
+.session-tab-badge {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+}
+
+.session-tab-badge[hidden] {
+  display: none;
+}
+
+.session-tab-badge.is-running {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--accent-text) 28%, transparent);
+  border-top-color: var(--accent-text);
+  animation: session-tab-turn 0.8s linear infinite;
+}
+
+.session-tab-badge.is-done {
+  background: var(--green);
+}
+
+.session-tab-badge.is-failed {
+  background: var(--red);
+}
+
+/* Needs you says so: it's the one that waits on the person. */
+.session-tab-badge.is-waiting {
+  width: auto;
+  height: auto;
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: #1e1e1e;
+  background: var(--yellow);
+  font: 600 10px/14px var(--font-display);
+}
+
+.session-tab-badge.is-waiting::after {
+  content: "Needs you";
+}
+
+@keyframes session-tab-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-tab-badge.is-running {
+    animation: none;
+    border-color: var(--accent-text);
+  }
+}
+
+/* ── A run refused: another agent works in the folder ── */
+
+.run-refused-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  animation: card-in 0.25s ease;
+}
+
+.run-refused-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  color: var(--yellow);
+}
+
+.run-refused-mark .codicon {
+  font-size: 15px !important;
+}
+
+.run-refused-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.run-refused-title {
+  color: var(--text);
+  font: 500 12px/1.35 var(--font-display);
+}
+
+.run-refused-title strong {
+  font-weight: 600;
+}
+
+.run-refused-detail {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.run-refused-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px 0 10px;
+  color: #fff;
+  background: color-mix(in srgb, var(--text) 16%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--text) 26%, transparent);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.35);
+  font: 600 12px/1 var(--font-display);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.run-refused-task:hover {
+  background: color-mix(in srgb, var(--text) 24%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--text) 38%, transparent);
+}
+
+.run-refused-task:active {
+  background: color-mix(in srgb, var(--text) 12%, var(--surface-2));
+}
+
+.run-refused-task:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.run-refused-task .codicon {
+  color: #fff;
+  font-size: 13px !important;
+}

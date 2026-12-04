@@ -231,10 +231,6 @@ const Worktrees = {
   /** Open a folder of the repository as the IDE's project, in its own agent tab. */
   async open(path) {
     if (this.busy || !path) return false;
-    if (typeof isRunning !== "undefined" && isRunning) {
-      showToast("Wait for the agent to finish before switching folders", "info");
-      return false;
-    }
     this.busy = true;
     try {
       if (typeof isDirty !== "undefined" && isDirty) await flushAutosave();
@@ -340,10 +336,6 @@ const Worktrees = {
   async openCreate(base = "") {
     const dialog = document.getElementById("wtCreateDialog");
     if (!dialog || !currentProject) return;
-    if (typeof isRunning !== "undefined" && isRunning) {
-      showToast("Wait for the agent to finish before starting a task", "info");
-      return;
-    }
     const select = document.getElementById("wtCreateBase");
     const name = document.getElementById("wtCreateName");
     name.value = "";

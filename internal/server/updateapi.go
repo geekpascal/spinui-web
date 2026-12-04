@@ -128,14 +128,7 @@ func (s *Server) OnRestartRequest(fn func()) {
 
 // agentRunning reports whether any session has an agent run in progress.
 func (s *Server) agentRunning() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, sess := range s.sessions {
-		if sess.running.Load() {
-			return true
-		}
-	}
-	return false
+	return s.anyRunLive()
 }
 
 // handleRestart switches the running IDE to the spinui now on disk, after an
