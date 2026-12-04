@@ -696,6 +696,145 @@
   background: #fff;
 }
 
+/* The preview's toolbar: reload, address, width, zoom, open in a tab. The
+   frame sits under it, at the width and zoom preview.js sets on the editor
+   shell (--preview-frame-width, --preview-zoom), scaled about its top
+   centre. */
+.editor-shell {
+  --preview-toolbar-height: 36px;
+}
+
+.preview-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--preview-toolbar-height);
+  padding: 0 8px;
+  background: var(--toolbar-bg, var(--editor-bg));
+  border-bottom: 1px solid var(--border-muted, #2d2d2d);
+  font-family: var(--font-body);
+}
+
+.preview-address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 80px;
+  margin: 0;
+}
+
+.preview-address-origin {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 40%;
+  padding-right: 6px;
+  overflow: hidden;
+  color: var(--muted, #858585);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-address .panel-filter {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview-address .panel-filter:focus {
+  border-color: var(--accent, #007acc);
+}
+
+.preview-devices {
+  display: inline-flex;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--outline-strong, #3e4048);
+  border-radius: 3px;
+}
+
+.preview-device {
+  height: 22px;
+  padding: 0 8px;
+  color: var(--muted, #858585);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preview-device + .preview-device {
+  border-left: 1px solid var(--outline-strong, #3e4048);
+}
+
+.preview-device:hover,
+.preview-device[aria-pressed="true"] {
+  color: var(--text, #e8eaed);
+}
+
+.preview-device[aria-pressed="true"] {
+  background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.12));
+}
+
+.editor-shell.has-preview-toolbar > .preview-frame {
+  top: var(--preview-toolbar-height);
+  left: 50%;
+  width: var(--preview-frame-width, 100%);
+  height: calc((100% - var(--preview-toolbar-height)) / var(--preview-zoom, 1));
+  transform: translateX(-50%) scale(var(--preview-zoom, 1));
+  transform-origin: top center;
+}
+
+.editor-shell.has-preview-toolbar > .preview-loading,
+.editor-shell.has-preview-toolbar > .preview-error {
+  top: var(--preview-toolbar-height);
+}
+
+/* Errors the previewed page reported, with a way to hand them to the agent. */
+.preview-error-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  color: var(--text, #cccccc);
+  background: var(--dropdown-bg, var(--surface-2, #252526));
+  border: 1px solid var(--red, #f14c4c);
+  border-radius: var(--radius-md, 6px);
+  box-shadow: var(--shadow-2, 0 4px 16px rgba(0, 0, 0, 0.35));
+  font-size: 12px;
+}
+
+.preview-error-bar > .codicon-error {
+  color: var(--red, #f14c4c);
+}
+
+.preview-error-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-error-bar .material-button,
+.problems-fix-button.material-button {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .file-preview-area {
   position: absolute;
   inset: 0;

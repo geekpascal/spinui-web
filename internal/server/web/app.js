@@ -1477,6 +1477,7 @@ function bindEvents() {
   els.previewRetryButton?.addEventListener("click", () => refreshPreview());
   els.previewDevButton?.addEventListener("click", () => startDevPreview());
   els.previewOpenExternalButton?.addEventListener("click", openPreviewInNewTab);
+  initPreviewToolbar();
   els.saveFileButton?.addEventListener("click", () => void saveCurrentFile());
   window.addEventListener("pagehide", saveOnLeave);
   els.newTerminalButton?.addEventListener("click", () => void createNewTerminal());

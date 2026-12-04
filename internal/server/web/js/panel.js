@@ -387,6 +387,8 @@ function renderProblems() {
   if (!host) return;
 
   const visible = problems.filter(problemPassesFilters);
+  const fixButton = document.getElementById("problemsFixButton");
+  if (fixButton) fixButton.disabled = !visible.some((p) => p.severity === "error" || p.severity === "warning");
 
   els.problemsFilterMenuButton?.classList.toggle("is-active", problemsFiltersAreNarrowing());
 
@@ -605,6 +607,36 @@ async function refreshOutputChannels() {
   if (activePanelTab === "output") renderOutputLog();
 }
 
+/**
+ * Send the agent a message asking it to fix something, as if typed in the
+ * composer: it runs now, or queues behind a run. A draft the user was typing
+ * stays in the composer. Returns false, with a toast, while the composer is
+ * busy with a plan review or a queued message's edit.
+ */
+function askAgentToFix(message) {
+  if (pendingPlanApproval || editingQueueId) {
+    showToast("Finish the plan review or the queued message first.", "warning");
+    return false;
+  }
+  const draft = els.taskInput.value;
+  els.taskInput.value = message;
+  els.composer.requestSubmit();
+  if (draft.trim()) els.taskInput.value = draft;
+  updateComposerSendState();
+  resizeTextarea();
+  return true;
+}
+
+function problemsFixMessage(list) {
+  const shown = list.filter((p) => p.severity === "error" || p.severity === "warning");
+  const lines = shown.slice(0, 20).map((p) => {
+    const where = p.file ? ` (${p.file}${p.line ? `:${p.line}` : ""})` : "";
+    return `- ${p.severity === "warning" ? "Warning" : "Error"} from ${p.source}: ${p.message}${where}`;
+  });
+  if (shown.length > 20) lines.push(`- …and ${shown.length - 20} more`);
+  return `Fix these problems:\n${lines.join("\n")}`;
+}
+
 // ?? Debug Console ???????????????????????????????????????????????????????????
 // Evaluates expressions inside the running preview iframe (same-origin) and
 // mirrors its console output.
@@ -674,6 +706,7 @@ function hookDebugConsole() {
           source: "Preview",
         });
       }
+      if (level === "error") notePreviewError(text, { problem: false });
       original(...args);
     };
   }
@@ -687,9 +720,11 @@ function hookDebugConsole() {
       file: event.filename ? String(event.filename).split("/").pop() : null,
       line: event.lineno || null,
     });
+    notePreviewError(`${event.message}${where}`, { problem: false });
   });
   win.addEventListener("unhandledrejection", (event) => {
     appendDebugLine(`Unhandled rejection: ${formatDebugValue(event.reason)}`, "error");
+    notePreviewError(`Unhandled rejection: ${formatDebugValue(event.reason)}`);
   });
 }
 
@@ -934,6 +969,9 @@ function initPanel() {
   els.problemsFilterMenuButton?.addEventListener("click", (event) => {
     event.stopPropagation();
     toggleProblemsFilterMenu();
+  });
+  document.getElementById("problemsFixButton")?.addEventListener("click", () => {
+    askAgentToFix(problemsFixMessage(problems.filter(problemPassesFilters)));
   });
   // Clicking anywhere else, or Escape, dismisses the menu.
   document.addEventListener("click", (event) => {

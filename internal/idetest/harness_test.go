@@ -219,6 +219,11 @@ func (e *ide) open(t *testing.T, dir string) *page {
 		}
 		_ = json.Unmarshal(raw, &ev)
 		d := ev.ExceptionDetails
+		// A page in the preview frame is the project's, on an origin of its
+		// own: its errors are the preview's to report, not the IDE's.
+		if d.URL != "" && !strings.HasPrefix(d.URL, e.url+"/") {
+			return
+		}
 		msg := d.Exception.Description
 		if msg == "" {
 			msg = d.Text
