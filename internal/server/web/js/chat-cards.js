@@ -896,7 +896,7 @@ function setCommandCardCancelled(card, command) {
     <div class="command-card-head">
       <span class="codicon codicon-terminal command-card-icon"></span>
       <div class="command-card-meta">
-        <span class="command-card-title">${escapeHTML(truncateCommand(command))}</span>
+        <span class="command-card-title">${escapeHTML(commandCardTitle(command))}</span>
         <span class="change-badge badge-deleted">Cancelled</span>
       </div>
     </div>
@@ -955,7 +955,7 @@ function setCommandCardResult(card, { isError, output, error }) {
     <div class="command-card-head">
       <span class="codicon codicon-terminal command-card-icon"></span>
       <div class="command-card-meta">
-        <span class="command-card-title">${escapeHTML(truncateCommand(command))}</span>
+        <span class="command-card-title">${escapeHTML(commandCardTitle(command))}</span>
         <span class="command-card-badges">${badge}</span>
       </div>
       ${hasOutput ? `<button class="output-toggle" type="button" aria-expanded="${showOutputByDefault}">${showOutputByDefault ? "Hide" : "Output"}</button>` : ""}
@@ -1011,8 +1011,15 @@ function truncateCommand(command, max = 48) {
   const binary = parts[0] || "command";
   const binaryName = binary.split(/[\\/]/).pop() || binary;
 
-  const capitalized = binaryName.charAt(0).toUpperCase() + binaryName.slice(1);
-  return `Running ${capitalized}`;
+  return `Running ${binaryName}`;
+}
+
+// commandCardTitle names a command whose card has settled (done, failed or
+// cancelled) by what it does, "Run touch", where truncateCommand says what is
+// happening, "Running touch". The card's badge says how it went.
+function commandCardTitle(command) {
+  const settled = { Running: "Run", Installing: "Install", Building: "Build", Reading: "Read" };
+  return truncateCommand(command).replace(/^(Running|Installing|Building|Reading) /, (_, verb) => `${settled[verb]} `);
 }
 
 function formatCommandPrompt(command) {
@@ -1409,9 +1416,11 @@ function addCommandResultCard(message, output, isError) {
     feed.querySelector(".command-card.resolved:last-of-type");
 
   if (card) {
+    // A failed command shows what it printed under its error, as it does
+    // when the chat is reopened, not only "exit status 1".
     setCommandCardResult(card, {
       isError,
-      output: isError ? "" : output || message,
+      output: isError ? (output !== message ? output : "") : output || message,
       error: isError ? message || output : "",
     });
     return;

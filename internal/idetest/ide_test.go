@@ -97,10 +97,44 @@ func TestApprovalCardsSettleWhenAnswered(t *testing.T) {
 		t.Errorf("once the run replied, the command card no longer says Cancelled: %s", p.text(commandCards))
 	}
 
-	// Shown again from the saved events, as when the chat is reopened. The
-	// server saves a run's events as it ends, which can be after the reply
-	// shows, so wait until the command's result is among them.
-	saved := p.text(`(async () => {
+	saved := reopenChat(p)
+	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("OK, I left the file and the skill alone.")`)
+	if p.text(`String(`+cancelledCommandCard+`)`) != "true" {
+		t.Errorf("in the reopened chat, the command card doesn't say Cancelled: %s\nthe saved events: %s", p.text(commandCards), saved)
+	}
+}
+
+// A command that asks first and then fails shows what it printed, not only
+// "exit status 1", live and when the chat is reopened.
+func TestFailedCommandShowsItsOutput(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "failing", site("Failing"))
+	e.model.script("fails", script{
+		steps: []step{{tool: "run_command", args: map[string]any{"command": "touch missing-dir/made.txt"}}},
+		reply: "The folder isn't there.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:fails] Make a file in missing-dir")
+	p.waitFor("the command's Run button", visible("#messages .command-card .cmd-inline.run"))
+	p.click("#messages .command-card .cmd-inline.run")
+	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("The folder isn't there.")`)
+	if p.text(`String(`+failedCommandCardWithOutput+`)`) != "true" {
+		t.Errorf(`the failed command's card isn't "Run touch", Failed, with its output: %s`, p.text(commandCards))
+	}
+
+	saved := reopenChat(p)
+	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("The folder isn't there.")`)
+	if p.text(`String(`+failedCommandCardWithOutput+`)`) != "true" {
+		t.Errorf(`in the reopened chat, the failed command's card isn't "Run touch", Failed, with its output: %s`+"\nthe saved events: %s", p.text(commandCards), saved)
+	}
+}
+
+// reopenChat shows the chat again from its saved events, as when it is
+// reopened, and returns the saved events' types, for a failure. The server
+// saves a run's events as it ends, which can be after the reply shows, so it
+// waits until a command's result is among them.
+func reopenChat(p *page) string {
+	return p.text(`(async () => {
   const url = "/api/agent?session=" + encodeURIComponent(currentSessionId) + "&agent=" + encodeURIComponent(currentAgentId);
   let types = "";
   for (let i = 0; i < 100; i++) {
@@ -113,18 +147,27 @@ func TestApprovalCardsSettleWhenAnswered(t *testing.T) {
   await restoreChatFromAgent(currentAgentId, { adoptProject: false });
   return types;
 })()`)
-	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("OK, I left the file and the skill alone.")`)
-	if p.text(`String(`+cancelledCommandCard+`)`) != "true" {
-		t.Errorf("in the reopened chat, the command card doesn't say Cancelled: %s\nthe saved events: %s", p.text(commandCards), saved)
-	}
 }
 
-// cancelledCommandCard is true when the chat has exactly one command card and
-// it says Cancelled. commandCards describes the command cards, for a failure.
+// cancelledCommandCard is true when the chat has exactly one command card,
+// titled "Run touch", and it says Cancelled. failedCommandCardWithOutput is
+// true when the chat has exactly one command card, titled "Run touch", it
+// says Failed, and its output, shown, has the shell's "No such file or
+// directory". A settled card once kept its running title, "Running Touch".
+// commandCards describes the command cards, for a failure.
 const (
+	failedCommandCardWithOutput = `(() => {
+  const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
+  const panel = cards[0]?.querySelector(".command-output-panel");
+  return cards.length === 1 && cards[0].classList.contains("is-error") &&
+    cards[0].querySelector(".command-card-title")?.textContent.trim() === "Run touch" &&
+    cards[0].querySelector(".change-badge")?.textContent.trim() === "Failed" &&
+    !!panel && !!panel.offsetParent && panel.textContent.includes("No such file or directory");
+})()`
 	cancelledCommandCard = `(() => {
   const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
   return cards.length === 1 && cards[0].classList.contains("state-cancelled") &&
+    cards[0].querySelector(".command-card-title")?.textContent.trim() === "Run touch" &&
     cards[0].querySelector(".change-badge")?.textContent.trim() === "Cancelled";
 })()`
 	commandCards = `[...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")]
