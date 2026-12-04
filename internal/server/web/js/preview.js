@@ -301,7 +301,7 @@ async function maybeRefreshPreview(project, filePath) {
 function updatePreviewAvailability() {
   syncViewTabs();
   const canPreview = Boolean(currentProject);
-  els.openPreviewButton?.classList.toggle("hidden", !canPreview);
+  renderOpenPreviewButton();
   if (!canPreview) {
     if (editorView === "preview" || editorView === "terminal") {
       setEditorView("editor");
@@ -457,18 +457,65 @@ function reloadPreview() {
   loadPreviewFrame(previewUrlForRoute(previewRoute));
 }
 
+/**
+ * The largest scale at which the chosen device fits across the pane, with
+ * the canvas's margin each side; Infinity for Desktop, which always fills it.
+ */
+function previewFitScale(shell) {
+  const width = PREVIEW_DEVICE_WIDTHS[previewDevice] || 0;
+  const pane = shell?.clientWidth || 0;
+  if (!width || !pane) return Infinity;
+  const gap = parseFloat(getComputedStyle(shell).getPropertyValue("--preview-canvas-gap")) || 0;
+  return Math.max(0.1, (pane - 2 * gap) / width);
+}
+
+/** The scale the page is drawn at: the zoom, or less when the device wouldn't fit. */
+function previewScale(shell = document.getElementById("editorShell")) {
+  return Math.min(previewZoom, previewFitScale(shell));
+}
+
 function applyPreviewLayout() {
   const shell = document.getElementById("editorShell");
   const width = PREVIEW_DEVICE_WIDTHS[previewDevice] || 0;
-  shell?.style.setProperty("--preview-zoom", String(previewZoom));
+  // A device wider than the pane is shrunk to fit; the page still gets its
+  // full width (768 or 375 pixels) to lay out in.
+  const fit = previewFitScale(shell);
+  const scale = Math.min(previewZoom, fit);
+  const fitted = previewZoom > fit;
+  shell?.style.setProperty("--preview-zoom", String(scale));
   // The frame is scaled by the zoom, so at full width it is laid out wider
   // (or narrower) and scaled back to fill the pane.
-  shell?.style.setProperty("--preview-frame-width", width ? `${width}px` : `calc(100% / ${previewZoom})`);
+  shell?.style.setProperty("--preview-frame-width", width ? `${width}px` : `calc(100% / ${scale})`);
+  if (shell) shell.dataset.previewDevice = previewDevice; // Tablet and Mobile sit on a canvas
   document.querySelectorAll("[data-preview-device]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.previewDevice === previewDevice));
   });
-  const zoom = document.getElementById("previewZoomSelect");
-  if (zoom) zoom.value = String(previewZoom);
+  const percent = `${Math.round(scale * 100)}%`;
+  const value = document.getElementById("previewZoomResetButton");
+  if (value) {
+    const parts = [percent];
+    if (fitted) {
+      const icon = document.createElement("span");
+      icon.className = "codicon codicon-screen-normal";
+      icon.setAttribute("aria-hidden", "true");
+      parts.unshift(icon);
+    }
+    value.replaceChildren(...parts);
+    value.classList.toggle("is-zoomed", scale !== 1);
+    value.classList.toggle("is-fitted", fitted);
+    value.title = fitted
+      ? `Shrunk to ${percent} so its ${width} pixels fit the pane; click for 100%`
+      : "Back to 100%";
+    value.setAttribute(
+      "aria-label",
+      fitted ? `Zoom ${percent}, shrunk to fit the pane: back to 100%` : scale === 1 ? `Zoom ${percent}` : `Zoom ${percent}: back to 100%`
+    );
+  }
+  // Steps go from the scale shown; zooming in stops where the device fits.
+  const zoomOut = document.getElementById("previewZoomOutButton");
+  if (zoomOut) zoomOut.disabled = !PREVIEW_ZOOMS.some((z) => z < scale - 0.001);
+  const zoomIn = document.getElementById("previewZoomInButton");
+  if (zoomIn) zoomIn.disabled = !PREVIEW_ZOOMS.some((z) => z > scale + 0.001) || fit <= scale + 0.001;
 }
 
 function setPreviewDevice(device) {
@@ -486,10 +533,25 @@ function setPreviewZoom(value) {
   applyPreviewLayout();
 }
 
+/** One zoom step in or out (+1 or -1) from the scale shown, up to the largest or smallest. */
+function stepPreviewZoom(direction) {
+  const scale = previewScale();
+  const next =
+    direction < 0 ? PREVIEW_ZOOMS.findLast((z) => z < scale - 0.001) : PREVIEW_ZOOMS.find((z) => z > scale + 0.001);
+  if (next !== undefined) setPreviewZoom(next);
+}
+
+/** The header's open-in-a-tab button: hidden while the Preview view, which has its own, is up. */
+function renderOpenPreviewButton() {
+  const toolbarShown = !document.getElementById("previewToolbar")?.classList.contains("hidden");
+  els.openPreviewButton?.classList.toggle("hidden", !currentProject || toolbarShown);
+}
+
 /** Show the toolbar, and fit the frame under it, while the Preview view is up. */
 function syncPreviewToolbar(show) {
   document.getElementById("editorShell")?.classList.toggle("has-preview-toolbar", show);
   document.getElementById("previewToolbar")?.classList.toggle("hidden", !show);
+  renderOpenPreviewButton();
   if (!show) setPreviewPicking(false);
   renderPreviewErrorBar();
 }
@@ -700,6 +762,16 @@ function initPreviewToolbar() {
   if (PREVIEW_ZOOMS.includes(zoom)) previewZoom = zoom;
   applyPreviewLayout();
   setPreviewRoute(previewRoute);
+  // Refit Tablet and Mobile when the pane changes width.
+  const shell = document.getElementById("editorShell");
+  if (shell && "ResizeObserver" in window) {
+    let paneWidth = -1;
+    new ResizeObserver(() => {
+      if (shell.clientWidth === paneWidth) return;
+      paneWidth = shell.clientWidth;
+      applyPreviewLayout();
+    }).observe(shell);
+  }
 
   window.addEventListener("message", onPreviewMessage);
   document.getElementById("previewReloadButton")?.addEventListener("click", reloadPreview);
@@ -731,7 +803,16 @@ function initPreviewToolbar() {
   document.querySelectorAll("[data-preview-device]").forEach((button) => {
     button.addEventListener("click", () => setPreviewDevice(button.dataset.previewDevice));
   });
-  document.getElementById("previewZoomSelect")?.addEventListener("change", (event) => setPreviewZoom(event.target.value));
+  document.getElementById("previewZoomOutButton")?.addEventListener("click", () => stepPreviewZoom(-1));
+  document.getElementById("previewZoomInButton")?.addEventListener("click", () => stepPreviewZoom(1));
+  document.getElementById("previewZoomResetButton")?.addEventListener("click", () => setPreviewZoom(1));
+  // A click anywhere in the address field (its icon, the origin) edits the path.
+  document.getElementById("previewAddressForm")?.addEventListener("mousedown", (event) => {
+    const input = document.getElementById("previewAddressInput");
+    if (!input || event.target === input) return;
+    event.preventDefault();
+    input.focus();
+  });
   document.getElementById("previewFixButton")?.addEventListener("click", () => {
     if (askAgentToFix(previewFixMessage())) {
       previewErrorsDismissed = true;

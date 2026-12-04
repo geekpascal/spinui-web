@@ -401,26 +401,85 @@ func TestPreviewToolbar(t *testing.T) {
 		t.Errorf("after reload, the address is %q, want /about.html", got)
 	}
 
-	// Mobile is 375 pixels wide, under the toolbar; at 50% it shows half
-	// size; Desktop at 50% still fills the pane.
+	// Mobile is 375 pixels wide, on a canvas a little under the toolbar;
+	// two zoom steps out show it at half size, and no further; Desktop at
+	// 50% still fills the pane; the percentage puts the zoom back.
 	frame := `document.querySelector("#previewFrame")`
 	p.click(`[data-preview-device="mobile"]`)
 	p.waitFor("a 375-pixel frame under the toolbar", `(() => {
   const f = `+frame+`, r = f.getBoundingClientRect();
   const bar = document.querySelector("#previewToolbar").getBoundingClientRect();
-  return f.offsetWidth === 375 && Math.round(r.width) === 375 && Math.abs(r.top - bar.bottom) < 1;
+  return f.offsetWidth === 375 && Math.round(r.width) === 375 && r.top - bar.bottom >= 1 && r.top - bar.bottom <= 24;
 })()`)
-	p.eval(`(() => {
-  const zoom = document.querySelector("#previewZoomSelect");
-  zoom.value = "0.5";
-  zoom.dispatchEvent(new Event("change"));
-})()`)
+	p.click("#previewZoomOutButton")
+	p.click("#previewZoomOutButton")
 	p.waitFor("the frame at half size", frame+`.offsetWidth === 375 && Math.round(`+frame+`.getBoundingClientRect().width) === 188`)
+	zoomState := `[document.querySelector("#previewZoomResetButton").textContent,
+  document.querySelector("#previewZoomOutButton").disabled ? "can't zoom out" : "can zoom out"].join(", ")`
+	if got := p.text(zoomState); got != "50%, can't zoom out" {
+		t.Errorf("at the smallest zoom the stepper shows %q", got)
+	}
 	p.click(`[data-preview-device="desktop"]`)
 	p.waitFor("the frame filling the pane", `(() => {
   const f = `+frame+`.getBoundingClientRect(), pane = document.querySelector("#editorShell").getBoundingClientRect();
   return Math.abs(f.width - pane.width) < 1 && Math.abs(f.left - pane.left) < 1 && Math.abs(f.bottom - pane.bottom) < 1;
 })()`)
+	p.click("#previewZoomResetButton")
+	p.waitFor("the zoom back at 100%", `getComputedStyle(document.querySelector("#editorShell")).getPropertyValue("--preview-zoom").trim() === "1"`)
+	if got := p.text(zoomState); got != "100%, can zoom out" {
+		t.Errorf("after the reset the stepper shows %q", got)
+	}
+
+	// Tablet in a 700-pixel pane is shrunk to fit, with 20 pixels each
+	// side, and still 768 pixels wide to the page; the stepper shows the
+	// size it's drawn at and won't zoom past it. It refits when the pane
+	// narrows, and zooming out below the fit works as usual.
+	shell := `document.querySelector("#editorShell")`
+	fitsAt := func(percent int) string {
+		return fmt.Sprintf(`(() => {
+  const f = %s, r = f.getBoundingClientRect(), pane = %s.getBoundingClientRect();
+  return f.offsetWidth === 768 && Math.abs(r.width - 768 * %d / 100) < 8 &&
+    r.left >= pane.left + 19 && r.right <= pane.right - 19;
+})()`, frame, shell, percent)
+	}
+	stepper := `[document.querySelector("#previewZoomResetButton").textContent.trim(),
+  document.querySelector("#previewZoomResetButton").classList.contains("is-fitted") ? "fitted" : "not fitted",
+  document.querySelector("#previewZoomInButton").disabled ? "can't zoom in" : "can zoom in"].join(", ")`
+	frameSize := `(() => { const r = ` + frame + `.getBoundingClientRect(); return Math.round(r.width) + " wide at " + Math.round(r.left - ` + shell + `.getBoundingClientRect().left); })()`
+	p.eval(shell + `.style.width = "700px"`)
+	p.click(`[data-preview-device="tablet"]`)
+	p.waitFor("the tablet shrunk to fit a 700-pixel pane", fitsAt(86), frameSize)
+	if got := p.text(stepper); got != "86%, fitted, can't zoom in" {
+		t.Errorf("with the tablet shrunk to fit, the stepper shows %q", got)
+	}
+	p.eval(shell + `.style.width = "500px"`)
+	p.waitFor("the tablet refitted to a 500-pixel pane", fitsAt(60), frameSize)
+	p.click("#previewZoomOutButton")
+	p.waitFor("the tablet at 50%", fitsAt(50), frameSize)
+	if got := p.text(stepper); got != "50%, not fitted, can zoom in" {
+		t.Errorf("zoomed out below the fit, the stepper shows %q", got)
+	}
+	p.click("#previewZoomInButton")
+	p.waitFor("the tablet back at the fit", fitsAt(60), frameSize)
+	p.eval(shell + `.style.width = ""`)
+	p.click(`[data-preview-device="desktop"]`)
+	p.click("#previewZoomResetButton")
+	p.waitFor("the frame filling the pane again", `(() => {
+  const f = `+frame+`.getBoundingClientRect(), pane = `+shell+`.getBoundingClientRect();
+  return Math.abs(f.width - pane.width) < 1 && Math.abs(f.left - pane.left) < 1;
+})()`)
+
+	// One open-in-a-tab button at a time: the toolbar's in the Preview
+	// view, the header's elsewhere.
+	newTabButtons := `[...document.querySelectorAll("#openPreviewButton, #previewOpenTabButton")].filter((b) => b.offsetParent).map((b) => "#" + b.id).join(" ")`
+	if got := p.text(newTabButtons); got != "#previewOpenTabButton" {
+		t.Errorf("in the Preview view the open-in-a-tab buttons showing are %q", got)
+	}
+	p.click("#editorTabButton")
+	p.waitFor("the editor", visible("#codeEditor"))
+	if got := p.text(newTabButtons); got != "#openPreviewButton" {
+		t.Errorf("in the Editor view the open-in-a-tab buttons showing are %q", got)
+	}
 }
 
 // A page's errors show over the preview and in Problems, and Fix with agent
