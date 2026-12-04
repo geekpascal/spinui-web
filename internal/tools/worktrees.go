@@ -286,6 +286,7 @@ func (g *GitService) AddWorktree(projectPath, name, base string) (Worktree, erro
 		_, _ = gitExec(projectPath, nil, "config", "branch."+branch+"."+taskBaseKey, base)
 	}
 	_, _ = gitExec(projectPath, nil, "config", "branch."+branch+"."+taskNameKey, strings.TrimSpace(name))
+	_, _ = gitExec(projectPath, nil, "config", "branch."+branch+"."+taskStartKey, gitQuiet(projectPath, "rev-parse", "refs/heads/"+branch))
 	return findWorktreeLocked(projectPath, dir)
 }
 

@@ -305,3 +305,25 @@ func TestUndoARenamedFile(t *testing.T) {
 		t.Errorf("after undoing the rename the diff lists %s", diffList(d))
 	}
 }
+
+// A task whose commit the base took as it is (a fast-forward, or a squash
+// that made the very same commit) has landed, though nothing is ahead.
+func TestAFastForwardedTaskHasLanded(t *testing.T) {
+	g, dir, w := newTask(t)
+	writeFile(t, w.Path, "a.txt", "a teal\n")
+	if _, err := g.CommitTask(w.Path, "Teal heading"); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "merge", "-q", "--ff-only", w.Branch)
+	task, err := g.Task(w.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !task.Landed || task.Ahead != 0 || task.Squash.OK || !strings.Contains(task.Squash.Why, "already has everything") {
+		t.Errorf("after main fast-forwarded to it: %+v", task)
+	}
+	// One with nothing done is still not landed.
+	if fresh, _ := g.Task(newTaskOnly(t, g, dir)); fresh.Landed || !strings.Contains(fresh.Squash.Why, "nothing to land yet") {
+		t.Errorf("a task with nothing done: %+v", fresh)
+	}
+}
