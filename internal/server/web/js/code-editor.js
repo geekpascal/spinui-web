@@ -55,12 +55,15 @@ const SpinEditor = (() => {
         },
         ".cm-content": { padding: "16px 0", caretColor: "var(--caret)" },
         ".cm-line": { padding: "0 16px 0 6px" },
+        // The gutter is the numbers and a fold column, on the editor's own
+        // background: no rule beside it, and no column kept for problems
+        // until there is one.
         ".cm-gutters": {
           color: "var(--line-number)",
-          backgroundColor: "var(--line-number-bg)",
-          borderRight: "1px solid var(--outline)",
+          backgroundColor: "var(--editor-bg)",
+          border: "none",
         },
-        ".cm-gutter.cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 12px", minWidth: "28px" },
+        ".cm-gutter.cm-lineNumbers .cm-gutterElement": { padding: "0 2px 0 10px", minWidth: "30px" },
         ".cm-activeLineGutter": { color: "#c6c6c6", backgroundColor: "transparent" },
         ".cm-activeLine": { backgroundColor: "rgba(255, 255, 255, 0.04)" },
         ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--caret)" },
@@ -75,7 +78,15 @@ const SpinEditor = (() => {
           border: "none",
           padding: "0 4px",
         },
-        ".cm-foldGutter .cm-gutterElement": { padding: "0 4px", cursor: "pointer" },
+        ".cm-foldGutter .cm-gutterElement": { display: "flex", alignItems: "center", justifyContent: "center", width: "16px", padding: "0", cursor: "pointer" },
+        // Fold chevrons show while the pointer is on the gutter; a folded line's always shows.
+        ".cm-fold-marker": { fontSize: "12px !important", color: "var(--line-number)", opacity: "0", transition: "opacity 0.15s ease" },
+        ".cm-gutters:hover .cm-fold-marker, .cm-fold-marker.is-folded": { opacity: "1" },
+        ".cm-fold-marker:hover": { color: "var(--text)" },
+        ".cm-gutter-lint": { width: "14px" },
+        ".cm-gutter-lint .cm-gutterElement": { padding: "0 1px" },
+        // CodeMirror's own theme gives every gutter display: flex !important.
+        ".cm-gutter-lint:not(:has(.cm-lint-marker))": { display: "none !important" },
         ".cm-spin-match": { backgroundColor: "rgba(234, 92, 0, 0.33)" },
         ".cm-spin-match-active": { backgroundColor: "rgba(81, 92, 106, 0.9)", outline: "1px solid #f8c26b" },
         ".cm-tooltip": {
@@ -170,7 +181,14 @@ const SpinEditor = (() => {
     if (shared) return shared;
     shared = [
       CM.lineNumbers(),
-      CM.foldGutter(),
+      CM.foldGutter({
+        markerDOM(open) {
+          const marker = document.createElement("span");
+          marker.className = `cm-fold-marker codicon codicon-chevron-${open ? "down" : "right"}${open ? "" : " is-folded"}`;
+          marker.title = open ? "Fold" : "Unfold";
+          return marker;
+        },
+      }),
       CM.lintGutter(),
       CM.highlightActiveLineGutter(),
       CM.highlightSpecialChars(),
