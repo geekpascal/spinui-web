@@ -69,6 +69,8 @@ const SourceControl = {
   requestId: 0,
   /** Counts the changes made from the panel; a status read from before one is old. */
   changeId: 0,
+  /** The worktree list is to reload with the next read that lands. */
+  worktreesDue: false,
   refreshTimer: 0,
   collapsed: new Set(),
   /** Commit message drafts, by project. */
@@ -142,10 +144,10 @@ const SourceControl = {
     document.getElementById("sourceControlButton")?.classList.add("is-active");
     this.active = true;
     this.render();
+    this.worktreesDue = true;
     await this.refresh();
     if (!this.data?.repo) return;
     void window.PullRequests?.refreshCard?.();
-    void window.Worktrees?.refresh?.();
     document.getElementById("scMessage")?.focus({ preventScroll: true });
   },
 
@@ -172,9 +174,8 @@ const SourceControl = {
       return;
     }
     this.render();
-    void this.refresh().then(() => {
-      if (this.active && this.data?.repo) void window.Worktrees?.refresh?.();
-    });
+    this.worktreesDue = true;
+    void this.refresh();
   },
 
   /** Files changed somewhere (an edit, the agent, a pull): refresh, once things settle. */
@@ -215,6 +216,12 @@ const SourceControl = {
     this.render();
     this.syncChrome();
     window.PullRequests?.onSourceControl?.(this.data);
+    // The worktree list reloads with the first read that lands after a switch
+    // or the pane opening: a later read can overtake the one that started it.
+    if (this.worktreesDue && this.active && this.data?.repo) {
+      this.worktreesDue = false;
+      void window.Worktrees?.refresh?.();
+    }
     window.Worktrees?.render?.();
   },
 
