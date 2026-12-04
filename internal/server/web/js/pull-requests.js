@@ -666,7 +666,9 @@ const PullRequests = {
   async refreshCard() {
     const project = String(currentProject || "").trim();
     const sc = window.SourceControl;
-    if (!project || !sc?.active || !sc.data?.repo) {
+    // Off GitHub there's nothing to ask, and no card: not even a loading one,
+    // which would push the panel's rows down and back up as it opens.
+    if (!project || !sc?.active || !sc.data?.repo || !sc.data.github) {
       this.renderCard();
       return;
     }
@@ -692,7 +694,7 @@ const PullRequests = {
 
   /** Source Control has a new answer: refresh the card when its branch changed. */
   onSourceControl(data) {
-    if (!data?.repo) {
+    if (!data?.repo || !data.github) {
       this.renderCard();
       return;
     }
@@ -706,7 +708,7 @@ const PullRequests = {
     const sc = window.SourceControl;
     const data = this.card;
     let html = "";
-    if (!currentProject || !sc?.data?.repo || sc.data.detached) {
+    if (!currentProject || !sc?.data?.repo || !sc.data.github || sc.data.detached) {
       html = "";
     } else if (this.cardError) {
       html = this.quietCardHTML("warning", escapeHTML(this.cardError),

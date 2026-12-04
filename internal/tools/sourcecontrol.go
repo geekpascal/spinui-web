@@ -50,7 +50,10 @@ type ProjectChanges struct {
 	// part of; "" when the project is a repository of its own.
 	InsideRepo string `json:"insideRepo,omitempty"`
 	// Busy is a merge, rebase, cherry-pick or revert in progress.
-	Busy      string       `json:"busy,omitempty"`
+	Busy string `json:"busy,omitempty"`
+	// GitHub is whether origin is a repository on github.com: the panel
+	// asks GitHub about the branch only then.
+	GitHub    bool         `json:"github,omitempty"`
 	Staged    []FileChange `json:"staged"`
 	Changes   []FileChange `json:"changes"`
 	Conflicts []FileChange `json:"conflicts"`
@@ -115,6 +118,8 @@ func (g *GitService) Changes(projectPath string) (ProjectChanges, error) {
 	out.Repo = true
 	out.Branch, out.Detached = currentBranch(projectPath)
 	out.Busy = busyState(projectPath)
+	_, notOnGitHub := g.GitHubRepoOf(projectPath)
+	out.GitHub = notOnGitHub == nil
 	prefix := ""
 	if !isRepoRoot(projectPath) {
 		out.InsideRepo = filepath.FromSlash(gitQuiet(projectPath, "rev-parse", "--show-toplevel"))
