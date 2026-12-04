@@ -105,8 +105,8 @@ func TestAgentsSideBySide(t *testing.T) {
 	p.waitFor("a new tab", `currentAgentId !== `+jsString(main)+` && currentAgentId !== `+jsString(taskAgent)+` && currentProject === "duo"`)
 	p.send("Hello [smoke:duo-busy]")
 	p.waitFor("the refusal, with a task to start", visible("#messages .run-refused-card .run-refused-task")+
-		` && document.querySelector("#messages .run-refused-card").textContent.includes("already working in duo")`+
-		` && !isRunning`)
+		` && document.querySelector("#messages .run-refused-card").textContent.replace(/\s+/g, " ").includes("duo is busy Another agent is working in it.")`+
+		` && !isRunning && !document.querySelector("#messages .run-refused-card").closest(".chat-turn").classList.contains("is-streaming")`)
 	p.waitFor("the main tab still needing you", tabRun(main, "waiting"), tabRuns)
 
 	// Opening the task's tab clears its done badge.

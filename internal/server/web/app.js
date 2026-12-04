@@ -1994,15 +1994,33 @@ async function followAgentRun(agentId) {
   await executeChatRun("", [], [], { attach: true });
 }
 
-/** A run refused for a folder another agent works in: why, and a task to start. */
-function addRunRefusedCard(message, { suggestTask = false } = {}) {
+/**
+ * A run refused for a folder another agent works in: which folder, in two
+ * short lines, and a task to start. Without a project, the server's message
+ * says it, with what to do after the colon.
+ */
+function addRunRefusedCard(message, { suggestTask = false, project = "" } = {}) {
   const feed = getActivityFeed();
   if (!feed) return;
+  let titleHTML;
+  let detail;
+  if (project) {
+    titleHTML = `<strong>${escapeHTML(project)}</strong> is busy`;
+    detail = "Another agent is working in it.";
+  } else {
+    const cut = String(message || "").indexOf(": ");
+    titleHTML = escapeHTML(scSentence(cut < 0 ? message : message.slice(0, cut)).replace(/\.$/, ""));
+    detail = cut < 0 ? "" : scSentence(message.slice(cut + 2)).replace(/[^.!?]$/, "$&.");
+  }
   const card = document.createElement("div");
   card.className = "run-refused-card";
+  card.setAttribute("role", "status");
   card.innerHTML = `
-    <span class="codicon codicon-lock run-refused-icon" aria-hidden="true"></span>
-    <div class="run-refused-text">${escapeHTML(message)}</div>
+    <span class="run-refused-mark" aria-hidden="true"><span class="codicon codicon-robot"></span></span>
+    <div class="run-refused-text">
+      <div class="run-refused-title">${titleHTML}</div>
+      ${detail ? `<div class="run-refused-detail">${escapeHTML(detail)}</div>` : ""}
+    </div>
     ${suggestTask ? `<button class="run-refused-task" type="button"><span class="codicon codicon-git-branch" aria-hidden="true"></span>Start a task</button>` : ""}
   `;
   card.querySelector(".run-refused-task")?.addEventListener("click", () => {
@@ -2199,6 +2217,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       const err = new Error(data.error || `Request failed (${res.status})`);
       err.status = res.status;
       err.suggestTask = !!data.suggestTask;
+      err.busyProject = data.busyProject || "";
       throw err;
     }
     void refreshRunBadges();
@@ -2299,7 +2318,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       currentAssistantBody = null;
     } else if (error.status === 409) {
       // Another run holds the folder, or this tab is already at work.
-      addRunRefusedCard(scSentence(error.message), { suggestTask: error.suggestTask });
+      addRunRefusedCard(error.message, { suggestTask: error.suggestTask, project: error.busyProject });
       errorShownThisRun = true;
     } else {
       if (!error.status) markServerUnreachable();
@@ -2313,13 +2332,15 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     followedRun = null;
     chatAbortController = null;
     if (currentAssistantBody) {
+      // Before the cleanup: it takes an empty reply out of its turn (a run
+      // refused, say), and the turn would keep its working dots.
+      setTurnStreaming(currentAssistantBody, false);
       const turnContent = currentAssistantBody.closest(".turn-content");
       if (turnContent) {
         cleanupFinishedTurnPlaceholders(turnContent);
       }
-      stopAllStreamingIndicators(currentAssistantBody.closest(".turn-content"));
+      stopAllStreamingIndicators(turnContent);
       currentAssistantBody.classList.remove("streaming");
-      setTurnStreaming(currentAssistantBody, false);
       enhanceMessageCode(currentAssistantBody);
     } else {
       const lastTurnContent = els.messages?.querySelector(".chat-turn:last-of-type .turn-content");

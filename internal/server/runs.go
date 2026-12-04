@@ -344,11 +344,12 @@ func (s *Server) refuseRun(w http.ResponseWriter, sessionID, agentID string, bus
 		})
 		return
 	}
-	where := "this session"
+	// One line, then what to do after the colon: the page shows them as a
+	// title and a detail.
+	msg := "another agent is already working in this session: wait for it to finish"
 	if busy.project != "" {
-		where = busy.project
+		msg = "another agent is already working in " + busy.project + ": wait for it, or start a task to work alongside it"
 	}
-	msg := "another agent is already working in " + where + ". Wait for it to finish, or start a task: a task works in a folder of its own, so both can work at once."
 	out := map[string]any{
 		"error":       msg,
 		"busyProject": busy.project,
