@@ -151,18 +151,23 @@ func (s *Server) handleGitCommitMessage(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": tools.ErrNothingStaged.Error()})
 		return
 	}
+	message := summarize.ResolveCommitMessage(r.Context(), s.quickClient(), strings.TrimSpace(req.Project), summary, "")
+	// "#HS:" marks SpinUI's own commits; this one will be the user's.
+	message = strings.TrimSpace(strings.TrimPrefix(message, "#HS:"))
+	writeJSON(w, http.StatusOK, map[string]string{"message": message})
+}
+
+// quickClient is the model client the panel's Suggest buttons ask, or nil
+// when no model is set up (they then guess from the changes).
+func (s *Server) quickClient() *llm.Client {
 	newClient := s.commitMessageClient
 	if newClient == nil {
 		newClient = llm.NewClient
 	}
-	var client *llm.Client
 	if c, err := newClient(); err == nil {
-		client = c
+		return c
 	}
-	message := summarize.ResolveCommitMessage(r.Context(), client, strings.TrimSpace(req.Project), summary, "")
-	// "#HS:" marks SpinUI's own commits; this one will be the user's.
-	message = strings.TrimSpace(strings.TrimPrefix(message, "#HS:"))
-	writeJSON(w, http.StatusOK, map[string]string{"message": message})
+	return nil
 }
 
 // handleGitBranches lists the local branches, the current one first.

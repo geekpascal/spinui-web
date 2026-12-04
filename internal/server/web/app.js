@@ -542,6 +542,7 @@ async function init() {
   initPlanAndTerminalSelectionActions();
   window.FileHistory?.bindUI?.();
   window.SourceControl?.bindUI?.();
+  window.PullRequests?.bindUI?.();
   window.GitHub?.bindUI?.();
   window.CloneRepo?.bindUI?.();
   preloadCommonHljsLanguages();
@@ -1038,6 +1039,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   void refreshActivePlan();
   void refreshMemory();
   window.FileHistory?.onProjectChange?.(name);
+  window.PullRequests?.onProjectChange?.(name);
   window.SourceControl?.onProjectChange?.(name);
 }
 
