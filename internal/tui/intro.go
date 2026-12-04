@@ -28,9 +28,9 @@ import (
 // pixels deep. Every frame is ray cast: one ray per dot of a 2×4 grid in
 // each cell, stepped through the voxels, and the face it hits is lit with a
 // soft light from the upper left, front, plus a glint. Its colour is the
-// mark's own violet→cyan blend, by column. The solid is drawn in
-// half-blocks, each half of a cell in its own colour, so at the mark's size
-// it is the mark itself, pixel for pixel; the cloud is drawn in braille.
+// mark's own violet→cyan blend, by column. Solid and cloud are both drawn in
+// braille, a dot wherever a ray meets the solid, so at the mark's size the
+// solid is the mark itself, dot for dot.
 //
 // A frame depends only on the time since the intro began and the screen,
 // so frames can be skipped, replayed and tested.
@@ -271,33 +271,19 @@ func lit(base colorful.Color, n vec, dark bool) colorful.Color {
 
 // ── The canvas ─────────────────────────────────────────────────────────────
 
-// canvas covers the whole screen in two layers. The solid is drawn in
-// half-blocks: each cell is a top and a bottom half, each with a colour of
-// its own (▀ in one, on a background of the other), so its faces are
-// solid and lit; at the mark's size a half is one of the mark's pixels. The
-// cloud is drawn in braille, 2×4 fine dots a cell, under the solid.
-//
-// Both are sampled on the same grid of dots: a half-cell is 2×2 dots, and is
-// drawn when the ray through at least half of its dots meets the solid, in
-// the average colour of those.
+// canvas covers the whole screen in braille: 2×4 dots a cell, each cell in
+// the average colour of its dots.
 type canvas struct {
 	w, h  int // in cells
 	bits  []uint8
-	dot   []colorful.Color // summed colour of a cell's braille dots
+	dot   []colorful.Color // summed colour of a cell's dots
 	dots  []int
-	half  [2][]colorful.Color // summed colour of the solid in a cell's top and bottom half
-	hits  [2][]int
-	shown func(cell, half int) bool // the solid appearing half by half; nil for all
+	shown func(dx, dy int) bool // the solid appearing dot by dot; nil for all
 }
 
 func newCanvas(w, h int) *canvas {
 	n := w * h
-	c := &canvas{w: w, h: h, bits: make([]uint8, n), dot: make([]colorful.Color, n), dots: make([]int, n)}
-	for i := range c.half {
-		c.half[i] = make([]colorful.Color, n)
-		c.hits[i] = make([]int, n)
-	}
-	return c
+	return &canvas{w: w, h: h, bits: make([]uint8, n), dot: make([]colorful.Color, n), dots: make([]int, n)}
 }
 
 // The braille bit of each dot in a cell, by [row][column].
@@ -314,7 +300,7 @@ func meanColour(sum colorful.Color, n int) colorful.Color {
 	return colorful.Color{R: sum.R / k, G: sum.G / k, B: sum.B / k}
 }
 
-// point puts a braille dot of the cloud at dot (dx, dy).
+// point puts a dot at (dx, dy); the first colour a dot gets is its own.
 func (c *canvas) point(dx, dy int, col colorful.Color) {
 	if dx < 0 || dy < 0 || dx >= c.w*2 || dy >= c.h*4 {
 		return
@@ -329,67 +315,21 @@ func (c *canvas) point(dx, dy int, col colorful.Color) {
 	c.dots[i]++
 }
 
-// paint records the solid seen through dot (dx, dy).
-func (c *canvas) paint(dx, dy int, col colorful.Color) {
-	if dx < 0 || dy < 0 || dx >= c.w*2 || dy >= c.h*4 {
-		return
-	}
-	i, h := dy/4*c.w+dx/2, dy%4/2
-	addColour(&c.half[h][i], col)
-	c.hits[h][i]++
-}
-
-// solidAt is the colour of the solid in a half-cell, if it's drawn there.
-func (c *canvas) solidAt(i, h int) (colorful.Color, bool) {
-	if c.hits[h][i] < 2 || (c.shown != nil && !c.shown(i, h)) {
-		return colorful.Color{}, false
-	}
-	return meanColour(c.half[h][i], c.hits[h][i]), true
-}
-
 // empty is whether the canvas leaves cell i to what's under it.
-func (c *canvas) empty(i int) bool {
-	if c.bits[i] != 0 {
-		return false
-	}
-	for h := range c.hits {
-		if _, ok := c.solidAt(i, h); ok {
-			return false
-		}
-	}
-	return true
-}
+func (c *canvas) empty(i int) bool { return c.bits[i] == 0 }
 
 // glyph is cell (x, y) drawn, or false where the canvas leaves it empty.
 func (c *canvas) glyph(x, y int, profile termenv.Profile) (string, bool) {
 	i := y*c.w + x
-	fg := func(col colorful.Color) string {
-		if seq := profile.Color(col.Hex()).Sequence(false); seq != "" {
-			return "\x1b[" + seq + "m"
-		}
-		return ""
+	if c.bits[i] == 0 {
+		return "", false
 	}
-	bg := func(col colorful.Color) string {
-		if seq := profile.Color(col.Hex()).Sequence(true); seq != "" {
-			return "\x1b[" + seq + "m"
-		}
-		return ""
+	col := meanColour(c.dot[i], c.dots[i])
+	fg := ""
+	if seq := profile.Color(col.Hex()).Sequence(false); seq != "" {
+		fg = "\x1b[" + seq + "m"
 	}
-	top, hasTop := c.solidAt(i, 0)
-	bottom, hasBottom := c.solidAt(i, 1)
-	switch {
-	case hasTop && hasBottom && top.Hex() == bottom.Hex():
-		return fg(top) + "█" + sgrReset, true
-	case hasTop && hasBottom:
-		return fg(top) + bg(bottom) + "▀" + sgrReset, true
-	case hasTop:
-		return fg(top) + "▀" + sgrReset, true
-	case hasBottom:
-		return fg(bottom) + "▄" + sgrReset, true
-	case c.bits[i] != 0:
-		return fg(meanColour(c.dot[i], c.dots[i])) + string(rune(0x2800+int(c.bits[i]))) + sgrReset, true
-	}
-	return "", false
+	return fg + string(rune(0x2800+int(c.bits[i]))) + sgrReset, true
 }
 
 // pose is where the solid is at a moment: its turn, its size (screen columns
@@ -428,11 +368,14 @@ func (l *logo) solid(c *canvas, p pose, dark bool) {
 			sx := (float64(dx) + 0.5 - p.cx) / px
 			sy := (float64(dy) + 0.5 - p.cy) / px
 			o := p.rot.undo(vec{sx, sy, -4 * float64(l.w)}).add(centre)
+			if c.shown != nil && !c.shown(dx, dy) {
+				continue
+			}
 			x, y, n, ok := l.cast(o, dir)
 			if !ok {
 				continue
 			}
-			c.paint(dx, dy, lit(l.colour(x, y), p.rot.apply(n), dark))
+			c.point(dx, dy, lit(l.colour(x, y), p.rot.apply(n), dark))
 		}
 	}
 }
@@ -615,17 +558,18 @@ func (s *introScene) frame(t time.Duration) string {
 	c := newCanvas(cols, s.height)
 	p := s.poseAt(l, sec)
 	if sec < secs(introAssembled) {
+		// The solid appears dot by dot as the points arrive; its dots go
+		// first so they keep their own colour where a point lands on one.
+		show := smoothstep(0.55, secs(introAssembled), sec)
+		if show > 0 {
+			c.shown = func(dx, dy int) bool { return hash01(dy*cols*2+dx, 7) < show }
+			l.solid(c, p, s.dark)
+		}
 		bg := hexColor(fadeInto.Light)
 		if s.dark {
 			bg = hexColor(fadeInto.Dark)
 		}
 		l.cloud(c, p, sec, bg)
-		// The solid appears half-cell by half-cell as the points arrive.
-		show := smoothstep(0.55, secs(introAssembled), sec)
-		if show > 0 {
-			c.shown = func(i, h int) bool { return hash01(2*i+h, 7) < show }
-			l.solid(c, p, s.dark)
-		}
 	} else {
 		l.solid(c, p, s.dark)
 	}

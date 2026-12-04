@@ -54,6 +54,17 @@ func hasBraille(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return r >= 0x2800 && r <= 0x28FF })
 }
 
+// showsTheMark is whether the view has the resting mark in it, row for row.
+func showsTheMark(view string, m *model) bool {
+	v := ansi.Strip(view)
+	for _, l := range strings.Split(ansi.Strip(m.marks[markFull]), "\n") {
+		if !strings.Contains(v, l) {
+			return false
+		}
+	}
+	return true
+}
+
 // Every frame is the welcome's size, line for line, and only uses
 // single-width characters, so it never pushes the screen around.
 func TestIntroFramesKeepTheirShape(t *testing.T) {
@@ -89,19 +100,16 @@ func TestIntroFramesKeepTheirShape(t *testing.T) {
 	}
 }
 
-// The intro shows: a cloud of points (braille), then the lettering, solid
-// (half-blocks), on its own stage away from where the mark sits.
+// The intro shows a cloud of points, then the lettering turning as a solid
+// on its own stage away from where the mark sits, all in braille dots.
 func TestIntroDrawsACloudThenTheSolid(t *testing.T) {
 	trueColour(t)
 	m, clock := introModel(t, 110, 34)
 	still := at(m, clock, introLength)
-	if f := ansi.Strip(at(m, clock, 300*time.Millisecond)); !hasBraille(f) {
-		t.Errorf("no cloud at 0.3s:\n%s", f)
-	}
-	for _, d := range []time.Duration{time.Second, 1500 * time.Millisecond, 2400 * time.Millisecond} {
+	for _, d := range []time.Duration{300 * time.Millisecond, time.Second, 1500 * time.Millisecond, 2400 * time.Millisecond} {
 		f := at(m, clock, d)
-		if f == still || hasBraille(ansi.Strip(f)) || !strings.ContainsAny(ansi.Strip(f), "▀▄█") {
-			t.Errorf("at %v the solid isn't drawn on its own:\n%s", d, ansi.Strip(f))
+		if f == still || showsTheMark(f, m) || !hasBraille(ansi.Strip(f)) || strings.ContainsAny(ansi.Strip(f), "▀▄█") {
+			t.Errorf("at %v the lettering isn't drawn in dots on its own:\n%s", d, ansi.Strip(f))
 		}
 	}
 }
@@ -115,8 +123,8 @@ func TestIntroEndsOnTheStillWelcome(t *testing.T) {
 	if still := m.welcome(m.contentWidth()); end != still {
 		t.Fatalf("the intro ends on\n%s\nnot the welcome\n%s", ansi.Strip(end), ansi.Strip(still))
 	}
-	if hasBraille(end) {
-		t.Fatal("the still welcome has braille in it")
+	if !showsTheMark(end, m) || strings.ContainsAny(ansi.Strip(end), "▀▄█") {
+		t.Fatalf("the still welcome doesn't show the mark in dots:\n%s", ansi.Strip(end))
 	}
 }
 
@@ -139,7 +147,7 @@ func TestIntroIsTheSameForTheSameMoment(t *testing.T) {
 }
 
 // The lettering lands where the mark is drawn: just before it becomes the
-// mark, its braille covers the same cells as the mark's letters.
+// mark, its dots are the mark's letters, dot for dot.
 func TestIntroLandsOnTheMark(t *testing.T) {
 	trueColour(t)
 	m, clock := introModel(t, 110, 34)
@@ -156,15 +164,13 @@ func TestIntroLandsOnTheMark(t *testing.T) {
 	if row < 0 {
 		t.Fatal("no mark on the still welcome")
 	}
-	// The speed lines grow in after it lands; only the letters count. A
-	// cell with two colours draws as ▀ on a background, so ▀ and █ match.
+	// The speed lines grow in after it lands; only the letters count.
 	letters := col + trailWidth
 	compared := 0
 	for r := row; r < row+len(mark); r++ {
 		got, want := []rune(landing[r]), []rune(still[r])
 		for x := letters; x < letters+markWidth(markLettered); x++ {
-			same := got[x] == want[x] || (got[x] == '▀' && want[x] == '█') || (got[x] == '█' && want[x] == '▀')
-			if !same {
+			if got[x] != want[x] {
 				t.Fatalf("row %d column %d: the mark has %q, the landing %q\nlanding: %q\nmark:    %q", r, x, want[x], got[x], landing[r], still[r])
 			}
 			compared++
@@ -185,8 +191,8 @@ func TestNoIntroWithoutMotion(t *testing.T) {
 	if cmd := m.startIntro(); cmd != nil {
 		t.Fatal("ticks scheduled without motion")
 	}
-	if v := view(m); hasBraille(v) {
-		t.Fatalf("braille on a still welcome:\n%s", v)
+	if v := view(m); !showsTheMark(v, m) {
+		t.Fatalf("the welcome doesn't show the mark:\n%s", v)
 	}
 }
 
@@ -212,7 +218,7 @@ func TestAKeySkipsTheIntro(t *testing.T) {
 		t.Fatal("the intro still plays after a key")
 	}
 	v := view(m)
-	if hasBraille(v) || !strings.Contains(v, "▀▀▀") {
+	if !showsTheMark(v, m) {
 		t.Fatalf("after a key the welcome isn't still:\n%s", v)
 	}
 	if got := m.input.Value(); got != "a" {
