@@ -84,7 +84,10 @@ const SourceControl = {
       else void this.open();
     });
     document.getElementById("scBackButton")?.addEventListener("click", () => this.close());
-    document.getElementById("scRefreshButton")?.addEventListener("click", () => void this.refresh());
+    document.getElementById("scRefreshButton")?.addEventListener("click", () => {
+      void this.refresh();
+      void window.PullRequests?.refreshCard?.();
+    });
     document.getElementById("branchSwitcher")?.addEventListener("click", (event) => {
       event.stopPropagation();
       if (this.menu) this.closeBranchMenu();
@@ -132,6 +135,7 @@ const SourceControl = {
       return;
     }
     window.FileHistory?.active && window.FileHistory.close();
+    window.PullRequests?.active && window.PullRequests.close();
     document.getElementById("explorerView")?.classList.add("hidden");
     document.getElementById("sourceControlView")?.classList.remove("hidden");
     document.getElementById("sourceControlButton")?.classList.add("is-active");
@@ -139,6 +143,7 @@ const SourceControl = {
     this.render();
     await this.refresh();
     if (!this.data?.repo) return;
+    void window.PullRequests?.refreshCard?.();
     document.getElementById("scMessage")?.focus({ preventScroll: true });
   },
 
@@ -204,6 +209,7 @@ const SourceControl = {
     this.count = Number(answer.count) || 0;
     this.render();
     this.syncChrome();
+    window.PullRequests?.onSourceControl?.(this.data);
   },
 
   /** POST to one of the panel's endpoints for the current project. */
@@ -567,6 +573,7 @@ const SourceControl = {
     showToast(`Committed ${result.hash}${branch ? ` on ${branch}` : ""}`, "success");
     window.FileHistory?.onCommit?.(currentProject);
     void window.GitHub?.refresh?.();
+    void window.PullRequests?.refreshCard?.();
     void refreshGitFileStatus();
   },
 

@@ -238,6 +238,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/git/diff", s.handleGitDiff)
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
 	s.initSourceControlRoutes(mux)
+	s.initPullRequestRoutes(mux)
 	mux.HandleFunc("/api/terminal/pty", s.handleTerminalPTY)
 	mux.HandleFunc("/api/terminal/close", s.handleTerminalClose)
 

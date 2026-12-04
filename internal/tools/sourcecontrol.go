@@ -50,7 +50,10 @@ type ProjectChanges struct {
 	// part of; "" when the project is a repository of its own.
 	InsideRepo string `json:"insideRepo,omitempty"`
 	// Busy is a merge, rebase, cherry-pick or revert in progress.
-	Busy      string       `json:"busy,omitempty"`
+	Busy string `json:"busy,omitempty"`
+	// GitHub is whether origin is a repository on github.com: the panel
+	// asks GitHub about the branch only then.
+	GitHub    bool         `json:"github,omitempty"`
 	Staged    []FileChange `json:"staged"`
 	Changes   []FileChange `json:"changes"`
 	Conflicts []FileChange `json:"conflicts"`
@@ -115,6 +118,8 @@ func (g *GitService) Changes(projectPath string) (ProjectChanges, error) {
 	out.Repo = true
 	out.Branch, out.Detached = currentBranch(projectPath)
 	out.Busy = busyState(projectPath)
+	_, notOnGitHub := g.GitHubRepoOf(projectPath)
+	out.GitHub = notOnGitHub == nil
 	prefix := ""
 	if !isRepoRoot(projectPath) {
 		out.InsideRepo = filepath.FromSlash(gitQuiet(projectPath, "rev-parse", "--show-toplevel"))
@@ -472,11 +477,20 @@ func (g *GitService) SwitchBranch(projectPath, name string) error {
 	if name == "" || gitQuiet(projectPath, "rev-parse", "--verify", "-q", "refs/heads/"+name) == "" {
 		return fmt.Errorf("there's no branch called %q", name)
 	}
+	if err := switchAllowedLocked(projectPath); err != nil {
+		return err
+	}
+	_, err := gitExec(projectPath, nil, "checkout", "-q", name, "--")
+	return err
+}
+
+// switchAllowedLocked refuses a branch switch while a merge or rebase is
+// under way, or while tracked files have changes not committed. It looks at
+// the whole repository, not just this folder: a switch changes all of it.
+func switchAllowedLocked(projectPath string) error {
 	if busy := busyState(projectPath); busy != "" {
 		return fmt.Errorf("a %s is in progress: finish or abort it before switching branches", busy)
 	}
-	// The whole repository's tracked changes, not just this folder's: the
-	// switch changes all of it.
 	raw, err := gitRaw(projectPath, "status", "--porcelain", "-z", "--untracked-files=no")
 	if err != nil {
 		return err
@@ -484,8 +498,7 @@ func (g *GitService) SwitchBranch(projectPath, name string) error {
 	if n := countStatusRecords(raw); n > 0 {
 		return &UncommittedError{Files: n}
 	}
-	_, err = gitExec(projectPath, nil, "checkout", "-q", name, "--")
-	return err
+	return nil
 }
 
 // countStatusRecords counts the files in `git status --porcelain -z` output.

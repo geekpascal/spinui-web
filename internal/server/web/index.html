@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/css/responsive.css" />
   <link rel="stylesheet" href="/css/start.css" />
   <link rel="stylesheet" href="/css/source-control.css" />
+  <link rel="stylesheet" href="/css/pull-requests.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -172,6 +173,9 @@
                 <span class="codicon codicon-source-control"></span>
                 <span class="sc-count" id="sourceControlCount" hidden></span>
               </button>
+              <button class="sidebar-action" id="pullRequestsButton" type="button" title="Pull requests" aria-label="Pull requests">
+                <span class="codicon codicon-git-pull-request"></span>
+              </button>
               <button class="sidebar-action" id="historyButton" type="button" title="File history">
                 <span class="codicon codicon-history"></span>
               </button>
@@ -247,6 +251,7 @@
           </div>
           <div class="sc-progress" aria-hidden="true"></div>
           <div class="sc-branch-row" id="scBranchRow" hidden></div>
+          <div class="pr-card-slot" id="scPullCard" hidden></div>
           <div class="sc-commit hidden" id="scCommitBox">
             <textarea class="sc-message" id="scMessage" rows="1" placeholder="Commit message" aria-label="Commit message"></textarea>
             <div class="sc-commit-bar">
@@ -260,6 +265,30 @@
           </div>
           <div class="sc-notice" id="scNotice" role="status" hidden></div>
           <div class="sc-body" id="scBody"></div>
+        </div>
+
+        <div class="sidebar-view hidden" id="pullRequestsView">
+          <div class="sidebar-header">
+            <div class="sidebar-header-copy">
+              <button class="sidebar-action hidden" id="prListButton" type="button" title="All pull requests" aria-label="All pull requests">
+                <span class="codicon codicon-arrow-left"></span>
+              </button>
+              <span class="sidebar-title" id="prViewTitle">Pull Requests</span>
+            </div>
+            <div class="sidebar-actions">
+              <button class="sidebar-action" id="prCreateButton" type="button" title="Create a pull request from this branch" aria-label="Create pull request" hidden>
+                <span class="codicon codicon-git-pull-request-create"></span>
+              </button>
+              <button class="sidebar-action" id="prRefreshButton" type="button" title="Refresh" aria-label="Refresh pull requests">
+                <span class="codicon codicon-refresh"></span>
+              </button>
+              <button class="sidebar-action" id="prBackButton" type="button" title="Back to explorer" aria-label="Back to explorer">
+                <span class="codicon codicon-files"></span>
+              </button>
+            </div>
+          </div>
+          <div class="sc-progress" aria-hidden="true"></div>
+          <div class="pr-body" id="prBody"></div>
         </div>
 
       </aside>
@@ -681,6 +710,87 @@
         <button class="material-button filled" id="githubPrimaryButton" type="button" hidden>Create and push</button>
       </div>
     </div>
+  </dialog>
+
+  <dialog class="settings-dialog github-dialog pr-create-dialog" id="prCreateDialog" aria-labelledby="prCreateHeading">
+    <div class="settings-card">
+      <div class="settings-header">
+        <div class="settings-header-main">
+          <span class="settings-icon pr-dialog-icon" aria-hidden="true">
+            <span class="codicon codicon-git-pull-request-create"></span>
+          </span>
+          <div>
+            <h2 id="prCreateHeading">Create pull request</h2>
+            <p class="settings-subtitle" id="prCreateSubtitle"></p>
+          </div>
+        </div>
+        <button class="settings-close" id="prCreateClose" type="button" aria-label="Close">
+          <span class="codicon codicon-close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="github-body pr-create-body">
+        <label class="github-field" for="prCreateBase">
+          Into
+          <select id="prCreateBase" class="pr-select"></select>
+        </label>
+        <div class="github-field">
+          <span class="pr-field-head">
+            <label for="prCreateTitle">Title</label>
+            <button class="sc-suggest" id="prCreateSuggest" type="button" title="Write the title and description from the branch's commits">
+              <span class="codicon codicon-sparkle" aria-hidden="true"></span>Suggest
+            </button>
+          </span>
+          <input type="text" id="prCreateTitle" spellcheck="true" autocomplete="off" placeholder="What the change does" />
+        </div>
+        <label class="github-field" for="prCreateBody">
+          Description
+          <textarea id="prCreateBody" class="pr-textarea" rows="7" spellcheck="true" placeholder="Why, and what reviewers should look at (Markdown)"></textarea>
+        </label>
+        <label class="github-checkbox">
+          <input type="checkbox" id="prCreateDraft" />
+          Open it as a draft
+        </label>
+        <p class="github-note" id="prCreateNote" hidden></p>
+        <p class="pr-dialog-error" id="prCreateError" role="alert" hidden></p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button text" id="prCreateCancel" type="button">Cancel</button>
+        <button class="material-button filled" id="prCreateSubmit" type="button">Create pull request</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="confirm-dialog pr-merge-dialog" id="prMergeDialog" aria-labelledby="prMergeTitle">
+    <form method="dialog" class="confirm-card">
+      <div class="confirm-header">
+        <div class="confirm-header-main">
+          <span class="confirm-icon pr-dialog-icon is-merge" aria-hidden="true">
+            <span class="codicon codicon-git-merge"></span>
+          </span>
+          <div>
+            <h2 id="prMergeTitle">Merge?</h2>
+            <p class="confirm-subtitle" id="prMergeSubtitle"></p>
+          </div>
+        </div>
+        <button class="settings-close" value="cancel" type="submit" aria-label="Close">
+          <span class="codicon codicon-close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="confirm-body pr-merge-body">
+        <p id="prMergeSummary"></p>
+        <div class="pr-warnings" id="prMergeWarnings"></div>
+        <fieldset class="pr-methods" id="prMergeMethods" aria-label="How to merge"></fieldset>
+        <label class="github-checkbox pr-delete">
+          <input type="checkbox" id="prMergeDelete" />
+          <span id="prMergeDeleteLabel">Delete the branch on GitHub</span>
+        </label>
+        <p class="pr-dialog-error" id="prMergeError" role="alert" hidden></p>
+      </div>
+      <div class="settings-footer">
+        <button class="material-button text" value="cancel" type="submit">Cancel</button>
+        <button class="material-button filled" id="prMergeConfirm" type="button">Merge</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog class="settings-dialog github-dialog clone-dialog" id="cloneDialog">
@@ -1150,6 +1260,7 @@
   <script src="/js/start.js"></script>
   <script src="/js/history.js"></script>
   <script src="/js/source-control.js"></script>
+  <script src="/js/pull-requests.js"></script>
   <script src="/js/github.js"></script>
   <script src="/js/clone.js"></script>
   <script src="/js/panes.js"></script>
