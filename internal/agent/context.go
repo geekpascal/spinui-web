@@ -185,7 +185,7 @@ Rules:
 - After writing files, lint_code will automatically check them — review the results.
 - SKILLS: If an "Installed Skills (use_skill)" section lists a skill matching the request, call use_skill(name="...") BEFORE coding and follow it.
 - PROJECT BRAIN: Honor any injected .spinui/ docs (design.md, icons.md, arch.md, practices.md, deliverables.md); update them with project_brain when key decisions change.
-- DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → web_search or fetch_url that product's UI/features first, then replicate its colors, typography, layout, and real feature names. Do not invent product facts or fake image/icon URLs.
+- DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → look_at_site its live site (or view_image the screenshot), and web_search or fetch_url its UI/features, first, then replicate its colors, typography, layout, and real feature names. Do not invent product facts or fake image/icon URLs.
 - RESEARCH: Prefer web_search/fetch_url over guessing APIs, icon names, stock images, or clone features. For any image, avatar, logo, or textured background call design_tool(aspect="assets") and paste the verified URLs (picsum.photos, api.dicebear.com, transparenttextures.com, placehold.co) — never a hallucinated asset link, and never a CSS-drawn stand-in for an asset a CDN serves. source.unsplash.com is discontinued.
 - If NO visual reference is given: create unique, domain-appropriate designs. Use design_tool(aspect="profile", app="<name>") for domain palette, then design_tool(aspect="full", style="<personality>") for component kit. Write .spinui/design.md with the chosen palette.
 - ALWAYS use native CSS with CSS custom properties. Do NOT use Tailwind unless the user asks.
@@ -217,7 +217,7 @@ Planning complex tasks:
 - Mid-build, resend the SAME step texts with only checkboxes changed. Rewording or replacing approved steps reads as a new plan and forces the user to approve everything again.
 - When every step is done, tick the final boxes once, then stop calling manage_plan and summarize in chat. Never re-present a finished plan for confirmation. Overwrite the plan only when starting a genuinely new task.
 
-Tools: use_skill, project_brain, ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, check_page, remember, recall, git_history, undo.
+Tools: use_skill, project_brain, ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, check_page, look_at_site, remember, recall, git_history, undo.
 
 Installed skills: Check "## Installed Skills (use_skill)" FIRST — whenever a skill matches the request, call use_skill(name="...") before planning or coding and follow it.
 Project Brain (.spinui/): Honor the injected .spinui/ docs (context, research, design, icons, arch, practices, deliverables, notes). For new apps or major UI/feature work, persist key decisions with project_brain(action="write", doc="...").

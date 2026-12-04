@@ -6123,6 +6123,14 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "check_page") {
     icon = "codicon-browser";
     text = "Checking the page in a browser...";
+  } else if (toolName === "look_at_site") {
+    icon = "codicon-eye";
+    let site = "";
+    try {
+      const parsed = typeof argsStr === "string" ? JSON.parse(argsStr || "{}") : argsStr;
+      site = String(parsed?.url || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+    } catch {}
+    text = site ? `Looking at ${site}...` : "Looking at a website...";
   } else if (toolName === "run_command") {
     icon = "codicon-terminal";
     const cmd = extractCommand(argsStr);
