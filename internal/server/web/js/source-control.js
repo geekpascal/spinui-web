@@ -286,7 +286,7 @@ const SourceControl = {
 
     if (this.count === 0) {
       scSetHTML(body, this.emptyHTML(
-        "pass",
+        "verified is-clean",
         "No changes",
         `Every file matches the last commit${data.branch && !data.detached ? ` on <strong>${escapeHTML(data.branch)}</strong>` : ""}.`
       ));
