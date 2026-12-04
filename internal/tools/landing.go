@@ -21,8 +21,9 @@ import (
 // and the whole task squashed into one commit on the base.
 
 const (
-	taskBaseKey = "spinuiBase"
-	taskNameKey = "spinuiTask"
+	taskBaseKey  = "spinuiBase"
+	taskNameKey  = "spinuiTask"
+	taskStartKey = "spinuiStart" // the commit the task's branch started at
 
 	// A review shows at most this many diff lines; bigger files are listed
 	// with their counts and can still be undone whole.
@@ -60,6 +61,11 @@ type Task struct {
 	Message string `json:"message"`
 	// BaseFolder is the folder that has the base checked out, if any.
 	BaseFolder string `json:"baseFolder,omitempty"`
+
+	// committed is true when the task has commits: some the base doesn't
+	// have, or its branch has moved on from where it started (the base
+	// took its commits as they are, by a fast-forward).
+	committed bool
 }
 
 // SquashCheck is whether a task can land as one commit on its base.
@@ -190,6 +196,8 @@ func taskLocked(projectPath string) (Task, string, error) {
 	}
 	t.Ahead, _ = strconv.Atoi(gitQuiet(top, "rev-list", "--count", "refs/heads/"+t.Base+"..HEAD"))
 	t.Behind, _ = strconv.Atoi(gitQuiet(top, "rev-list", "--count", "HEAD..refs/heads/"+t.Base))
+	start := gitQuiet(top, "config", "branch."+t.Branch+"."+taskStartKey)
+	t.committed = t.Ahead > 0 || (start != "" && gitQuiet(top, "rev-parse", "HEAD") != start)
 	tree, err := committableTreeLocked(top)
 	if err != nil {
 		return t, "", err
@@ -269,14 +277,14 @@ func squashCheckLocked(top string, t Task) (bool, SquashCheck) {
 	tree, conflicts, err := mergeTreeLocked(top, "refs/heads/"+t.Base, "HEAD")
 	// Landed: the task has commits, the base has all they change, and
 	// there's nothing new beside them. A task with no commits yet isn't.
-	landed := err == nil && len(conflicts) == 0 && t.Ahead > 0 && !t.Uncommitted &&
+	landed := err == nil && len(conflicts) == 0 && t.committed && !t.Uncommitted &&
 		tree == gitQuiet(top, "rev-parse", "refs/heads/"+t.Base+"^{tree}")
 	switch {
 	case err != nil:
 		return false, SquashCheck{Why: err.Error()}
 	case t.Uncommitted:
 		return false, SquashCheck{Why: "commit the task's changes first: only commits land"}
-	case t.Ahead == 0:
+	case !t.committed:
 		return false, SquashCheck{Why: "there's nothing to land yet: the task has no commits"}
 	case landed:
 		return true, SquashCheck{Why: fmt.Sprintf("%s already has everything %s has", t.Base, t.Branch)}
