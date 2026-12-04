@@ -82,6 +82,8 @@ func CallName(name string) string {
 		return "DevLogs"
 	case "check_page":
 		return "CheckPage"
+	case "look_at_site":
+		return "LookAtSite"
 	case "rename_project":
 		return "Rename"
 	case "undo":

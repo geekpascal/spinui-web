@@ -118,7 +118,10 @@ type Browser struct {
 }
 
 // Launch starts a headless browser. Close it when done.
-func Launch(ctx context.Context) (*Browser, error) {
+func Launch(ctx context.Context) (*Browser, error) { return launch(ctx, nil) }
+
+// launch starts a headless browser with extra command-line flags.
+func launch(ctx context.Context, extra []string) (*Browser, error) {
 	path := Find()
 	if path == "" {
 		return nil, ErrNotFound
@@ -146,8 +149,8 @@ func Launch(ctx context.Context) (*Browser, error) {
 		"--password-store=basic",
 		"--use-mock-keychain",
 		"--force-color-profile=srgb",
-		"about:blank",
 	}
+	args = append(append(args, extra...), "about:blank")
 	cmd := exec.Command(path, args...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {

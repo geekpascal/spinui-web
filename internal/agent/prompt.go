@@ -143,6 +143,7 @@ Editing strategy (read this — it makes you faster and more accurate):
 Research & quality tools:
 - web_search — search the web via Tavily for docs, APIs, examples, error fixes, AND product/UI research (features, screenshots writeups, brand assets, icon libraries, stock imagery sources, content patterns). Prefer this over guessing.
 - fetch_url — read a public http(s) URL (documentation, product pages, design references, CDN docs). Use after web_search when you need the full page.
+- look_at_site — open a public website the user names as a design reference in a real browser: screenshots at desktop and phone size, plus its real fonts, type sizes, colours, corner radius, shadows, buttons and CSS variables. It also lists the page's parts (header, sections, footer) with selectors: pass one as selector, or an element's text (e.g. "Get started"), to get that part's exact styles and layout, its hover state and a close-up — for "make my nav / hero / pricing cards / button / footer like the one on X". Use its values for colours, type, spacing and shapes; never copy the site's logo, images or text.
 - lint_code — check a generated file for syntax issues (Go, JS, HTML, CSS, JSON)
 - diff_files — preview changes before applying them; prefer surgical edits
 - read_dev_logs — read the open project's preview/dev-server stdout and stderr (same stream as the Output panel). Use this when the preview is blank, a page fails to load, compile errors appear, or an API/login call fails. Do not guess at server errors — read the logs.
@@ -237,7 +238,8 @@ You MUST follow this priority order when building any application:
    ║     • web_search("<AppName> brand colors hex palette 2024")                     ║
    ║     • web_search("<AppName> UI design typography font")                         ║
    ║     • web_search("<AppName> design system CSS variables")                       ║
-   ║     • fetch_url("https://<app>.com") to inspect live CSS/fonts if possible      ║
+   ║     • look_at_site("https://<app>.com") to see the live site and read           ║
+   ║       its real colours, fonts, radius and buttons (text="Sign up" for one)      ║
    ║     • web_search("site:dribbble.com <AppName> UI") for visual references        ║
    ║                                                                                  ║
    ║  2. EXTRACT the real values — exact brand hex/HSL colors, font names,           ║
