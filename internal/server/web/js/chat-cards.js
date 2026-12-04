@@ -1414,10 +1414,9 @@ function addCommandResultCard(message, output, isError) {
   const cancelledCard = isError && userCancelled(message || output)
     ? [...feed.querySelectorAll(".command-card.state-cancelled")].pop()
     : null;
-  const card =
-    feed.querySelector(".command-card.state-running") ||
-    cancelledCard ||
-    feed.querySelector(".command-card.resolved:last-of-type");
+  // A command with neither, one that ran without asking, gets a card of its
+  // own: an earlier command's finished card is never reused.
+  const card = feed.querySelector(".command-card.state-running") || cancelledCard;
 
   if (card) {
     // A failed command shows what it printed under its error, as it does

@@ -2375,6 +2375,15 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   }
 }
 
+// clearCommandApprovalWait removes the "Waiting for command approval..." row
+// a shell command's tool_call shows. Its approval card replaces it, or, for
+// a command that runs without asking, its result.
+function clearCommandApprovalWait() {
+  getActivityFeed()?.querySelectorAll(".activity-item.pending").forEach((el) => {
+    if (el.textContent?.includes("command approval")) el.remove();
+  });
+}
+
 function handleEvent(event, assistantBody, appendToken) {
   switch (event.type) {
     case "agent_title": {
@@ -2495,9 +2504,7 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     case "command_approval":
       if (!event.approvalId) break;
-      getActivityFeed()?.querySelectorAll(".activity-item.pending").forEach((el) => {
-        if (el.textContent?.includes("command approval")) el.remove();
-      });
+      clearCommandApprovalWait();
       {
         // In YOLO mode tool_call already drew a "running" card, but a command
         // the checker can't vouch for still asks: the approval card replaces it.
@@ -2579,6 +2586,7 @@ function handleEvent(event, assistantBody, appendToken) {
           }
         }
       } else if (event.name === "run_command") {
+        clearCommandApprovalWait();
         if (event.error) {
           addCommandResultCard(event.error, event.output, true);
         } else {

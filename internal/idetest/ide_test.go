@@ -173,6 +173,41 @@ const (
   .map(c => c.className + ": " + c.textContent.replace(/\s+/g, " ").trim()).join(" | ") || "none"`
 )
 
+// A command that runs without asking (it only reads) gets a card of its own
+// with its result, and the "Waiting for command approval..." row shown while
+// SpinUI decided goes; it used to stay, spinning, after the run. The command
+// before it, which asked and was run, keeps its own card.
+func TestCommandThatDoesNotAskLeavesNoWaitingRow(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "no-ask", site("No Ask"))
+	e.model.script("no-ask", script{
+		steps: []step{
+			{tool: "run_command", args: map[string]any{"command": "touch made.txt"}},
+			{tool: "run_command", args: map[string]any{"command": "cat missing-file.txt"}},
+		},
+		reply: "Made one file; the other isn't there.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:no-ask] Make made.txt, then show missing-file.txt")
+	p.waitFor("the command's Run button", visible("#messages .command-card .cmd-inline.run"))
+	p.click("#messages .command-card .cmd-inline.run")
+	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("Made one file; the other isn't there.")`)
+	waitForFile(t, filepath.Join(dir, "made.txt"), "")
+
+	cards := `[...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")]`
+	ok := p.text(`String(` + cards + `.length === 2 && ` +
+		cards + `[0].classList.contains("is-success") && ` +
+		cards + `[1].classList.contains("is-error") && ` + cards + `[1].textContent.includes("No such file"))`)
+	if ok != "true" {
+		t.Errorf("want touch's card Done and cat's own card Failed with its output, got: %s", p.text(commandCards))
+	}
+	waiting := `[...document.querySelectorAll("#messages .activity-item.pending")]
+  .filter(el => el.textContent.includes("command approval")).length`
+	if got := p.text(`String(` + waiting + `)`); got != "0" {
+		t.Errorf("%s \"Waiting for command approval\" rows are left after the run", got)
+	}
+}
+
 // Each Settings tab shows its own panel, and Done closes the dialog.
 func TestSettingsTabsShowTheirPanels(t *testing.T) {
 	e := start(t)
