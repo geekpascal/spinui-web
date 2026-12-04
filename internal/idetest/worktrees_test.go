@@ -111,5 +111,42 @@ func TestTaskInAWorktree(t *testing.T) {
 	}
 }
 
+// The worktree list loads after a project switch even when another read of
+// Source Control overtakes the switch's own (a file changed, the pane opened):
+// the read that lands reloads the list, not only redraws it.
+func TestWorktreeListAfterAnOvertakenRead(t *testing.T) {
+	e := start(t)
+	repo := func(name string) string {
+		dir := e.project(t, name, site(name))
+		for _, args := range [][]string{
+			{"init", "-q", "-b", "main"},
+			{"config", "user.name", "Smoke Test"},
+			{"config", "user.email", "smoke@example.invalid"},
+			{"add", "-A"},
+			{"commit", "-q", "-m", "First"},
+		} {
+			gitIn(t, dir, args...)
+		}
+		return dir
+	}
+	first := repo("wt-first")
+	second := repo("wt-second")
+	listed := func(name string) string {
+		return `currentProject === ` + jsString(name) +
+			` && document.querySelector("#scWorktrees .wt-row.is-main.is-current")?.dataset.path.endsWith(` + jsString("/"+name) + `)`
+	}
+
+	p := e.open(t, first)
+	p.click("#sourceControlButton")
+	p.waitFor("wt-first's worktree list", visible(`#scWorktrees .wt-row.is-main.is-current`)+" && "+listed("wt-first"), wtText)
+
+	p.eval(`Start.openFolderPath(` + jsString(second) + `)`)
+	p.waitFor("wt-second's worktree list", listed("wt-second"), wtText)
+
+	// Back to wt-first, with a read that overtakes the switch's.
+	p.eval(`selectProjectByName("wt-first").then(() => { void SourceControl.refresh(); })`)
+	p.waitFor("wt-first's worktree list again", visible(`#scWorktrees .wt-row.is-main.is-current`)+" && "+listed("wt-first"), wtText)
+}
+
 // wtText is the worktree list's text, for a failure message.
 const wtText = `(document.querySelector("#scWorktrees")?.innerText ?? "(no list)") + " | project " + currentProject`
