@@ -242,6 +242,7 @@ func (s *Server) ListenAndServe() error {
 	s.initSourceControlRoutes(mux)
 	s.initPullRequestRoutes(mux)
 	s.initWorktreeRoutes(mux)
+	s.initTaskRoutes(mux)
 	mux.HandleFunc("/api/terminal/pty", s.handleTerminalPTY)
 	mux.HandleFunc("/api/terminal/close", s.handleTerminalClose)
 

@@ -279,6 +279,13 @@ func (g *GitService) AddWorktree(projectPath, name, base string) (Worktree, erro
 	if _, err := gitExec(projectPath, nil, "worktree", "add", "-q", "-b", branch, dir, base); err != nil {
 		return Worktree{}, fmt.Errorf("git couldn't make the worktree: %w", err)
 	}
+	// The review compares the task with the branch it started from, and
+	// suggests its name for the commits (landing.go). git drops a branch's
+	// settings with the branch.
+	if gitQuiet(projectPath, "rev-parse", "--verify", "-q", "refs/heads/"+base) != "" {
+		_, _ = gitExec(projectPath, nil, "config", "branch."+branch+"."+taskBaseKey, base)
+	}
+	_, _ = gitExec(projectPath, nil, "config", "branch."+branch+"."+taskNameKey, strings.TrimSpace(name))
 	return findWorktreeLocked(projectPath, dir)
 }
 

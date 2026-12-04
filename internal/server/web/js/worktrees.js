@@ -257,11 +257,16 @@ const Worktrees = {
     }
   },
 
-  async remove(path) {
+  /**
+   * Remove a worktree SpinUI made. With landed, the task is on its base
+   * already: the review asked, and the branch goes too.
+   */
+  async remove(path, { landed = false } = {}) {
+    if (!this.data && landed) await this.refresh();
     const w = (this.data?.worktrees || []).find((x) => x.path === path);
-    if (!w || this.busy) return;
+    if (!w || this.busy) return false;
     const name = w.branch || w.head;
-    if (!w.missing) {
+    if (!w.missing && !landed) {
       const ok = await showConfirmDialog({
         title: `Remove the worktree for ${name}?`,
         subtitle: w.path,
@@ -272,7 +277,7 @@ const Worktrees = {
         confirmLabel: "Remove",
         tone: "danger",
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     this.busy = true;
     try {
@@ -286,7 +291,7 @@ const Worktrees = {
       }
       let data;
       try {
-        data = await this.post("/api/git/worktrees/remove", { path });
+        data = await this.post("/api/git/worktrees/remove", { path, deleteBranch: landed });
       } catch (err) {
         if (err.status !== 409 || !err.data?.files) throw err;
         const files = err.data.files;
@@ -300,11 +305,15 @@ const Worktrees = {
           confirmLabel: "Remove anyway",
           tone: "danger",
         });
-        if (!force) return;
-        data = await this.post("/api/git/worktrees/remove", { path, force: true });
+        if (!force) return false;
+        data = await this.post("/api/git/worktrees/remove", { path, force: true, deleteBranch: landed });
       }
       showToast(
-        data.saved
+        data.branchDeleted
+          ? `Removed the task's folder and its branch ${name}.`
+          : data.branchKept
+            ? `Removed the task's folder. ${scSentence(data.branchKept)}`
+            : data.saved
           ? `Removed the worktree. Its changes are saved as snapshot ${String(data.saved).slice(0, 7)}, and the branch ${name} stays.`
           : w.missing
             ? `Forgot the worktree for ${name}.`
@@ -317,8 +326,10 @@ const Worktrees = {
         void window.Start?.refreshProjects?.();
       }
       await this.refresh();
+      return true;
     } catch (err) {
       showToast(scSentence(err.message), "error");
+      return false;
     } finally {
       this.busy = false;
     }
