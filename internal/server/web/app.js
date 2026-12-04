@@ -935,12 +935,18 @@ async function openApp(sessionId, projectName, { sourceCard = null } = {}) {
   }
 }
 async function loadApps(selectProject = currentProject, { autoSelect = true, skipAgentSwitch = false } = {}) {
+  const projectAsked = currentProject;
   try {
     const res = await fetch(`/api/projects?session=${encodeURIComponent(currentSessionId)}`);
     const data = await res.json();
     projects = deduplicateProjects(data.projects || []);
 
-    if (selectProject && projects.some((p) => p.name === selectProject)) {
+    // A reload of the open project mustn't undo a switch made while it
+    // loaded (a tab of another project opened as a run ended, say):
+    // selecting the old project would take the page to its newest tab.
+    if (selectProject && selectProject === projectAsked && currentProject !== projectAsked) {
+      await renderExplorer({ preserveScroll: true });
+    } else if (selectProject && projects.some((p) => p.name === selectProject)) {
       await selectProjectByName(selectProject, true, false, { skipAgentSwitch });
     } else if (autoSelect && projects.length === 1) {
       await selectProjectByName(projects[0].name, true, false, { skipAgentSwitch });
@@ -2352,9 +2358,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     currentActivityFeed = null;
     setRunning(false);
     const openPath = currentFilePath;
+    const openProject = currentProject;
     projectTreeCache = {};
     await loadApps(currentProject);
-    if (currentProject && openPath) {
+    if (currentProject && openPath && currentProject === openProject) {
       await openFile(openPath, true, { silent: true });
     }
     await refreshAgents();

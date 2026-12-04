@@ -103,6 +103,17 @@ func TestAgentsSideBySide(t *testing.T) {
 	// at a task.
 	p.click(".session-tab-new")
 	p.waitFor("a new tab", `currentAgentId !== `+jsString(main)+` && currentAgentId !== `+jsString(taskAgent)+` && currentProject === "duo"`)
+	// The project list reloads when a run ends; here it answers late, as on
+	// a slow machine, so the tab switch below comes before it lands.
+	p.eval(`(() => {
+		window.smokeRealFetch = window.fetch;
+		window.fetch = async (url, opts) => {
+			const res = await window.smokeRealFetch(url, opts);
+			if (String(url).startsWith("/api/projects")) await new Promise((r) => setTimeout(r, 1500));
+			return res;
+		};
+		return true;
+	})()`)
 	p.send("Hello [smoke:duo-busy]")
 	p.waitFor("the refusal, with a task to start", visible("#messages .run-refused-card .run-refused-task")+
 		` && document.querySelector("#messages .run-refused-card").textContent.replace(/\s+/g, " ").includes("duo is busy Another agent is working in it.")`+
@@ -113,6 +124,13 @@ func TestAgentsSideBySide(t *testing.T) {
 	p.click(tabSel(taskAgent))
 	p.waitFor("the task's chat", `currentAgentId === `+jsString(taskAgent)+` && document.querySelector("#messages").textContent.includes("The task is done.")`,
 		followState, tabRuns)
+	// The late reload of the project list, from the refused run's end,
+	// lands now: it mustn't take the page back to duo and its newest tab.
+	time.Sleep(2 * time.Second)
+	if got := p.text(`currentAgentId + " in " + currentProject`); got != taskAgent+" in "+task {
+		t.Fatalf("a project list reload from before the switch took the page to %s; want the task's tab in %s", got, task)
+	}
+	p.eval(`window.fetch = window.smokeRealFetch; true`)
 	p.click(tabSel(main))
 	p.waitFor("the task's tab, seen", tabRun(taskAgent, ""), tabRuns)
 
