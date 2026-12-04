@@ -782,10 +782,13 @@
   font-size: 13px;
 }
 
-/* ── The card in Source Control ── */
+/* ── The card in Source Control ──
+   Top: the state, the number and a link to GitHub. Then the title, what
+   stands out about it (checks, review, comments), and one action across
+   the card. Commits to push sit on a foot of their own. */
 .pr-card-slot {
   flex-shrink: 0;
-  padding: 0 12px 10px;
+  padding: 0 12px 12px;
 }
 
 .pr-card-slot[hidden] {
@@ -793,23 +796,340 @@
 }
 
 .pr-card {
+  --pr-card-pad: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 10px var(--pr-card-pad) var(--pr-card-pad);
+  overflow: hidden;
   border: 1px solid var(--outline);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--surface-1, var(--surface));
+}
+
+/* The foot fills the bottom of the card. */
+.pr-card:has(> .pr-card-foot) {
+  padding-bottom: 0;
+}
+
+.pr-card.is-bare {
+  padding-top: 0;
+}
+
+.pr-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 22px;
+}
+
+.pr-card-top .pr-state {
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 11px;
+}
+
+.pr-card-number {
+  color: var(--muted);
+  font: 600 12px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-card-icon-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pr-card-icon-btn:hover {
+  background: var(--hover-overlay);
+  color: var(--text);
+}
+
+.pr-card-icon-btn .codicon {
+  font-size: 14px;
+}
+
+.pr-card-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+  font: 600 12px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-card-comments .codicon {
+  font-size: 13px;
+}
+
+.pr-card-github {
+  margin-left: auto;
+  margin-right: -6px;
+}
+
+.pr-card-comments + .pr-card-github {
+  margin-left: 2px;
+}
+
+.pr-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 600 13.5px/1.4 var(--font-display);
+  letter-spacing: -0.005em;
+  text-align: left;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.pr-card-title:hover {
+  color: var(--accent-text);
+}
+
+.pr-card-title:focus-visible,
+.pr-card-button:focus-visible,
+.pr-card-icon-btn:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pr-card-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font: 600 13px/1.3 var(--font-display);
+}
+
+.pr-card-lead .codicon {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.pr-card-branches,
+.pr-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pr-card-branches code,
+.pr-card-meta code {
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font: 11px/1.5 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-card-branches code:first-child {
+  flex-shrink: 1;
+}
+
+.pr-card-branches code:last-child {
+  flex-shrink: 0;
+}
+
+.pr-card-branches .codicon {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.pr-card-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.pr-card-note.is-center {
+  margin-top: -2px;
+  text-align: center;
+}
+
+.pr-card-note a {
+  color: var(--text-secondary);
+}
+
+.pr-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pr-card-facts .pr-fact {
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font: 500 11.5px/1 var(--font-display);
+}
+
+.pr-card-facts .pr-fact.is-failed {
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.pr-card-facts .pr-fact.is-running {
+  background: color-mix(in srgb, var(--yellow) 12%, transparent);
+}
+
+.pr-card-facts .pr-fact.is-passed {
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.pr-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.pr-fact .codicon {
+  font-size: 13px;
+}
+
+.pr-card-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 600 12.5px/1 var(--font-display);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.pr-card-button:hover:not(:disabled) {
+  border-color: var(--outline-strong);
+  background: var(--surface-3);
+}
+
+.pr-card-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pr-card-button .codicon {
+  font-size: 14px;
+}
+
+.pr-card-button.is-wide {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.pr-card-button.is-small {
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+.pr-card-button.is-small .codicon {
+  font-size: 13px;
+}
+
+.pr-card-button.is-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.pr-card-button.is-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-hover);
+}
+
+.pr-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px calc(-1 * var(--pr-card-pad)) 0;
+  padding: 8px var(--pr-card-pad);
+  border-top: 1px solid var(--outline);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.pr-card.is-bare .pr-card-foot {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.pr-card-foot-text {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.pr-card-foot-text .codicon {
+  color: var(--accent-text);
+  font-size: 13px;
 }
 
 .pr-card.is-quiet {
   flex-direction: row;
   align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+}
+
+.pr-card-quiet-icon.codicon {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.pr-card-quiet-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .pr-card.is-loading {
-  gap: 7px;
-  padding: 11px 10px;
+  gap: 9px;
+  padding: 12px;
 }
 
 .pr-card.is-loading span {
@@ -820,130 +1140,14 @@
   animation: sc-shimmer 1.3s ease-in-out infinite;
 }
 
+.pr-card.is-loading .pr-skeleton-pill {
+  width: 64px;
+  height: 18px;
+  border-radius: 9px;
+}
+
 .pr-card.is-loading span:last-child {
   width: 55%;
-}
-
-.pr-card-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pr-card-row.is-link {
-  width: calc(100% + 12px);
-  margin: -4px -6px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.pr-card-row.is-link:hover {
-  background: var(--hover-overlay);
-}
-
-.pr-card-row.is-link:focus-visible {
-  outline: 1px solid var(--accent);
-}
-
-.pr-card-icon.codicon {
-  flex-shrink: 0;
-  margin-top: 1px;
-  color: var(--muted);
-  font-size: 15px;
-}
-
-.pr-card-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.pr-card-title {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  color: var(--text);
-  font: 600 12.5px/1.35 var(--font-display);
-}
-
-.pr-card-title-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pr-number {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.pr-card-meta {
-  margin: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-}
-
-.pr-card-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 10px;
-}
-
-.pr-fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.pr-fact .codicon {
-  font-size: 12px;
-}
-
-.pr-card-push {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.pr-card-push > .codicon {
-  color: var(--accent-text);
-  font-size: 12px;
-}
-
-.pr-card-push .pr-btn {
-  margin-left: auto;
-}
-
-.pr-card .sc-primary.pr-card-create {
-  align-self: stretch;
-  justify-content: center;
-  margin-top: 0;
-}
-
-.pr-card-switch {
-  align-self: flex-start;
 }
 
 /* ── Dialogs ── */

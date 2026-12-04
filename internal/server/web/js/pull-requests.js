@@ -707,21 +707,17 @@ const PullRequests = {
     if (!currentProject || !sc?.data?.repo || sc.data.detached) {
       html = "";
     } else if (this.cardError) {
-      html = `<div class="pr-card is-quiet">
-        <span class="codicon codicon-warning pr-card-icon" aria-hidden="true"></span>
-        <div class="pr-card-main"><p class="pr-card-meta">${escapeHTML(this.cardError)}</p></div>
-        <button type="button" class="sc-icon-btn" data-pr-action="card-retry" title="Try again" aria-label="Try again"><span class="codicon codicon-refresh"></span></button>
-      </div>`;
+      html = this.quietCardHTML("warning", escapeHTML(this.cardError),
+        `<button type="button" class="pr-card-icon-btn" data-pr-action="card-retry" title="Try again" aria-label="Try again"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>`);
     } else if (!data) {
-      html = loading ? `<div class="pr-card is-loading" aria-hidden="true"><span></span><span></span></div>` : "";
+      html = loading
+        ? `<div class="pr-card is-loading" aria-hidden="true"><span class="pr-skeleton-pill"></span><span></span><span></span></div>`
+        : "";
     } else if (data.notOnGitHub) {
       html = "";
     } else if (!data.configured) {
-      html = `<div class="pr-card is-quiet">
-        <span class="codicon codicon-git-pull-request pr-card-icon" aria-hidden="true"></span>
-        <div class="pr-card-main"><p class="pr-card-meta">Connect GitHub to see this branch's pull request.</p></div>
-        <button type="button" class="pr-btn is-small" data-pr-action="connect">Connect</button>
-      </div>`;
+      html = this.quietCardHTML("github", "Connect GitHub to see pull requests here.",
+        `<button type="button" class="pr-card-button is-small" data-pr-action="connect">Connect</button>`);
     } else {
       html = this.cardHTML(data);
     }
@@ -729,53 +725,79 @@ const PullRequests = {
     el.hidden = !html;
   },
 
+  /** A one-line card: an icon, a sentence and a button. */
+  quietCardHTML(icon, text, action) {
+    return `<div class="pr-card is-quiet">
+      <span class="pr-card-quiet-icon codicon codicon-${icon}" aria-hidden="true"></span>
+      <p class="pr-card-quiet-text">${text}</p>
+      ${action}
+    </div>`;
+  },
+
+  /** "↑ 1 commit not on GitHub · Push", along the card's foot. */
+  pushFootHTML(data, toPush) {
+    return `<div class="pr-card-foot">
+      <span class="pr-card-foot-text"><span class="codicon codicon-arrow-up" aria-hidden="true"></span>${prPlural(toPush, "commit")} not on GitHub</span>
+      <button type="button" class="pr-card-button is-small" data-pr-action="push" title="Push ${escapeHTML(data.branch)} to GitHub">
+        <span class="codicon codicon-repo-push" aria-hidden="true"></span>Push</button>
+    </div>`;
+  },
+
   cardHTML(data) {
     const toPush = Number(data.toPush) || 0;
-    const pushRow = toPush
-      ? `<div class="pr-card-push">
-          <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
-          <span>${prPlural(toPush, "commit")} not on GitHub</span>
-          <button type="button" class="pr-btn is-small" data-pr-action="push" title="Push ${escapeHTML(data.branch)} to GitHub"><span class="codicon codicon-repo-push" aria-hidden="true"></span>Push</button>
-        </div>`
-      : "";
     const pull = data.pull;
     if (!data.branch) return "";
-    const onDefault = data.branch === data.defaultBranch;
+    const branches = (base) => `<span class="pr-card-branches"><code>${escapeHTML(data.branch)}</code><span class="codicon codicon-arrow-right" aria-hidden="true"></span><code>${escapeHTML(base)}</code></span>`;
+
+    // No pull request (or only a closed one): a way to open one.
     if (!pull || pull.state === "closed") {
-      if (onDefault) return pushRow ? `<div class="pr-card">${pushRow}</div>` : "";
-      const before = pull ? `<p class="pr-card-meta"><span class="pr-state is-closed is-inline"><span class="codicon codicon-git-pull-request-closed" aria-hidden="true"></span>#${pull.number} closed</span></p>` : "";
-      return `<div class="pr-card">
-        <div class="pr-card-row">
-          <span class="codicon codicon-git-pull-request-create pr-card-icon" aria-hidden="true"></span>
-          <div class="pr-card-main">
-            <p class="pr-card-title">No pull request yet</p>
-            <p class="pr-card-meta">${escapeHTML(data.branch)} → ${escapeHTML(data.defaultBranch)}${toPush ? ` · pushes ${prPlural(toPush, "commit")} first` : ""}</p>
-            ${before}
-          </div>
+      if (data.branch === data.defaultBranch) {
+        return toPush ? `<div class="pr-card is-bare">${this.pushFootHTML(data, toPush)}</div>` : "";
+      }
+      return `<div class="pr-card is-none">
+        <div class="pr-card-top">
+          <span class="pr-card-lead"><span class="codicon codicon-git-pull-request-create" aria-hidden="true"></span>No pull request yet</span>
         </div>
-        <button type="button" class="sc-primary pr-card-create" data-pr-action="create"><span class="codicon codicon-git-pull-request-create" aria-hidden="true"></span>Create pull request</button>
+        ${branches(data.defaultBranch)}
+        ${pull ? `<p class="pr-card-note"><a href="${escapeHTML(pull.url)}" target="_blank" rel="noopener noreferrer">#${pull.number}</a> was closed without merging.</p>` : ""}
+        <button type="button" class="pr-card-button is-primary is-wide" data-pr-action="create">
+          <span class="codicon codicon-git-pull-request-create" aria-hidden="true"></span>Create pull request</button>
+        ${toPush ? `<p class="pr-card-note is-center">Pushes ${prPlural(toPush, "commit")} to GitHub first</p>` : ""}
       </div>`;
     }
+
+    // Its pull request: state, number and a link up top, then the title.
     const state = prStateOf(pull);
+    const comments = pull.state === "open" && pull.commentCount
+      ? `<span class="pr-card-comments" title="${prPlural(pull.commentCount, "comment")}"><span class="codicon codicon-comment" aria-hidden="true"></span>${pull.commentCount}</span>`
+      : "";
+    const top = `<div class="pr-card-top">
+        <span class="pr-state is-${state.key}"><span class="codicon codicon-${state.icon}" aria-hidden="true"></span>${state.label}</span>
+        <span class="pr-card-number">#${pull.number}</span>
+        ${comments}
+        <a class="pr-card-icon-btn pr-card-github" href="${escapeHTML(pull.url)}" target="_blank" rel="noopener noreferrer" title="Open #${pull.number} on GitHub" aria-label="Open #${pull.number} on GitHub">
+          <span class="codicon codicon-link-external" aria-hidden="true"></span></a>
+      </div>
+      <button type="button" class="pr-card-title" data-pr-action="show" data-number="${pull.number}" title="Open #${pull.number} in Pull Requests">${escapeHTML(pull.title)}</button>`;
+
+    if (pull.state === "merged") {
+      return `<div class="pr-card is-merged">
+        ${top}
+        <p class="pr-card-meta">Merged into <code>${escapeHTML(pull.base)}</code>${pull.mergedAt ? ` ${prAgo(pull.mergedAt)}` : ""}</p>
+        <button type="button" class="pr-card-button is-wide" data-pr-action="switch-base" data-branch="${escapeHTML(pull.base)}">
+          <span class="codicon codicon-repo-pull" aria-hidden="true"></span>Switch to ${escapeHTML(pull.base)} and pull</button>
+      </div>`;
+    }
+
     const checks = prChecksSummary(data.checks);
     const review = prReviewSummary(data.reviewState);
-    const facts = pull.state === "merged"
-      ? `<span class="pr-fact">Merged into ${escapeHTML(pull.base)}</span>`
-      : `<span class="pr-fact is-${checks.tone}" title="Checks on the newest commit"><span class="codicon codicon-${checks.icon}" aria-hidden="true"></span>${checks.text}</span>
-         <span class="pr-fact is-${review.tone}"><span class="codicon codicon-${review.icon}" aria-hidden="true"></span>${review.text}</span>
-         ${pull.commentCount ? `<span class="pr-fact" title="${prPlural(pull.commentCount, "comment")}"><span class="codicon codicon-comment" aria-hidden="true"></span>${pull.commentCount}</span>` : ""}`;
-    const switchBase = pull.state === "merged"
-      ? `<button type="button" class="pr-btn is-small pr-card-switch" data-pr-action="switch-base" data-branch="${escapeHTML(pull.base)}">Switch to ${escapeHTML(pull.base)} and pull</button>`
-      : "";
-    return `<div class="pr-card">
-      <button type="button" class="pr-card-row is-link" data-pr-action="show" data-number="${pull.number}" title="Open #${pull.number} in Pull Requests">
-        <span class="codicon codicon-${state.icon} pr-card-icon is-${state.key}" aria-label="${state.label}"></span>
-        <span class="pr-card-main">
-          <span class="pr-card-title"><span class="pr-card-title-text">${escapeHTML(pull.title)}</span><span class="pr-number">#${pull.number}</span></span>
-          <span class="pr-card-facts">${facts}</span>
-        </span>
-      </button>
-      ${pull.state === "merged" ? switchBase : pushRow}
+    return `<div class="pr-card is-${state.key}">
+      ${top}
+      <div class="pr-card-facts">
+        <span class="pr-fact is-${checks.tone}" title="Checks on the newest commit"><span class="codicon codicon-${checks.icon}" aria-hidden="true"></span>${checks.text}</span>
+        <span class="pr-fact is-${review.tone}"><span class="codicon codicon-${review.icon}" aria-hidden="true"></span>${review.text}</span>
+      </div>
+      ${toPush ? this.pushFootHTML(data, toPush) : ""}
     </div>`;
   },
 

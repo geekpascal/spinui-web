@@ -34,7 +34,8 @@ func TestPullRequestFromCardToMerge(t *testing.T) {
 	// The card: no pull request yet, and the commit not on GitHub.
 	p.click("#sourceControlButton")
 	p.waitFor("the card offering one", visible(`#scPullCard [data-pr-action="create"]`)+
-		` && document.querySelector("#scPullCard").innerText.includes("feature/teal → main · pushes 1 commit first")`, prCardText)
+		` && [...document.querySelectorAll("#scPullCard .pr-card-branches code")].map((c) => c.textContent).join(" → ") === "feature/teal → main"`+
+		` && document.querySelector("#scPullCard .pr-card-note").textContent === "Pushes 1 commit to GitHub first"`, prCardText)
 
 	// Create: the dialog starts from the commit; the title typed wins.
 	p.click(`#scPullCard [data-pr-action="create"]`)
@@ -46,8 +47,9 @@ func TestPullRequestFromCardToMerge(t *testing.T) {
 	p.typeInto("#prCreateTitle", "Teal heading")
 	p.click("#prCreateSubmit")
 	p.waitFor("the card with the pull request", `!document.querySelector("#prCreateDialog").open &&
-		document.querySelector("#scPullCard .pr-card-title-text")?.textContent === "Teal heading" &&
-		document.querySelector("#scPullCard .pr-number")?.textContent === "#1"`, prCardText)
+		document.querySelector("#scPullCard .pr-card-title")?.textContent === "Teal heading" &&
+		document.querySelector("#scPullCard .pr-card-number")?.textContent === "#1" &&
+		document.querySelector("#scPullCard .pr-state")?.textContent === "Open"`, prCardText)
 	head := gitIn(t, dir, "rev-parse", "HEAD")
 	if pr := gh.Pull(1); pr == nil || pr.Title != "Teal heading" || pr.Head != "feature/teal" || pr.Base != "main" || pr.HeadSHA != head {
 		t.Fatalf("GitHub got %+v; want Teal heading from feature/teal at %s into main", pr, head)
