@@ -373,11 +373,15 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 		_, _ = p.Call(ctx, "Emulation.setUserAgentOverride", map[string]any{"userAgent": phoneUA})
 		_, _ = p.Call(ctx, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
 	}
+	// Headless Chrome follows the computer's appearance, so on a Mac in Dark
+	// mode every page would be checked dark. Ask for light unless dark is wanted.
+	scheme := "light"
 	if opts.Dark {
-		_, _ = p.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
-			"features": []map[string]string{{"name": "prefers-color-scheme", "value": "dark"}},
-		})
+		scheme = "dark"
 	}
+	_, _ = p.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
+		"features": []map[string]string{{"name": "prefers-color-scheme", "value": scheme}},
+	})
 
 	res, err := p.Call(ctx, "Page.navigate", map[string]any{"url": pageURL})
 	if err != nil {

@@ -13,8 +13,9 @@ import (
 // startStaticPreviewOrigin serves a static (or static-build) project from its
 // own loopback origin, the same way a real browser tab would: "/" is the app
 // root, so /login, /api/logout and cookies stay inside the preview instead of
-// hitting Studio.
-func (s *Server) startStaticPreviewOrigin(w http.ResponseWriter, sessionID, project string, plan PreviewPlan) {
+// hitting Studio. Its pages report their errors and routes to studioOrigin
+// when SpinUI's preview frame loads them (preview_bridge.go).
+func (s *Server) startStaticPreviewOrigin(w http.ResponseWriter, sessionID, project string, plan PreviewPlan, studioOrigin string) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -33,10 +34,11 @@ func (s *Server) startStaticPreviewOrigin(w http.ResponseWriter, sessionID, proj
 		lastUsed:  time.Now(),
 		startedAt: time.Now(),
 	}
+	entry.setStudioOrigin(studioOrigin)
 
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-			s.serveStaticOrigin(rw, req, sessionID, project, prefix)
+			s.serveStaticOrigin(rw, previewBridgeRequest(req, entry.getStudioOrigin()), sessionID, project, prefix)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

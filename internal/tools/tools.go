@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -168,6 +169,44 @@ func NewRegistry(sessionID string) (*Registry, error) {
 		git:             NewGitService(ws.Root),
 		undo:            NewUndoService(ws.Root),
 	}
+	r.registerBuiltins()
+	return r, nil
+}
+
+// ForRun makes a registry for one agent run. It shares this one's workspace,
+// git service and preview logs, and has its own active project, agent, model
+// client and tools, so runs in different agent tabs at the same time don't
+// change each other's. undo is the agent tab's own undo stack; nil makes a
+// new one. Tools added with Add (from other packages) aren't copied: add
+// them to the run's registry.
+func (r *Registry) ForRun(undo *UndoService) *Registry {
+	r.mu.Lock()
+	run := &Registry{
+		workspace:       r.workspace,
+		tools:           make(map[string]Tool),
+		runProjectNames: make(map[string]string),
+		activeProject:   r.activeProject,
+		activeAgent:     r.activeAgent,
+		git:             r.git,
+		undo:            undo,
+		llm:             r.llm,
+		previewLogs:     r.previewLogs,
+	}
+	r.mu.Unlock()
+	if run.undo == nil {
+		run.undo = NewUndoService(r.workspace.Root)
+	}
+	run.registerBuiltins()
+	return run
+}
+
+// NewUndo makes an undo stack for this registry's workspace, for ForRun.
+func (r *Registry) NewUndo() *UndoService {
+	return NewUndoService(r.workspace.Root)
+}
+
+func (r *Registry) registerBuiltins() {
+	ws := r.workspace
 	r.register(r.listProjectsTool())
 	r.register(r.readFileTool())
 	r.register(r.writeFileTool())
@@ -203,7 +242,6 @@ func NewRegistry(sessionID string) (*Registry, error) {
 	r.register(r.git.GitTool(ws))
 	r.register(r.undo.UndoTool(ws))
 	r.register(r.DesignTool())
-	return r, nil
 }
 
 // WorkspaceRoot returns the relative workspace path.
@@ -275,11 +313,20 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return t, ok
 }
 
-// Definitions returns tool schemas for the LLM.
+// Definitions returns tool schemas for the LLM, sorted by name. The order
+// has to stay the same from one request to the next: providers cache a
+// prompt by its start, and the tools come first, so a shuffled list (a Go
+// map's order) made every new message miss the cache.
 func (r *Registry) Definitions() []map[string]any {
 	active := r.ActiveProjectName()
+	names := make([]string, 0, len(r.tools))
+	for name := range r.tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	defs := make([]map[string]any, 0, len(r.tools))
-	for _, t := range r.tools {
+	for _, name := range names {
+		t := r.tools[name]
 		if t.Name == "list_projects" && active != "" {
 			continue
 		}

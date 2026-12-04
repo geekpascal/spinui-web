@@ -61,6 +61,7 @@ func cmdTUI(args []string) int {
 	err = tui.Run(sess, tui.Options{
 		Version: Version,
 		Resumed: resumed,
+		Motion:  tui.MotionAllowed(os.Stdout),
 		Restart: func(conversationFile string) {
 			os.Setenv(resumeEnv, conversationFile)
 			requestRestart(os.Args[1:])

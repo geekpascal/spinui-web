@@ -45,6 +45,15 @@ func stateFor(reg *tools.Registry) *runState {
 	return st
 }
 
+// Forget drops what was kept for a registry: its tool cache, error patterns
+// and progress. Each run has a registry of its own, so the server calls this
+// when the run ends.
+func Forget(reg *tools.Registry) {
+	runStatesMu.Lock()
+	defer runStatesMu.Unlock()
+	delete(runStates, reg)
+}
+
 func getCache(reg *tools.Registry) *toolCache { return stateFor(reg).cache }
 
 func getLearner(reg *tools.Registry) *errorLearner { return stateFor(reg).learner }

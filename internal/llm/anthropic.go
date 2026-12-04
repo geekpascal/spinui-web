@@ -8,10 +8,29 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
 const anthropicAPIVersion = "2023-06-01"
+
+// anthropicBaseURL adds /v1 to an Anthropic base URL that has no path.
+// Anthropic's SDKs and Claude Code take ANTHROPIC_BASE_URL without it (such
+// as https://api.anthropic.com, which Claude Code exports to the commands it
+// runs) and add /v1 themselves. SpinUI posts to BaseURL+"/messages", so such
+// a URL would reach /messages and get a 404. A URL with a path (".../v1", or
+// a proxy's own path) is left as it is.
+func anthropicBaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return raw
+	}
+	if u.Path != "" && u.Path != "/" {
+		return raw
+	}
+	u.Path, u.RawPath = "/v1", ""
+	return u.String()
+}
 
 type anthropicCacheControl struct {
 	Type string `json:"type"`
@@ -341,7 +360,7 @@ func (c *Client) newAnthropicRequest(ctx context.Context, body []byte, betas []s
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", c.cfg.APIKey)
+	req.Header.Set("x-api-key", c.apiKey())
 	req.Header.Set("anthropic-version", anthropicAPIVersion)
 	if len(betas) > 0 {
 		req.Header.Set("anthropic-beta", strings.Join(betas, ","))

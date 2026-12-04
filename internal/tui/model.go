@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"sort"
@@ -23,6 +24,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+	"github.com/muesli/termenv"
 	"github.com/rivo/uniseg"
 
 	"spinui/internal/agent"
@@ -45,6 +47,10 @@ type Options struct {
 	Restart func(conversationFile string)
 	// Resumed is the conversation carried over from before a restart.
 	Resumed []llm.Message
+	// Motion is whether the terminal takes animation (MotionAllowed): the
+	// welcome's intro plays once, and a band of light crosses the mark now
+	// and then.
+	Motion bool
 }
 
 // ── Messages ────────────────────────────────────────────────────────────────
@@ -63,6 +69,10 @@ type runDoneMsg struct {
 type approvalMsg struct{ req *approvalRequest }
 
 type frameMsg struct{}
+
+// introTickMsg redraws the intro or a glint (intro.go); seq drops a chain
+// that's been replaced.
+type introTickMsg struct{ seq int }
 
 // sender is the slice of *tea.Program the agent goroutine needs; tests swap
 // in a fake.
@@ -165,6 +175,15 @@ type model struct {
 
 	marks map[markSize]string // rendered wordmark per size
 
+	// The intro (intro.go): when it began (zero when it isn't playing),
+	// whether it has had its one chance, when the glints count from, and
+	// the current tick chain. clock stands in for time.Now in tests.
+	introAt    time.Time
+	introTried bool
+	glintFrom  time.Time
+	introSeq   int
+	clock      func() time.Time
+
 	history    []string
 	historyPos int
 	draft      string
@@ -242,12 +261,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
+		cmd := m.startIntro()
 		m.refresh()
-		return m, nil
+		return m, cmd
 
 	case tea.KeyMsg:
+		// Any key ends the intro, and still does what it does.
+		if m.introPlaying(m.now()) {
+			cmds = append(cmds, m.skipIntro())
+		}
 		if cmd, handled := m.handleKey(msg); handled {
-			return m, cmd
+			return m, tea.Batch(append(cmds, cmd)...)
 		}
 
 	case tea.MouseMsg:
@@ -283,6 +307,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.frameDue = false
 		m.refresh()
 		return m, nil
+
+	case introTickMsg:
+		if msg.seq != m.introSeq {
+			return m, nil
+		}
+		var repaint tea.Cmd
+		if !m.introAt.IsZero() && !m.introPlaying(m.now()) {
+			m.introAt = time.Time{}
+			repaint = repaintAll()
+		}
+		if len(m.blocks) == 0 {
+			m.refresh()
+		}
+		return m, tea.Batch(m.nextIntroTick(), repaint)
 
 	case quitDisarmMsg:
 		return m, nil // redraw: the "again to quit" hint has expired
@@ -1643,8 +1681,14 @@ func (m *model) layout() {
 	if h < 3 {
 		h = 3
 	}
+	// A view at the bottom stays there when it gets shorter, as when the
+	// approval card opens, so the transcript keeps following.
+	atBottom := m.vp.AtBottom() || m.vp.TotalLineCount() <= m.vp.Height
 	m.vp.Width = m.width
 	m.vp.Height = h
+	if atBottom {
+		m.vp.GotoBottom()
+	}
 }
 
 // refresh rebuilds the transcript from the block render caches and keeps the
@@ -1696,18 +1740,26 @@ func indent(s string, n int) string {
 // tagline row, card (5), suggestions (4), hints and the blank rows between.
 const welcomeTallHeight = 19
 
+// welcomeColumn is how wide the welcome's column is in width columns.
+func welcomeColumn(width int) int {
+	return min(width-8, 60)
+}
+
+// welcomeMark is the mark's size on the welcome: the lettering when the
+// transcript is tall enough for the full welcome, one line otherwise.
+func (m *model) welcomeMark(width int) markSize {
+	if m.vp.Height < welcomeTallHeight {
+		return markLine
+	}
+	return pickMarkSize(welcomeColumn(width))
+}
+
 func (m *model) welcome(width int) string {
 	cfg := m.sess.Config()
-	col := width - 8
-	if col > 60 {
-		col = 60
-	}
+	col := welcomeColumn(width)
 	tall := m.vp.Height >= welcomeTallHeight
 
-	size := pickMarkSize(col)
-	if !tall {
-		size = markLine
-	}
+	size := m.welcomeMark(width)
 	if m.marks == nil {
 		m.marks = make(map[markSize]string)
 	}
@@ -1715,6 +1767,14 @@ func (m *model) welcome(width int) string {
 		m.marks[size] = Wordmark(markWidth(size))
 	}
 	mark := m.marks[size]
+
+	now := m.now()
+	playing := size == markFull && m.introPlaying(now)
+	if size == markFull && !playing && m.opts.Motion && !m.glintFrom.IsZero() {
+		if band := glintAt(now.Sub(m.glintFrom), size); !math.IsNaN(band) {
+			mark = renderLitMark(size, lipgloss.ColorProfile() == termenv.TrueColor, markLight{trail: 1, band: band, glow: 0.35})
+		}
+	}
 
 	// Tagline left, version right, justified to the column.
 	tagline := sMuted.Render("an agentic harness for building things")
@@ -1747,26 +1807,134 @@ func (m *model) welcome(width int) string {
 			row("shell", commands),
 		}, "\n"))
 
-	parts := []string{mark, "", tagline, "", card}
-	if tall {
-		try := []string{sFaint.Render("Try")}
-		for _, ex := range []string{"add a dark mode toggle", "why does the build fail?", "write tests for the API"} {
-			try = append(try, sAccent.Render("› ")+sText.Render(ex))
+	layout := func(mark string) string {
+		parts := []string{mark, "", tagline, "", card}
+		if tall {
+			try := []string{sFaint.Render("Try")}
+			for _, ex := range []string{"add a dark mode toggle", "why does the build fail?", "write tests for the API"} {
+				try = append(try, sAccent.Render("› ")+sText.Render(ex))
+			}
+			footer := "/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"
+			if m.sess != nil && m.sess.HasSaved() {
+				footer = "/resume last chat  ·  " + footer
+			}
+			parts = append(parts, "", strings.Join(try, "\n"), "",
+				sFaint.Render(footer))
 		}
-		footer := "/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"
-		if m.sess != nil && m.sess.HasSaved() {
-			footer = "/resume last chat  ·  " + footer
-		}
-		parts = append(parts, "", strings.Join(try, "\n"), "",
-			sFaint.Render(footer))
+		return lipgloss.JoinVertical(lipgloss.Left, parts...)
 	}
-	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	content := layout(mark)
 
 	h := m.vp.Height - 1
 	if h < lipgloss.Height(content) {
 		h = lipgloss.Height(content)
 	}
-	return lipgloss.Place(width, h, lipgloss.Center, lipgloss.Center, content)
+	still := lipgloss.Place(width, h, lipgloss.Center, lipgloss.Center, content)
+	if !playing {
+		return still
+	}
+
+	// The intro plays over the welcome with the mark's place left blank,
+	// and lands where Place puts the mark: the content's top left.
+	markLines := strings.Split(mark, "\n")
+	blank := strings.TrimSuffix(strings.Repeat(strings.Repeat(" ", lipgloss.Width(mark))+"\n", len(markLines)), "\n")
+	cw, ch := lipgloss.Width(content), lipgloss.Height(content)
+	profile := lipgloss.ColorProfile()
+	scene := &introScene{
+		width:      width,
+		height:     h,
+		cols:       cw,
+		backdrop:   strings.Split(lipgloss.Place(width, h, lipgloss.Center, lipgloss.Center, layout(blank)), "\n"),
+		final:      still,
+		markRow:    centred(h, ch),
+		markCol:    centred(width, cw),
+		size:       size,
+		trueColor:  profile == termenv.TrueColor,
+		dark:       m.r != nil && m.r.dark,
+		revealFrom: centred(h, ch),
+		revealTo:   centred(h, ch) + ch,
+		profile:    profile,
+	}
+	if scene.trueColor {
+		scene.lead = trailWidth
+	}
+	return scene.frame(now.Sub(m.introAt))
+}
+
+// centred is where lipgloss.Place puts something size long in room, centred.
+func centred(room, size int) int {
+	gap := room - size
+	if gap <= 0 {
+		return 0
+	}
+	return gap - int(math.Round(float64(gap)*0.5))
+}
+
+// ── The intro ───────────────────────────────────────────────────────────────
+
+func (m *model) now() time.Time {
+	if m.clock != nil {
+		return m.clock()
+	}
+	return time.Now()
+}
+
+func (m *model) introPlaying(now time.Time) bool {
+	return !m.introAt.IsZero() && !now.Before(m.introAt) && now.Sub(m.introAt) < introLength
+}
+
+// startIntro plays the intro the first time the window has a size, when the
+// terminal takes motion and the full welcome, with the lettering, shows; and
+// starts the glints. It gets one chance per launch.
+func (m *model) startIntro() tea.Cmd {
+	if !m.opts.Motion || m.introTried {
+		return nil
+	}
+	m.introTried = true
+	now := m.now()
+	m.glintFrom = now
+	if len(m.blocks) == 0 && m.welcomeMark(m.contentWidth()) == markFull {
+		m.introAt = now
+		m.glintFrom = now.Add(introLength)
+	}
+	m.introSeq++
+	return m.nextIntroTick()
+}
+
+// skipIntro ends the intro at once: the still welcome shows.
+func (m *model) skipIntro() tea.Cmd {
+	m.introAt = time.Time{}
+	m.glintFrom = m.now()
+	m.refresh()
+	return repaintAll()
+}
+
+// repaintAll has every line of the screen drawn afresh once the intro is
+// over. Bubble Tea redraws only the lines that changed, trusting the
+// terminal to have shown every frame; one that fell behind and lost some
+// of the intro's output (a terminal in a web view, say) would keep stray
+// cells. Bubble Tea repaints everything after a window size message, and
+// tea.WindowSize asks for one.
+func repaintAll() tea.Cmd {
+	return tea.WindowSize()
+}
+
+// nextIntroTick schedules the next redraw: every frame while the intro
+// plays or a glint crosses the welcome, otherwise when the next glint is due.
+func (m *model) nextIntroTick() tea.Cmd {
+	now := m.now()
+	wait := introFrame
+	switch {
+	case m.introPlaying(now):
+	case len(m.blocks) > 0:
+		wait = glintEvery // no welcome to draw on; look again later
+	default:
+		if d := untilGlint(now.Sub(m.glintFrom)); d > 0 {
+			wait = d
+		}
+	}
+	seq := m.introSeq
+	return tea.Tick(wait, func(time.Time) tea.Msg { return introTickMsg{seq: seq} })
 }
 
 // shortenPath keeps the end of a long path: …/projects/app.

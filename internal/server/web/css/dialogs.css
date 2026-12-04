@@ -392,7 +392,7 @@
 /* ── confirm.css                              Confirm + prompt dialogs ── */
 .editor-area {
   display: grid;
-  grid-template-columns: 48px 1fr;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -404,98 +404,11 @@
   background: var(--editor-bg);
 }
 
-/*
-  Overlay editor: transparent textarea on top, syntax <pre> underneath.
-  Both must share identical font metrics or caret/selection drift.
-*/
-.code-highlight,
+/* The code editor is CodeMirror (js/code-editor.js), which draws its own
+   gutter, highlighting and selection; its colours are in its theme there. */
 #codeEditor {
   position: absolute;
-  top: 0;
-  left: 0;
-  margin: 0;
-  padding: 16px;
-  border: 0;
-  box-sizing: border-box;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 400;
-  font-style: normal;
-  font-variant-ligatures: none;
-  font-feature-settings: "liga" 0, "calt" 0;
-  line-height: 20px;
-  letter-spacing: normal;
-  tab-size: 2;
-  -moz-tab-size: 2;
-  white-space: pre;
-  word-wrap: normal;
-  overflow-wrap: normal;
-  word-break: normal;
-  overflow: auto;
-  background: transparent;
-}
-
-.code-highlight {
-  z-index: 0;
-  pointer-events: none;
-  color: var(--text);
-  /* Sized in JS to textarea.clientWidth/Height so scrollbar width can't skew glyphs. */
-  scrollbar-width: none;
-}
-
-.code-highlight::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
-}
-
-.code-highlight code,
-.code-highlight .hljs,
-.code-highlight span {
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  font-family: inherit !important;
-  font-size: inherit !important;
-  font-weight: 400 !important;
-  font-style: normal !important;
-  line-height: inherit !important;
-  letter-spacing: inherit !important;
-  tab-size: inherit !important;
-  white-space: inherit !important;
-}
-
-.code-highlight code,
-.code-highlight .hljs {
-  display: block;
-  overflow: visible !important;
-  min-height: 100%;
-}
-
-#codeEditor {
-  z-index: 1;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  caret-color: var(--caret);
-  outline: 0;
-  resize: none;
-}
-
-#codeEditor::selection {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  /* Cursor-like wash: light enough that syntax colors stay readable underneath. */
-  background-color: rgba(255, 255, 255, 0.14);
-}
-
-#codeEditor::-moz-selection {
-  color: transparent;
-  background-color: rgba(255, 255, 255, 0.14);
 }
 
 .editor-selection-toolbar {
@@ -694,6 +607,355 @@
   height: 100%;
   border: 0;
   background: #fff;
+}
+
+/* The preview's toolbar: reload and pick, the address, width, zoom, open in
+   a tab. The frame sits under it, at the width and zoom preview.js sets on
+   the editor shell (--preview-frame-width, --preview-zoom), scaled about its
+   top centre. Its controls are 28px tall, on rounded wells a shade darker
+   than the bar. */
+.editor-shell {
+  --preview-toolbar-height: 40px;
+  --preview-canvas-gap: 20px;
+  --preview-well: var(--editor-bg, #1e1e1e);
+  --preview-ring: rgba(0, 122, 204, 0.28);
+}
+
+.preview-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--preview-toolbar-height);
+  padding: 0 10px;
+  background: var(--toolbar-bg, var(--editor-bg));
+  border-bottom: 1px solid var(--border-muted, #2d2d2d);
+  box-sizing: border-box;
+  font-family: var(--font-body);
+  container-type: inline-size;
+}
+
+.preview-toolbar-group {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.preview-toolbar .panel-icon-btn {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.preview-toolbar .panel-icon-btn .codicon {
+  font-size: 16px;
+}
+
+.preview-toolbar .panel-icon-btn[aria-pressed="true"] {
+  color: var(--accent-text, #4fc1ff);
+  background: rgba(0, 122, 204, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 204, 0.6);
+}
+
+.preview-toolbar .panel-icon-btn:disabled,
+.preview-toolbar .panel-icon-btn:disabled:hover {
+  color: var(--muted, #858585);
+  background: transparent;
+  opacity: 0.35;
+  cursor: default;
+}
+
+.preview-toolbar button:focus-visible {
+  outline: 2px solid var(--accent, #007acc);
+  outline-offset: 1px;
+}
+
+/* The address: one field, like a browser's, with the origin in grey and the
+   path you can edit after it. */
+.preview-address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 120px;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  background: var(--preview-well);
+  border: 1px solid var(--outline, #3c3c3c);
+  border-radius: 8px;
+  box-sizing: border-box;
+  cursor: text;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.preview-address:hover {
+  border-color: var(--outline-strong, #454545);
+}
+
+.preview-address:focus-within {
+  border-color: var(--accent, #007acc);
+  box-shadow: 0 0 0 3px var(--preview-ring);
+}
+
+.preview-address-icon {
+  flex-shrink: 0;
+  margin-right: 7px;
+  color: var(--muted, #858585);
+  font-size: 14px;
+}
+
+.preview-address-origin {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--muted, #858585);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-address-origin:empty {
+  display: none;
+}
+
+.preview-address-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  color: var(--text, #e8eaed);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.preview-address-input::placeholder {
+  color: var(--muted, #858585);
+}
+
+/* Width: a segmented control whose highlight slides to the chosen device. */
+.preview-devices {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  background: var(--preview-well);
+  border: 1px solid var(--outline, #3c3c3c);
+  border-radius: 8px;
+}
+
+.preview-devices::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 30px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface-3, #3c3c3c);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.preview-devices:has([data-preview-device="tablet"][aria-pressed="true"])::before {
+  transform: translateX(30px);
+}
+
+.preview-devices:has([data-preview-device="mobile"][aria-pressed="true"])::before {
+  transform: translateX(60px);
+}
+
+.preview-device {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 22px;
+  padding: 0;
+  color: var(--muted, #858585);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.preview-device:hover {
+  color: var(--text, #e8eaed);
+}
+
+.preview-device[aria-pressed="true"] {
+  color: #ffffff;
+}
+
+/* Zoom: − 100% +; the percentage puts it back to 100%. */
+.preview-zoom {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 2px;
+  background: var(--preview-well);
+  border: 1px solid var(--outline, #3c3c3c);
+  border-radius: 8px;
+}
+
+.preview-zoom-step,
+.preview-zoom-value {
+  height: 22px;
+  margin: 0;
+  color: var(--muted, #858585);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.preview-zoom-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+}
+
+.preview-zoom-step .codicon {
+  font-size: 14px;
+}
+
+.preview-zoom-value {
+  min-width: 44px;
+  padding: 0 4px;
+  color: var(--text, #e8eaed);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-zoom-value.is-zoomed {
+  color: var(--accent-text, #4fc1ff);
+}
+
+/* Shrunk to fit: the percentage gets a fit mark. */
+.preview-zoom-value.is-fitted {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.preview-zoom-value .codicon {
+  font-size: 12px;
+}
+
+.preview-zoom-step:hover:not(:disabled),
+.preview-zoom-value:hover {
+  color: var(--text, #e8eaed);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.1));
+}
+
+.preview-zoom-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* A narrow pane drops the origin first, then the zoom. */
+@container (max-width: 620px) {
+  .preview-address-origin {
+    display: none;
+  }
+}
+
+@container (max-width: 470px) {
+  .preview-zoom {
+    display: none;
+  }
+}
+
+.editor-shell.has-preview-toolbar > .preview-frame {
+  top: var(--preview-toolbar-height);
+  left: 50%;
+  width: var(--preview-frame-width, 100%);
+  height: calc((100% - var(--preview-toolbar-height)) / var(--preview-zoom, 1));
+  transform: translateX(-50%) scale(var(--preview-zoom, 1));
+  transform-origin: top center;
+}
+
+/* Tablet and Mobile: the page is a device, with rounded corners and a
+   shadow, on a dotted canvas. */
+.editor-shell.has-preview-toolbar:is([data-preview-device="tablet"], [data-preview-device="mobile"]) {
+  background-color: #161616;
+  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.07) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.editor-shell.has-preview-toolbar:is([data-preview-device="tablet"], [data-preview-device="mobile"]) > .preview-frame {
+  top: calc(var(--preview-toolbar-height) + var(--preview-canvas-gap));
+  height: calc((100% - var(--preview-toolbar-height) - 2 * var(--preview-canvas-gap)) / var(--preview-zoom, 1));
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.editor-shell.has-preview-toolbar > .preview-loading,
+.editor-shell.has-preview-toolbar > .preview-error {
+  top: var(--preview-toolbar-height);
+}
+
+/* The header's group holds only the open-in-a-tab button: no empty box when
+   it's hidden (the Preview view has its own). */
+.toolbar-action-group:not(:has(> :not(.hidden))) {
+  display: none;
+}
+
+/* Errors the previewed page reported, with a way to hand them to the agent. */
+.preview-error-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  color: var(--text, #cccccc);
+  background: var(--dropdown-bg, var(--surface-2, #252526));
+  border: 1px solid var(--red, #f14c4c);
+  border-radius: var(--radius-md, 6px);
+  box-shadow: var(--shadow-2, 0 4px 16px rgba(0, 0, 0, 0.35));
+  font-size: 12px;
+}
+
+.preview-error-bar > .codicon-error {
+  color: var(--red, #f14c4c);
+}
+
+.preview-error-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-error-bar .material-button,
+.problems-fix-button.material-button {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .file-preview-area {

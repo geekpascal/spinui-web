@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"spinui/internal/agent"
+	"spinui/internal/config"
 	"spinui/internal/llm"
 	"spinui/internal/manage"
 	"spinui/internal/store"
@@ -123,6 +124,7 @@ func DefaultConfig() (llm.Config, error) {
 // ConfiguredProviders lists providers with a usable key in the environment,
 // then local models when a local server with a tool-capable model is running.
 func ConfiguredProviders() []llm.Provider {
+	config.Refresh()
 	var out []llm.Provider
 	for _, p := range llm.Providers() {
 		if p.ID == llm.LocalProviderID {
@@ -160,6 +162,7 @@ func (s *Session) Config() llm.Config {
 
 // SetModel switches provider and/or model for later turns.
 func (s *Session) SetModel(provider, model string) error {
+	config.Refresh() // a key saved since the last turn
 	cfg, err := llm.ResolveConfig(llm.Config{Provider: provider, Model: model})
 	if err != nil {
 		return err
@@ -255,6 +258,9 @@ func (s *Session) Run(ctx context.Context, task string, onEvent agent.EventHandl
 // can see them. The conversation keeps only the text, so later turns don't
 // send the images again.
 func (s *Session) RunWithImages(ctx context.Context, task string, images []llm.StoredImage, onEvent agent.EventHandler, approve agent.ApprovalHandler) (string, error) {
+	// Read the settings again: a key saved since spinui started (spinui setup
+	// in another terminal, the IDE's Settings) is sent from this turn on.
+	config.Refresh()
 	s.mu.Lock()
 	client := s.client
 	prev := append([]llm.Message(nil), s.history...)

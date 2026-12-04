@@ -1,0 +1,218 @@
+package idetest
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"time"
+)
+
+// fakeModel is a stand-in for an OpenAI-compatible model server. Each test
+// registers a script under a key and puts "[smoke:key]" in its chat message;
+// the model then makes the script's tool calls one per request and ends
+// with its reply. It keeps no state between requests: the step is the
+// number of tool calls since the message that named the script.
+type fakeModel struct {
+	srv *httptest.Server
+
+	mu      sync.Mutex
+	scripts map[string]script
+	seen    map[string]string   // the last user message that named each script
+	images  map[string][]string // the image URLs that message came with
+}
+
+type script struct {
+	steps []step
+	reply string        // the closing message, once every step has run
+	pause time.Duration // how long the model thinks before the reply
+}
+
+type step struct {
+	text string         // said before the tool call, if anything
+	tool string         // the tool to call
+	args map[string]any // its arguments
+}
+
+const fakeModelName = "smoke-model"
+
+func newFakeModel() *fakeModel {
+	m := &fakeModel{scripts: map[string]script{}, seen: map[string]string{}, images: map[string][]string{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"object":"list","data":[{"id":%q,"object":"model"}]}`, fakeModelName)
+	})
+	mux.HandleFunc("/v1/chat/completions", m.chat)
+	m.srv = httptest.NewServer(mux)
+	return m
+}
+
+// baseURL is what LOCAL_BASE_URL and the IDE's saved config point at.
+func (m *fakeModel) baseURL() string { return m.srv.URL + "/v1" }
+
+func (m *fakeModel) Close() { m.srv.Close() }
+
+// script registers what the model does for a chat message containing
+// "[smoke:key]".
+func (m *fakeModel) script(key string, s script) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.scripts[key] = s
+}
+
+// lastMessage is the text of the last user message that named key, as the
+// model received it.
+func (m *fakeModel) lastMessage(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.seen[key]
+}
+
+// lastImages is the image URLs (data: URLs, from the IDE) that the last
+// user message naming key came with.
+func (m *fakeModel) lastImages(key string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.images[key]
+}
+
+type chatMessage struct {
+	Role      string            `json:"role"`
+	Content   json.RawMessage   `json:"content"`
+	ToolCalls []json.RawMessage `json:"tool_calls"`
+}
+
+// text is a message's content, whether sent as a string or as parts.
+func (c chatMessage) text() string {
+	var s string
+	if json.Unmarshal(c.Content, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(c.Content, &parts)
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.Text)
+	}
+	return b.String()
+}
+
+// imageURLs is the URLs of a message's image parts.
+func (c chatMessage) imageURLs() []string {
+	var parts []struct {
+		Type     string `json:"type"`
+		ImageURL struct {
+			URL string `json:"url"`
+		} `json:"image_url"`
+	}
+	_ = json.Unmarshal(c.Content, &parts)
+	var urls []string
+	for _, p := range parts {
+		if p.Type == "image_url" {
+			urls = append(urls, p.ImageURL.URL)
+		}
+	}
+	return urls
+}
+
+func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Messages []chatMessage     `json:"messages"`
+		Tools    []json.RawMessage `json:"tools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	var chunks []map[string]any
+	delta := func(d map[string]any) {
+		chunks = append(chunks, map[string]any{"choices": []any{map[string]any{"index": 0, "delta": d}}})
+	}
+	say := func(text string) {
+		for len(text) > 0 { // stream it in pieces, as a model would
+			n := min(len(text), 24)
+			delta(map[string]any{"content": text[:n]})
+			text = text[n:]
+		}
+	}
+	finish := "stop"
+	var pause time.Duration
+
+	if len(req.Tools) == 0 {
+		say("Smoke test") // a title, a commit message, a summary
+	} else {
+		key, from := "", -1
+		for i, msg := range req.Messages {
+			if msg.Role != "user" {
+				continue
+			}
+			t := msg.text()
+			if at := strings.Index(t, "[smoke:"); at >= 0 {
+				if end := strings.Index(t[at:], "]"); end > 0 {
+					key, from = t[at+len("[smoke:"):at+end], i
+				}
+			}
+		}
+		m.mu.Lock()
+		s, ok := m.scripts[key]
+		if from >= 0 {
+			m.seen[key] = req.Messages[from].text()
+			m.images[key] = req.Messages[from].imageURLs()
+		}
+		m.mu.Unlock()
+		done := 0
+		if from >= 0 {
+			for _, msg := range req.Messages[from+1:] {
+				if msg.Role == "assistant" {
+					done += len(msg.ToolCalls)
+				}
+			}
+		}
+		switch {
+		case !ok:
+			say("There's no script for this message.")
+		case done < len(s.steps):
+			st := s.steps[done]
+			if st.text != "" {
+				say(st.text)
+			}
+			args, _ := json.Marshal(st.args)
+			delta(map[string]any{"tool_calls": []any{map[string]any{
+				"index": 0, "id": fmt.Sprintf("call_%s_%d", key, done), "type": "function",
+				"function": map[string]any{"name": st.tool, "arguments": string(args)},
+			}}})
+			finish = "tool_calls"
+		default:
+			pause = s.pause
+			say(s.reply)
+		}
+	}
+	chunks = append(chunks, map[string]any{
+		"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}},
+		"usage":   map[string]any{"prompt_tokens": 1200, "completion_tokens": 80, "total_tokens": 1280},
+	})
+
+	select {
+	case <-time.After(pause):
+	case <-r.Context().Done():
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	flusher, _ := w.(http.Flusher)
+	for _, c := range chunks {
+		b, _ := json.Marshal(c)
+		fmt.Fprintf(w, "data: %s\n\n", b)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	fmt.Fprint(w, "data: [DONE]\n\n")
+}

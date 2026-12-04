@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"spinui/internal/agent"
@@ -263,6 +264,10 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodDelete:
+		// A closed tab's run stops first: otherwise it would save the agent
+		// back when it ends.
+		s.stopRun(sessionID, agentID, 10*time.Second)
+		s.dropRun(sessionID, agentID)
 		s.mu.Lock()
 		if sess, ok := s.sessions[sessionID]; ok {
 			delete(sess.AgentHistories, agentID)
@@ -277,6 +282,21 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case http.MethodGet:
+		// While the agent's run hasn't saved its turn, the page follows the
+		// run for it (GET /api/agent/attach): "run" says so. Read under the
+		// run's saveMu, so the turn is either on disk or in the run.
+		var follow *runStatus
+		if run := s.findRun(sessionID, agentID); run != nil {
+			run.saveMu.Lock()
+			defer run.saveMu.Unlock()
+			if !run.saved {
+				st := run.status()
+				follow = &st
+			} else if !run.live() {
+				// Its tab is open: its done or failed badge has been seen.
+				run.markSeen()
+			}
+		}
 		s.hydrateAgentFromDisk(sessionID, agentID)
 		meta, msgs, events, err := loadAgentFromDisk(sessionID, agentID)
 		if err != nil {
@@ -296,6 +316,7 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 					"agent":    agentMeta{ID: agentID, Title: fallbackTitle},
 					"messages": uiMessagesFromHistory(history),
 					"events":   [][]agent.Event{},
+					"run":      follow,
 				})
 				return
 			}
@@ -303,6 +324,7 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 				"agent":    agentMeta{ID: agentID, Title: fallbackTitle},
 				"messages": []llm.Message{},
 				"events":   [][]agent.Event{},
+				"run":      follow,
 			})
 			return
 		}
@@ -310,6 +332,7 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 			"agent":    meta,
 			"messages": uiMessagesFromHistory(msgs),
 			"events":   events,
+			"run":      follow,
 		})
 
 	default:
@@ -338,6 +361,11 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	agentID := strings.TrimSpace(r.URL.Query().Get("agent"))
 	if sessionID == "" || agentID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session and agent are required"})
+		return
+	}
+
+	if run := s.findRun(sessionID, agentID); run != nil && run.live() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "stop the agent before going back to an earlier message"})
 		return
 	}
 

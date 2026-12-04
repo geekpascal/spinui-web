@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"spinui/internal/config"
 	"spinui/internal/llm"
 	"spinui/internal/summarize"
 	"spinui/internal/tools"
@@ -94,6 +95,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 // deriveProjectNameFromTask names a project from a build request, preferring the
 // model and falling back to a heuristic when no provider is configured.
 func deriveProjectNameFromTask(ctx context.Context, task string) string {
+	config.Refresh()
 	client, err := llm.NewClient()
 	if err != nil {
 		return summarize.HeuristicProjectName(task)
