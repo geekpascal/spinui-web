@@ -116,6 +116,64 @@ func TestCommandApproval(t *testing.T) {
 	}
 }
 
+// fillTranscript runs enough steps that the transcript is taller than the view.
+func fillTranscript(m *model) {
+	m.runID, m.running = 1, true
+	event(m, agent.Event{Type: "step", Step: 1})
+	for i := 0; i < 30; i++ {
+		path := fmt.Sprintf("app/part%02d.js", i)
+		event(m, agent.Event{Type: "tool_call", Name: "read_file", Args: fmt.Sprintf(`{"path":%q}`, path)})
+		event(m, agent.Event{Type: "tool_result", Name: "read_file", Output: "12 lines"})
+	}
+}
+
+// approveCheck asks to run a command, as the agent does, and answers y. The
+// approval and the agent's events come on separate channels, so the command's
+// own line can arrive while the card is up: the transcript grows under it.
+func approveCheck(t *testing.T, m *model) {
+	t.Helper()
+	req := &approvalRequest{kind: approveCommand, command: "node --check app.js", cwd: "app", resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	event(m, agent.Event{Type: "tool_call", Name: "run_command", Args: `{"command":"node --check app.js"}`})
+	m.Update(key("y"))
+	if r := <-req.resp; !r.approved {
+		t.Fatal("y should approve")
+	}
+}
+
+func TestTranscriptFollowsThroughAnApproval(t *testing.T) {
+	m := newTestModel(t)
+	fillTranscript(m)
+	if !m.vp.AtBottom() {
+		t.Fatal("the transcript should follow the steps before the approval")
+	}
+	approveCheck(t, m)
+	event(m, agent.Event{Type: "tool_result", Name: "run_command", Output: "app.js: no syntax errors"})
+	event(m, agent.Event{Type: "token", Content: "Done. Kitebird now has a light theme."})
+
+	if !m.vp.AtBottom() {
+		t.Fatalf("after the approval the view stopped following: offset %d of %d lines, %d tall", m.vp.YOffset, m.vp.TotalLineCount(), m.vp.Height)
+	}
+	if v := view(m); !strings.Contains(v, "Done. Kitebird now has a light theme.") {
+		t.Fatalf("the summary is out of view:\n%s", v)
+	}
+}
+
+func TestScrolledUpTranscriptStaysPutThroughAnApproval(t *testing.T) {
+	m := newTestModel(t)
+	fillTranscript(m)
+	m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	if m.vp.AtBottom() {
+		t.Fatal("pgup should leave the bottom")
+	}
+	top := m.vp.YOffset
+	approveCheck(t, m)
+	event(m, agent.Event{Type: "token", Content: "Done."})
+	if m.vp.AtBottom() || m.vp.YOffset != top {
+		t.Fatalf("a view the user scrolled up should stay where it is: offset %d, was %d", m.vp.YOffset, top)
+	}
+}
+
 func TestCommandApprovalEdit(t *testing.T) {
 	m := newTestModel(t)
 	req := &approvalRequest{kind: approveCommand, command: "npm install", cwd: "app", resp: make(chan approvalResponse, 1)}

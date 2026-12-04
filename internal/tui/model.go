@@ -1643,8 +1643,14 @@ func (m *model) layout() {
 	if h < 3 {
 		h = 3
 	}
+	// A view at the bottom stays there when it gets shorter, as when the
+	// approval card opens, so the transcript keeps following.
+	atBottom := m.vp.AtBottom() || m.vp.TotalLineCount() <= m.vp.Height
 	m.vp.Width = m.width
 	m.vp.Height = h
+	if atBottom {
+		m.vp.GotoBottom()
+	}
 }
 
 // refresh rebuilds the transcript from the block render caches and keeps the
