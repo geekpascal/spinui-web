@@ -29,7 +29,13 @@ func (r *Registry) lintCodeTool() Tool {
 				return Result{Error: "path is required"}
 			}
 
-			abs, err := r.workspace.Resolve(path)
+			// The same path the file tools take: one inside the open project
+			// may leave out the project's folder.
+			scoped, err := r.resolveScopedPath(path)
+			if err != nil {
+				return Result{Error: fmt.Sprintf("cannot lint %s: %v", path, err)}
+			}
+			abs, err := r.workspace.Resolve(scoped)
 			if err != nil {
 				return Result{Error: fmt.Sprintf("cannot lint %s: %v", path, err)}
 			}
