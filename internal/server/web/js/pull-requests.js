@@ -159,8 +159,10 @@ const PullRequests = {
     document.getElementById("prMergeDialog")?.addEventListener("cancel", (event) => {
       if (this.merging?.busy) event.preventDefault();
     });
-    document.getElementById("prMergeDialog")?.addEventListener("close", () => {
-      this.merging = null;
+    // "close" fires a task after the dialog shuts: if it has been opened
+    // again since, the merge it would clear is the new one.
+    document.getElementById("prMergeDialog")?.addEventListener("close", (event) => {
+      if (!event.target.open) this.merging = null;
     });
   },
 
