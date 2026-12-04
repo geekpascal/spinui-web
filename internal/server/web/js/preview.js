@@ -380,6 +380,9 @@ const PREVIEW_ZOOMS = [0.5, 0.75, 1, 1.25];
 const previewStorageKeys = { device: "spinui.previewDevice", zoom: "spinui.previewZoom" };
 let previewDevice = "desktop";
 let previewZoom = 1;
+/** The origin of the page in the frame, once its bridge has said "page" (so it can be picked from); else "". */
+let previewBridgeOrigin = "";
+let previewPicking = false;
 
 /** The route a frame URL shows: its path on its origin, or in /preview/<session>/<project>/. */
 function previewRouteOf(url) {
@@ -406,10 +409,16 @@ function previewUrlForRoute(route) {
   return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
 }
 
-/** A new page is loading in the frame: show its route, and drop the last page's errors. */
+/**
+ * A new page is loading in the frame: show its route, drop the last page's
+ * errors, and wait for the new page to say it can be picked from.
+ */
 function startPreviewPage(url) {
   setPreviewRoute(previewRouteOf(url));
   clearPreviewErrors();
+  previewBridgeOrigin = "";
+  previewPicking = false;
+  renderPreviewPickButton();
 }
 
 function setPreviewRoute(route) {
@@ -481,6 +490,7 @@ function setPreviewZoom(value) {
 function syncPreviewToolbar(show) {
   document.getElementById("editorShell")?.classList.toggle("has-preview-toolbar", show);
   document.getElementById("previewToolbar")?.classList.toggle("hidden", !show);
+  if (!show) setPreviewPicking(false);
   renderPreviewErrorBar();
 }
 
@@ -540,10 +550,147 @@ function onPreviewMessage(event) {
   if (typeof data.route === "string") setPreviewRoute(data.route);
   if (data.type === "page") {
     clearPreviewErrors();
+    // Only a page with the bridge says "page", so this one can be picked from.
+    previewBridgeOrigin = event.origin;
+    previewPicking = false;
+    renderPreviewPickButton();
   } else if (data.type === "error" && typeof data.text === "string") {
     appendDebugLine(data.text, "error");
     notePreviewError(data.text);
+  } else if (data.type === "picked" || data.type === "pick-end") {
+    // Only a pick SpinUI asked for: the page can't put things on the chat by itself.
+    const asked = previewPicking;
+    previewPicking = false;
+    renderPreviewPickButton();
+    if (data.type === "picked" && asked) void addPickedElementToChat(data.element);
   }
+}
+
+// ── Picking an element ───────────────────────────────────────────────────────
+
+function renderPreviewPickButton() {
+  const button = document.getElementById("previewPickButton");
+  if (!button) return;
+  button.disabled = !previewBridgeOrigin;
+  button.setAttribute("aria-pressed", String(previewPicking));
+  button.title = !previewBridgeOrigin
+    ? "Pick an element: works on pages SpinUI serves itself, once they've loaded, not on a live dev server yet"
+    : previewPicking
+      ? "Click an element in the preview to add it to the chat (Esc to stop)"
+      : "Pick an element to add to the chat";
+}
+
+/** Start or stop picking in the page in the frame. */
+function setPreviewPicking(on) {
+  const want = Boolean(on) && Boolean(previewBridgeOrigin);
+  if (want !== previewPicking && previewBridgeOrigin) {
+    try {
+      els.previewFrame?.contentWindow?.postMessage({ spinuiPreview: true, type: "pick", on: want }, previewBridgeOrigin);
+    } catch {
+      // the frame has moved on; its next "page" resets this
+    }
+  }
+  previewPicking = want;
+  renderPreviewPickButton();
+}
+
+/** The project file a static preview route shows, e.g. "/" → index.html; "" when it isn't one. */
+function previewFileForRoute(route) {
+  let path = String(route || "/").split(/[?#]/)[0];
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // keep it as it is
+  }
+  path = path.replace(/^\/+/, "");
+  if (path === "" || path.endsWith("/")) path += "index.html";
+  return /\.html?$/i.test(path) ? path : "";
+}
+
+/**
+ * Where the element whose HTML is html starts in the file's source: by its
+ * exact opening tag, else its id, else its class attribute, each only when
+ * it occurs once. -1 when it can't tell (a script may have made it).
+ */
+function locateElementInSource(source, html) {
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const once = (re) => {
+    const found = [...source.matchAll(re)];
+    return found.length === 1 ? found[0].index : -1;
+  };
+  const openTag = html.slice(0, html.indexOf(">") + 1);
+  if (openTag) {
+    const at = once(new RegExp(escapeRe(openTag), "g"));
+    if (at >= 0) return at;
+  }
+  // A <template>'s content is inert: nothing in it runs or loads.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const el = template.content.firstElementChild;
+  if (!el) return -1;
+  const tag = escapeRe(el.tagName.toLowerCase());
+  if (el.id) {
+    const at = once(new RegExp(`<${tag}\\b[^>]*\\bid\\s*=\\s*["']?${escapeRe(el.id)}["'\\s>/]`, "gi"));
+    if (at >= 0) return at;
+  }
+  const classes = el.getAttribute("class");
+  if (classes) {
+    const at = once(new RegExp(`<${tag}\\b[^>]*\\bclass\\s*=\\s*["']${escapeRe(classes)}["']`, "gi"));
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+/** The line the element starts on in file, or 0 when it can't tell. */
+async function findPickedElementLine(file, html) {
+  try {
+    const params = new URLSearchParams({
+      session: currentSessionId,
+      project: currentProject,
+      path: file,
+      agent: currentAgentId,
+    });
+    const res = await fetch(`/api/project/file?${params}`);
+    if (!res.ok) return 0;
+    const source = String((await res.json()).content || "");
+    const at = locateElementInSource(source, html);
+    return at < 0 ? 0 : source.slice(0, at).split("\n").length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Put an element the page sent back on the chat as a chip. The page is the project's, so nothing in it is trusted. */
+async function addPickedElementToChat(picked) {
+  if (!picked || typeof picked !== "object" || !currentProject) return;
+  const clip = (value, max) => String(value ?? "").slice(0, max);
+  const element = {
+    name: clip(picked.name, 120) || "element",
+    selector: clip(picked.selector, 400),
+    width: Math.max(0, Math.round(Number(picked.width) || 0)),
+    height: Math.max(0, Math.round(Number(picked.height) || 0)),
+    text: clip(picked.text, 200),
+    styles: {},
+    route: previewRoute,
+  };
+  if (picked.styles && typeof picked.styles === "object") {
+    for (const [name, value] of Object.entries(picked.styles).slice(0, 16)) {
+      element.styles[clip(name, 40)] = clip(value, 160);
+    }
+  }
+  const html = clip(picked.html, 2000);
+  if (!html.trim()) return;
+  const file = previewFileForRoute(previewRoute);
+  const line = file ? await findPickedElementLine(file, html) : 0;
+  attachSelectionToChat({
+    path: file || previewRoute,
+    text: html,
+    startLine: line,
+    endLine: line,
+    language: "html",
+    source: "preview",
+    element,
+  });
 }
 
 function initPreviewToolbar() {
@@ -556,6 +703,18 @@ function initPreviewToolbar() {
 
   window.addEventListener("message", onPreviewMessage);
   document.getElementById("previewReloadButton")?.addEventListener("click", reloadPreview);
+  document.getElementById("previewPickButton")?.addEventListener("click", () => setPreviewPicking(!previewPicking));
+  // Escape stops picking wherever the focus is in SpinUI; in the page, the
+  // bridge stops it itself.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || !previewPicking) return;
+      event.preventDefault();
+      setPreviewPicking(false);
+    },
+    true
+  );
   document.getElementById("previewOpenTabButton")?.addEventListener("click", openPreviewInNewTab);
   document.getElementById("previewAddressForm")?.addEventListener("submit", (event) => {
     event.preventDefault();

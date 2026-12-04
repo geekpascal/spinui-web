@@ -694,6 +694,16 @@
   background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.12));
 }
 
+.preview-toolbar .panel-icon-btn[aria-pressed="true"] {
+  color: var(--accent, #007acc);
+  background: var(--hover-overlay-strong, rgba(255, 255, 255, 0.12));
+}
+
+.preview-toolbar .panel-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .editor-shell.has-preview-toolbar > .preview-frame {
   top: var(--preview-toolbar-height);
   left: 50%;

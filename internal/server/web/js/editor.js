@@ -496,7 +496,7 @@ function scheduleEditorSelectionUi() {
   });
 }
 
-function attachSelectionToChat({ path, text, startLine, endLine, language, source }) {
+function attachSelectionToChat({ path, text, startLine, endLine, language, source, element }) {
   const clipped = String(text || "").replace(/\n$/, "");
   if (!clipped.trim()) return false;
   const existing = attachedContext.findIndex(
@@ -519,12 +519,13 @@ function attachSelectionToChat({ path, text, startLine, endLine, language, sourc
     text: clipped,
     language: language || "",
     source: source || "file",
+    ...(element ? { element } : {}),
   });
   renderImageChips();
   updateComposerSendState();
   setAgentPanelOpen(true);
   els.taskInput?.focus();
-  showToast("Added selection to chat", "success", { duration: 1800 });
+  showToast(element ? `Added ${element.name} to chat` : "Added selection to chat", "success", { duration: 1800 });
   return true;
 }
 

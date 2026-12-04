@@ -20,6 +20,7 @@ type fakeModel struct {
 
 	mu      sync.Mutex
 	scripts map[string]script
+	seen    map[string]string // the last user message that named each script
 }
 
 type script struct {
@@ -36,7 +37,7 @@ type step struct {
 const fakeModelName = "smoke-model"
 
 func newFakeModel() *fakeModel {
-	m := &fakeModel{scripts: map[string]script{}}
+	m := &fakeModel{scripts: map[string]script{}, seen: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -58,6 +59,14 @@ func (m *fakeModel) script(key string, s script) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.scripts[key] = s
+}
+
+// lastMessage is the text of the last user message that named key, as the
+// model received it.
+func (m *fakeModel) lastMessage(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.seen[key]
 }
 
 type chatMessage struct {
@@ -124,6 +133,9 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		m.mu.Lock()
 		s, ok := m.scripts[key]
+		if from >= 0 {
+			m.seen[key] = req.Messages[from].text()
+		}
 		m.mu.Unlock()
 		done := 0
 		if from >= 0 {
