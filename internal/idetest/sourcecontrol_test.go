@@ -142,6 +142,49 @@ func TestSourceControlCommitsAndSwitchesBranches(t *testing.T) {
 		!SpinEditor.getValue().includes("p { color: gray; }")`)
 }
 
+// A status read the panel started before Stage, answered after it, is old:
+// it mustn't draw the file back under Changes. Opening the panel starts one,
+// and on a slow machine (macOS in CI) it can land after Stage's answer.
+func TestSourceControlKeepsAStageOverALateRead(t *testing.T) {
+	e := start(t)
+	versionedRuns++
+	dir := e.project(t, fmt.Sprintf("versioned-%d", versionedRuns), site("Versioned"))
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "config", "user.name", "Smoke Test")
+	gitIn(t, dir, "config", "user.email", "smoke@example.invalid")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "First")
+	p := e.open(t, dir)
+	p.waitFor("the branch in the top bar", visible("#branchSwitcher"))
+	openInEditor(p, "styles.css", "font-family")
+	p.eval(`SpinEditor.select(SpinEditor.getValue().length, undefined, { focus: true })`)
+	p.insertText("h1 { color: teal; }\n")
+	p.waitFor("the button to count the change", `document.querySelector("#sourceControlCount").textContent === "1"`)
+
+	// Git reads the folder when asked; the page gets the answer 1.5s later.
+	p.eval(`(() => {
+		const real = window.fetch;
+		window.fetch = async (url, opts) => {
+			const res = await real(url, opts);
+			if (String(url).startsWith("/api/git/changes")) await new Promise((r) => setTimeout(r, 1500));
+			return res;
+		};
+		return true;
+	})()`)
+	p.click("#sourceControlButton")
+	changed := `#scBody .sc-row[data-group="changes"][data-path="styles.css"][data-status="M"]`
+	p.waitFor("styles.css under Changes", visible(changed), scBodyText)
+	mouseClick(p, changed, changed+` [data-action="stage"]`)
+	staged := `#scBody .sc-row[data-group="staged"][data-path="styles.css"]`
+	p.waitFor("styles.css under Staged Changes", visible(staged), scBodyText)
+
+	// The read from the panel's opening lands now, and is let go.
+	time.Sleep(2500 * time.Millisecond)
+	if string(p.eval(visible(staged)+` && !document.querySelector(`+jsString(changed)+`)`)) != "true" {
+		t.Fatalf("a status read from before Stage drew styles.css back under Changes; %s", p.text(scBodyText))
+	}
+}
+
 var versionedRuns int
 
 // scBodyText says what the panel shows, for a wait that fails.
