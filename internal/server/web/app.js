@@ -543,6 +543,7 @@ async function init() {
   window.FileHistory?.bindUI?.();
   window.SourceControl?.bindUI?.();
   window.PullRequests?.bindUI?.();
+  window.Worktrees?.bindUI?.();
   window.GitHub?.bindUI?.();
   window.CloneRepo?.bindUI?.();
   preloadCommonHljsLanguages();

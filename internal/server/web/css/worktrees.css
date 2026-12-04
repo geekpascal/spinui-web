@@ -1,0 +1,269 @@
+/* Task worktrees (js/worktrees.js): the list at the foot of Source Control,
+ * the New task dialog, and the branch menu's worktree parts. */
+
+/* ── The list ── */
+
+.wt-section {
+  flex-shrink: 0;
+  max-height: 42%;
+  overflow-y: auto;
+  padding: 4px 0 8px;
+  border-top: 1px solid var(--outline);
+}
+
+.wt-section[hidden] {
+  display: none;
+}
+
+.wt-head .wt-head-actions {
+  display: none;
+}
+
+.wt-head:hover .wt-head-actions,
+.wt-head:focus-within .wt-head-actions {
+  display: inline-flex;
+}
+
+.wt-list {
+  padding-top: 2px;
+}
+
+.wt-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 3px 10px 3px 22px;
+  box-sizing: border-box;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.wt-row:hover {
+  background: var(--sidebar-hover);
+}
+
+.wt-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.wt-row.is-current {
+  cursor: default;
+}
+
+.wt-row-icon {
+  flex-shrink: 0;
+  color: var(--accent-text);
+  font-size: 15px !important;
+}
+
+.wt-row.is-main .wt-row-icon {
+  color: var(--text-secondary);
+}
+
+.wt-row.is-missing .wt-row-icon {
+  color: var(--yellow, #d7ba7d);
+}
+
+.wt-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wt-row-name,
+.wt-row-where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-row-name {
+  font: 500 13px/1.25 var(--font-display);
+}
+
+.wt-row.is-missing .wt-row-name {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.wt-row-where {
+  color: var(--muted);
+  font: 400 11.5px/1.2 var(--font-display);
+}
+
+.wt-row-actions {
+  display: none;
+  align-items: center;
+  gap: 1px;
+}
+
+.wt-row:hover .wt-row-actions,
+.wt-row:focus-within .wt-row-actions {
+  display: inline-flex;
+}
+
+.wt-here {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+  font: 600 10.5px/1.3 var(--font-display);
+}
+
+.wt-row:hover .wt-here {
+  display: none;
+}
+
+.wt-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 10px 0 22px;
+  padding: 8px 10px;
+  border: 1px dashed var(--outline);
+  border-radius: 8px;
+}
+
+.wt-hint p {
+  flex: 1;
+  margin: 0;
+  color: var(--text-secondary);
+  font: 400 12px/1.4 var(--font-display);
+}
+
+.wt-hint-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px 0 7px;
+  border: 1px solid var(--outline-strong, var(--outline));
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 500 12px/1 var(--font-display);
+  cursor: pointer;
+}
+
+.wt-hint-button:hover {
+  border-color: var(--accent);
+}
+
+.wt-hint-button .codicon {
+  font-size: 13px !important;
+}
+
+/* ── New task ── */
+
+.wt-create-dialog {
+  width: min(470px, 92vw);
+  max-width: min(470px, 92vw);
+}
+
+.wt-dialog-icon .codicon {
+  color: var(--accent-text);
+}
+
+.wt-create-body input::placeholder {
+  color: var(--placeholder);
+}
+
+.wt-create-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+
+.wt-plan-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-secondary);
+  font: 400 12.5px/1.45 var(--font-display);
+}
+
+.wt-plan-item .codicon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 14px !important;
+}
+
+.wt-plan-item code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-3, rgba(255, 255, 255, 0.07));
+  color: var(--text);
+  font: 500 12px/1.4 var(--font-mono);
+}
+
+.wt-plan-empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ── The branch menu ── */
+
+.branch-menu-tag {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+  font: 600 10.5px/1.2 var(--font-display);
+}
+
+.branch-menu-item.is-worktree .codicon {
+  color: var(--accent-text);
+}
+
+.branch-menu-item.is-active.is-worktree .codicon {
+  color: #fff;
+}
+
+.branch-menu-item.is-active .branch-menu-tag {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.branch-menu-foot {
+  padding: 5px 6px 6px;
+  border-top: 1px solid var(--outline);
+}
+
+.branch-menu-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: 13px/1 var(--font-display);
+  text-align: left;
+  cursor: pointer;
+}
+
+.branch-menu-task:hover,
+.branch-menu-task:focus-visible {
+  background: var(--sidebar-hover);
+  outline: none;
+}
+
+.branch-menu-task .codicon {
+  color: var(--accent-text);
+  font-size: 14px !important;
+}
