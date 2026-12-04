@@ -69,6 +69,8 @@ const SourceControl = {
   requestId: 0,
   /** Counts the changes made from the panel; a status read from before one is old. */
   changeId: 0,
+  /** The worktree list is to reload with the next read that lands. */
+  worktreesDue: false,
   refreshTimer: 0,
   collapsed: new Set(),
   /** Commit message drafts, by project. */
@@ -87,6 +89,7 @@ const SourceControl = {
     document.getElementById("scRefreshButton")?.addEventListener("click", () => {
       void this.refresh();
       void window.PullRequests?.refreshCard?.();
+      void window.Worktrees?.refresh?.();
     });
     document.getElementById("branchSwitcher")?.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -141,6 +144,7 @@ const SourceControl = {
     document.getElementById("sourceControlButton")?.classList.add("is-active");
     this.active = true;
     this.render();
+    this.worktreesDue = true;
     await this.refresh();
     if (!this.data?.repo) return;
     void window.PullRequests?.refreshCard?.();
@@ -163,12 +167,14 @@ const SourceControl = {
     this.count = 0;
     this.project = project;
     this.requestId += 1;
+    window.Worktrees?.onProjectChange?.(project);
     if (!project) {
       this.close();
       this.syncChrome();
       return;
     }
     this.render();
+    this.worktreesDue = true;
     void this.refresh();
   },
 
@@ -210,6 +216,13 @@ const SourceControl = {
     this.render();
     this.syncChrome();
     window.PullRequests?.onSourceControl?.(this.data);
+    // The worktree list reloads with the first read that lands after a switch
+    // or the pane opening: a later read can overtake the one that started it.
+    if (this.worktreesDue && this.active && this.data?.repo) {
+      this.worktreesDue = false;
+      void window.Worktrees?.refresh?.();
+    }
+    window.Worktrees?.render?.();
   },
 
   /** POST to one of the panel's endpoints for the current project. */
@@ -224,6 +237,7 @@ const SourceControl = {
     if (!res.ok) {
       const err = new Error(scSentence(data.error || `Request failed (${res.status})`));
       err.status = res.status;
+      err.data = data;
       throw err;
     }
     if (data.changes && project === currentProject) {
@@ -646,7 +660,13 @@ const SourceControl = {
         <input type="text" class="branch-menu-input" placeholder="Switch to a branch, or name a new one" aria-label="Branch name" spellcheck="false" autocomplete="off" />
       </div>
       <div class="branch-menu-list" role="listbox" aria-label="Branches"><div class="branch-menu-loading">Loading branches…</div></div>
-      <div class="branch-menu-error" hidden></div>`;
+      <div class="branch-menu-error" hidden></div>
+      <div class="branch-menu-foot">
+        <button type="button" class="branch-menu-task" data-kind="task">
+          <span class="codicon codicon-add" aria-hidden="true"></span>
+          <span class="branch-menu-name">New task in a worktree…</span>
+        </button>
+      </div>`;
     document.body.append(menu);
     this.menu = menu;
     this.menuAnchor = anchor;
@@ -666,6 +686,10 @@ const SourceControl = {
     menu.querySelector(".branch-menu-list").addEventListener("click", (event) => {
       const item = event.target.closest(".branch-menu-item");
       if (item) void this.pickBranchItem(item);
+    });
+    menu.querySelector(".branch-menu-task").addEventListener("click", () => {
+      this.closeBranchMenu();
+      void window.Worktrees?.openCreate?.();
     });
     menu.addEventListener("mousemove", (event) => {
       const item = event.target.closest(".branch-menu-item");
@@ -745,6 +769,15 @@ const SourceControl = {
           item.behind ? `<span class="branch-menu-sync" title="${item.behind} commit${item.behind === 1 ? "" : "s"} to pull">↓${item.behind}</span>` : "",
           item.gone ? `<span class="branch-menu-sync is-gone" title="Its branch on the remote was deleted">gone</span>` : "",
         ].join("");
+        if (item.worktree) {
+          return `<button type="button" class="branch-menu-item is-worktree" role="option" aria-selected="false" data-index="${index}" data-kind="branch" data-branch="${escapeHTML(item.name)}"
+              title="Checked out in ${escapeHTML(item.worktree)}: opens that folder">
+            <span class="codicon codicon-folder-opened" aria-hidden="true"></span>
+            <span class="branch-menu-name">${escapeHTML(item.name)}</span>
+            ${sync}
+            <span class="branch-menu-tag">worktree</span>
+          </button>`;
+        }
         return `<button type="button" class="branch-menu-item${item.current ? " is-current" : ""}" role="option" aria-selected="${!!item.current}" data-index="${index}" data-kind="branch" data-branch="${escapeHTML(item.name)}">
           <span class="codicon codicon-${item.current ? "check" : "git-branch"}" aria-hidden="true"></span>
           <span class="branch-menu-name">${escapeHTML(item.name)}</span>
@@ -812,6 +845,12 @@ const SourceControl = {
       this.closeBranchMenu();
       return;
     }
+    // Another folder has it: open that folder rather than switch this one.
+    if (picked.kind === "branch" && picked.worktree) {
+      this.closeBranchMenu();
+      await window.Worktrees?.open?.(picked.worktree);
+      return;
+    }
     if (typeof isDirty !== "undefined" && isDirty) await flushAutosave();
     const action = picked.kind === "create" ? "create" : "switch";
     this.showBranchMenuError("");
@@ -824,13 +863,15 @@ const SourceControl = {
       this.showBranchMenuError(err.message);
       this.menu?.querySelector(".branch-menu-input")?.focus();
       if (err.status === 409 && this.menu && !this.menu.querySelector(".branch-menu-show")) {
+        const worktree = err.data?.worktree;
         const show = document.createElement("button");
         show.type = "button";
         show.className = "branch-menu-show";
-        show.textContent = "Show changes";
+        show.textContent = worktree ? "Open its worktree" : "Show changes";
         show.addEventListener("click", () => {
           this.closeBranchMenu();
-          void this.open();
+          if (worktree) void window.Worktrees?.open?.(worktree);
+          else void this.open();
         });
         this.menu.querySelector(".branch-menu-error").append(show);
       }

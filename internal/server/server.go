@@ -66,6 +66,9 @@ type Server struct {
 	// Suggest asks; nil means llm.NewClient. Tests set it so no real
 	// provider is called.
 	commitMessageClient func() (*llm.Client, error)
+	// revealFolder shows a folder in the file manager; nil means
+	// revealInFileManager. Tests set it so no window opens.
+	revealFolder func(folder string) error
 	// allowedTools holds session|agent|tool keys for MCP tools the user chose
 	// to always allow in that chat.
 	allowedTools sync.Map
@@ -239,6 +242,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/git/rollback", s.handleGitRollback)
 	s.initSourceControlRoutes(mux)
 	s.initPullRequestRoutes(mux)
+	s.initWorktreeRoutes(mux)
 	mux.HandleFunc("/api/terminal/pty", s.handleTerminalPTY)
 	mux.HandleFunc("/api/terminal/close", s.handleTerminalClose)
 

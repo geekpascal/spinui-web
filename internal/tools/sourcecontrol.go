@@ -79,6 +79,8 @@ type Branch struct {
 	Behind   int    `json:"behind,omitempty"`
 	// Gone is an upstream that has been deleted on the remote.
 	Gone bool `json:"gone,omitempty"`
+	// Worktree is the folder another worktree has it checked out in.
+	Worktree string `json:"worktree,omitempty"`
 }
 
 // UncommittedError refuses a branch switch while tracked files have changes.
@@ -425,18 +427,22 @@ func (g *GitService) Branches(projectPath string) ([]Branch, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	raw, err := gitExec(projectPath, nil, "for-each-ref", "--sort=-committerdate",
-		"--format=%(HEAD)%00%(refname:short)%00%(upstream:short)%00%(upstream:track,nobracket)", "refs/heads")
+		"--format=%(HEAD)%00%(refname:short)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(worktreepath)", "refs/heads")
 	if err != nil {
 		return nil, err
 	}
+	top := filepath.FromSlash(gitQuiet(projectPath, "rev-parse", "--show-toplevel"))
 	branches := []Branch{}
 	current := -1
 	for _, line := range strings.Split(raw, "\n") {
 		fields := strings.Split(line, "\x00")
-		if len(fields) < 4 || fields[1] == "" {
+		if len(fields) < 5 || fields[1] == "" {
 			continue
 		}
 		b := Branch{Name: fields[1], Current: fields[0] == "*", Upstream: fields[2]}
+		if at := filepath.FromSlash(fields[4]); at != "" && !b.Current && !sameFolder(at, top) {
+			b.Worktree = at
+		}
 		for _, part := range strings.Split(fields[3], ",") {
 			kind, n, _ := strings.Cut(strings.TrimSpace(part), " ")
 			count, _ := strconv.Atoi(n)
@@ -476,6 +482,9 @@ func (g *GitService) SwitchBranch(projectPath, name string) error {
 	defer g.mu.Unlock()
 	if name == "" || gitQuiet(projectPath, "rev-parse", "--verify", "-q", "refs/heads/"+name) == "" {
 		return fmt.Errorf("there's no branch called %q", name)
+	}
+	if at := branchWorktreeLocked(projectPath, name); at != "" {
+		return &BranchInWorktreeError{Branch: name, Path: at}
 	}
 	if err := switchAllowedLocked(projectPath); err != nil {
 		return err

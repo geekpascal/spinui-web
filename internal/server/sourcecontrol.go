@@ -211,6 +211,11 @@ func (s *Server) handleGitBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if at, ok := tools.IsBranchInWorktree(err); ok {
+			// The panel offers to open that folder instead.
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "worktree": at})
+			return
+		}
 		status := http.StatusBadRequest
 		var uncommitted *tools.UncommittedError
 		if errors.As(err, &uncommitted) {
