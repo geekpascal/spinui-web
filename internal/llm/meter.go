@@ -18,6 +18,7 @@ type costMeter struct {
 
 type meterState struct {
 	PromptTokens     int
+	CachedTokens     int // the part of PromptTokens served from the provider's prompt cache
 	CompletionTokens int
 	TotalTokens      int
 	CostUSD          float64
@@ -51,8 +52,9 @@ func (m *costMeter) stateFor(key string) *meterState {
 	return st
 }
 
-// record accumulates one request's token/cost/latency for a model.
-func (m *costMeter) record(key string, prompt, completion int, costUSD float64, latencyMs int64) {
+// record accumulates one request's token/cost/latency for a model. cached is
+// the part of prompt the provider served from its prompt cache.
+func (m *costMeter) record(key string, prompt, cached, completion int, costUSD float64, latencyMs int64) {
 	if m == nil {
 		return
 	}
@@ -60,6 +62,7 @@ func (m *costMeter) record(key string, prompt, completion int, costUSD float64, 
 	defer m.mu.Unlock()
 	st := m.stateFor(key)
 	st.PromptTokens += prompt
+	st.CachedTokens += cached
 	st.CompletionTokens += completion
 	st.TotalTokens += prompt + completion
 	st.CostUSD += costUSD
@@ -87,6 +90,7 @@ type ModelUsage struct {
 	Provider         string  `json:"provider"`
 	Model            string  `json:"model"`
 	PromptTokens     int     `json:"promptTokens"`
+	CachedTokens     int     `json:"cachedTokens"` // the part of PromptTokens read from the provider's prompt cache
 	CompletionTokens int     `json:"completionTokens"`
 	TotalTokens      int     `json:"totalTokens"`
 	CostUSD          float64 `json:"costUSD"`
@@ -120,6 +124,7 @@ func MeterSnapshot() UsageSnapshot {
 			Provider:         provider,
 			Model:            model,
 			PromptTokens:     st.PromptTokens,
+			CachedTokens:     st.CachedTokens,
 			CompletionTokens: st.CompletionTokens,
 			TotalTokens:      st.TotalTokens,
 			CostUSD:          st.CostUSD,

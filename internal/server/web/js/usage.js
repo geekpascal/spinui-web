@@ -74,10 +74,14 @@ function renderUsage() {
   const body = host.querySelector("tbody");
   for (const m of snap.models) {
     const row = document.createElement("tr");
+    const cachedShare = m.cachedTokens > 0 && m.promptTokens > 0 ? Math.round((m.cachedTokens / m.promptTokens) * 100) : 0;
+    const cached = cachedShare
+      ? ` <span class="usage-cached" title="${escapeHTML(formatTokenCount(m.cachedTokens))} input tokens came from the provider's prompt cache, which costs less">${cachedShare}% cached</span>`
+      : "";
     row.innerHTML = `
       <td><span class="usage-provider">${escapeHTML(m.provider || "")}</span> ${escapeHTML(m.model || "")}</td>
       <td>${escapeHTML(String(m.requests || 0))}</td>
-      <td>${escapeHTML(formatTokenCount(m.promptTokens))}</td>
+      <td>${escapeHTML(formatTokenCount(m.promptTokens))}${cached}</td>
       <td>${escapeHTML(formatTokenCount(m.completionTokens))}</td>
       <td>${escapeHTML(formatCostUSD(m.costUSD))}</td>
       <td>${m.avgLatencyMs ? escapeHTML(`${(m.avgLatencyMs / 1000).toFixed(1)}s`) : "—"}</td>
