@@ -28,6 +28,9 @@ type worktreeRequest struct {
 	Base    string `json:"base"`
 	Path    string `json:"path"`
 	Force   bool   `json:"force"`
+	// DeleteBranch also deletes the worktree's branch, once its base has
+	// everything it has (a landed task).
+	DeleteBranch bool `json:"deleteBranch"`
 }
 
 // worktreeInfo is a worktree as the panel lists it.
@@ -169,6 +172,15 @@ func (s *Server) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 			project = name
 		}
 	}
+	// The main checkout and the task's base, for the branch: the request
+	// may come from the folder about to go.
+	mainPath, base := absPath, ""
+	if req.DeleteBranch && wt.Branch != "" {
+		if list, err := gitSvc.Worktrees(absPath); err == nil && len(list) > 0 {
+			mainPath = list[0].Path
+		}
+		base = gitSvc.TaskBase(mainPath, wt.Branch)
+	}
 	saved, err := gitSvc.RemoveWorktree(absPath, wt.Path, req.Force)
 	if err != nil {
 		var changes *tools.WorktreeChangesError
@@ -190,7 +202,17 @@ func (s *Server) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 	if registry, err := s.getRegistry(req.SessionID); err == nil {
 		_ = registry.ReloadMounts()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"removed": wt.Path, "branch": wt.Branch, "saved": saved, "unmounted": unmounted})
+	out := map[string]any{"removed": wt.Path, "branch": wt.Branch, "saved": saved, "unmounted": unmounted}
+	if req.DeleteBranch && wt.Branch != "" {
+		if base == "" {
+			out["branchKept"] = "SpinUI doesn't know which branch " + wt.Branch + " started from, so it was kept"
+		} else if err := gitSvc.DeleteLandedBranch(mainPath, wt.Branch, base); err != nil {
+			out["branchKept"] = err.Error()
+		} else {
+			out["branchDeleted"] = true
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleWorktreeReveal shows a worktree's folder in the file manager.

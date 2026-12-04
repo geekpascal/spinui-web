@@ -168,6 +168,7 @@ const SourceControl = {
     this.project = project;
     this.requestId += 1;
     window.Worktrees?.onProjectChange?.(project);
+    window.TaskReview?.onProjectChange?.(project);
     if (!project) {
       this.close();
       this.syncChrome();
@@ -223,6 +224,7 @@ const SourceControl = {
       void window.Worktrees?.refresh?.();
     }
     window.Worktrees?.render?.();
+    window.TaskReview?.onSourceControl?.(this.data);
   },
 
   /** POST to one of the panel's endpoints for the current project. */

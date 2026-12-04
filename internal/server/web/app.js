@@ -544,6 +544,7 @@ async function init() {
   window.SourceControl?.bindUI?.();
   window.PullRequests?.bindUI?.();
   window.Worktrees?.bindUI?.();
+window.TaskReview?.bindUI?.();
   window.GitHub?.bindUI?.();
   window.CloneRepo?.bindUI?.();
   preloadCommonHljsLanguages();

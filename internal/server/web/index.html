@@ -35,6 +35,7 @@
   <link rel="stylesheet" href="/css/source-control.css" />
   <link rel="stylesheet" href="/css/pull-requests.css" />
   <link rel="stylesheet" href="/css/worktrees.css" />
+  <link rel="stylesheet" href="/css/task-review.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -252,6 +253,7 @@
           </div>
           <div class="sc-progress" aria-hidden="true"></div>
           <div class="sc-branch-row" id="scBranchRow" hidden></div>
+          <div class="tr-card-slot" id="scTaskCard" hidden></div>
           <div class="pr-card-slot" id="scPullCard" hidden></div>
           <div class="sc-commit hidden" id="scCommitBox">
             <textarea class="sc-message" id="scMessage" rows="1" placeholder="Commit message" aria-label="Commit message"></textarea>
@@ -797,6 +799,30 @@
     </div>
   </dialog>
 
+  <dialog class="settings-dialog task-review-dialog" id="taskReviewDialog" aria-labelledby="taskReviewHeading">
+    <div class="settings-card">
+      <div class="settings-header">
+        <div class="settings-header-main">
+          <span class="settings-icon wt-dialog-icon" aria-hidden="true">
+            <span class="codicon codicon-git-compare"></span>
+          </span>
+          <div>
+            <h2 id="taskReviewHeading">Review</h2>
+            <p class="settings-subtitle" id="taskReviewSubtitle"></p>
+          </div>
+        </div>
+        <button class="settings-close" id="taskReviewClose" type="button" aria-label="Close">
+          <span class="codicon codicon-close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="tr-body">
+        <nav class="tr-files" id="taskReviewFiles" aria-label="Changed files"></nav>
+        <div class="tr-diff" id="taskReviewDiff"></div>
+      </div>
+      <div class="tr-foot" id="taskReviewFoot"></div>
+    </div>
+  </dialog>
+
   <dialog class="confirm-dialog pr-merge-dialog" id="prMergeDialog" aria-labelledby="prMergeTitle">
     <form method="dialog" class="confirm-card">
       <div class="confirm-header">
@@ -1299,6 +1325,7 @@
   <script src="/js/source-control.js"></script>
   <script src="/js/pull-requests.js"></script>
   <script src="/js/worktrees.js"></script>
+  <script src="/js/task-review.js"></script>
   <script src="/js/github.js"></script>
   <script src="/js/clone.js"></script>
   <script src="/js/panes.js"></script>
