@@ -892,8 +892,7 @@
   border: 0;
   background: none;
   color: var(--text);
-  font: 600 13.5px/1.4 var(--font-display);
-  letter-spacing: -0.005em;
+  font: 500 12.5px/1.45 var(--font-display);
   text-align: left;
   cursor: pointer;
   -webkit-box-orient: vertical;
