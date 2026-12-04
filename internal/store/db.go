@@ -7,6 +7,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -184,7 +185,12 @@ func LoadAgent(sessionID, agentID string) (AgentMeta, []llm.Message, [][]agent.E
 	return meta, msgs, evts, nil
 }
 
+// ErrOtherSession is SaveAgent's answer when the agent was saved under
+// another session: saving would replace that session's chat.
+var ErrOtherSession = errors.New("store: the agent belongs to another session")
+
 // SaveAgent upserts the agent record and replaces its messages and event rounds.
+// An agent stays in the session it was first saved in, as with DeleteAgent.
 func SaveAgent(sessionID, agentID, project, title string, messages []llm.Message, events [][]agent.Event) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 
@@ -193,6 +199,15 @@ func SaveAgent(sessionID, agentID, project, title string, messages []llm.Message
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
+
+	var owner string
+	switch err := tx.QueryRow(`SELECT session_id FROM agents WHERE id = ?`, agentID).Scan(&owner); {
+	case err == sql.ErrNoRows:
+	case err != nil:
+		return err
+	case owner != sessionID:
+		return ErrOtherSession
+	}
 
 	// Upsert agent metadata.
 	_, err = tx.Exec(
