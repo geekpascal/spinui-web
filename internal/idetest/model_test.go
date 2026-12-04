@@ -20,7 +20,8 @@ type fakeModel struct {
 
 	mu      sync.Mutex
 	scripts map[string]script
-	seen    map[string]string // the last user message that named each script
+	seen    map[string]string   // the last user message that named each script
+	images  map[string][]string // the image URLs that message came with
 }
 
 type script struct {
@@ -37,7 +38,7 @@ type step struct {
 const fakeModelName = "smoke-model"
 
 func newFakeModel() *fakeModel {
-	m := &fakeModel{scripts: map[string]script{}, seen: map[string]string{}}
+	m := &fakeModel{scripts: map[string]script{}, seen: map[string]string{}, images: map[string][]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -69,6 +70,14 @@ func (m *fakeModel) lastMessage(key string) string {
 	return m.seen[key]
 }
 
+// lastImages is the image URLs (data: URLs, from the IDE) that the last
+// user message naming key came with.
+func (m *fakeModel) lastImages(key string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.images[key]
+}
+
 type chatMessage struct {
 	Role      string            `json:"role"`
 	Content   json.RawMessage   `json:"content"`
@@ -91,6 +100,24 @@ func (c chatMessage) text() string {
 		b.WriteString(p.Text)
 	}
 	return b.String()
+}
+
+// imageURLs is the URLs of a message's image parts.
+func (c chatMessage) imageURLs() []string {
+	var parts []struct {
+		Type     string `json:"type"`
+		ImageURL struct {
+			URL string `json:"url"`
+		} `json:"image_url"`
+	}
+	_ = json.Unmarshal(c.Content, &parts)
+	var urls []string
+	for _, p := range parts {
+		if p.Type == "image_url" {
+			urls = append(urls, p.ImageURL.URL)
+		}
+	}
+	return urls
 }
 
 func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +162,7 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 		s, ok := m.scripts[key]
 		if from >= 0 {
 			m.seen[key] = req.Messages[from].text()
+			m.images[key] = req.Messages[from].imageURLs()
 		}
 		m.mu.Unlock()
 		done := 0

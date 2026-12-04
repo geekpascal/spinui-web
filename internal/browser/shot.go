@@ -1,0 +1,180 @@
+package browser
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"math"
+	"time"
+)
+
+// elementShotPad is the margin kept around an element's screenshot, in CSS
+// pixels, so its edges show.
+const elementShotPad = 8
+
+// elementShotMaxPixels caps an element screenshot's longest side, in image
+// pixels; a bigger element is drawn smaller.
+const elementShotMaxPixels = 2400
+
+// elementShotMaxPNG is the most a PNG shot may weigh; a heavier one (a big
+// photo, say) is taken again as a JPEG, so it stays light enough to send to
+// a model.
+const elementShotMaxPNG = 1500 << 10
+
+// ElementMissingError is ElementShot's error for an element that isn't on
+// the page, or isn't shown, when the page first loads.
+type ElementMissingError struct{ Reason string }
+
+func (e *ElementMissingError) Error() string { return e.Reason }
+
+// ElementShot loads pageURL at vp's size in a private headless browser and
+// returns a picture of the element selector picks, with a small margin, at
+// scale (1 to 2; 2 is sharp on a high-density screen), and its MIME type: a
+// PNG, or a JPEG when a PNG would be heavy. An element that isn't on the
+// page, or isn't shown at that size, is an *ElementMissingError.
+func ElementShot(ctx context.Context, pageURL string, vp Viewport, selector string, scale float64) ([]byte, string, error) {
+	b, err := launchForCheck(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer b.Close()
+	return elementShot(ctx, b, pageURL, vp, selector, scale)
+}
+
+func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport, selector string, scale float64) ([]byte, string, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	p, err := b.NewPage(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer p.Close()
+
+	loaded := make(chan struct{}, 1)
+	off := p.On("Page.loadEventFired", func(json.RawMessage) {
+		select {
+		case loaded <- struct{}{}:
+		default:
+		}
+	})
+	defer off()
+	for _, m := range []string{"Page.enable", "Runtime.enable"} {
+		if _, err := p.Call(ctx, m, nil); err != nil {
+			return nil, "", err
+		}
+	}
+	if _, err := p.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": vp.Width, "height": vp.Height, "deviceScaleFactor": 1, "mobile": vp.Mobile,
+	}); err != nil {
+		return nil, "", err
+	}
+	if vp.Mobile {
+		_, _ = p.Call(ctx, "Emulation.setUserAgentOverride", map[string]any{"userAgent": phoneUA})
+		_, _ = p.Call(ctx, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
+	}
+
+	res, err := p.Call(ctx, "Page.navigate", map[string]any{"url": pageURL})
+	if err != nil {
+		return nil, "", err
+	}
+	var nav struct {
+		ErrorText string `json:"errorText"`
+	}
+	_ = json.Unmarshal(res, &nav)
+	if nav.ErrorText != "" {
+		return nil, "", fmt.Errorf("the page didn't load: %s", nav.ErrorText)
+	}
+	select {
+	case <-loaded:
+	case <-time.After(15 * time.Second):
+		// Still loading something: shoot what's there.
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+
+	// Bring the element into view, so whatever waits to be scrolled to
+	// (lazy images, reveal-on-scroll) shows, then let fonts and transitions
+	// settle.
+	sel, _ := json.Marshal(selector)
+	raw, err := evaluate(ctx, p, fmt.Sprintf(`(async (sel) => {
+		let el;
+		try { el = document.querySelector(sel); } catch (e) { return { why: "bad" }; }
+		if (!el) return { why: "missing" };
+		el.scrollIntoView({ block: "center", inline: "center" });
+		if (document.fonts) await document.fonts.ready;
+		await new Promise((r) => setTimeout(r, 400));
+		const r = el.getBoundingClientRect();
+		if (r.width < 1 || r.height < 1 || (el.checkVisibility && !el.checkVisibility({ checkVisibilityCSS: true }))) return { why: "hidden" };
+		return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height,
+			docW: Math.max(document.documentElement.scrollWidth, innerWidth),
+			docH: Math.max(document.documentElement.scrollHeight, innerHeight) };
+	})(%s)`, sel))
+	if err != nil {
+		return nil, "", err
+	}
+	var box struct {
+		Why        string
+		X, Y, W, H float64
+		DocW       float64 `json:"docW"`
+		DocH       float64 `json:"docH"`
+	}
+	if err := json.Unmarshal(raw, &box); err != nil {
+		return nil, "", err
+	}
+	switch box.Why {
+	case "bad":
+		return nil, "", &ElementMissingError{fmt.Sprintf("%s isn't a CSS selector the browser understands", selector)}
+	case "missing":
+		return nil, "", &ElementMissingError{fmt.Sprintf("nothing on the page matches %s when it first loads", selector)}
+	case "hidden":
+		return nil, "", &ElementMissingError{fmt.Sprintf("%s isn't shown when the page first loads at this size", selector)}
+	}
+
+	x, y := math.Max(0, box.X-elementShotPad), math.Max(0, box.Y-elementShotPad)
+	w := math.Min(box.W+2*elementShotPad, box.DocW-x)
+	h := math.Min(box.H+2*elementShotPad, box.DocH-y)
+	if w < 1 || h < 1 {
+		return nil, "", &ElementMissingError{"the element has no area to show"}
+	}
+	scale = math.Min(math.Max(scale, 1), 2)
+	if longest := math.Max(w, h) * scale; longest > elementShotMaxPixels {
+		scale *= elementShotMaxPixels / longest
+	}
+	// Drawing beyond the viewport lays the page out at its full height,
+	// which stretches anything sized to the screen, so it's only for an
+	// element taller or wider than the screen.
+	beyond := h > float64(vp.Height) || w > float64(vp.Width)
+	capture := func(format string) ([]byte, error) {
+		params := map[string]any{
+			"format":                format,
+			"captureBeyondViewport": beyond,
+			"clip":                  map[string]any{"x": x, "y": y, "width": w, "height": h, "scale": scale},
+		}
+		if format == "jpeg" {
+			params["quality"] = 85
+		}
+		shot, err := p.Call(ctx, "Page.captureScreenshot", params)
+		if err != nil {
+			return nil, err
+		}
+		var img struct {
+			Data string `json:"data"`
+		}
+		if err := json.Unmarshal(shot, &img); err != nil {
+			return nil, err
+		}
+		return base64.StdEncoding.DecodeString(img.Data)
+	}
+	data, err := capture("png")
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) <= elementShotMaxPNG {
+		return data, "image/png", nil
+	}
+	if data, err = capture("jpeg"); err != nil {
+		return nil, "", err
+	}
+	return data, "image/jpeg", nil
+}
