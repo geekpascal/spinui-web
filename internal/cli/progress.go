@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/lucasb-eyer/go-colorful"
+	"github.com/muesli/termenv"
 	"golang.org/x/term"
 
 	"spinui/internal/tui"
@@ -192,17 +195,70 @@ func shortDuration(d time.Duration) string {
 // once SpinUI is installed. Older releases ignore --banner and print their
 // version, so installers can call it on any version.
 func printBanner() {
-	if !isTerminal(os.Stdout) {
-		fmt.Printf("SpinUI %s\n", Version)
-		return
+	width, height := 80, 24
+	if w, h, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
+		width, height = w, h
 	}
-	width := 80
-	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
-		width = w
+	// The intro moves the cursor, which a Windows console only takes with
+	// its terminal sequences turned on.
+	motion := tui.MotionAllowed(os.Stdout)
+	if motion {
+		if restore, err := termenv.EnableVirtualTerminalProcessing(termenv.NewOutput(os.Stdout)); err != nil {
+			motion = false
+		} else {
+			defer restore()
+		}
 	}
-	fmt.Println()
-	for _, line := range strings.Split(tui.Wordmark(width-4), "\n") {
-		fmt.Println("  " + line)
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(stop)
+	if !showBanner(os.Stdout, isTerminal(os.Stdout), motion, width, height, stop) {
+		os.Exit(130)
 	}
-	fmt.Printf("\n  %s %s\n", boldStyle.Render(Version), mutedStyle.Render("· the open-source coding agent for your terminal and your browser"))
+}
+
+// showBanner writes the banner: plain text when out isn't a terminal, the
+// mark when the terminal can't take motion or has no room for the intro,
+// otherwise the intro, redrawn in place, ending on that same mark. It's
+// false when stop came first.
+func showBanner(out io.Writer, terminal, motion bool, width, height int, stop <-chan os.Signal) bool {
+	if !terminal {
+		fmt.Fprintf(out, "SpinUI %s\n", Version)
+		return true
+	}
+	b := tui.NewBanner(width, boldStyle.Render(Version)+" "+mutedStyle.Render("· the open-source coding agent for your terminal and your browser"))
+	if !motion || !b.Animated() || height <= b.Height() {
+		fmt.Fprint(out, b.Still())
+		return true
+	}
+	return playBanner(out, b, stop, time.Now)
+}
+
+// playBanner plays the banner's intro in place: it makes room for it, draws
+// each frame over the last with the cursor hidden, and ends by drawing the
+// still banner there and showing the cursor again, stopped or not.
+func playBanner(out io.Writer, b *tui.Banner, stop <-chan os.Signal, now func() time.Time) bool {
+	h := b.Height()
+	top := fmt.Sprintf("\x1b[%dA\r", h-1)
+	fmt.Fprint(out, "\x1b[?25l"+strings.Repeat("\n", h-1))
+	tick := time.NewTicker(tui.IntroFrame)
+	defer tick.Stop()
+	start := now()
+	finished := true
+play:
+	for {
+		t := now().Sub(start)
+		if t >= tui.IntroLength {
+			break
+		}
+		fmt.Fprint(out, top+strings.ReplaceAll(b.Frame(t), "\n", "\r\n"))
+		select {
+		case <-tick.C:
+		case <-stop:
+			finished = false
+			break play
+		}
+	}
+	fmt.Fprint(out, top+"\x1b[J"+b.Still()+"\x1b[?25h")
+	return finished
 }
