@@ -334,6 +334,7 @@ function addProblem({ severity = "error", message, source = "spinui", file = nul
     if (problems.length > 200) problems.splice(0, problems.length - 200);
   }
   updateProblemsBadge();
+  refreshEditorProblems();
   if (activePanelTab === "problems") renderProblems();
 }
 
@@ -346,6 +347,7 @@ function clearProblems(source = null) {
     problems.length = 0;
   }
   updateProblemsBadge();
+  refreshEditorProblems();
   renderProblems();
 }
 
@@ -468,20 +470,9 @@ async function openProblemLocation(problem) {
     ? problem.file.slice(currentProject.length + 1)
     : problem.file;
   try {
-    await openFile(path, false, { source: "problems" });
+    const opened = await openFile(path, false, { source: "problems" });
     setEditorView("editor");
-    if (problem.line && els.codeEditor) {
-      const lines = els.codeEditor.value.split("\n");
-      const offset = lines.slice(0, problem.line - 1).join("\n").length + (problem.line > 1 ? 1 : 0);
-      els.codeEditor.focus();
-      els.codeEditor.setSelectionRange(offset, offset);
-      // Approximate scroll: line height ... line index, centred in the viewport.
-      const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 20;
-      els.codeEditor.scrollTop = Math.max(
-        0,
-        (problem.line - 1) * lineHeight - els.codeEditor.clientHeight / 2
-      );
-    }
+    if (opened && problem.line) SpinEditor.goToLine(problem.line, problem.col || 1);
   } catch {
     showToast(`Could not open ${problem.file}`, "error");
   }

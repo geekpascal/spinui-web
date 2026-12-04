@@ -864,11 +864,6 @@
   color: var(--red);
 }
 
-[data-theme="dark"] .code-highlight,
-[data-theme="dark"] .code-highlight code {
-  color: #d4d4d4;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

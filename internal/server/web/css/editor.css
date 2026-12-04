@@ -4,23 +4,6 @@
   display: none !important;
 }
 
-.line-numbers {
-  padding: 16px 8px;
-  color: var(--line-number);
-  background: var(--line-number-bg);
-  border-right: 1px solid var(--outline);
-  overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 20px;
-  font-variant-ligatures: none;
-  letter-spacing: normal;
-  text-align: right;
-  white-space: pre;
-  user-select: none;
-}
-
 .editor-panel {
   display: flex;
   flex-direction: column;

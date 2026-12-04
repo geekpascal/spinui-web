@@ -12,7 +12,7 @@
  *   sessions.js    -  initSessionNav, renderSessionBar, loadAgentOrder, mergeAgentLists
  *   agent.js       -  handleChatStream, setRunning, renderActivePlan
  *   explorer.js    -  renderExplorer, renderTreeNode, renderExplorerError
- *   editor.js      -  updateSyntaxHighlight, openFile, setEditorView, renderTabs
+ *   editor.js      -  openFile, setEditorView, renderTabs (CodeMirror in code-editor.js)
  *   projects.js    -  selectProjectByName, loadApps
  *   settings.js    -  initSettings, renderProviderOptions
  *   git.js         -  refreshGitFileStatus (explorer M/U/D badges)
@@ -68,8 +68,6 @@ const els = {
   planWorkspaceDocument: document.getElementById("planWorkspaceDocument"),
   editorArea: document.getElementById("editorArea"),
   codeEditor: document.getElementById("codeEditor"),
-  codeHighlight: document.getElementById("codeHighlight"),
-  lineNumbers: document.getElementById("lineNumbers"),
   editorSelectionToolbar: document.getElementById("editorSelectionToolbar"),
   editorAddToChatBtn: document.getElementById("editorAddToChatBtn"),
   editorQuickEditBtn: document.getElementById("editorQuickEditBtn"),
@@ -249,7 +247,6 @@ const HLJS_THEMES = {
 };
 
 // HLJS_LANG_BASE, HLJS_VENDORED_LANGS, HLJS_EXT_LANG, HLJS_FILENAME_LANG, hljsLangLoads -> extracted to /js/markdown.js
-let syntaxHighlightToken = 0;
 
 const DEFAULT_SESSION_TITLE = "Untitled agent";
 const NEW_AGENT_ACTION_LABEL = "New agent";
@@ -976,7 +973,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
     collapsedFolders = new Set();
     seenFolders = new Set();
     openTabs = [];
-    els.codeEditor.value = "";
+    SpinEditor.setValue("");
     currentFileViewMode = "text";
     clearFilePreviewMedia();
     els.filePreviewArea?.classList.add("hidden");
@@ -1399,22 +1396,21 @@ function bindEvents() {
     }
   });
 
-  els.codeEditor.addEventListener("input", () => {
-    updateLineNumbers();
-    updateSyntaxHighlight();
-    setDirty(els.codeEditor.value !== currentFileContent);
-    window.SpinDiff?.onEditorInput?.();
+  SpinEditor.configure({
+    onChange: () => {
+      setDirty(SpinEditor.getValue() !== currentFileContent);
+      window.SpinDiff?.onEditorInput?.();
+    },
+    onSave: () => void saveCurrentFile(),
   });
 
-  window.SpinEditorEnhancements?.init({
-    getFilePath: () => currentFilePath,
-  });
+  window.SpinEditorEnhancements?.init();
 
   window.SpinDiff?.init({
     getSessionId: () => currentSessionId,
     getProject: () => currentProject,
     getFilePath: () => currentFilePath,
-    getEditorValue: () => els.codeEditor?.value ?? "",
+    getEditorValue: () => SpinEditor.getValue(),
     getSavedValue: () => currentFileContent ?? "",
     isDirty: () => isDirty,
     isTextFile: () => currentFileViewMode === "text",
@@ -1441,32 +1437,6 @@ function bindEvents() {
       { label: "Toggle Agent Panel", icon: "codicon-comment-discussion", run: () => toggleAgentPanel() },
       { label: "Open Settings", icon: "codicon-settings-gear", run: () => els.settingsButton?.click() },
     ],
-  });
-
-  let editorScrollRaf = 0;
-  els.codeEditor.addEventListener("scroll", () => {
-    if (editorScrollRaf) return;
-    editorScrollRaf = requestAnimationFrame(() => {
-      editorScrollRaf = 0;
-      syncEditorLayers();
-    });
-  });
-
-  els.codeEditor.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      void saveCurrentFile();
-    }
-    if (event.key === "Tab") {
-      event.preventDefault();
-      const start = els.codeEditor.selectionStart;
-      const end = els.codeEditor.selectionEnd;
-      els.codeEditor.value = els.codeEditor.value.slice(0, start) + "  " + els.codeEditor.value.slice(end);
-      els.codeEditor.selectionStart = els.codeEditor.selectionEnd = start + 2;
-      updateLineNumbers();
-      updateSyntaxHighlight();
-      setDirty(true);
-    }
   });
 
   els.editorTabButton.addEventListener("click", () => setEditorViewFromCandidate("editor"));
@@ -3694,7 +3664,7 @@ function resetWorkspaceUI() {
   explorerFilterText = "";
   Object.keys(fileStates).forEach((k) => delete fileStates[k]);
   els.explorerFilter.value = "";
-  els.codeEditor.value = "";
+  SpinEditor.setValue("");
   resetEditorPanel();
   setProjectPill(null);
   setDirty(false);

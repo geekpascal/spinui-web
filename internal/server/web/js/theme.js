@@ -21,10 +21,6 @@ function applyTheme() {
   if (hljsLink && typeof HLJS_THEMES !== "undefined") {
     hljsLink.href = HLJS_THEMES.dark;
   }
-
-  if (els.codeEditor && !els.editorArea?.classList.contains("hidden")) {
-    updateSyntaxHighlight();
-  }
 }
 
 function initTheme() {

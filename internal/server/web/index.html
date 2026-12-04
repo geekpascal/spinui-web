@@ -322,10 +322,8 @@
                 <button type="button" class="editor-find-btn editor-find-btn-text" id="editorReplaceAllBtn" title="Replace All">All</button>
               </div>
             </div>
-            <div class="line-numbers" id="lineNumbers">1</div>
             <div class="editor-stack">
-              <pre class="code-highlight" aria-hidden="true"><code id="codeHighlight"></code></pre>
-              <textarea id="codeEditor" spellcheck="false" aria-label="Code editor"></textarea>
+              <div id="codeEditor" class="code-editor"></div>
               <div class="editor-selection-toolbar hidden" id="editorSelectionToolbar" role="toolbar" aria-label="Selection actions">
                 <button type="button" class="editor-sel-btn" id="editorAddToChatBtn" title="Add to Chat (Ctrl+L)">
                   Add to Chat <kbd>Ctrl+L</kbd>
@@ -1098,6 +1096,7 @@
   <script src="/vendors/highlight/highlight.min.js"></script>
   <script src="/vendors/xterm/xterm.js"></script>
   <script src="/vendors/xterm/addon-fit.js"></script>
+  <script src="/vendors/codemirror/codemirror.js"></script>
   <!-- JS modules — loaded before app.js so their globals are available -->
   <script src="/js/utils.js"></script>
   <script src="/js/shell-highlight.js"></script>
@@ -1111,6 +1110,7 @@
   <script src="/js/panes.js"></script>
   <script src="/js/markdown.js"></script>
   <script src="/js/diff.js"></script>
+  <script src="/js/code-editor.js"></script>
   <script src="/js/editor-enhancements.js"></script>
   <script src="/js/palette.js"></script>
   <script src="/js/brain.js"></script>

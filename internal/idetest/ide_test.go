@@ -22,7 +22,7 @@ func TestIDEOpensAProject(t *testing.T) {
 		p.waitFor(f+" in the explorer", visible(fmt.Sprintf(`#explorerTree [data-path=%q]`, f)))
 	}
 	p.waitFor("index.html in the editor", `document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
-		document.querySelector("#codeEditor").value.includes("<h1>Opens</h1>")`)
+		SpinEditor.getValue().includes("<h1>Opens</h1>")`)
 	if got := p.text(`document.querySelector("#composerModelLabel").textContent.trim()`); got != fakeModelName {
 		t.Errorf("the composer's model is %q, want %q", got, fakeModelName)
 	}
@@ -35,12 +35,8 @@ func TestEditorSavesWhatYouType(t *testing.T) {
 	p := e.open(t, dir)
 	p.click(`#explorerTree [data-path="styles.css"]`)
 	p.waitFor("styles.css in the editor", `document.querySelector("#openFileLabel").textContent.trim() === "styles.css" &&
-		document.querySelector("#codeEditor").value.includes("font-family")`)
-	p.eval(`(() => {
-  const ed = document.querySelector("#codeEditor");
-  ed.focus();
-  ed.setSelectionRange(ed.value.length, ed.value.length);
-})()`)
+		SpinEditor.getValue().includes("font-family")`)
+	p.eval(`SpinEditor.select(SpinEditor.getValue().length, undefined, { focus: true })`)
 	p.insertText("h1 { color: teal; }\n")
 	waitForFile(t, filepath.Join(dir, "styles.css"), "h1 { color: teal; }")
 }
@@ -278,7 +274,8 @@ func TestTerminalSurvivesAReload(t *testing.T) {
 		typeof getActiveTerminal === "function" && !!document.querySelector("#explorerTree [data-path='index.html']")`)
 	p.quiet(500 * time.Millisecond)
 	p.click("#terminalTabButton")
-	p.waitFor("the earlier output, replayed", terminalShows("before-42"))
+	p.waitFor("the earlier output, replayed", terminalShows("before-42"),
+		fmt.Sprintf(`"before the reload the shell was %s; " + `, id)+terminalStateJS)
 	if got := p.text(`getActiveTerminal().id`); got != id {
 		t.Errorf("after the reload the terminal's shell is %q, want the same one, %q", got, id)
 	}
@@ -290,6 +287,20 @@ func TestTerminalSurvivesAReload(t *testing.T) {
 const terminalStarted = `(() => {
   const term = getActiveTerminal();
   return !!term?.id && term.socket?.readyState === WebSocket.OPEN && !term.replaying;
+})()`
+
+// terminalStateJS describes the active terminal: its shell, its socket and
+// the end of what it shows.
+const terminalStateJS = `(() => {
+  const term = getActiveTerminal();
+  if (!term) return "there's no terminal";
+  const buffer = term.xterm?.buffer.active;
+  let text = "";
+  if (buffer) for (let y = 0; y < buffer.length; y++) text += buffer.getLine(y).translateToString(true) + "\n";
+  const socket = term.socket ? ["connecting", "open", "closing", "closed"][term.socket.readyState] : "none";
+  return "now it's " + JSON.stringify(term.id) + ", its socket is " + socket +
+    (term.replaying ? ", replaying" : "") + (term.ended ? ", ended" : "") + (term.taken ? ", taken" : "") +
+    ", and it shows " + JSON.stringify(text.trim().slice(-300));
 })()`
 
 // terminalShows is true when the active terminal's text has s.
@@ -360,7 +371,9 @@ func TestPreviewToolbar(t *testing.T) {
 	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
 	p.typeInto("#previewAddressInput", "/about.html")
 	p.press("Enter")
-	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`)
+	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`,
+		`"the address is " + JSON.stringify(document.querySelector("#previewAddressInput").value) +
+  " and the frame shows " + document.querySelector("#previewFrame").src`)
 	about := p.text(`document.querySelector("#previewFrame").src`)
 	if title := waitForFrameTitle(p, about, "About Page"); title != "About Page" {
 		t.Fatalf("after going to /about.html, the preview's title is %q", title)

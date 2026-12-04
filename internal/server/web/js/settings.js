@@ -546,13 +546,7 @@ function initComposerModelPicker() {
     if (els.composerModelPicker?.classList.contains("is-open")) {
       positionComposerModelMenu();
     }
-    syncEditorLayers();
   });
-
-  if (typeof ResizeObserver !== "undefined" && els.codeEditor) {
-    const editorResizeObserver = new ResizeObserver(() => syncEditorLayers());
-    editorResizeObserver.observe(els.codeEditor);
-  }
 
   updateComposerModelLabel();
 }

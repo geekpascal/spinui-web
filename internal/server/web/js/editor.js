@@ -1,6 +1,7 @@
 /**
- * editor.js — the code editor: opening and showing files, file previews, highlighting,
- * selections and quick edit, the editor's views and tabs, saving and autosave.
+ * editor.js — the code editor: opening and showing files, file previews, selections
+ * and quick edit, the editor's views and tabs, saving and autosave. The editing
+ * itself is CodeMirror, through SpinEditor (js/code-editor.js).
  * Moved from app.js; uses app.js globals at runtime.
  */
 function setOpenFileLabel(relativePath) {
@@ -41,17 +42,21 @@ function displayFileInEditor(relativePath, content) {
   setExplorerSelection("file", relativePath);
   currentFileContent = content;
   currentFileViewMode = "text";
-  els.codeEditor.value = content;
+  SpinEditor.setValue(content, relativePath, currentProject);
   setOpenFileLabel(relativePath);
   els.editorEmpty.classList.add("hidden");
   addOrActivateTab(relativePath);
   setDirty(false);
-  updateLineNumbers();
-  updateSyntaxHighlight();
+  refreshEditorProblems();
   updatePreviewAvailability();
   window.SpinDiff?.onFileChanged();
   updateEditorPanels();
-  requestAnimationFrame(syncEditorLayers);
+}
+
+/** Underline the Problems that point into the open file. */
+function refreshEditorProblems() {
+  if (!currentFilePath || currentFileViewMode !== "text") return;
+  SpinEditor.setProblems(problems.filter(problemIsInActiveFile));
 }
 
 function fileExtension(path) {
@@ -156,7 +161,7 @@ function displayFilePreview(relativePath, viewMode = getFileViewMode(relativePat
   setExplorerSelection("file", relativePath);
   currentFileContent = "";
   currentFileViewMode = viewMode;
-  els.codeEditor.value = "";
+  SpinEditor.setValue("");
   setOpenFileLabel(relativePath);
   els.editorEmpty.classList.add("hidden");
   addOrActivateTab(relativePath);
@@ -234,6 +239,7 @@ function updateEditorPanels() {
 
   els.planWorkspaceView?.classList.toggle("hidden", !inPlan);
   els.editorArea?.classList.toggle("hidden", !showText || showDiff);
+  if (showText && !showDiff) SpinEditor.refresh();
   document.getElementById("editorDiffArea")?.classList.toggle("hidden", !showDiff);
   els.filePreviewArea?.classList.toggle("hidden", !showFilePreview);
   window.SpinDiff?.syncButton?.();
@@ -399,103 +405,20 @@ async function openFile(path, force = false, { silent = false, source = "system"
 // languageForPath, languageFromShebang, resolveHljsLanguage, ensureHljsLanguage,
 // preloadCommonHljsLanguages  ->  extracted to /js/markdown.js
 
-function renderPlainHighlight(code) {
-  if (!els.codeHighlight) return;
-  els.codeHighlight.textContent = code.endsWith("\n") ? code : `${code}\n`;
-}
-
-function applyHighlightedCode(code, lang) {
-  if (!els.codeHighlight) return;
-  try {
-    if (window.hljs && lang) {
-      els.codeHighlight.innerHTML =
-        hljs.highlight(code, { language: lang, ignoreIllegals: true }).value + "\n";
-    } else {
-      renderPlainHighlight(code);
-    }
-  } catch {
-    renderPlainHighlight(code);
-  }
-  syncEditorLayers();
-}
-
-function updateSyntaxHighlight() {
-  if (!els.codeHighlight) return;
-  const code = els.codeEditor?.value ?? "";
-  const requested = languageForPath(currentFilePath || "", code);
-  const token = ++syntaxHighlightToken;
-
-  const immediate = resolveHljsLanguage(requested);
-  if (immediate) {
-    applyHighlightedCode(code, immediate);
-    return;
-  }
-  if (!requested || requested === "plaintext" || !window.hljs) {
-    renderPlainHighlight(code);
-    syncEditorLayers();
-    return;
-  }
-
-  // Show plain text immediately, then upgrade once the grammar loads.
-  renderPlainHighlight(code);
-  syncEditorLayers();
-  void ensureHljsLanguage(requested).then((resolved) => {
-    if (token !== syntaxHighlightToken) return;
-    if (languageForPath(currentFilePath || "", els.codeEditor?.value ?? "") !== requested) return;
-    if ((els.codeEditor?.value ?? "") !== code) return;
-    applyHighlightedCode(code, resolved);
-  });
-}
-
-function syncEditorLayers() {
-  const ta = els.codeEditor;
-  if (!ta) return;
-  const pre = els.codeHighlight?.closest?.("pre.code-highlight") || els.codeHighlight?.parentElement;
-  if (pre) {
-    // Match the textarea content box (excludes its scrollbar) so glyphs line up.
-    pre.style.transform = "";
-    pre.style.width = `${ta.clientWidth}px`;
-    pre.style.height = `${ta.clientHeight}px`;
-    if (pre.scrollTop !== ta.scrollTop) pre.scrollTop = ta.scrollTop;
-    if (pre.scrollLeft !== ta.scrollLeft) pre.scrollLeft = ta.scrollLeft;
-  }
-  if (els.lineNumbers && els.lineNumbers.scrollTop !== ta.scrollTop) {
-    els.lineNumbers.scrollTop = ta.scrollTop;
-  }
-}
-
 let editorSelectionState = null; // { start, end, text }
-let editorCharWidthCache = 0;
 let selectionUiRaf = 0;
 
-function measureEditorCharWidth() {
-  if (editorCharWidthCache) return editorCharWidthCache;
-  const probe = document.createElement("span");
-  probe.textContent = "MMMMMMMMMM";
-  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font:400 13px/20px var(--font-mono),monospace";
-  document.body.appendChild(probe);
-  editorCharWidthCache = probe.getBoundingClientRect().width / 10 || 7.8;
-  probe.remove();
-  return editorCharWidthCache;
-}
-
 function getEditorSelection() {
-  const ta = els.codeEditor;
-  if (!ta) return null;
-  const start = ta.selectionStart;
-  const end = ta.selectionEnd;
-  if (start === end) return null;
-  return {
-    start,
-    end,
-    text: ta.value.slice(start, end),
-  };
+  const sel = SpinEditor.selection();
+  return sel && sel.start !== sel.end ? sel : null;
 }
 
-function lineColFromOffset(value, offset) {
-  const before = String(value || "").slice(0, offset);
-  const lines = before.split("\n");
-  return { line: lines.length - 1, col: lines[lines.length - 1].length };
+/** The 1-based first and last lines a selection covers. */
+function selectionLines(sel) {
+  return {
+    startLine: SpinEditor.lineAt(sel.start).line,
+    endLine: SpinEditor.lineAt(Math.max(sel.start, sel.end - 1)).line,
+  };
 }
 
 function hideEditorSelectionToolbar() {
@@ -508,19 +431,16 @@ function hideEditorQuickEdit() {
 }
 
 function positionEditorFloatingUi(anchorEnd = true) {
-  const ta = els.codeEditor;
-  const stack = ta?.closest(".editor-stack");
-  if (!ta || !stack || !editorSelectionState) return { top: 12, left: 12 };
+  const stack = els.codeEditor?.closest(".editor-stack");
+  if (!stack || !editorSelectionState) return { top: 12, left: 12 };
 
-  const padding = 16;
-  const lineHeight = 20;
-  const ch = measureEditorCharWidth();
-  const anchor = lineColFromOffset(ta.value, anchorEnd ? editorSelectionState.end : editorSelectionState.start);
-  const top = padding + (anchor.line + 1) * lineHeight - ta.scrollTop + 6;
-  const left = padding + anchor.col * ch - ta.scrollLeft;
+  const box = stack.getBoundingClientRect();
+  const at = SpinEditor.coordsAt(anchorEnd ? editorSelectionState.end : editorSelectionState.start);
+  const top = at ? at.bottom - box.top + 6 : 12;
+  const left = at ? at.left - box.left : 12;
   return {
-    top: Math.max(8, Math.min(top, Math.max(8, ta.clientHeight - 52))),
-    left: Math.max(8, Math.min(left, Math.max(8, ta.clientWidth - 300))),
+    top: Math.max(8, Math.min(top, Math.max(8, stack.clientHeight - 52))),
+    left: Math.max(8, Math.min(left, Math.max(8, stack.clientWidth - 300))),
   };
 }
 
@@ -612,12 +532,11 @@ function addEditorSelectionToChat() {
   const sel = editorSelectionState || getEditorSelection();
   if (!sel?.text?.trim()) return;
   const path = currentFilePath || "selection";
-  const startMeta = lineColFromOffset(els.codeEditor.value, sel.start);
-  const endMeta = lineColFromOffset(els.codeEditor.value, Math.max(sel.start, sel.end - 1));
+  const { startLine, endLine } = selectionLines(sel);
   attachSelectionToChat({
     path,
-    startLine: startMeta.line + 1,
-    endLine: endMeta.line + 1,
+    startLine,
+    endLine,
     text: sel.text,
     language: languageForPath(path),
     source: "file",
@@ -638,10 +557,7 @@ async function submitEditorQuickEdit() {
     return;
   }
 
-  const startMeta = lineColFromOffset(els.codeEditor.value, sel.start);
-  const endMeta = lineColFromOffset(els.codeEditor.value, Math.max(sel.start, sel.end - 1));
-  const startLine = startMeta.line + 1;
-  const endLine = endMeta.line + 1;
+  const { startLine, endLine } = selectionLines(sel);
   const lang = languageForPath(currentFilePath);
   const fence = lang && lang !== "plaintext" ? lang : "";
   const prompt = `Edit the selected code in \`${currentFilePath}\` (lines ${startLine}-${endLine}).
@@ -663,18 +579,23 @@ Apply the change directly in the file with your editing tools. Keep unrelated co
 }
 
 function initEditorSelectionActions() {
-  const ta = els.codeEditor;
-  if (!ta) return;
+  if (!els.codeEditor) return;
 
-  const onMaybeSelection = () => scheduleEditorSelectionUi();
-  ta.addEventListener("select", onMaybeSelection);
-  ta.addEventListener("keyup", onMaybeSelection);
-  ta.addEventListener("mouseup", onMaybeSelection);
-  ta.addEventListener("scroll", () => {
-    if (editorSelectionState) scheduleEditorSelectionUi();
-  });
-  document.addEventListener("selectionchange", () => {
-    if (document.activeElement === ta) scheduleEditorSelectionUi();
+  // Ctrl/Cmd+L and Ctrl/Cmd+K with text selected in the editor come through
+  // the editor's own keys; the document listener below covers the rest.
+  SpinEditor.configure({
+    onSelection: () => scheduleEditorSelectionUi(),
+    onScroll: () => {
+      if (editorSelectionState) scheduleEditorSelectionUi();
+    },
+    onAddToChat: () => {
+      editorSelectionState = getEditorSelection();
+      addEditorSelectionToChat();
+    },
+    onQuickEdit: () => {
+      editorSelectionState = getEditorSelection();
+      showEditorQuickEdit();
+    },
   });
 
   els.editorAddToChatBtn?.addEventListener("click", (event) => {
@@ -711,7 +632,7 @@ function initEditorSelectionActions() {
       t instanceof Element &&
       (t.closest("#editorSelectionToolbar") ||
         t.closest("#editorQuickEdit") ||
-        t === ta)
+        SpinEditor.contains(t))
     ) {
       return;
     }
@@ -726,7 +647,7 @@ function initEditorSelectionActions() {
     const key = event.key.toLowerCase();
     if (key === "l") {
       const editorSel = getEditorSelection() || editorSelectionState;
-      const inEditor = document.activeElement === ta || editorSelectionState;
+      const inEditor = SpinEditor.hasFocus() || editorSelectionState;
       if (inEditor && editorSel?.text?.trim()) {
         event.preventDefault();
         editorSelectionState = editorSel;
@@ -738,7 +659,7 @@ function initEditorSelectionActions() {
       }
       return;
     }
-    const inEditor = document.activeElement === ta || editorSelectionState;
+    const inEditor = SpinEditor.hasFocus() || editorSelectionState;
     if (!inEditor) return;
     if (key === "k") {
       const sel = getEditorSelection() || editorSelectionState;
@@ -850,7 +771,7 @@ async function closeTab(path) {
       currentFileContent = "";
       currentFileViewMode = "text";
       isDirty = false;
-      els.codeEditor.value = "";
+      SpinEditor.setValue("");
       clearFilePreviewMedia();
       els.filePreviewArea?.classList.add("hidden");
       els.editorEmpty.classList.remove("hidden");
@@ -977,7 +898,7 @@ async function saveCurrentFile() {
 
   const project = currentProject;
   const path = currentFilePath;
-  const content = els.codeEditor.value;
+  const content = SpinEditor.getValue();
   const run = (async () => {
     try {
       const res = await fetch("/api/project/file", {
@@ -998,7 +919,7 @@ async function saveCurrentFile() {
       els.saveStatus.title = "";
       if (currentProject === project && currentFilePath === path) {
         currentFileContent = content;
-        setDirty(els.codeEditor.value !== content);
+        setDirty(SpinEditor.getValue() !== content);
       }
       window.SpinDiff?.onFileSaved?.();
       void refreshGitFileStatus();
@@ -1030,7 +951,7 @@ function saveOnLeave() {
         sessionId: currentSessionId,
         project: currentProject,
         path: currentFilePath,
-        content: els.codeEditor.value,
+        content: SpinEditor.getValue(),
         agentId: currentAgentId,
       }),
     });
@@ -1057,9 +978,4 @@ function setDirty(dirty) {
   }
   updateSaveButtonState();
   renderTabs();
-}
-
-function updateLineNumbers() {
-  const lines = els.codeEditor.value.split("\n").length || 1;
-  els.lineNumbers.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
 }
