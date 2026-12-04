@@ -67,6 +67,8 @@ const SourceControl = {
   count: 0,
   busy: false,
   requestId: 0,
+  /** Counts the changes made from the panel; a status read from before one is old. */
+  changeId: 0,
   refreshTimer: 0,
   collapsed: new Set(),
   /** Commit message drafts, by project. */
@@ -181,15 +183,18 @@ const SourceControl = {
     const project = String(currentProject || "").trim();
     if (!project) return;
     const id = ++this.requestId;
+    // A change answered while this read is out (Stage, say) has newer
+    // state: drawing this read after it would undo it on the screen.
+    const change = this.changeId;
     this.setLoading(true);
     try {
       const res = await fetch(`/api/git/changes?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(project)}`);
       const data = await res.json().catch(() => ({}));
-      if (id !== this.requestId || project !== currentProject) return;
+      if (id !== this.requestId || change !== this.changeId || project !== currentProject) return;
       if (!res.ok) throw new Error(data.error || `Source control failed (${res.status})`);
       this.apply(project, data);
     } catch (err) {
-      if (id !== this.requestId) return;
+      if (id !== this.requestId || change !== this.changeId) return;
       this.data = null;
       this.render(scSentence(err.message));
       this.syncChrome();
@@ -221,7 +226,10 @@ const SourceControl = {
       err.status = res.status;
       throw err;
     }
-    if (data.changes && project === currentProject) this.apply(project, data);
+    if (data.changes && project === currentProject) {
+      this.changeId += 1;
+      this.apply(project, data);
+    }
     return data;
   },
 
