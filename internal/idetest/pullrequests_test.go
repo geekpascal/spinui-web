@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"spinui/internal/githubtest"
 )
@@ -220,6 +221,68 @@ func onGitHub(t *testing.T, e *ide) (dir, bare string, gh *githubtest.Server) {
 		return strings.TrimSpace(string(out))
 	}
 	return dir, bare, gh
+}
+
+// A repository with no GitHub remote never shows the pull request card, not
+// even a loading one: the panel's rows mustn't jump down and back up as it
+// opens, under a click on their buttons. macOS CI missed Stage that way.
+func TestPullRequestCardStaysAwayFromALocalRepo(t *testing.T) {
+	e := start(t)
+	versionedRuns++
+	dir := e.project(t, fmt.Sprintf("versioned-%d", versionedRuns), site("Versioned"))
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "config", "user.name", "Smoke Test")
+	gitIn(t, dir, "config", "user.email", "smoke@example.invalid")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "First")
+	p := e.open(t, dir)
+	p.waitFor("the branch in the top bar", visible("#branchSwitcher"))
+	openInEditor(p, "styles.css", "font-family")
+	p.eval(`SpinEditor.select(SpinEditor.getValue().length, undefined, { focus: true })`)
+	p.insertText("h1 { color: teal; }\n")
+	p.waitFor("the button to count the change", `document.querySelector("#sourceControlCount").textContent === "1"`)
+
+	// Anything asked of GitHub answers late, so a card on its way shows.
+	p.eval(`(() => {
+		window.smokeGitHubAsks = [];
+		const real = window.fetch;
+		window.fetch = async (url, opts) => {
+			if (String(url).startsWith("/api/github/")) {
+				window.smokeGitHubAsks.push(String(url).split("?")[0]);
+				const res = await real(url, opts);
+				await new Promise((r) => setTimeout(r, 1500));
+				return res;
+			}
+			return real(url, opts);
+		};
+		return true;
+	})()`)
+	// Where the Changes row sits, every frame, from the moment it shows.
+	row := `#scBody .sc-row[data-group="changes"][data-path="styles.css"]`
+	p.eval(`(() => {
+		window.smokeRowTops = new Set();
+		window.smokeCardShown = false;
+		const watch = () => {
+			const el = document.querySelector(` + jsString(row) + `);
+			if (el && el.offsetParent) window.smokeRowTops.add(Math.round(el.getBoundingClientRect().top));
+			if (!document.querySelector("#scPullCard").hidden) window.smokeCardShown = true;
+			requestAnimationFrame(watch);
+		};
+		watch();
+		return true;
+	})()`)
+	p.click("#sourceControlButton")
+	p.waitFor("styles.css under Changes", visible(row), scBodyText)
+	time.Sleep(2500 * time.Millisecond)
+	if tops := p.text(`[...window.smokeRowTops].join(", ")`); strings.Contains(tops, ",") {
+		t.Errorf("the Changes row moved while the panel opened: it sat at y = %s", tops)
+	}
+	if p.text(`String(window.smokeCardShown)`) == "true" {
+		t.Errorf("the pull request card showed for a repository with no GitHub remote")
+	}
+	if asks := p.text(`window.smokeGitHubAsks.join(", ")`); asks != "" {
+		t.Errorf("the panel asked GitHub about a repository with no GitHub remote: %s", asks)
+	}
 }
 
 // prCardText is the Source Control card's text, for a failure message.

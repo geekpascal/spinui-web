@@ -426,3 +426,31 @@ func TestCheckoutPullRequestHead(t *testing.T) {
 		t.Fatalf("with a change: got %v", err)
 	}
 }
+
+// The panel's answer says whether origin is on GitHub, so the page asks
+// GitHub about the branch only then.
+func TestChangesSayWhetherOriginIsOnGitHub(t *testing.T) {
+	dir := newPanelRepo(t)
+	g := NewGitService(t.TempDir())
+	for _, c := range []struct {
+		origin string
+		want   bool
+	}{
+		{"", false},
+		{"https://gitlab.com/owner/repo.git", false},
+		{"https://github.com/owner/repo.git", true},
+		{"git@github.com:owner/repo.git", true},
+	} {
+		exec.Command("git", "-C", dir, "remote", "remove", "origin").Run()
+		if c.origin != "" {
+			git(t, dir, "remote", "add", "origin", c.origin)
+		}
+		got, err := g.Changes(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.GitHub != c.want {
+			t.Errorf("origin %q: github %v, want %v", c.origin, got.GitHub, c.want)
+		}
+	}
+}
