@@ -71,12 +71,15 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 5px; border: 1px 
 /* SpinUI's own mark, the same file the IDE and README use */
 .mark { display: block; width: 28px; height: 28px; flex: none; }
 .brand-name { font-weight: 700; letter-spacing: -.01em; }
+/* In the IDE's Plan tab, the IDE already says whose plan it is. */
+.embedded .brand-name, .embedded .crumb { display: none; }
+.embedded .layout { padding-top: 24px; }
 .crumb { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumb::before { content: "/"; margin-right: 10px; color: var(--line-2); }
 .crumb-here { color: var(--text-2); font-weight: 600; }
 .crumb:empty { display: none; }
-.status { margin-left: auto; display: flex; align-items: center; }
-.actions { display: flex; align-items: center; gap: 8px; }
+.status { margin-left: auto; display: flex; align-items: center; min-width: 0; }
+.actions { display: flex; align-items: center; gap: 8px; flex: none; } /* the status gives way first */
 
 .pill {
   display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 999px;
@@ -348,10 +351,24 @@ ul.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--err); color: #fff; }
 
+.label-short { display: none; }
+.pill { min-width: 0; white-space: nowrap; }
+.pill-text { overflow: hidden; text-overflow: ellipsis; }
+.pill .dot { flex: none; }
+
+/* Narrower, as in the IDE's Plan tab: Edit and Request changes keep their
+   icons, and Approve & build its words. */
+@media (max-width: 860px) {
+  .bar .btn:not(.primary) span { display: none; }
+}
+
 @media (max-width: 640px) {
   .bar { padding: 0 12px; gap: 10px; }
   .brand-name, .crumb:not(.crumb-here) { display: none; }
-  .bar .btn span { display: none; } /* the bar's labels; its icons stay */
+  /* The bar's labels go and their icons stay, but the main action keeps a
+     word, so it still reads as the main action. */
+  .bar .btn span { display: none; }
+  .bar .btn.primary .label-short { display: inline; }
   .status .pill { font-size: 12px; padding: 0 9px; }
   .layout { padding: 20px 14px 100px; }
   .section { padding: 20px 18px; }

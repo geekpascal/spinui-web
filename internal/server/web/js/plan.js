@@ -457,6 +457,88 @@ function renderPlanWorkspace(content = activePlanContent, opts = {}) {
   enhanceMessageCode(els.planWorkspaceDocument);
   mountPlanTodosEditor(els.planWorkspaceDocument, displayItems, opts);
   syncViewTabs();
+  void showPlanPage();
+}
+
+// ---- The plan's page ----------------------------------------------------
+// The Plan tab shows the plan's own page, the one the terminal opens in a
+// browser: diagrams, live mockups, snapshots, swatches and phases, editable,
+// with Approve & build. This server serves it under /p/<token>/, one page per
+// agent. The view above stays as the fallback when the page can't load.
+
+/** The page shown: which agent's plan (key) and where it is (path). */
+let planPage = { key: "", path: "" };
+
+async function showPlanPage() {
+  const frame = els.planPageFrame;
+  const project = pendingPlanApproval?.project || currentProject || "";
+  if (!frame || !project) {
+    usePlanPage(false);
+    return;
+  }
+  const key = new URLSearchParams({ session: currentSessionId || "", project, agent: currentAgentId || "" }).toString();
+  if (planPage.key === key) {
+    usePlanPage(Boolean(planPage.path));
+    return;
+  }
+  planPage = { key, path: "" };
+  try {
+    const response = await fetch(`/api/plan/page?${key}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.url) throw new Error(data.error || "No plan page");
+    if (planPage.key !== key) return; // another agent's plan since
+    planPage.path = data.url;
+    frame.src = `${data.url}?embed=1`;
+    usePlanPage(true);
+  } catch (err) {
+    console.warn("plan page unavailable", err);
+    if (planPage.key === key) planPage = { key: "", path: "" }; // try again next time
+    usePlanPage(false);
+  }
+}
+
+function usePlanPage(on) {
+  els.planWorkspaceView?.classList.toggle("has-plan-page", on);
+  els.planPageFrame?.classList.toggle("hidden", !on);
+}
+
+// The page says what happened on it, from the Plan tab or a tab of its own,
+// so the chat's Build button, gate card and step counts keep up.
+const planPageChannel = "BroadcastChannel" in window ? new BroadcastChannel("spinui-plan") : null;
+planPageChannel?.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (!msg || msg.source !== "spinui-plan" || !planPage.path || msg.page !== planPage.path) return;
+  if (msg.type === "saved") planPageSaved(String(msg.markdown || ""));
+  else if (msg.type === "decided") planPageDecided(msg);
+});
+
+/** An edit saved on the page is the plan Build sends. */
+function planPageSaved(markdown) {
+  if (!markdown.trim()) return;
+  if (pendingPlanApproval) {
+    pendingPlanApproval.content = markdown;
+    renderActivePlan(markdown, { mode: "review", approvalId: pendingPlanApproval.approvalId, planPath: pendingPlanApproval.planPath });
+    return;
+  }
+  activePlanContent = markdown;
+  if (!els.activePlanContainer?.classList.contains("hidden")) {
+    renderActivePlan(markdown, { mode: "progress" });
+  }
+}
+
+/**
+ * Approved or sent back from the page, which answered the agent already.
+ * The run's approval_done may settle it here first; the feedback still goes
+ * in the chat.
+ */
+function planPageDecided(msg) {
+  const approved = Boolean(msg.approve);
+  const notes = String(msg.notes || "").trim();
+  const markdown = String(msg.markdown || "");
+  if (!approved && notes) addPlanFeedbackMessage(notes);
+  if (pendingPlanApproval) {
+    settlePlanApproval(approved, { content: markdown || pendingPlanApproval.content, feedback: notes });
+  }
 }
 
 function beginPlanRevision() {

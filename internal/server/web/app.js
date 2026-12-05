@@ -61,6 +61,7 @@ const els = {
   tabBar: document.getElementById("tabBar"),
   editorEmpty: document.getElementById("editorEmpty"),
   planWorkspaceView: document.getElementById("planWorkspaceView"),
+  planPageFrame: document.getElementById("planPageFrame"),
   planWorkspaceStatus: document.getElementById("planWorkspaceStatus"),
   planWorkspaceTitle: document.getElementById("planWorkspaceTitle"),
   planWorkspaceSubtitle: document.getElementById("planWorkspaceSubtitle"),

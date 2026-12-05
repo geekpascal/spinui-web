@@ -86,6 +86,17 @@
     return data;
   }
 
+  // In the IDE the page sits in its Plan tab, or in a tab of its own, and
+  // tells the IDE what happened here, so its own Build button and step counts
+  // stay in step. Both are the IDE's origin, so a broadcast reaches it from
+  // either; from the terminal's page it reaches no one.
+  const embedded = new URLSearchParams(location.search).has("embed") && window.parent !== window;
+  document.documentElement.classList.toggle("embedded", embedded);
+  const channel = "BroadcastChannel" in window ? new BroadcastChannel("spinui-plan") : null;
+  function tell(type, data) {
+    if (channel) channel.postMessage({ source: "spinui-plan", page: location.pathname, type, ...data });
+  }
+
   // tidy makes a plan's lists lists, whatever the server sent, so one
   // missing list can't stop the page drawing.
   function tidy(s) {
@@ -219,6 +230,7 @@
       if (!editing) shown = state;
       render();
       if (okMsg) toast(okMsg);
+      tell("saved", { markdown: state.markdown, status: state.status });
       return true;
     } catch (e) {
       if (e.status === 409 && e.data && e.data.state) {
@@ -279,7 +291,7 @@
   // ---- Rendering ----------------------------------------------------------
 
   function statusPill(s) {
-    const pill = (cls, text) => h("span", { class: "pill " + cls }, h("span", { class: "dot" }), text);
+    const pill = (cls, text) => h("span", { class: "pill " + cls, title: text }, h("span", { class: "dot" }), h("span", { class: "pill-text" }, text));
     if (!s || s.status === "none") return pill("", "No plan yet");
     if (s.status === "waiting") return pill("waiting", "Waiting for your OK");
     const { steps, done } = s.counts;
@@ -693,6 +705,7 @@
     try {
       await api("api/decide", { action: "approve", markdown: state.markdown });
       toast("Approved. SpinUI is building it now.");
+      tell("decided", { approve: true, markdown: state.markdown });
       if (editing) setEditing(false);
     } catch (e) {
       toast(e.message, true);
@@ -713,8 +726,10 @@
     if (!notes) return;
     $("#changes-dialog").close();
     try {
-      await api("api/decide", { action: "changes", markdown: editing ? source.value : state.markdown, notes });
+      const markdown = editing ? source.value : state.markdown;
+      await api("api/decide", { action: "changes", markdown, notes });
       toast("Sent. SpinUI is revising the plan.");
+      tell("decided", { approve: false, markdown, notes });
       if (editing) { editing = false; $("#layout").classList.remove("editing"); $("#source").hidden = true; }
     } catch (err) {
       toast(err.message, true);
@@ -723,8 +738,14 @@
 
   // ---- Theme, lightbox, keys ----------------------------------------------
 
-  const savedTheme = localStorage.getItem("spinui-plan-theme");
+  // The IDE is dark, so in its Plan tab the page starts dark too.
+  const savedTheme = localStorage.getItem("spinui-plan-theme") || (embedded ? "dark" : "");
   if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  const popout = $("#popout");
+  if (popout && embedded) {
+    popout.href = location.pathname; // the same page, in a tab of its own
+    popout.hidden = false;
+  }
   $("#theme").addEventListener("click", () => {
     const next = dark() ? "light" : "dark";
     document.documentElement.dataset.theme = next;

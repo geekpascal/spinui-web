@@ -19,6 +19,9 @@
   </a>
   <div class="status" id="status" aria-live="polite"></div>
   <div class="actions">
+    <a class="icon-btn" id="popout" href="./" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+    </a>
     <button class="icon-btn" id="theme" type="button" title="Switch light and dark" aria-label="Switch light and dark">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
     </button>
@@ -26,10 +29,13 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>
       <span>Edit</span>
     </button>
-    <button class="btn ghost" id="changes" type="button" hidden>Request changes</button>
-    <button class="btn primary" id="approve" type="button" hidden>
+    <button class="btn ghost" id="changes" type="button" title="Request changes" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>
+      <span>Request changes</span>
+    </button>
+    <button class="btn primary" id="approve" type="button" title="Approve &amp; build" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-      <span>Approve &amp; build</span>
+      <span class="label">Approve &amp; build</span><span class="label-short">Build</span>
     </button>
   </div>
 </header>

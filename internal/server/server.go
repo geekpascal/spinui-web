@@ -18,6 +18,7 @@ import (
 	"spinui/internal/config"
 	"spinui/internal/llm"
 	"spinui/internal/manage"
+	"spinui/internal/planview"
 	"spinui/internal/store"
 	"spinui/internal/tools"
 	"spinui/internal/util"
@@ -87,6 +88,10 @@ type Server struct {
 	// runs holds each agent tab's latest run, by session and agent (runs.go).
 	runs   map[string]*agentRun
 	runsMu sync.Mutex
+	// planPages serves each agent's plan page under /p/ (planpage.go), and
+	// plans holds the plans waiting for an OK that those pages show.
+	planPages *planview.Pages
+	plans     planBook
 }
 
 // New creates a server.
@@ -105,6 +110,7 @@ func New(port string) *Server {
 		ptys:                  newPTYRegistry(),
 		launches:              newLaunchRegistry(),
 		runs:                  make(map[string]*agentRun),
+		planPages:             planview.NewPages(),
 	}
 }
 
@@ -200,6 +206,12 @@ func (s *Server) ListenAndServe() error {
 	}
 	mux.HandleFunc("/vendors/errors.css", serveErrorsCSS)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// An agent's plan page (planpage.go). Only a live token's path is
+		// one, so a previewed app's own /p/ routes still reach it below.
+		if s.planPages.Serves(r.URL.Path) {
+			s.planPages.ServeHTTP(w, r)
+			return
+		}
 		// Root-relative URLs from inside a preview ("/styles.css", "/board")
 		// arrive here. Route them back into the project that asked for them
 		// before Studio claims the path as its own.
@@ -241,6 +253,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/command/approve", s.handleCommandApprove)
 	mux.HandleFunc("/api/plan/approve", s.handlePlanApprove)
+	mux.HandleFunc("/api/plan/page", s.handlePlanPage)
 	mux.HandleFunc("/api/ask/answer", s.handleAskUserAnswer)
 	mux.HandleFunc("/api/agents", s.handleAgents)
 	mux.HandleFunc("/api/agent/revert", s.handleAgentRevert)
@@ -345,6 +358,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.stopAllRuns(5 * time.Second)
 	s.ptys.stopAll()
 	s.devServers.stopAll()
+	// Ends the plan pages' event streams, which would hold the shutdown open.
+	s.planPages.Close()
 	if s.httpServer != nil {
 		return s.httpServer.Shutdown(ctx)
 	}
@@ -648,6 +663,8 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			}
 			approvalID := newApprovalID()
 			run.setWaiting(1)
+			s.waitingPlan(sessionID, active, agentID, approvalID, content)
+			defer s.answeredPlan(sessionID, active, agentID, approvalID)
 			if err := enc.Encode(agent.Event{
 				Type:       "plan_approval",
 				ApprovalID: approvalID,
