@@ -366,8 +366,11 @@ func (s *Server) anyRunLive() bool {
 // another agent holds, that a task would let both work at once.
 func (s *Server) refuseRun(w http.ResponseWriter, sessionID, agentID string, busy *agentRun) {
 	if busy.sessionID == sessionID && busy.agentID == agentID {
+		// busyAgent tells a page that lost track of its own run (its stream
+		// dropped) to follow it, and send the message once it's done.
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "this agent is already working: wait for it, or stop it first",
+			"error":     "this agent is already working: wait for it, or stop it first",
+			"busyAgent": agentID,
 		})
 		return
 	}
