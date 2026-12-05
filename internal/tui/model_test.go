@@ -901,7 +901,8 @@ func TestTurnWithoutAPageHasNoPreviewLink(t *testing.T) {
 	event(m, agent.Event{Type: "tool_call", Name: "edit_file", Args: `{"path":"main.go"}`})
 	event(m, agent.Event{Type: "tool_result", Name: "edit_file", Path: "main.go", Change: "modified", LinesAdded: 1})
 	m.Update(runDoneMsg{run: m.runID, answer: "Fixed it."})
-	if v := squash(view(m)); strings.Contains(v, "Preview") {
+	// The header shows the test's folder, whose name says Preview: look for the line.
+	if v := squash(view(m)); strings.Contains(v, "↗ Preview") || strings.Contains(v, "click to open") {
 		t.Fatalf("a Go change shouldn't get a Preview line:\n%s", v)
 	}
 }
