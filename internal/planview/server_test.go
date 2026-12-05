@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"spinui/internal/plan"
 )
@@ -449,5 +450,47 @@ func TestStateListsAreNeverNull(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("the state lacks %s: %s", want, body)
 		}
+	}
+}
+
+// The page says when the plan last changed: a saved plan by its file, a
+// plan waiting for an OK by when that version was first shown.
+func TestStateSaysWhenThePlanChanged(t *testing.T) {
+	updated := func(s *Server) time.Time {
+		t.Helper()
+		var st stateJSON
+		if err := json.Unmarshal(do(s, "GET", s.at("api/plan"), "").Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		u, err := time.Parse(time.RFC3339, st.Updated)
+		if err != nil {
+			t.Fatalf("updated = %q: %v", st.Updated, err)
+		}
+		return u
+	}
+
+	s, h := newTestServer(t, false)
+	when := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(h.dir, ".spinui", "plan.md"), when, when); err != nil {
+		t.Fatal(err)
+	}
+	if got := updated(s); !got.Equal(when) {
+		t.Errorf("a saved plan's updated = %v, want its file's time %v", got, when)
+	}
+
+	s, h = newTestServer(t, true)
+	first := updated(s)
+	if time.Since(first) > time.Minute {
+		t.Errorf("a waiting plan's updated = %v, want about now", first)
+	}
+	if again := updated(s); !again.Equal(first) {
+		t.Errorf("updated moved from %v to %v with no change to the plan", first, again)
+	}
+	time.Sleep(1100 * time.Millisecond) // RFC 3339 keeps whole seconds
+	h.mu.Lock()
+	h.pending = strings.Replace(testPlan, "- [ ] Wire", "- [ ] Wire it all", 1)
+	h.mu.Unlock()
+	if revised := updated(s); !revised.After(first) {
+		t.Errorf("after a revision updated = %v, want later than %v", revised, first)
 	}
 }

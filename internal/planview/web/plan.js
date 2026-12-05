@@ -306,18 +306,29 @@
       h("a", { class: "header-anchor", href: "#" + id, "aria-label": `Link to ${title}`, text: "#" }), title, ...extra);
   }
 
+  // The plan's summary: the words under its title, or a first section
+  // called Overview or Summary. Its text is the page's opening paragraph.
+  function leadOf(s) {
+    const first = s.sections.find((x) => x.blocks.length);
+    return first && first.kind === "overview" ? first : null;
+  }
+
+  // "Updated 12:53", or "Updated 3 Dec" for an older plan.
+  function updatedText(iso) {
+    const t = iso ? new Date(iso) : null;
+    if (!t || isNaN(t)) return "";
+    const today = t.toDateString() === new Date().toDateString();
+    return "Updated " + (today
+      ? t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : t.toLocaleDateString([], { day: "numeric", month: "short", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }));
+  }
+
   function docHeader(s) {
-    const overview = s.sections.find((x) => x.kind === "overview");
-    const lede = overview && overview.blocks.filter((b) => b.kind === "text").map((b) => b.html).join("");
+    const lead = leadOf(s);
+    const lede = lead && lead.blocks.filter((b) => b.kind === "text").map((b) => b.html).join("");
     const c = s.counts;
-    const meta = [
-      c.phases && plural(c.phases, "phase"),
-      c.steps && plural(c.steps, "step"),
-      c.diagrams && plural(c.diagrams, "diagram"),
-      c.mockups && plural(c.mockups, "mockup"),
-      c.snapshots && plural(c.snapshots, "snapshot"),
-      s.palette.length && plural(s.palette.length, "colour"),
-    ].filter(Boolean);
+    const scope = c.steps ? plural(c.steps, "step") + (c.phases > 1 ? ` in ${c.phases} phases` : "") : "";
+    const meta = [scope, updatedText(s.updated)].filter(Boolean);
     const head = h("header", { class: "doc-header" },
       h("h1", { text: s.title || "Untitled plan" }),
       lede ? h("div", { class: "lede", html: lede }) : null,
@@ -599,7 +610,7 @@
     const frag = document.createDocumentFragment();
     frag.append(docHeader(s));
     let designShown = false;
-    const lead = s.sections.find((x) => x.kind === "overview");
+    const lead = leadOf(s);
     s.sections.forEach((sec) => {
       if (sec === lead) {
         // Its words are the header's; anything else in it gets a section.

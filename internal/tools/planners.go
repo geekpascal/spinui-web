@@ -136,9 +136,11 @@ func (r *Registry) managePlanTool() Tool {
 		Name: "manage_plan",
 		Description: "Create and maintain the plan for a task: .spinui/plan.md, which the user reviews in the terminal and as a page in the browser " +
 			"with its diagrams drawn, mockups live at desktop and phone size, snapshots, palette swatches and phases. " +
-			"Write markdown: # Title, ## Overview, then what the task needs of: ## Design direction (mood, palette as hex codes with names, type), " +
-			"a ```mermaid diagram (a flowchart of the user flow or the architecture, a sequence of a key interaction), ```html mockups of key screens, " +
-			"## Steps with ### phases of - [ ] checkboxes, ## Risks, and ## Done when (plain bullets). " +
+			"Look before you plan: read what the task touches (and research a new UI or an unfamiliar library) in one parallel step, then write. " +
+			"Write it like a developer's design doc for THIS task, shaped by its kind (a bug fix, a feature, a new site, a redesign, a refactor), " +
+			"not a fixed template: # Title, a short summary, then only the sections the task needs, such as context, goals, the approach and the alternatives turned down, " +
+			"## Design direction (mood, palette as hex codes with names, type), a ```mermaid diagram, ```html mockups of key screens, " +
+			"a table of the files that change, ## Steps with ### phases of - [ ] checkboxes, risks, open questions, and how it'll be verified (plain bullets). " +
 			"action='set' pauses for the user's OK the first time in a turn; later sets and appends update progress without asking. " +
 			"action='snapshot' takes a picture of a reference website (url) or of a page you built (page), saves it in .spinui/plan/ " +
 			"and gives you the markdown line that shows it in the plan.",
@@ -152,14 +154,21 @@ func (r *Registry) managePlanTool() Tool {
 				},
 				"content": map[string]any{
 					"type": "string",
-					"description": "Full markdown plan body (required for 'set' and 'append'). Structure:\n" +
-						"# Title\n## Overview\n(2-4 sentences on the goal and who it's for)\n" +
-						"## Design direction\n- Mood: …\n- Palette: Ink #0F172A · Paper #F8FAFC · Accent #6366F1\n- Type: Inter for UI, Fraunces for headings\n" +
-						"## User flow\n```mermaid\nflowchart TD\n  A[Landing] --> B{Signed in?}\n  B -- yes --> C[Dashboard]\n  B -- no --> D[Sign up]\n```\n" +
-						"## Mockups\n```html title=\"Hero\"\n<section>…self-contained HTML and CSS…</section>\n```\n" +
-						"## Steps\n### Phase 1 — Foundation\n- [ ] concrete step\n### Phase 2 — Pages\n- [ ] …\n" +
-						"## Risks\n- …\n## Done when\n- …\n" +
-						"Keep a small task's plan small: an overview and its steps. Give enough detail that the user can approve it or ask for precise changes.",
+					"description": "Full markdown plan body (required for 'set' and 'append'). An example, for a feature; shape yours to the task:\n" +
+						"# Saved searches\n" +
+						"Let people save a search and get back to it from the sidebar. Saved searches live in the existing searches table, not a new store, so they sync like everything else.\n" +
+						"## Context\n" +
+						"Searches run through `api/search.ts` and are logged in `searches`; the sidebar (`Sidebar.tsx`) lists only projects today.\n" +
+						"## Approach\n" +
+						"A `saved` flag on `searches` and a sidebar section that lists them. A separate table was turned down: it would need its own sync.\n" +
+						"```mermaid\nsequenceDiagram\n  User->>UI: Save search\n  UI->>API: PATCH /searches/:id saved=true\n  API-->>UI: 200\n```\n" +
+						"## Design direction\n- Mood: quiet, like the rest of the sidebar\n- Palette: Ink #0F172A · Accent #6366F1\n- Type: Inter\n" +
+						"## Mockups\n```html title=\"Sidebar\"\n<aside>…self-contained HTML and CSS…</aside>\n```\n" +
+						"## Changes\n| File | Change |\n| --- | --- |\n| `db/searches.sql` | add `saved` |\n| `Sidebar.tsx` | a Saved section |\n" +
+						"## Steps\n### Phase 1: Data\n- [ ] Add the saved flag and its migration\n### Phase 2: Sidebar\n- [ ] List saved searches\n" +
+						"## Risks\n- …\n## Done when\n- A saved search shows in the sidebar after a reload\n" +
+						"A bug fix instead reads: what happens, the cause (file and line), the fix, steps, how it's verified. " +
+						"A small change gets a short summary and its steps. Give enough detail that the user can approve it or ask for precise changes.",
 				},
 				"url": map[string]any{
 					"type":        "string",

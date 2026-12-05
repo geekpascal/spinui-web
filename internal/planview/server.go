@@ -68,6 +68,7 @@ type Server struct {
 	done   chan struct{}
 	drafts map[string]string // edits being previewed, by version
 	order  []string
+	seen   map[string]time.Time // when each version of a waiting plan was first shown
 
 	// mounted is a page served by another app's server (Pages), whose own
 	// guard checks the Host header: it may answer to more names than these.
@@ -173,6 +174,29 @@ func (s *Server) fingerprint() string {
 		}
 	}
 	return b.String()
+}
+
+// updated is when the plan last changed: the saved plan's file time, or
+// when this version of a waiting plan was first shown.
+func (s *Server) updated(version, status string) time.Time {
+	if status == "saved" {
+		if dir := s.dir(); dir != "" {
+			if info, err := os.Stat(filepath.Join(dir, ".spinui", "plan.md")); err == nil {
+				return info.ModTime()
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.seen[version]; ok {
+		return t
+	}
+	if s.seen == nil || len(s.seen) >= 64 {
+		s.seen = map[string]time.Time{}
+	}
+	t := time.Now()
+	s.seen[version] = t
+	return t
 }
 
 func (s *Server) dir() string {
@@ -595,6 +619,7 @@ type stateJSON struct {
 	Design   *designJSON   `json:"design,omitempty"`
 	Sections []sectionJSON `json:"sections"`
 	Draft    string        `json:"draft,omitempty"`
+	Updated  string        `json:"updated,omitempty"` // when the plan last changed, RFC 3339
 }
 
 type swatchJSON struct {
@@ -668,6 +693,7 @@ func (s *Server) state(mdText, status string) stateJSON {
 		Palette:  swatches(d.Palette),
 		Fonts:    strs(d.Fonts),
 		Sections: []sectionJSON{},
+		Updated:  s.updated(plan.Version(mdText), status).UTC().Format(time.RFC3339),
 	}
 	if dir := s.dir(); dir != "" {
 		st.Project = filepath.Base(dir)

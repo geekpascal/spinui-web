@@ -139,9 +139,12 @@ button { font: inherit; }
 .icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--c-text-2); cursor: pointer; }
 .icon-button:hover { color: var(--c-text-1); background: var(--c-default-soft); }
 
-/* In the IDE's Plan tab the IDE already says whose plan it is. */
-.embedded .brand-name, .embedded .crumb { display: none; }
+/* In the IDE's Plan tab the IDE already says whose plan it is: no logo or
+   name, the status first and the actions on the right. */
+.embedded a.brand, .embedded .crumb { display: none; } /* a.brand: the logo link, not the brand-coloured buttons */
 .embedded .nav-inner { padding: 0 16px; }
+.embedded .status { margin-left: 0; padding-left: 0; }
+.embedded .nav-menu { margin-left: auto; }
 
 .banner {
   position: sticky; top: var(--nav-h); z-index: 20; display: flex; align-items: center; justify-content: center; gap: 12px;
