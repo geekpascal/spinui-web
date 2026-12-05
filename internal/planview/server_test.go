@@ -406,3 +406,48 @@ func TestMockupDocumentKeepsWholePages(t *testing.T) {
 		t.Fatalf("a fragment became %q", got)
 	}
 }
+
+// The page wears SpinUI's own mark: the same files the IDE and README use,
+// so the two can't drift apart.
+func TestPageShowsSpinUIsOwnLogo(t *testing.T) {
+	s, _ := newTestServer(t, true)
+	page := do(s, "GET", s.at(""), "").Body.String()
+	for _, c := range []struct{ asset, ide string }{
+		{"logo.svg", "../server/web/images/spinui_logo.svg"},
+		{"favicon.svg", "../server/web/images/favicon/favicon.svg"},
+	} {
+		if !strings.Contains(page, `"assets/`+c.asset+`"`) {
+			t.Errorf("the page doesn't use %s", c.asset)
+		}
+		want, err := os.ReadFile(c.ide)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := do(s, "GET", s.at("assets/"+c.asset), "")
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/svg+xml" {
+			t.Fatalf("%s got %d %q", c.asset, w.Code, w.Header().Get("Content-Type"))
+		}
+		if w.Body.String() != string(want) {
+			t.Errorf("%s differs from the IDE's %s; copy it again", c.asset, c.ide)
+		}
+	}
+}
+
+// A plan without a palette, type or steps still gives the page lists, not
+// nulls: one null blanked the whole page.
+func TestStateListsAreNeverNull(t *testing.T) {
+	s, h := newTestServer(t, true)
+	h.pending = "# Small fix\n\nJust a typo."
+	if err := os.WriteFile(filepath.Join(h.dir, ".spinui", "design.md"), []byte("Ink #111111\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := do(s, "GET", s.at("api/plan"), "").Body.String()
+	if strings.Contains(body, "null") {
+		t.Fatalf("the state has a null: %s", body)
+	}
+	for _, want := range []string{`"fonts":[]`, `"palette":[]`, `"sections":[`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the state lacks %s: %s", want, body)
+		}
+	}
+}

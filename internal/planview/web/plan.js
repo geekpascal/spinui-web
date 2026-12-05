@@ -75,6 +75,8 @@
     });
     let data = null;
     try { data = await res.json(); } catch { /* not JSON */ }
+    tidy(data);
+    tidy(data && data.state);
     if (!res.ok) {
       const err = new Error((data && data.error) || `${res.status} ${res.statusText}`);
       err.status = res.status;
@@ -82,6 +84,15 @@
       throw err;
     }
     return data;
+  }
+
+  // tidy makes a plan's lists lists, whatever the server sent, so one
+  // missing list can't stop the page drawing.
+  function tidy(s) {
+    if (!s || typeof s !== "object" || !("markdown" in s)) return;
+    for (const k of ["palette", "fonts", "sections"]) if (!Array.isArray(s[k])) s[k] = [];
+    if (s.design) for (const k of ["palette", "fonts"]) if (!Array.isArray(s.design[k])) s.design[k] = [];
+    for (const sec of s.sections) if (!Array.isArray(sec.blocks)) sec.blocks = [];
   }
 
   const slug = (s, i) => (String(s || "part").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "part") + "-" + i;

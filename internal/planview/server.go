@@ -659,7 +659,7 @@ func (s *Server) state(mdText, status string) stateJSON {
 		Title:    d.Title,
 		Counts:   d.Count(),
 		Palette:  swatches(d.Palette),
-		Fonts:    d.Fonts,
+		Fonts:    strs(d.Fonts),
 		Sections: []sectionJSON{},
 	}
 	if dir := s.dir(); dir != "" {
@@ -671,7 +671,7 @@ func (s *Server) state(mdText, status string) stateJSON {
 				pal = allSwatches(string(data))
 			}
 			if len(pal) > 0 || len(fonts) > 0 {
-				st.Design = &designJSON{Path: ".spinui/design.md", Palette: swatches(pal), Fonts: fonts}
+				st.Design = &designJSON{Path: ".spinui/design.md", Palette: swatches(pal), Fonts: strs(fonts)}
 			}
 		}
 	}
@@ -742,6 +742,14 @@ func swatches(in []plan.Swatch) []swatchJSON {
 		out = append(out, swatchJSON{Hex: s.Hex, Name: s.Name})
 	}
 	return out
+}
+
+// strs is a list the page can always read: [] rather than null.
+func strs(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
 }
 
 func urlQueryEscape(s string) string {
