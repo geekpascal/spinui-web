@@ -166,6 +166,20 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	if msg := e.model.lastMessage("plan-page"); msg == "" {
 		t.Errorf("the model never got the message")
 	}
+
+	// The steps stay as the user left them: open, they stay open while the
+	// agent ticks a step off, as VS Code's todo list does.
+	ticked := strings.Replace(p.text(`activePlanContent`), "- [ ] Write the hero", "- [x] Write the hero", 1)
+	e.model.script("plan-tick", script{
+		steps: []step{{tool: "manage_plan", args: map[string]any{"action": "set", "content": ticked}}},
+		reply: "Wrote the hero.",
+	})
+	p.send("[smoke:plan-tick] Build the next step")
+	p.waitFor("the card to count the step done", `document.querySelector("#activePlanContainer .plan-progress-detail")?.textContent.includes("1 of 3 steps done")`,
+		`"the card reads " + JSON.stringify(document.querySelector("#activePlanContainer")?.innerText)`)
+	if got := p.text(twisty); got != "true | Steps (1/3) | false" {
+		t.Errorf("after the agent ticked a step, the open steps' twisty reads %q, want it still open", got)
+	}
 }
 
 // Request changes on the page sends the agent back to revise, and the

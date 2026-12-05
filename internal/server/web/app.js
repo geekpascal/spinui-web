@@ -357,6 +357,9 @@ let activityItems = new Map();
 
 let pendingWritePaths = [];
 let activePlanExpanded = true;
+// The user opened or closed the plan card's steps. Progress updates keep
+// their choice until a new plan starts.
+let activePlanToggled = false;
 let activePlanAgentId = null; // tracks which agent's plan is currently displayed
 let pendingPlanApproval = null; // { approvalId, content, project, planPath }
 let pendingPlanReviewPath = null;
@@ -2252,6 +2255,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       // reappear only if this run emits its own manage_plan / plan.md event.
       activePlanAgentId = null;
       activePlanContent = "";
+      activePlanToggled = false;
       planWorkspaceState = "idle";
       planRevisionMode = false;
       syncViewTabs();
@@ -2641,6 +2645,7 @@ function handleEvent(event, assistantBody, appendToken) {
       if (!event.approvalId) break;
       activePlanAgentId = currentAgentId;
       activePlanExpanded = true;
+      activePlanToggled = false;
       activePlanContent = event.content || "";
       planWorkspaceState = "review";
       planRevisionMode = false;
@@ -2704,8 +2709,10 @@ function handleEvent(event, assistantBody, appendToken) {
       } else if (event.name === "manage_plan") {
         if (!event.error && event.output) {
           activePlanAgentId = currentAgentId;
-          // After an approved set (or append progress), show progress mode.
-          if (!pendingPlanApproval) {
+          // After an approved set (or append progress), show progress mode:
+          // collapsed to the next step, unless the user opened or closed
+          // the steps themselves.
+          if (!pendingPlanApproval && !activePlanToggled) {
             activePlanExpanded = false;
           }
           renderActivePlan(event.output, { mode: pendingPlanApproval ? "review" : "progress" });
@@ -3965,6 +3972,7 @@ function clearChatUI() {
     els.activePlanContainer.innerHTML = "";
   }
   activePlanExpanded = false;
+  activePlanToggled = false;
   // Reset plan ownership so a new/switched agent doesn't inherit the previous agent's todos
   activePlanAgentId = null;
   pendingPlanApproval = null;
