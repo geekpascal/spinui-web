@@ -1949,7 +1949,7 @@ function setRunning(running) {
   if (!running) {
     void refreshGitFileStatus();
   }
-  // Refresh Created Plan status (Building… / Build / Complete) when run state flips.
+  // Refresh the plan card (building, paused, built) when the run state flips.
   if (activePlanContent && !pendingPlanApproval) {
     const items = parsePlanChecklist(activePlanContent);
     const complete = items.length > 0 && items.every((item) => item.done);

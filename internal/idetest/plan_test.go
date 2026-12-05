@@ -49,7 +49,8 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	p.waitFor("the plan's gate card", visible("#activePlanContainer .plan-ready-notice"))
 	// The card reads like VS Code's chat confirmation: a question, the plan's
 	// title as the link to it with its size, then Approve & build in blue and
-	// Request changes outlined at full text colour, not greyed out.
+	// Request changes outlined at full text colour, not greyed out. The card
+	// has no box of its own.
 	if got := p.text(`(() => {
 		const card = document.querySelector("#activePlanContainer .plan-ready-notice");
 		const style = (sel) => getComputedStyle(card.querySelector(sel));
@@ -59,8 +60,9 @@ func TestPlanPageInTheIDE(t *testing.T) {
 			[...card.querySelectorAll(".plan-ready-actions button")].map((b) => b.textContent.trim()).join(", "),
 			style(".plan-ready-approve").backgroundColor,
 			style(".plan-ready-revise").color,
+			getComputedStyle(card).borderTopStyle,
 		].join(" | ");
-	})()`); got != "Build this plan? | Plan: Planner landing page · 2 steps. Nothing is built until you approve. | Approve & build, Request changes | rgb(0, 120, 212) | rgb(204, 204, 204)" {
+	})()`); got != "Build this plan? | Plan: Planner landing page · 2 steps. Nothing is built until you approve. | Approve & build, Request changes | rgb(0, 120, 212) | rgb(204, 204, 204) | none" {
 		t.Errorf("the gate card reads %q", got)
 	}
 	// The plan's title is the way into the plan from the card.
@@ -114,6 +116,41 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	p.waitFor("the gate card to go", `!document.querySelector("#activePlanContainer .plan-ready-notice")`)
 	if p.text(`pendingPlanApproval ? "pending" : "none"`) != "none" {
 		t.Errorf("the IDE still holds the plan as waiting for an OK")
+	}
+
+	// The card that follows the build reads the same way: where the build is,
+	// the plan's title as the link with the steps done, and Continue, since
+	// the agent stopped with steps left. The steps are VS Code's todo list:
+	// collapsed, the twisty names the next step; open, it reads "Steps (0/3)".
+	p.waitFor("the card to show the build paused", `document.querySelector("#activePlanContainer .plan-progress-title")?.textContent.trim() === "Plan paused"`,
+		`"the card reads " + JSON.stringify(document.querySelector("#activePlanContainer")?.innerText)`)
+	if got := p.text(`(() => {
+		const card = document.querySelector("#activePlanContainer .active-plan-card");
+		return [
+			card.querySelector(".plan-progress-detail").textContent.trim(),
+			[...card.querySelectorAll(".plan-progress-actions button")].map((b) => b.textContent.trim()).join(", "),
+			getComputedStyle(card.querySelector(".plan-progress-build")).backgroundColor,
+			getComputedStyle(card).borderTopStyle,
+			card.querySelectorAll(".active-plan-step .codicon-circle-outline").length,
+		].join(" | ");
+	})()`); got != "Plan: Planner landing page · 0 of 3 steps done. | Continue | rgb(0, 120, 212) | none | 3" {
+		t.Errorf("the card after approval reads %q", got)
+	}
+	twisty := `(() => {
+		const h = document.querySelector("#activePlanContainer .active-plan-header");
+		return [h.getAttribute("aria-expanded"), h.textContent.trim(),
+			document.querySelector("#activePlanContainer .active-plan-list").classList.contains("hidden")].join(" | ");
+	})()`
+	p.text(`(() => {
+		const h = document.querySelector("#activePlanContainer .active-plan-header");
+		if (h.getAttribute("aria-expanded") === "true") h.click();
+	})()`)
+	if got := p.text(twisty); got != "false | Write the hero (0/3) | true" {
+		t.Errorf("collapsed, the steps' twisty reads %q", got)
+	}
+	p.text(`document.querySelector("#activePlanContainer .active-plan-header").click()`)
+	if got := p.text(twisty); got != "true | Steps (0/3) | false" {
+		t.Errorf("open, the steps' twisty reads %q", got)
 	}
 
 	approved, err := os.ReadFile(filepath.Join(dir, ".spinui", "plan.approved.md"))

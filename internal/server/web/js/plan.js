@@ -730,114 +730,104 @@ function renderActivePlan(content, opts = {}) {
     return;
   }
 
-  // After Build: Created Plan + progress. Build again only if the agent stopped early.
-  // Historical / previous-session plans are stale — viewable, not completable.
+  // After approval: the same plain layout as the gate card. A bold line says
+  // where the build is, the detail line links the plan and counts the steps,
+  // and Build or Continue shows only when the agent isn't building. Under it
+  // is the step list, drawn like VS Code's chat todo list: a twisty, "Steps
+  // (2/6)", then a pass, record or circle icon per step. Plans from an
+  // earlier session are stale: viewable, not buildable.
   const isComplete = total > 0 && completed === total;
   const canBuild = !isStale && !isRunning && !isComplete;
-  const statusLabel = isStale
-    ? (isComplete ? "Complete" : "Stopped")
-    : isComplete
-      ? "Complete"
-      : isRunning
-        ? "Building…"
-        : isPaused
-          ? "Continue"
-          : "Build";
-  const card = document.createElement("div");
-  card.className = `todo-card active-plan-card is-progress${isComplete ? " is-complete" : ""}${canBuild ? " can-build" : ""}${isStale ? " is-stale" : ""}`;
+  let icon = "codicon-checklist";
+  let status = "Plan approved";
+  if (isComplete) {
+    icon = "codicon-pass";
+    status = "Plan built";
+  } else if (isStale) {
+    icon = "codicon-debug-stop";
+    status = "Plan stopped";
+  } else if (isRunning) {
+    icon = "codicon-loading codicon-modifier-spin";
+    status = "Building the plan";
+  } else if (isPaused) {
+    icon = "codicon-debug-pause";
+    status = "Plan paused";
+  }
+  let detail = isComplete
+    ? `${total === 1 ? "The step is" : `All ${total} steps are`} done.`
+    : `${completed} of ${total} step${total === 1 ? "" : "s"} done.`;
+  if (isStale && !isComplete) detail = `${completed} of ${total} steps done in an earlier session.`;
+  const buildLabel = isPaused ? "Continue" : "Build";
 
-  const created = document.createElement("div");
-  created.className = "created-plan-banner";
-  created.innerHTML = `
-    <div class="created-plan-copy">
-      <span class="created-plan-kicker">${isStale ? "Stopped plan" : isPaused ? "Plan in progress" : "Created Plan"}</span>
-      <strong class="created-plan-title">${escapeHTML(planTitle)}</strong>
-      <span class="created-plan-meta">${isStale && !isComplete ? `${completed}/${total} steps · from a previous session` : `${completed}/${total} steps${isPaused && !isComplete ? " · not finished" : ""}`}</span>
-    </div>
-    <div class="created-plan-actions">
-      <button type="button" class="created-plan-view">View Plan</button>
-      <button type="button" class="created-plan-status${canBuild ? " is-build" : ""}${isStale && !isComplete ? " is-stopped" : ""}" ${canBuild ? "" : "disabled"}>${escapeHTML(statusLabel)}</button>
-    </div>
+  const card = document.createElement("div");
+  card.className = `active-plan-card${isComplete ? " is-complete" : ""}${isRunning && !isStale ? " is-running" : ""}${isStale ? " is-stale" : ""}`;
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", status);
+  card.innerHTML = `
+    <div class="plan-progress-title"><span class="codicon ${icon}" aria-hidden="true"></span>${escapeHTML(status)}</div>
+    <div class="plan-progress-detail"><button type="button" class="plan-progress-open" title="Open the plan">${escapeHTML(planTitle)}</button> · ${escapeHTML(detail)}</div>
+    ${canBuild ? `<div class="plan-progress-actions"><button type="button" class="plan-progress-build">${buildLabel}</button></div>` : ""}
   `;
-  created.querySelector(".created-plan-view")?.addEventListener("click", () => {
+  card.querySelector(".plan-progress-open")?.addEventListener("click", () => {
     void openPlanForReview(planPath, currentProject);
   });
-  created.querySelector(".created-plan-status")?.addEventListener("click", () => {
-    if (!canBuild) return;
-    startBuildingApprovedPlan();
-  });
-  card.appendChild(created);
+  card.querySelector(".plan-progress-build")?.addEventListener("click", () => startBuildingApprovedPlan());
 
-  const header = document.createElement("div");
-  header.className = `todo-header active-plan-header${isExpanded ? "" : " collapsed"}`;
-  // The header tracks the same phase as the status button — reading "Build"
-  // over a finished checklist made a done plan look like it still owed work.
-  const headerLabel = isStale
-    ? (isComplete ? "Complete" : "Stopped")
-    : isComplete
-      ? "Built"
-      : isRunning
-        ? "Building"
-        : isPaused
-          ? "Paused"
-          : "Build";
-  header.innerHTML = `
-    <span class="active-plan-title">${headerLabel}</span>
-    <span class="active-plan-progress-label">${completed} of ${total}</span>
-    <div style="flex: 1;"></div>
-    <span class="codicon codicon-chevron-${isExpanded ? "up" : "down"} active-plan-chevron"></span>
-  `;
+  // Steps: done, the one being built (only while the agent is building), and
+  // still to do. Collapsed, the twisty names the next step, as VS Code does.
+  const nextIndex = items.findIndex((item) => !item.done);
+  const stepState = (index) => {
+    if (items[index].done) return "done";
+    return index === nextIndex && isRunning && !isStale ? "active" : "pending";
+  };
+  const stepIcon = { done: "codicon-pass", active: "codicon-record", pending: "codicon-circle-outline" };
+  const stepWord = { done: "done", active: "in progress", pending: "not started" };
+  // The count sits apart from the name so a long step name, cut short with
+  // an ellipsis, never takes the count with it.
+  const count = `<span class="active-plan-steps-count">(${completed}/${total})</span>`;
+  const plain = (text) => {
+    const tmp = document.createElement("span");
+    tmp.innerHTML = typeof marked !== "undefined" && marked.parseInline ? marked.parseInline(String(text || "")) : escapeHTML(text);
+    return tmp.textContent || "";
+  };
+  const headerLabel = () => {
+    if (activePlanExpanded || nextIndex < 0) return `<span class="active-plan-steps-title">Steps</span> ${count}`;
+    const state = stepState(nextIndex);
+    return `<span class="codicon ${stepIcon[state]} active-plan-step-icon is-${state}" aria-hidden="true"></span>` +
+      `<span class="active-plan-steps-title">${escapeHTML(plain(items[nextIndex].text))}</span> ${count}`;
+  };
+
+  const header = document.createElement("button");
+  header.type = "button";
+  header.className = "active-plan-header";
+  const drawHeader = () => {
+    header.setAttribute("aria-expanded", activePlanExpanded ? "true" : "false");
+    header.setAttribute("aria-label", activePlanExpanded ? "Collapse steps" : "Expand steps");
+    header.innerHTML = `<span class="codicon codicon-chevron-${activePlanExpanded ? "down" : "right"} active-plan-chevron" aria-hidden="true"></span>${headerLabel()}`;
+  };
+  drawHeader();
   card.appendChild(header);
 
-  const listContainer = document.createElement("div");
-  listContainer.className = `active-plan-list${isExpanded ? "" : " hidden"}`;
-
-  let firstPending = true;
-  for (const item of items) {
-    let status = item.done ? "done" : "pending";
-    if (!item.done && firstPending) {
-      status = "active";
-      firstPending = false;
-    }
-    let iconHtml = "";
-    if (status === "done") {
-      iconHtml = `<span class="todo-item-icon svg-icon"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 21a9 9 0 0 0 7.51-13.961l-7.155 7.95a2 2 0 0 1-2.687.262L6.4 12.8a1 1 0 0 1 1.2-1.6l3.268 2.451 7.346-8.161A9 9 0 1 0 12 21" fill="currentColor"/></svg></span>`;
-    } else if (status === "active") {
-      iconHtml = `<span class="todo-item-icon svg-icon"><svg width="1em" height="1em" viewBox="0 0 15 15" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M14 7.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0"/></svg></span>`;
-    } else {
-      iconHtml = `<span class="todo-item-icon svg-icon"><svg width="1em" height="1em" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M.877 7.5a6.623 6.623 0 1 1 13.246 0 6.623 6.623 0 0 1-13.246 0M7.5 1.827a5.673 5.673 0 1 0 0 11.346 5.673 5.673 0 0 0 0-11.346" fill="currentColor"/></svg></span>`;
-    }
-    const displayText = typeof marked !== "undefined" && marked.parseInline
+  const list = document.createElement("div");
+  list.className = `active-plan-list${isExpanded ? "" : " hidden"}`;
+  list.setAttribute("role", "list");
+  items.forEach((item, index) => {
+    const state = stepState(index);
+    const text = typeof marked !== "undefined" && marked.parseInline
       ? marked.parseInline(String(item.text || ""))
       : escapeHTML(item.text).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
     const row = document.createElement("div");
-    row.className = `todo-item ${status}`;
-    row.innerHTML = `${iconHtml}<span class="todo-item-text">${displayText}</span>`;
-    listContainer.appendChild(row);
-  }
-
-  const footer = document.createElement("div");
-  footer.className = "active-plan-footer";
-  footer.innerHTML = `
-    <button type="button" class="active-plan-review-btn">
-      <span class="codicon codicon-eye" aria-hidden="true"></span> Review
-    </button>
-  `;
-  footer.querySelector(".active-plan-review-btn")?.addEventListener("click", () => {
-    void openPlanForReview(planPath, currentProject);
+    row.className = `active-plan-step is-${state}`;
+    row.setAttribute("role", "listitem");
+    row.setAttribute("aria-label", `${plain(item.text)}, ${stepWord[state]}`);
+    row.innerHTML = `<span class="codicon ${stepIcon[state]} active-plan-step-icon is-${state}" aria-hidden="true"></span><span class="active-plan-step-text">${text}</span>`;
+    list.appendChild(row);
   });
-  listContainer.appendChild(footer);
-
-  card.appendChild(listContainer);
+  card.appendChild(list);
   els.activePlanContainer.appendChild(card);
 
   header.addEventListener("click", () => {
-    const isHidden = listContainer.classList.toggle("hidden");
-    activePlanExpanded = !isHidden;
-    header.classList.toggle("collapsed", isHidden);
-    const chevron = header.querySelector(".active-plan-chevron");
-    if (chevron) {
-      chevron.className = `codicon codicon-chevron-${isHidden ? "down" : "up"} active-plan-chevron`;
-    }
+    activePlanExpanded = list.classList.toggle("hidden") === false;
+    drawHeader();
   });
 }

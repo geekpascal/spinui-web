@@ -245,87 +245,6 @@
   display: none;
 }
 
-.active-plan-card {
-  margin: 0;
-  padding: 0;
-  box-shadow: none;
-  border: 1px solid var(--outline);
-  background: var(--surface);
-  border-radius: 8px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.active-plan-header {
-  position: relative;
-  background: var(--surface);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--outline);
-  cursor: pointer;
-  user-select: none;
-}
-
-.active-plan-header:hover {
-  background: var(--surface-1);
-}
-
-.active-plan-header.collapsed {
-  border-bottom: none;
-}
-
-.active-plan-title {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.active-plan-header .todo-count {
-  font-size: 11px;
-  color: var(--muted);
-  background: var(--surface-2);
-  padding: 2px 6px;
-  border-radius: 12px;
-}
-
-.active-plan-chevron {
-  color: var(--muted);
-  font-size: 16px !important;
-  transition: transform 0.2s;
-}
-
-.active-plan-close {
-  margin-left: auto;
-  background: transparent;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.active-plan-close:hover {
-  background: var(--hover-overlay);
-  color: var(--text);
-}
-
-.active-plan-list {
-  max-height: 180px;
-  overflow-y: auto;
-  padding: 8px 12px;
-}
-
-.active-plan-list.hidden {
-  display: none;
-}
-
 .active-plan-header-links {
   display: flex;
   align-items: center;
@@ -362,40 +281,6 @@
 .spinui-file-link .codicon,
 .agent-file-link .codicon {
   font-size: 11px !important;
-}
-
-/* Plan review mode — standard harness inline checklist */
-.active-plan-card.is-review {
-  border-color: color-mix(in srgb, var(--primary) 40%, var(--outline));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent),
-    0 8px 24px color-mix(in srgb, var(--text) 6%, transparent);
-}
-
-.active-plan-card.is-review .active-plan-list {
-  max-height: min(56vh, 480px);
-  padding: 12px 14px 14px;
-  overflow-y: auto;
-}
-
-.active-plan-card.is-review .active-plan-header {
-  cursor: default;
-  padding: 10px 14px;
-  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
-}
-
-.active-plan-card.is-review .active-plan-header:hover {
-  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
-}
-
-.active-plan-card.is-review .active-plan-chevron {
-  display: none;
-}
-
-.active-plan-card.is-review .active-plan-title {
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
 }
 
 .plan-review-count {
@@ -1160,31 +1045,38 @@ body.plan-review-pending #composer {
 .plan-workspace-btn-ghost { background: transparent; color: var(--muted); }
 .plan-workspace-btn-ghost:hover { background: var(--hover-overlay); color: #c43b3b; }
 
-/* Plan gate card, after VS Code's chat confirmation box: a plain bordered
-   box, a bold question, a line of detail, then the decisions. Sizes come from
-   VS Code's button.css and colours from its default dark theme (Dark Modern);
-   the VS Code colour each one stands for is named beside it. */
-.plan-ready-notice {
-  padding: 8px 12px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1); /* chat.requestBorder */
-  border-radius: 4px;
+/* The agent pane's plan cards, after VS Code's chat confirmation box and its
+   chat todo list. Neither has a box of its own: a bold line, a line of detail
+   with the plan's title as the link to it, then the buttons. Sizes come from
+   VS Code's button.css and chat.css, colours from its default dark theme
+   (Dark Modern); the VS Code colour each one stands for is named beside it.
+   .plan-ready-* is the card that asks for approval, .plan-progress-* and
+   .active-plan-* the one that follows the build. */
+.plan-ready-notice,
+.active-plan-card {
+  padding: 4px 0;
   color: var(--text);
   font-size: 13px;
   line-height: 20px;
 }
-.plan-ready-title {
+.plan-ready-title,
+.plan-progress-title {
   display: flex;
   align-items: center;
   gap: 6px;
   font-weight: 600;
 }
-.plan-ready-title .codicon { color: var(--text-secondary); font-size: 16px; }
-.plan-ready-detail {
+.plan-ready-title .codicon,
+.plan-progress-title .codicon { color: var(--text-secondary); font-size: 16px; }
+.active-plan-card.is-complete .plan-progress-title .codicon { color: #89d185; } /* charts.green */
+.plan-ready-detail,
+.plan-progress-detail {
   margin-top: 2px;
   color: var(--text-secondary);
 }
-/* The plan's title, as a link that opens the Plan tab. */
-.plan-ready-open {
+/* The plan's title, as a link that opens the plan. */
+.plan-ready-open,
+.plan-progress-open {
   display: inline;
   padding: 0;
   border: 0;
@@ -1194,18 +1086,21 @@ body.plan-review-pending #composer {
   text-align: left;
   cursor: pointer;
 }
-.plan-ready-open:hover { text-decoration: underline; }
-/* Flex with wrap: this card lives in the agent panel, whose width is set by
+.plan-ready-open:hover,
+.plan-progress-open:hover { text-decoration: underline; }
+/* Flex with wrap: the cards live in the agent panel, whose width is set by
    the panel splitter rather than the viewport, so the buttons wrap on their
    own content width, which a viewport media query cannot see. */
-.plan-ready-actions {
+.plan-ready-actions,
+.plan-progress-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
 }
 .plan-ready-approve,
-.plan-ready-revise {
+.plan-ready-revise,
+.plan-progress-build {
   padding: 4px 8px;
   border: 1px solid rgba(255, 255, 255, 0.1); /* button.border */
   border-radius: 4px;
@@ -1215,159 +1110,78 @@ body.plan-review-pending #composer {
   white-space: nowrap;
   cursor: pointer;
 }
-.plan-ready-approve { background: #0078d4; color: #fff; } /* button.background, button.foreground */
-.plan-ready-approve:hover { background: #026ec1; } /* button.hoverBackground */
+.plan-ready-approve,
+.plan-progress-build { background: #0078d4; color: #fff; } /* button.background, button.foreground */
+.plan-ready-approve:hover,
+.plan-progress-build:hover { background: #026ec1; } /* button.hoverBackground */
 .plan-ready-revise { background: transparent; color: #ccc; } /* button.secondaryBackground, .secondaryForeground */
 .plan-ready-revise:hover { background: #2b2b2b; } /* button.secondaryHoverBackground */
 .plan-ready-open:focus-visible,
 .plan-ready-approve:focus-visible,
-.plan-ready-revise:focus-visible {
+.plan-ready-revise:focus-visible,
+.plan-progress-open:focus-visible,
+.plan-progress-build:focus-visible,
+.active-plan-header:focus-visible {
   outline: 1px solid #0078d4; /* focusBorder */
   outline-offset: 2px;
 }
-
-.created-plan-banner {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--outline);
-  background: color-mix(in srgb, var(--surface) 92%, var(--primary));
+@media (prefers-reduced-motion: reduce) {
+  .plan-progress-title .codicon-modifier-spin { animation: none; }
 }
 
-.created-plan-copy {
+/* The steps, after VS Code's chat todo list: a twisty reading "Steps (2/6)",
+   or the next step when collapsed, then a 22px row per step with a pass,
+   record or circle icon, six and a half rows before it scrolls. */
+.active-plan-header {
   display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.created-plan-kicker {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.created-plan-title {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--text);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.35;
+  font: inherit;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+.active-plan-chevron { flex-shrink: 0; font-size: 16px; }
+.active-plan-steps-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.created-plan-meta {
-  color: var(--muted);
-  font-size: 10px;
+.active-plan-steps-count { flex-shrink: 0; margin-left: -2px; }
+.active-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: calc(6.5 * 26px);
+  margin-top: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-
-.created-plan-actions {
-  display: inline-flex;
-  flex-shrink: 0;
+.active-plan-list.hidden { display: none; }
+.active-plan-step {
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 22px;
 }
-
-.created-plan-view,
-.created-plan-status {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 28px;
-  padding: 4px 10px;
-  border: 1px solid var(--outline);
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 650;
+.active-plan-step-icon { flex-shrink: 0; font-size: 16px; }
+.active-plan-step-icon.is-done { color: #89d185; } /* charts.green */
+.active-plan-step-icon.is-active { color: #3794ff; } /* charts.blue */
+.active-plan-step-icon.is-pending { color: var(--text); } /* foreground */
+.active-plan-step-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.created-plan-view {
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.created-plan-view:hover {
-  border-color: var(--outline-strong);
-  background: var(--hover-overlay);
-}
-
-.created-plan-status {
-  border-color: color-mix(in srgb, #c9842a 45%, var(--outline));
-  background: color-mix(in srgb, #c9842a 18%, var(--surface));
-  color: #e8b86d;
-  cursor: default;
-  opacity: 1;
-}
-
-.created-plan-status.is-build {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--surface);
-  cursor: pointer;
-}
-
-.created-plan-status.is-build:hover {
-  filter: brightness(1.08);
-}
-
-.active-plan-card.is-complete .created-plan-status {
-  border-color: color-mix(in srgb, #3d9a6a 45%, var(--outline));
-  background: color-mix(in srgb, #3d9a6a 16%, var(--surface));
-  color: #7dcea0;
-}
-
-.active-plan-card.is-stale .created-plan-kicker {
-  color: var(--muted);
-}
-
-.active-plan-card.is-stale .created-plan-status.is-stopped {
-  border-color: color-mix(in srgb, #b8892d 40%, var(--outline));
-  background: color-mix(in srgb, #b8892d 12%, var(--surface));
-  color: color-mix(in srgb, #b8892d 70%, var(--text));
-  cursor: default;
-}
-
-.active-plan-progress-label {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.active-plan-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--outline);
-}
-
-.active-plan-review-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 4px 12px;
-  border: 1px solid var(--outline);
-  border-radius: 7px;
-  background: var(--text);
-  color: var(--surface);
-  font-size: 11px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.active-plan-review-btn:hover {
-  filter: brightness(1.08);
-}
-
-.active-plan-review-btn .codicon {
-  font-size: 13px;
 }
 
 @container plan-workspace (max-width: 720px) {
