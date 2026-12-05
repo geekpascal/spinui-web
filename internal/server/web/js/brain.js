@@ -3,8 +3,8 @@
  * Moved from app.js; uses app.js globals (els, currentProject, showToast…) at runtime.
  */
 // ── Project Brain (.spinui/) ─────────────────────────────────────────────────
-// Structured markdown blueprints for context, research, design DNA, asset DNA &
-// assets, architecture, best practices, deliverables, and working notes.
+// Structured markdown blueprints for context, research, design DNA, asset DNA,
+// architecture, best practices, deliverables, and working notes.
 
 const BRAIN_SKILLS_KEY = "__skills__";
 
