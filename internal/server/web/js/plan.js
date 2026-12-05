@@ -472,7 +472,9 @@ let planPage = { key: "", path: "" };
 async function showPlanPage() {
   const frame = els.planPageFrame;
   const project = pendingPlanApproval?.project || currentProject || "";
-  if (!frame || !project) {
+  // With no project open there's no plan file for the page to read, so it
+  // can show only a plan that's waiting for an OK.
+  if (!frame || (!project && !pendingPlanApproval)) {
     usePlanPage(false);
     return;
   }

@@ -170,6 +170,45 @@ func TestPlanPageAnswersTheAgent(t *testing.T) {
 }
 
 // An answer to an older question leaves the plan waiting now alone.
+// An agent with no project open still gets a page for the plan it's waiting
+// on, so the Plan tab shows the plan's page rather than the old view, and
+// an edit and an OK made there reach the agent.
+func TestPlanPageWithoutAProject(t *testing.T) {
+	srv, session, _ := planPageServer(t)
+	if code, _ := pageURL(t, srv, "session="+session+"&project=&agent=a1"); code != http.StatusBadRequest {
+		t.Fatalf("with no project and no plan waiting: %d, want 400", code)
+	}
+
+	const id = "approval-1"
+	answer := srv.planApprovals.register(id)
+	srv.waitingPlan(session, "", "a1", id, pagePlan)
+	code, page := pageURL(t, srv, "session="+session+"&project=&agent=a1")
+	if code != http.StatusOK || page == "" {
+		t.Fatalf("with a plan waiting: %d %q", code, page)
+	}
+	status, md, version := pageState(t, srv, page)
+	if status != "waiting" || md != pagePlan {
+		t.Fatalf("the page says %q with %q", status, md)
+	}
+
+	edited := strings.Replace(pagePlan, "- [ ] Write the hero", "- [ ] Write the hero\n- [ ] Add a form", 1)
+	body, _ := json.Marshal(map[string]string{"markdown": edited, "base": version})
+	if w := onPage(t, srv, http.MethodPost, page+"api/plan", string(body)); w.Code != http.StatusOK {
+		t.Fatalf("saving an edit: %d %s", w.Code, w.Body)
+	}
+	if w := onPage(t, srv, http.MethodPost, page+"api/decide", `{"action":"approve"}`); w.Code != http.StatusOK {
+		t.Fatalf("approving: %d %s", w.Code, w.Body)
+	}
+	select {
+	case res := <-answer:
+		if !res.Approved || res.Content != strings.TrimSpace(edited) {
+			t.Errorf("the agent got %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the agent never got an answer")
+	}
+}
+
 func TestAnsweredPlanKeepsANewerOne(t *testing.T) {
 	srv, session, _ := planPageServer(t)
 	srv.waitingPlan(session, "myapp", "a1", "old", pagePlan)

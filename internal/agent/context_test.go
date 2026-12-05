@@ -126,6 +126,22 @@ func TestPromptsPointAtLiveAssetHosts(t *testing.T) {
 	}
 }
 
+// A new screen is grounded in real, well-made sites before it's designed.
+// The references and look_at_site need no search key, so every profile can
+// do it, with or without web_search.
+func TestPromptsGroundDesignInReferences(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"full":     systemPrompt,
+		"minimal":  minimalProfile.systemPrompt,
+		"moderate": moderateProfile.systemPrompt,
+		"kimi":     kimiOperatingChecklist,
+	} {
+		if !strings.Contains(prompt, `design_tool(aspect="references"`) || !strings.Contains(prompt, "look_at_site") {
+			t.Errorf("the %s prompt doesn't send UI work through design_tool(aspect=\"references\") and look_at_site", name)
+		}
+	}
+}
+
 func TestBuildSystemPromptDiscouragesConsoleEmoji(t *testing.T) {
 	t.Setenv("SMART_CONTEXT", "0")
 	prompt := BuildSystemPrompt("build a python http server")

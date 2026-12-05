@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -76,6 +77,9 @@ func (s *Server) planPage(sessionID, project, agentID string) *planview.Server {
 	return s.planPages.Page(key, func() planview.Host {
 		return planview.Host{
 			Dir: func() string {
+				if project == "" {
+					return "" // no folder yet: the page shows only the plan waiting for an OK
+				}
 				dir, err := resolveProjectFilePath(sessionID, project, "")
 				if err != nil {
 					return ""
@@ -104,6 +108,9 @@ func (s *Server) planPage(sessionID, project, agentID string) *planview.Server {
 				})
 			},
 			Save: func(_, md string) error {
+				if project == "" {
+					return errors.New("open a project to save the plan in")
+				}
 				return writePlanMarkdown(sessionID, project, agentID, md)
 			},
 		}
@@ -139,13 +146,17 @@ func (s *Server) handlePlanPage(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	project := strings.TrimSpace(q.Get("project"))
-	if project == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
-		return
-	}
 	sessionID, agentID := strings.TrimSpace(q.Get("session")), strings.TrimSpace(q.Get("agent"))
-	if _, err := resolveProjectFilePath(sessionID, project, ""); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+	if project != "" {
+		if _, err := resolveProjectFilePath(sessionID, project, ""); err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+	} else if _, waiting := s.plans.get(planKey(sessionID, "", agentID)); !waiting {
+		// An agent with no project open can still plan. Its page shows the
+		// plan while it waits for an OK; with no folder there's nothing else
+		// for the page to read, so it isn't offered otherwise.
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"url": s.planPage(sessionID, project, agentID).Path()})

@@ -412,8 +412,16 @@ ul.steps { list-style: none; margin: 12px 0 0; padding: 0; }
 .dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--c-divider); border-radius: 12px; background: var(--c-bg-elv); color: var(--c-text-1); box-shadow: var(--shadow-3); }
 .dialog::backdrop { background: rgba(0, 0, 0, .4); }
 .dialog form { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.dialog-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 4px; }
+.dialog-titles { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.dialog-icon {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px;
+  color: var(--c-brand-1); background: var(--c-brand-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-brand-1) 22%, transparent);
+}
+.dialog-icon svg { width: 20px; height: 20px; }
 .dialog h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; }
-.dialog-sub { margin: 0; font-size: 14px; line-height: 24px; color: var(--c-text-2); }
+.dialog-sub { margin: 0; font-size: 14px; line-height: 22px; color: var(--c-text-2); }
 .dialog textarea {
   width: 100%; resize: vertical; padding: 12px 14px; border: 1px solid var(--c-divider); border-radius: 8px; background: var(--c-bg-alt);
   color: var(--c-text-1); font: 15px/1.6 var(--font); outline: none; transition: border-color .25s;

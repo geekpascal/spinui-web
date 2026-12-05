@@ -14,13 +14,13 @@ import (
 func (r *Registry) DesignTool() Tool {
 	return Tool{
 		Name:        "design_tool",
-		Description: "Get expert UI/UX design guidance for building professional, beautiful web apps. Call with aspect='full' for the complete design skill set, or pick a specific aspect. For any new project call aspect='tokens' first to get the three-tier token architecture (Primitive→Semantic→Component) with motion, elevation, and OKLCH color guidance. Call aspect='assets' BEFORE writing any UI that shows photos, avatars, logos, or a textured/wallpaper background — it returns verified, ready-to-paste CDN URLs so you never invent a broken image link or hand-draw an asset a CDN already serves. Optionally pass a style personality for a curated palette — choose from: 'saas', 'editorial', 'playful', 'devtool', 'organic', 'creative', 'minimal', 'bold', 'glassmorphism', 'brutalist'. The goal is production-quality, breathtaking UI — never basic or homework-grade output.",
+		Description: "Get expert UI/UX design guidance for building professional, beautiful web apps. Call with aspect='full' for the complete design skill set, or pick a specific aspect. For any new project call aspect='tokens' first to get the three-tier token architecture (Primitive→Semantic→Component) with motion, elevation, and OKLCH color guidance. Call aspect='assets' BEFORE writing any UI that shows photos, avatars, logos, or a textured/wallpaper background — it returns verified, ready-to-paste CDN URLs so you never invent a broken image link or hand-draw an asset a CDN already serves. For a new screen or a redesign, call aspect='references' with kind (landing, pricing, docs, dashboard, forms, auth, shop, portfolio, blog, mobile, components, galleries) to get real, well-designed sites for that kind of screen, then open 1–2 with look_at_site and build from what it measures. Optionally pass a style personality for a curated palette — choose from: 'saas', 'editorial', 'playful', 'devtool', 'organic', 'creative', 'minimal', 'bold', 'glassmorphism', 'brutalist'. The goal is production-quality, breathtaking UI — never basic or homework-grade output.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"aspect": map[string]any{
 					"type":        "string",
-					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers — use instead of guessing image links), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates). Use 'tailwind' only if explicitly requested.",
+					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers — use instead of guessing image links), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates), 'references' (real, well-designed sites for one kind of screen; use with the 'kind' param). Use 'tailwind' only if explicitly requested.",
 				},
 				"stack": map[string]any{
 					"type":        "string",
@@ -34,6 +34,10 @@ func (r *Registry) DesignTool() Tool {
 					"type":        "string",
 					"description": "App name and one-line description (e.g. 'TaskFlow — a kanban productivity tool for remote teams'). Used with aspect='profile' to generate a domain-specific, unique design identity.",
 				},
+				"kind": map[string]any{
+					"type":        "string",
+					"description": "With aspect='references': the kind of screen. One of 'landing', 'pricing', 'docs', 'dashboard', 'forms', 'auth', 'shop', 'portfolio', 'blog', 'mobile', 'components', 'galleries' (or a phrase such as 'saas pricing page'). Leave it out to list every kind.",
+				},
 			},
 			"required": []string{"aspect"},
 		},
@@ -43,6 +47,10 @@ func (r *Registry) DesignTool() Tool {
 			style, _ := args["style"].(string)
 			app, _ := args["app"].(string)
 			guidance := designGuidance(aspect, stack, style, app)
+			if aspect == "references" {
+				kind, _ := args["kind"].(string)
+				guidance = designReferences(kind)
+			}
 			return Result{Output: withProjectDesign(r.activeProjectAbs(), aspect, style, guidance)}
 		},
 	}
@@ -156,6 +164,8 @@ func designGuidance(aspect, stack, style, app string) string {
 		return designProfile(app)
 	case "tokens":
 		return designTokens()
+	case "references":
+		return designReferences("")
 	default:
 		return fullDesignSystem(stack)
 	}

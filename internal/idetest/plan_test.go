@@ -128,11 +128,13 @@ func TestPlanPageRequestChanges(t *testing.T) {
 	}
 	if got := p.frameText(frame, `(() => {
 		document.querySelector("#changes").click();
+		const icon = document.querySelector("#changes-dialog .dialog-icon");
+		if (!icon || icon.offsetWidth === 0) return "the dialog's heading has no icon";
 		document.querySelector("#changes-notes").value = "Make it darker.";
 		document.querySelector("#changes-form").requestSubmit();
 		return "sent";
 	})()`); got != "sent" {
-		t.Fatalf("couldn't request changes on the page")
+		t.Fatalf("couldn't request changes on the page: %s", got)
 	}
 	p.waitFor("the notes in the chat", `[...document.querySelectorAll("#messages .chat-turn")].some((turn) =>
 		turn.querySelector(".turn-kicker")?.textContent === "Plan feedback" && turn.innerText.includes("Make it darker."))`)
