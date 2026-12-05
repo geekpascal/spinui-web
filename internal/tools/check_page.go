@@ -302,6 +302,15 @@ func (r *Registry) pageTarget(pagePath, pageURL string) (target, label string, s
 var buildDirs = map[string]bool{"dist": true, "build": true, "out": true, "_site": true}
 
 // previewURL is the project's running dev server, or "".
+// PreviewPage is the address of a project's main page, for a person to open
+// in a browser: its running dev server, or its files (or its build) served
+// on a local port until stop is called. It fails for a project with no page,
+// and for a bundled app with no build and no dev server running.
+func (r *Registry) PreviewPage(project string) (pageURL string, stop func(), err error) {
+	pageURL, _, stop, err = r.pageTarget(project, "")
+	return pageURL, stop, err
+}
+
 func (r *Registry) previewURL(project string) string {
 	if snap := r.previewSnapshot(project); snap.State == "ready" && snap.URL != "" {
 		return snap.URL

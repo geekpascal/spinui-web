@@ -26,6 +26,7 @@ const (
 	kindError
 	kindPlan
 	kindFilesSummary
+	kindPreview // text is the address to open what the turn made
 )
 
 type toolStatus int
@@ -136,6 +137,8 @@ func (b *block) draw(r *renderer, width int) string {
 		return drawTool(b, width)
 	case kindFilesSummary:
 		return drawFilesSummary(b, width)
+	case kindPreview:
+		return sAccent.Render("↗") + " " + sBold.Render("Preview") + "  " + sLink.Render(b.text) + sFaint.Render("  click to open")
 	case kindPlan:
 		title := sBrand.Render("Proposed plan")
 		body := r.markdown(b.text, width-6)

@@ -60,6 +60,7 @@ func cmdTUI(args []string) int {
 	}
 	err = tui.Run(sess, tui.Options{
 		Version: Version,
+		OpenURL: OpenBrowser,
 		Resumed: resumed,
 		Motion:  tui.MotionAllowed(os.Stdout),
 		Restart: func(conversationFile string) {
