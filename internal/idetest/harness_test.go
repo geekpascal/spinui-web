@@ -447,6 +447,24 @@ func (p *page) click(sel string) {
 // row, 200ms apart, so a step the IDE finishes late can't take the keys.
 func (p *page) typeInto(sel, text string) {
 	p.t.Helper()
+	p.focusOn(sel)
+	p.insertText(text)
+}
+
+// retype replaces what the field sel holds with text, as a person does:
+// focus it, select it all, type. Clearing it before it has focus races the
+// page, which may fill it again meanwhile (the preview's address did, on a
+// slow machine, and the typing went after its "/").
+func (p *page) retype(sel, text string) {
+	p.t.Helper()
+	p.focusOn(sel)
+	p.eval(fmt.Sprintf(`document.querySelector(%q).select(), true`, sel))
+	p.insertText(text)
+}
+
+// focusOn gives sel the focus and waits until it keeps it.
+func (p *page) focusOn(sel string) {
+	p.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	held, took := 0, ""
 	for {
@@ -472,11 +490,6 @@ func (p *page) typeInto(sel, text string) {
 			p.t.Fatalf("%s didn't keep focus for 5s: %s took it", sel, took)
 		}
 		time.Sleep(200 * time.Millisecond)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if _, err := p.p.Call(ctx, "Input.insertText", map[string]any{"text": text}); err != nil {
-		p.t.Fatal(err)
 	}
 }
 

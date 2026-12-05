@@ -431,8 +431,7 @@ func TestPreviewToolbar(t *testing.T) {
 	p.waitFor("the preview and its toolbar", visible("#previewToolbar")+" && "+previewShown)
 	p.waitFor("the address to show /", `document.querySelector("#previewAddressInput").value === "/"`)
 
-	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
-	p.typeInto("#previewAddressInput", "/about.html")
+	p.retype("#previewAddressInput", "/about.html")
 	p.press("Enter")
 	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`,
 		`"the address is " + JSON.stringify(document.querySelector("#previewAddressInput").value) +
@@ -446,12 +445,14 @@ func TestPreviewToolbar(t *testing.T) {
 	p.frameText(about, `(document.querySelector("#home").click(), "clicked")`)
 	p.waitFor("the address to follow the page", `document.querySelector("#previewAddressInput").value === "/index.html"`)
 
-	// Reload shows the page's new content, on the same page.
-	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
-	p.typeInto("#previewAddressInput", "/about.html")
+	// Reload shows the page's new content, on the same page. The address is
+	// a path on the preview's own site, extra slashes and all: "//about.html"
+	// once sent the frame to http://about.html/.
+	p.retype("#previewAddressInput", "//about.html")
 	p.press("Enter")
 	if title := waitForFrameTitle(p, about, "About Page"); title != "About Page" {
-		t.Fatalf("back on /about.html, the preview's title is %q", title)
+		t.Fatalf("back on /about.html (typed //about.html), the preview's title is %q; the frame shows %s",
+			title, p.text(`document.querySelector("#previewFrame").src`))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "about.html"), []byte("<!doctype html>\n<title>About Again</title>\n"), 0o644); err != nil {
 		t.Fatal(err)
