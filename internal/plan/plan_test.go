@@ -259,3 +259,19 @@ func TestDesignProseLeavesWhatSwatchesShow(t *testing.T) {
 		t.Fatalf("DesignProse = %q, want %q", got, want)
 	}
 }
+
+// A plan shaped like a design doc keeps its Context and Goals as parts of
+// the plan: only a summary is the overview the page opens with.
+func TestOnlyASummaryIsTheOverview(t *testing.T) {
+	d := Parse("# Saved searches\n\nLet people save a search.\n\n" +
+		"## Context\nSearches are logged today.\n\n## Goals and non-goals\n- Save a search\n\n" +
+		"## Summary\nA flag on searches.\n\n## TL;DR\nShort.\n\n## Alternatives considered\n| Option | Why not |\n| --- | --- |\n| A table | Its own sync |\n")
+	var kinds []string
+	for _, s := range d.Sections {
+		kinds = append(kinds, s.Title+"="+s.Kind)
+	}
+	want := "=overview, Context=other, Goals and non-goals=other, Summary=overview, TL;DR=overview, Alternatives considered=other"
+	if got := strings.Join(kinds, ", "); got != want {
+		t.Errorf("sections = %s\nwant       %s", got, want)
+	}
+}

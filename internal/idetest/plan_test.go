@@ -70,6 +70,11 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	if got := p.frameText(frame, `document.documentElement.classList.contains("embedded") ? "yes" : "no"`); got != "yes" {
 		t.Errorf("the page in the Plan tab isn't in its embedded layout")
 	}
+	// In the tab the IDE already says whose plan it is: no logo or name,
+	// and Approve & build stays on screen.
+	if got := p.frameText(frame, `[document.querySelector("a.brand").offsetWidth, document.querySelector("#approve").offsetWidth > 0].join(" ")`); got != "0 true" {
+		t.Errorf("in the Plan tab, the logo's width and whether Approve shows = %q, want \"0 true\"", got)
+	}
 
 	// Edit the plan on the page, then approve it there.
 	p.frameText(frame, `(document.querySelector("#edit").click(), "clicked")`)

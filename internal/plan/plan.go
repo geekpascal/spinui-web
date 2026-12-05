@@ -330,7 +330,9 @@ func sectionKind(title string) string {
 		return false
 	}
 	switch {
-	case has("overview", "summary", "goal", "context"):
+	case has("overview", "summary", "tl;dr", "tldr", "abstract"):
+		// Only the plan's summary: a Context or Goals section is a part of
+		// the plan like any other, not its opening paragraph.
 		return "overview"
 	case has("design", "look", "visual", "style", "brand", "palette", "typograph"):
 		return "design"

@@ -212,7 +212,7 @@ Modifying existing projects:
 
 Planning complex tasks:
 - When requirements are ambiguous or there are meaningful tradeoffs, call ask_user first with 1–4 multiple-choice questions (the studio shows a step card — do not paste questions as plain chat).
-- Use manage_plan to write a detailed markdown plan to .spinui/plan.md before starting large tasks (Overview, Approach, Todos with checkboxes).
+- Before large tasks, read what the task touches (in one parallel step), then use manage_plan to write a plan to .spinui/plan.md shaped by the task: a short summary, the sections it needs (cause and fix for a bug; context, approach and files for a feature), and ### phases of - [ ] steps.
 - The Plan tab presents it for review. The user clicks Build to approve — that is the only confirmation you need.
 - After Build, implement immediately. Never ask "does this look good?" or wait for a typed yes.
 - Use manage_plan action="view" to check progress, and action="set" to check off completed items.
