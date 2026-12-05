@@ -9,18 +9,22 @@ import (
 )
 
 // BrainDigest returns the budgeted, task-aware system-prompt section for the
-// active project's .spinui/ Project Brain, or "" if no brain docs exist.
+// active project's .spinui/ Project Brain, or "" if no brain docs exist. The
+// asset inventory is brought up to date first, so each run starts knowing
+// every asset the project has.
 func (r *Registry) BrainDigest(task string) string {
 	if r == nil {
 		return ""
 	}
-	return brain.Digest(r.activeProjectAbs(), task)
+	abs := r.activeProjectAbs()
+	_, _ = brain.RefreshAssetInventory(abs)
+	return brain.Digest(abs, task)
 }
 
 func (r *Registry) projectBrainTool() Tool {
 	return Tool{
 		Name: "project_brain",
-		Description: "Manage this project's .spinui/ Project Brain — structured markdown documents that persist research, architecture, design & UI DNA, icon & visual asset catalogs, best practices, deliverables, project context, working notes, AND project-local skills (.spinui/skills/) across sessions. " +
+		Description: "Manage this project's .spinui/ Project Brain — structured markdown documents that persist research, architecture, design & UI DNA, asset DNA (logo, icons, imagery, fonts, with an inventory of asset files SpinUI keeps current), best practices, deliverables, project context, working notes, AND project-local skills (.spinui/skills/) across sessions. " +
 			"Use action='scaffold' at the start of a new app or major redesign to see the recommended blueprint, 'template' for a doc's gold-standard structure, 'write'/'append' to save locked decisions, 'read' to inspect full docs, 'status' to check progress, and 'save_skill'/'delete_skill' to author repeatable project-local playbooks in .spinui/skills/ (loaded on demand via use_skill).",
 		Parameters: map[string]any{
 			"type": "object",
@@ -32,7 +36,7 @@ func (r *Registry) projectBrainTool() Tool {
 				},
 				"doc": map[string]any{
 					"type":        "string",
-					"description": "Which brain doc (required for read/write/append/template): 'context', 'research', 'design', 'icons', 'arch', 'practices', 'deliverables', 'notes' (or 'all' for read/template).",
+					"description": "Which brain doc (required for read/write/append/template): 'context', 'research', 'design', 'assets', 'arch', 'practices', 'deliverables', 'notes' (or 'all' for read/template).",
 				},
 				"content": map[string]any{
 					"type":        "string",
@@ -87,6 +91,11 @@ func (r *Registry) projectBrainTool() Tool {
 				return Result{Error: "no active project — open or create a project before using project_brain"}
 			}
 
+			switch action {
+			case "status", "read":
+				// Whatever the agent reads about assets is current.
+				_, _ = brain.RefreshAssetInventory(projectAbs)
+			}
 			switch action {
 			case "status":
 				var projSkills []string

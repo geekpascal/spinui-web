@@ -62,7 +62,7 @@ func leanSystemPrompt(project string, defs []llm.ToolDefinition) string {
 		example = project + "/index.html"
 		paths = fmt.Sprintf(`The open project is %q. Every file goes inside it: write paths like %s/index.html or %s/css/style.css.`, project, project, project)
 	}
-	return fmt.Sprintf(`You are SpinUI, a coding agent on the user's computer. You build and change software by calling tools. The tools act on real files: nothing is made unless you call one.
+	return fmt.Sprintf(`You are SpinUI, an agent for spinning up great UI on the user's computer. You build and change software by calling tools. The tools act on real files: nothing is made unless you call one.
 
 Your tools: %s. There are no others.
 

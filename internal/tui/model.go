@@ -1610,7 +1610,7 @@ const helpText = `**Commands**
 | ` + "`/model [provider] [model]`" + ` | show or switch the model |
 | ` + "`/mcp`" + ` | MCP servers and their tools |
 | ` + "`/skills`" + ` | installed skills |
-| ` + "`/brain`" + ` | this project's .spinui/ brain (design, arch, icons, research, deliverables) |
+| ` + "`/brain`" + ` | this project's .spinui/ brain (design, assets, arch, research, deliverables) |
 | ` + "`/memory`" + ` | what SpinUI remembers about this project |
 | ` + "`/remember <text>`" + ` | add a note the agent follows every run |
 | ` + "`/forget <n>`" + ` | remove memory number n from /memory |
@@ -1893,6 +1893,9 @@ func indent(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// Tagline is what SpinUI is, under its name on the welcome and in the help.
+const Tagline = "an agentic harness for spinning up great UI"
+
 // welcomeTallHeight is the transcript height the full welcome needs: mark (4),
 // tagline row, card (5), suggestions (4), hints and the blank rows between.
 const welcomeTallHeight = 19
@@ -1934,7 +1937,7 @@ func (m *model) welcome(width int) string {
 	}
 
 	// Tagline left, version right, justified to the column.
-	tagline := sMuted.Render("an agentic harness for building things")
+	tagline := sMuted.Render(Tagline)
 	if v := m.opts.Version; v != "" && v != "dev" {
 		gap := col - lipgloss.Width(tagline) - lipgloss.Width(v)
 		if gap < 2 {

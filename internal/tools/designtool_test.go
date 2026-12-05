@@ -155,22 +155,35 @@ func TestDesignToolWarnsBeforeANewPalette(t *testing.T) {
 	}
 }
 
-// Icon and asset questions use icons.md, and design.md when there's no icons.md.
+// Icon and asset questions use assets.md (an old icons.md moves there), and
+// design.md when it has no rules of its own.
 func TestDesignToolUsesIconsDocForIcons(t *testing.T) {
 	reg, brainDir := newDesignProject(t)
 	writeBrainDoc(t, brainDir, "design.md", "# Design DNA\nIcons: Phosphor (regular)\n")
 
 	out := runDesignTool(t, reg, `{"aspect":"icons"}`)
 	if !strings.HasPrefix(out, "## This project's design: .spinui/design.md\n") || !strings.Contains(out, "Icons: Phosphor (regular)") {
-		t.Fatalf("without icons.md, icons should fall back to design.md, got:\n%.300s", out)
+		t.Fatalf("without assets.md, icons should fall back to design.md, got:\n%.300s", out)
+	}
+
+	// An assets.md with only the inventory SpinUI keeps still falls back.
+	writeBrainDoc(t, brainDir, "assets.md", "# Asset DNA\n\nThe rules for this app's logo, icons, imagery and fonts go here, above the inventory.\n\n<!-- spinui:inventory — SpinUI keeps this part current from the project's files. Write the rules above it. -->\n## Asset Inventory\n\nNo asset files in the project yet.\n<!-- /spinui:inventory -->\n")
+	if out := runDesignTool(t, reg, `{"aspect":"icons"}`); !strings.HasPrefix(out, "## This project's design: .spinui/design.md\n") {
+		t.Fatalf("an assets.md with only the inventory should fall back to design.md, got:\n%.300s", out)
+	}
+	if err := os.Remove(filepath.Join(brainDir, "assets.md")); err != nil {
+		t.Fatal(err)
 	}
 
 	writeBrainDoc(t, brainDir, "icons.md", "# Icons\nLibrary: Tabler, outline, 1.5px stroke\n")
 	for _, aspect := range []string{"icons", "assets", "images", "media"} {
 		out := runDesignTool(t, reg, `{"aspect":"`+aspect+`"}`)
-		if !strings.HasPrefix(out, "## This project's design: .spinui/icons.md\n") || !strings.Contains(out, "Library: Tabler") {
-			t.Fatalf("aspect %s should start with icons.md, got:\n%.300s", aspect, out)
+		if !strings.HasPrefix(out, "## This project's design: .spinui/assets.md\n") || !strings.Contains(out, "Library: Tabler") {
+			t.Fatalf("aspect %s should start with assets.md, got:\n%.300s", aspect, out)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(brainDir, "icons.md")); !os.IsNotExist(err) {
+		t.Fatalf("the old icons.md should have moved to assets.md (stat: %v)", err)
 	}
 
 	if out := runDesignTool(t, reg, `{"aspect":"colors"}`); !strings.HasPrefix(out, "## This project's design: .spinui/design.md\n") {

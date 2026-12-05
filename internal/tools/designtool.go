@@ -55,8 +55,9 @@ const projectDesignCapBytes = 6000
 // withProjectDesign puts the project's chosen design in front of the generic
 // guidance, so the model keeps the project's colours, fonts and icons instead
 // of the generic ones that follow. Icon and asset questions use
-// .spinui/icons.md, or design.md when there's no icons.md. A project with
-// neither gets the guidance unchanged.
+// .spinui/assets.md when it holds rules of its own (not just the inventory
+// SpinUI keeps), design.md otherwise. A project with neither gets the
+// guidance unchanged.
 func withProjectDesign(projectAbs, aspect, style, guidance string) string {
 	if strings.TrimSpace(projectAbs) == "" {
 		return guidance
@@ -64,11 +65,11 @@ func withProjectDesign(projectAbs, aspect, style, guidance string) string {
 	keys := []string{"design"}
 	switch aspect {
 	case "icons", "assets", "images", "media":
-		keys = []string{"icons", "design"}
+		keys = []string{"assets", "design"}
 	}
 	var doc brain.Doc
 	for _, key := range keys {
-		if d, err := brain.Read(projectAbs, key); err == nil && d.Exists {
+		if d, err := brain.Read(projectAbs, key); err == nil && d.Exists && hasOwnRules(d) {
 			doc = d
 			break
 		}
@@ -92,6 +93,12 @@ func withProjectDesign(projectAbs, aspect, style, guidance string) string {
 	b.WriteString("\n\n---\n\n## Generic guidance (not specific to this project)\n\n")
 	b.WriteString(guidance)
 	return b.String()
+}
+
+// hasOwnRules is whether a brain doc says more than what SpinUI writes into
+// assets.md by itself (its inventory).
+func hasOwnRules(d brain.Doc) bool {
+	return d.Spec.Key != "assets" || brain.HasAssetRules(d.Content)
 }
 
 // cutAtLine shortens s to at most limit bytes, at a line break when there is

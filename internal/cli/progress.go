@@ -226,7 +226,7 @@ func showBanner(out io.Writer, terminal, motion bool, width, height int, stop <-
 		fmt.Fprintf(out, "SpinUI %s\n", Version)
 		return true
 	}
-	b := tui.NewBanner(width, boldStyle.Render(Version)+" "+mutedStyle.Render("· the open-source coding agent for your terminal and your browser"))
+	b := tui.NewBanner(width, boldStyle.Render(Version)+" "+mutedStyle.Render("· "+tui.Tagline))
 	if !motion || !b.Animated() || height <= b.Height() {
 		fmt.Fprint(out, b.Still())
 		return true
