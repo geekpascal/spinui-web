@@ -520,6 +520,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		s.refuseRun(w, sessionID, agentID, busy)
 		return
 	}
+	run.setAutoApprove(cfg.AutoApprove)
 
 	// The run goes on by itself; this request only follows it, like a page
 	// that attaches later.
@@ -715,7 +716,7 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		// MCP tools from servers the user has not marked trusted wait for a
 		// yes, like shell commands (YOLO mode skips both).
 		if tools.ExternalNeedsApproval(toolName) {
-			if cfg.AutoApprove {
+			if yolo, _ := run.yolo(); yolo {
 				return true, args, nil
 			}
 			allowKey := sessionID + "|" + agentID + "|" + toolName
@@ -735,7 +736,7 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			}); err != nil {
 				return false, args, err
 			}
-			res, err := s.waitForCommandApproval(ctx, approvalID, server+"/"+tool)
+			res, err := s.waitForSkippableApproval(ctx, run, approvalID, server+"/"+tool)
 			settle(approvalID, err, res.Approved)
 			if err != nil {
 				return false, args, err
@@ -758,13 +759,14 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		// from tool_call/tool_result), except one the checker can't vouch
 		// for: that one always asks, with the reason on the card.
 		check := registry.CheckRunCommand(args)
-		if cfg.AutoApprove && check.Verdict != tools.CommandAsks {
+		yolo, _ := run.yolo()
+		if yolo && check.Verdict != tools.CommandAsks {
 			return true, args, nil
 		}
 		note := ""
 		if check.Verdict == tools.CommandAsks {
 			note = "SpinUI asks because " + check.Reason
-			if cfg.AutoApprove {
+			if yolo {
 				note += " (even in YOLO mode)"
 			}
 		}
@@ -782,7 +784,15 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			return false, args, err
 		}
 
-		res, err := s.waitForCommandApproval(ctx, approvalID, command)
+		// Switching YOLO mode on while this waits answers it, unless the
+		// checker flagged the command.
+		var res commandApprovalResult
+		var err error
+		if check.Verdict == tools.CommandAsks {
+			res, err = s.waitForCommandApproval(ctx, approvalID, command)
+		} else {
+			res, err = s.waitForSkippableApproval(ctx, run, approvalID, command)
+		}
 		settle(approvalID, err, res.Approved)
 		if err != nil {
 			return false, args, err

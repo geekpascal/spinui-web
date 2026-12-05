@@ -451,10 +451,25 @@ function saveConfig(config) {
   if (next.model) {
     next.model = normalizeModelName(next.model);
   }
+  const yoloSwitched = !!next.autoApprove !== !!currentConfig?.autoApprove;
   currentConfig = next;
   localStorage.setItem(storage.config, JSON.stringify(next));
   renderModelLabel();
   updateComposerSendState();
+  if (yoloSwitched) tellRunsAboutYolo(!!next.autoApprove);
+}
+
+// tellRunsAboutYolo switches YOLO mode for the agents already working, so
+// they follow it at their next approval (and answer the ones waiting that it
+// skips) instead of from the next message.
+function tellRunsAboutYolo(on) {
+  fetch("/api/agent/auto-approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: currentSessionId, autoApprove: on }),
+  }).catch(() => {
+    /* the next message carries the setting all the same */
+  });
 }
 
 async function saveProviderKey(providerId, apiKey) {

@@ -128,6 +128,34 @@ func TestFailedCommandShowsItsOutput(t *testing.T) {
 	}
 }
 
+// Switching YOLO mode on in Settings while a command waits for its Run
+// button runs it, and the next command doesn't ask. A run used to read YOLO
+// once, from its message, so it kept asking until the next one.
+func TestYOLOSwitchedOnMidRunAppliesAtOnce(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "yolo", site("YOLO"))
+	e.model.script("yolo", script{
+		steps: []step{
+			{tool: "run_command", args: map[string]any{"command": "touch first.txt"}},
+			{tool: "run_command", args: map[string]any{"command": "touch second.txt"}},
+		},
+		reply: "Both files are made.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:yolo] Make two files")
+	p.waitFor("the first command's Run button", visible(runButton))
+
+	// As the switch on the Settings dialog's Approvals tab does.
+	p.eval(`els.autoApproveInput.checked = true; els.autoApproveInput.dispatchEvent(new Event("change")); true`)
+	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("Both files are made.")`,
+		`"pending cards: " + document.querySelectorAll("#messages .command-card.state-pending").length`)
+	waitForFile(t, filepath.Join(dir, "first.txt"), "")
+	waitForFile(t, filepath.Join(dir, "second.txt"), "")
+	if n := p.text(`String(document.querySelectorAll("#messages .command-card.state-pending").length)`); n != "0" {
+		t.Errorf("%s command cards still wait for a Run click after YOLO was switched on", n)
+	}
+}
+
 // reopenChat shows the chat again from its saved events, as when it is
 // reopened, and returns the saved events' types, for a failure. The server
 // saves a run's events as it ends, which can be after the reply shows, so it

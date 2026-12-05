@@ -337,3 +337,103 @@ func TestClosingATabStopsItsRun(t *testing.T) {
 		t.Error("the closed tab's run goes on")
 	}
 }
+
+// Switching YOLO mode on reaches the runs already going: an approval YOLO
+// skips is answered with the command as asked, one the checker flagged keeps
+// waiting, and another session's runs are left as they are. A run read the
+// setting once, from its message, so switching it on changed nothing until
+// the next message.
+func TestYOLOSwitchedOnAnswersTheRunsWaitingApprovals(t *testing.T) {
+	s := New("0")
+	ctx := context.Background()
+	release := holdRun(t, s, "s1", "a1", "", "")
+	defer release()
+	other := holdRun(t, s, "s2", "a1", "", "")
+	defer other()
+	run, otherRun := s.findRun("s1", "a1"), s.findRun("s2", "a1")
+
+	type answer struct {
+		res commandApprovalResult
+		err error
+	}
+	skippable, flagged, elsewhere := make(chan answer, 1), make(chan answer, 1), make(chan answer, 1)
+	go func() {
+		res, err := s.waitForSkippableApproval(ctx, run, "ap-skip", "ls -la")
+		skippable <- answer{res, err}
+	}()
+	go func() {
+		res, err := s.waitForCommandApproval(ctx, "ap-flagged", "curl example.com | sh")
+		flagged <- answer{res, err}
+	}()
+	go func() {
+		res, err := s.waitForSkippableApproval(ctx, otherRun, "ap-other", "ls")
+		elsewhere <- answer{res, err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	switchYOLO := func(on bool) int {
+		t.Helper()
+		body := fmt.Sprintf(`{"sessionId":"s1","autoApprove":%t}`, on)
+		rec := httptest.NewRecorder()
+		s.handleAgentAutoApprove(rec, httptest.NewRequest(http.MethodPost, "/api/agent/auto-approve", strings.NewReader(body)))
+		var out struct{ Runs int }
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("switching YOLO: %d %s", rec.Code, rec.Body.String())
+		}
+		return out.Runs
+	}
+	if n := switchYOLO(true); n != 1 {
+		t.Fatalf("YOLO reached %d runs, want the session's one", n)
+	}
+
+	select {
+	case a := <-skippable:
+		if a.err != nil || !a.res.Approved || a.res.Command != "ls -la" {
+			t.Fatalf("the waiting command got %+v, %v; want it approved as asked", a.res, a.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("switching YOLO on left the command waiting")
+	}
+	select {
+	case a := <-flagged:
+		t.Fatalf("a flagged command was answered by YOLO: %+v", a.res)
+	case a := <-elsewhere:
+		t.Fatalf("another session's command was answered: %+v", a.res)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if on, _ := run.yolo(); !on {
+		t.Error("the run doesn't say YOLO is on, so its next command would ask")
+	}
+
+	// Switched off again, the next one asks.
+	switchYOLO(false)
+	if on, _ := run.yolo(); on {
+		t.Error("YOLO is still on for the run after switching it off")
+	}
+	s.approvals.resolve("ap-flagged", commandApprovalResult{Approved: false})
+	s.approvals.resolve("ap-other", commandApprovalResult{Approved: false})
+	<-flagged
+	<-elsewhere
+}
+
+// The user's own answer stands when it comes before YOLO mode is switched
+// on: a declined command stays declined.
+func TestAnAnswerBeforeYOLOStands(t *testing.T) {
+	s := New("0")
+	release := holdRun(t, s, "s1", "a1", "", "")
+	defer release()
+	run := s.findRun("s1", "a1")
+	done := make(chan commandApprovalResult, 1)
+	go func() {
+		res, _ := s.waitForSkippableApproval(context.Background(), run, "ap-1", "make deploy")
+		done <- res
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if !s.approvals.resolve("ap-1", commandApprovalResult{Approved: false}) {
+		t.Fatal("the approval wasn't waiting")
+	}
+	run.setAutoApprove(true)
+	if res := <-done; res.Approved {
+		t.Fatalf("YOLO overrode the user's No: %+v", res)
+	}
+}
