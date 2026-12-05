@@ -771,6 +771,61 @@ func TestAutoStillAsksAboutUncheckedCommands(t *testing.T) {
 	}
 }
 
+// A command the checker flags asks even with /auto on, so its card doesn't
+// offer "a, always (this session)": a turns /auto on, which is on already and
+// doesn't cover it, so the next one like it would ask again. With /auto off,
+// a still turns it on.
+func TestFlaggedCommandCardOffersAlwaysOnlyWhenItHelps(t *testing.T) {
+	m := newTestModel(t)
+	m.autoApprove.Store(true)
+	out := m.out.(*fakeSender)
+	handler := m.approvalHandler()
+
+	done := make(chan bool, 1)
+	go func() {
+		ok, _, _ := handler(context.Background(), "run_command", `{"command":"brew install jq"}`)
+		done <- ok
+	}()
+	select {
+	case msg := <-out.msgs:
+		m.Update(msg)
+	case <-time.After(2 * time.Second):
+		t.Fatal("a flagged command should ask, even with /auto on")
+	}
+	if v := squash(view(m)); strings.Contains(v, "always (this session)") || !strings.Contains(v, "(even with /auto on)") {
+		t.Fatalf("with /auto on, the flagged command's card should not offer always:\n%s", v)
+	}
+	m.Update(key("a"))
+	select {
+	case ok := <-done:
+		t.Fatalf("a answered the card (%v) though it isn't offered", ok)
+	case <-time.After(100 * time.Millisecond):
+	}
+	m.Update(key("y"))
+	if ok := <-done; !ok {
+		t.Fatal("y should run it")
+	}
+
+	m.autoApprove.Store(false)
+	go func() {
+		ok, _, _ := handler(context.Background(), "run_command", `{"command":"brew install jq"}`)
+		done <- ok
+	}()
+	select {
+	case msg := <-out.msgs:
+		m.Update(msg)
+	case <-time.After(2 * time.Second):
+		t.Fatal("a flagged command should ask")
+	}
+	if v := squash(view(m)); !strings.Contains(v, "always (this session)") {
+		t.Fatalf("with /auto off, the card should offer always:\n%s", v)
+	}
+	m.Update(key("a"))
+	if ok := <-done; !ok || !m.autoApprove.Load() {
+		t.Fatalf("a should run it and turn /auto on (ran %v, auto %v)", ok, m.autoApprove.Load())
+	}
+}
+
 // /memory lists commands and notes with numbers, /remember adds the user's
 // own note, and /forget removes one by its number.
 func TestMemoryCommands(t *testing.T) {

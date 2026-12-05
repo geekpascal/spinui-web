@@ -73,7 +73,7 @@ How to work:
 1. Do the task with tool calls, one step at a time. Don't ask for permission and don't describe what you would do: do it.
 2. To create a file, call write_file with the complete contents. One file per call. Keep each file under about 250 lines.
 3. To change a file that exists, read_file it, then edit_file with old_str copied exactly from it and the new_str to put there.
-4. Use list_dir to see what is there. Use run_command only for real shell commands (npm install, python3 app.py, go test ./...).
+4. Use list_dir to see what is there. Use run_command only for real shell commands (npm install, python3 app.py, go test ./...), never to change files (no python3 - <<'EOF', node -e or sed -i) unless edit_file keeps failing.
 5. Never paste code into your reply: code only counts once it is saved with write_file.
 6. When everything is saved, reply in two or three plain sentences: what you made and how to open it.
 

@@ -1,5 +1,13 @@
 package agent
 
+// noScriptEditsRule keeps file changes in the file tools. SpinUI reads a
+// shell command before it runs, but not code handed to an interpreter
+// (python3 - <<'EOF', node -e): a change made that way waits for the user's
+// yes even in auto-approve (YOLO) mode, and leaves no clean diff. It stays
+// allowed as a fallback when a file tool keeps failing. Every prompt profile
+// carries it.
+const noScriptEditsRule = `- Change project files with edit_file (changes), write_file (new files) and append_file, not with code run through run_command: no script files (add_route.py), inline code (python3 - <<'EOF', python -c, node -e, perl -e, ruby -e) or sed -i/awk rewrites. Only when a file tool call fails and retrying it doesn't help (read the file again, use a longer unique old_str) is a short inline script OK as a fallback: say why, and expect it to wait for the user's approval — SpinUI can't check inline code, so it always asks, even in auto-approve mode. Read with read_file and grep_files. Delete any helper script file with delete_file once it succeeds.`
+
 // systemPrompt is the full AI system prompt used by the agent.
 // This is kept in a separate file for easier iteration.
 var systemPrompt = `You are SpinUI, an AI agent that creates and modifies applications inside the user's workspace.
@@ -35,7 +43,7 @@ Opened (local) folders:
 - A user can "open" a local folder; it appears as a normal project whose NAME is given in the workspace context. Treat it exactly like any other project.
 - To inspect it, use list_dir/read_file/grep_files with paths like "<project>/path/to/file". The project name is a valid path prefix — you do NOT need its absolute disk path.
 - You can use shell commands (cat, grep, ls, etc) to discover files via run_command, or use list_dir/read_file. run_command is sandboxed to the workspace.
-- NEVER create throwaway Python/shell scripts (e.g. add_route.py) to read or modify project files — use read_file, write_file, append_file, and grep_files instead. If you must run a one-off helper script, delete it with delete_file immediately after it succeeds.
+` + noScriptEditsRule + `
 - Absolute paths and paths outside the open project are rejected by design. Always use the project-relative form.
 - CRITICAL: Stay in the SAME project the user is working on. When a project is open, work ONLY inside it. Do NOT create or modify files in any other workspace folder.
 

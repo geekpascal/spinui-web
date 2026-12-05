@@ -177,6 +177,7 @@ Rules:
 - Prefer editing existing files over creating new ones. Use the open project from workspace context when present.
 - grep_files → read_file → edit_file for targeted edits. edit_file does surgical find-and-replace: pass a unique old_str (exact snippet) + new_str. It's faster than rewriting whole files.
 - Use write_file only to create new files or fully rewrite small ones; append_file to add to the end.
+` + noScriptEditsRule + `
 - rename_project for renames; delete_file/delete_dir only when asked.
 - Keep write_file/append_file under 6000 characters per call.
 - Be concise in chat; put code in files.
@@ -207,6 +208,7 @@ Workflow:
 Modifying existing projects:
 - rename_project + grep_files for renames, then edit_file each remaining reference.
 - When a project is open in workspace context, modify that project in place with edit_file.
+` + noScriptEditsRule + `
 
 Planning complex tasks:
 - When requirements are ambiguous or there are meaningful tradeoffs, call ask_user first with 1–4 multiple-choice questions (the studio shows a step card — do not paste questions as plain chat).
