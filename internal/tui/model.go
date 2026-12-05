@@ -684,6 +684,7 @@ func (m *model) startRun(task string) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.running, m.stopping = true, false
+	m.plans.setBuilding(true)
 	m.runStarted = time.Now()
 	m.step = 0
 	m.turnFiles = nil
@@ -744,6 +745,7 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	}
 	stopped := m.stopping
 	m.running, m.stopping, m.cancel, m.activity, m.thinkingMode = false, false, nil, "", false
+	m.plans.setBuilding(false)
 	m.retryNotice = nil
 
 	// After a stop, queued messages aren't sent: they go back in the box, to

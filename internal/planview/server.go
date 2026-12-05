@@ -139,7 +139,9 @@ func (s *Server) Notify() {
 }
 
 // watch notices changes on disk (the agent ticking steps, a new snapshot)
-// and tells open pages.
+// and the agent starting or stopping, and tells open pages. It looks only
+// while a page is open, and tells them on its first look too: a page that
+// loaded just before a change, and before that look, would miss it.
 func (s *Server) watch() {
 	last := ""
 	t := time.NewTicker(800 * time.Millisecond)
@@ -156,11 +158,8 @@ func (s *Server) watch() {
 		if n == 0 {
 			continue
 		}
-		v := s.fingerprint()
-		if v != last {
-			if last != "" {
-				s.Notify()
-			}
+		if v := s.fingerprint(); v != last {
+			s.Notify()
 			last = v
 		}
 	}

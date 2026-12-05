@@ -24,12 +24,26 @@ import (
 // the same plan as a page in the browser, where diagrams are drawn by
 // Mermaid, mockups run live, and the plan can be edited and approved.
 
-// planShare is the plan waiting for the user's OK, read by the plan page's
-// server on its own goroutines.
+// planShare is what the plan page's server reads on its own goroutines: the
+// plan waiting for the user's OK, and whether the agent is at work, so the
+// page says an approved plan with steps left is building or paused.
 type planShare struct {
-	mu      sync.Mutex
-	draft   string
-	waiting bool
+	mu       sync.Mutex
+	draft    string
+	waiting  bool
+	building bool
+}
+
+func (p *planShare) setBuilding(on bool) {
+	p.mu.Lock()
+	p.building = on
+	p.mu.Unlock()
+}
+
+func (p *planShare) isBuilding() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.building
 }
 
 func (p *planShare) pending() (string, bool) {
@@ -71,8 +85,9 @@ func (m *model) planPageURL() string {
 				m.plans.set(md)
 				m.send(planRevisedMsg{md})
 			},
-			Decide: func(d planview.Decision) { m.send(planDecisionMsg{d}) },
-			Save:   tools.WritePlan,
+			Decide:   func(d planview.Decision) { m.send(planDecisionMsg{d}) },
+			Save:     tools.WritePlan,
+			Building: m.plans.isBuilding,
 		})
 		if err != nil {
 			m.planSrvFailed = true

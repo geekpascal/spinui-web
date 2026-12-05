@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -252,5 +253,51 @@ func TestThePlanPageServesTheProjectsSnapshots(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the snapshot got %d", resp.StatusCode)
+	}
+}
+
+// Once the agent stops with steps left, the plan page says the plan is
+// paused, not still building, as the IDE's Plan tab does.
+func TestThePlanPageSaysWhenTheBuildIsPaused(t *testing.T) {
+	m := newTestModel(t)
+	dir := filepath.Join(m.planDir(), ".spinui")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plan.md"), []byte(richPlan), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	url := m.planPageURL()
+	if url == "" {
+		t.Fatal("the plan page didn't start")
+	}
+	paused := func() bool {
+		t.Helper()
+		resp, err := http.Get(url + "api/plan")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var st struct {
+			Status string `json:"status"`
+			Paused bool   `json:"paused"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&st); err != nil || st.Status != "saved" {
+			t.Fatalf("the page sees status %q (%v), want the saved plan", st.Status, err)
+		}
+		return st.Paused
+	}
+
+	if !paused() {
+		t.Errorf("with no agent at work, the page doesn't say the plan is paused")
+	}
+	m.runID, m.running = 1, true
+	m.plans.setBuilding(true) // as startRun does
+	if paused() {
+		t.Errorf("while the agent is at work, the page says the plan is paused")
+	}
+	m.finishRun(runDoneMsg{run: m.runID})
+	if !paused() {
+		t.Errorf("after the agent stopped with steps left, the page doesn't say the plan is paused")
 	}
 }

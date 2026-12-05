@@ -698,8 +698,12 @@
       $("#source-state").classList.remove("dirty");
       source.focus();
     } else {
+      // A preview still on its way would replace the plan just shown.
+      clearTimeout(previewTimer);
       shown = state;
-      if (stale) refresh();
+      // While editing, news of the plan only flagged a new version. Catch up
+      // on the rest now: the OK, or the agent starting or stopping.
+      refresh();
     }
     render();
   }
@@ -711,8 +715,11 @@
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
       try {
-        shown = await api("api/preview", { markdown: source.value });
-        render();
+        const preview = await api("api/preview", { markdown: source.value });
+        if (editing) {
+          shown = preview;
+          render();
+        }
       } catch { /* keep the last view */ }
     }, 260);
   });

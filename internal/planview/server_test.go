@@ -540,3 +540,47 @@ func TestStateSaysWhenTheBuildIsPaused(t *testing.T) {
 		t.Errorf("with no way to tell, the approved plan reads as paused")
 	}
 }
+
+// A page that loads just before the agent stops, and before the watcher's
+// first look, still hears of it: the watcher tells open pages on its first
+// look too.
+func TestPagesHearOfAChangeBeforeTheWatchersFirstLook(t *testing.T) {
+	_, h := newTestServer(t, false)
+	var mu sync.Mutex
+	building := true
+	host := h.host()
+	host.Building = func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return building
+	}
+	s, err := Start(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	resp, err := http.Get(s.URL() + "api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 64)
+	_, _ = resp.Body.Read(buf) // the retry line
+
+	mu.Lock()
+	building = false // the agent stops before the watcher first looks
+	mu.Unlock()
+	got := make(chan string, 1)
+	go func() {
+		n, _ := resp.Body.Read(buf)
+		got <- string(buf[:n])
+	}()
+	select {
+	case ev := <-got:
+		if !strings.Contains(ev, "event: plan") {
+			t.Fatalf("the page got %q", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the page never heard that the agent stopped")
+	}
+}
