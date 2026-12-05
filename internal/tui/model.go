@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -42,6 +43,9 @@ type Options struct {
 	Version string
 	// OpenInBrowser shows the folder in the browser IDE (/open).
 	OpenInBrowser func(dir string) error
+	// OpenURL opens a web address in the browser, for a link clicked in the
+	// transcript (the TUI takes the mouse, so the terminal can't).
+	OpenURL func(url string) bool
 	// Restart switches to the spinui now on disk (/restart), handing over the
 	// conversation saved in conversationFile. The TUI quits right after.
 	Restart func(conversationFile string)
@@ -128,8 +132,11 @@ const (
 type model struct {
 	sess *localrun.Session
 	opts Options
-	out  sender
-	r    *renderer
+
+	lines    []string                // the transcript as the viewport shows it, for clicks on links
+	previews map[string]*previewSite // the pages served for the Preview line, by project
+	out      sender
+	r        *renderer
 
 	width, height int
 	vp            viewport.Model
@@ -275,6 +282,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.opts.OpenURL != nil {
+			if link := m.linkAt(msg.X, msg.Y); link != "" {
+				m.opts.OpenURL(link)
+				return m, nil
+			}
+		}
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
 		return m, cmd
@@ -703,6 +716,11 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	if len(m.turnFiles) > 0 {
 		snapshot := append([]touchedFile(nil), m.turnFiles...)
 		m.push(&block{kind: kindFilesSummary, files: snapshot})
+	}
+	if !errors.Is(msg.err, context.Canceled) && touchesPage(m.turnFiles) {
+		if link := m.previewLink(); link != "" {
+			m.push(&block{kind: kindPreview, text: link})
+		}
 	}
 	if m.cancel != nil {
 		m.cancel()
@@ -1717,10 +1735,89 @@ func (m *model) refresh() {
 		prev = blk
 	}
 	b.WriteString("\n")
-	m.vp.SetContent(b.String())
+	content := b.String()
+	m.lines = strings.Split(content, "\n")
+	m.vp.SetContent(content)
 	if atBottom {
 		m.vp.GotoBottom()
 	}
+}
+
+// previewSite is a project's page served for the Preview line.
+type previewSite struct {
+	url  string
+	stop func()
+}
+
+// pageFileExts are the files a page is made of: a turn that changed one gets
+// a Preview line.
+var pageFileExts = map[string]bool{
+	".html": true, ".htm": true, ".css": true, ".scss": true, ".js": true, ".mjs": true,
+	".jsx": true, ".ts": true, ".tsx": true, ".vue": true, ".svelte": true,
+	".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".ico": true,
+}
+
+func touchesPage(files []touchedFile) bool {
+	for _, f := range files {
+		ext := strings.ToLower(path.Ext(f.Path))
+		if f.Change != "deleted" && pageFileExts[ext] {
+			return true
+		}
+	}
+	return false
+}
+
+// previewLink is the address that opens what the agent made: the project's
+// main page, served on a local port for the rest of the session (one server
+// per project, so the address stays the same from turn to turn), or its dev
+// server. It's "" when there's no page to open, such as a bundled app that
+// isn't built yet.
+func (m *model) previewLink() string {
+	project := m.sess.Project
+	if site := m.previews[project]; site != nil {
+		return site.url
+	}
+	link, stop, err := m.sess.Registry.PreviewPage(project)
+	if err != nil || link == "" {
+		return ""
+	}
+	if m.previews == nil {
+		m.previews = map[string]*previewSite{}
+	}
+	m.previews[project] = &previewSite{url: link, stop: stop}
+	return link
+}
+
+// stopPreviews stops the pages served for Preview lines, when the TUI quits.
+func (m *model) stopPreviews() {
+	for _, site := range m.previews {
+		site.stop()
+	}
+	m.previews = nil
+}
+
+var linkRE = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `)\]]+`)
+
+// linkAt is the web address in the transcript under the mouse, at column x
+// and row y of the screen, or "".
+func (m *model) linkAt(x, y int) string {
+	row := y - lipgloss.Height(m.headerView())
+	if row < 0 || row >= m.vp.Height {
+		return ""
+	}
+	i := m.vp.YOffset + row
+	if i < 0 || i >= len(m.lines) {
+		return ""
+	}
+	line := ansi.Strip(m.lines[i])
+	for _, loc := range linkRE.FindAllStringIndex(line, -1) {
+		start := ansi.StringWidth(line[:loc[0]])
+		end := start + ansi.StringWidth(line[loc[0]:loc[1]])
+		if x >= start && x < end {
+			return line[loc[0]:loc[1]]
+		}
+	}
+	return ""
 }
 
 func isCompact(b *block) bool {

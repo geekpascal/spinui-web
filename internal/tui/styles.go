@@ -30,6 +30,7 @@ var (
 	sAccent  = lipgloss.NewStyle().Foreground(cAccent)
 	sThought = lipgloss.NewStyle().Foreground(cAccent).Faint(true)
 	sInfo    = lipgloss.NewStyle().Foreground(cInfo)
+	sLink    = lipgloss.NewStyle().Foreground(cInfo).Underline(true)
 	sOK      = lipgloss.NewStyle().Foreground(cOK)
 	sWarn    = lipgloss.NewStyle().Foreground(cWarn)
 	sErr     = lipgloss.NewStyle().Foreground(cErr)

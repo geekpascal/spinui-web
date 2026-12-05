@@ -3,6 +3,11 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -818,5 +823,85 @@ func TestMemoryCommands(t *testing.T) {
 		if strings.Contains(l.Text, "5173") {
 			t.Fatal("the note is still saved")
 		}
+	}
+}
+
+// A turn that changed a page ends with a Preview line: the project's page on
+// a local port, the same address turn after turn, and a click on it opens the
+// browser. There was no way to open what the agent made from the CLI.
+func TestTurnThatChangedAPageEndsWithAPreviewLink(t *testing.T) {
+	m := newTestModel(t)
+	t.Cleanup(m.stopPreviews)
+	var opened []string
+	m.opts.OpenURL = func(u string) bool { opened = append(opened, u); return true }
+	if err := os.WriteFile(filepath.Join(m.sess.Dir, "index.html"), []byte("<h1>Victor's CV</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	turn := func(path string) {
+		t.Helper()
+		m.runID++
+		m.running = true
+		m.turnFiles = nil
+		event(m, agent.Event{Type: "tool_call", Name: "edit_file", Args: `{"path":"` + path + `"}`})
+		event(m, agent.Event{Type: "tool_result", Name: "edit_file", Path: path, Change: "modified", LinesAdded: 1, LinesRemoved: 1})
+		m.Update(runDoneMsg{run: m.runID, answer: "Restyled it."})
+	}
+	turn("css/skin.css")
+
+	v := squash(view(m))
+	link := regexp.MustCompile(`Preview (http://127\.0\.0\.1:\d+/index\.html) click to open`).FindStringSubmatch(v)
+	if link == nil {
+		t.Fatalf("the turn doesn't end with a Preview link:\n%s", v)
+	}
+	res, err := http.Get(link[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "Victor's CV") {
+		t.Fatalf("the link serves %d %q, want the page", res.StatusCode, body)
+	}
+
+	// Click the address where the screen shows it.
+	header := lipgloss.Height(m.headerView())
+	clicked := false
+	for i, line := range m.lines {
+		plain := ansi.Strip(line)
+		at := strings.Index(plain, link[1])
+		if at < 0 || i < m.vp.YOffset || i >= m.vp.YOffset+m.vp.Height {
+			continue
+		}
+		x := ansi.StringWidth(plain[:at]) + 3
+		m.Update(tea.MouseMsg{X: x, Y: header + i - m.vp.YOffset, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		clicked = true
+		break
+	}
+	if !clicked {
+		t.Fatal("the Preview line isn't on screen")
+	}
+	if len(opened) != 1 || opened[0] != link[1] {
+		t.Fatalf("clicking the link opened %v, want %s", opened, link[1])
+	}
+
+	// The next turn shows the same address.
+	turn("index.html")
+	if n := strings.Count(squash(view(m)), link[1]); n != 2 {
+		t.Fatalf("the second turn's link differs from the first (%d of %s on screen)", n, link[1])
+	}
+}
+
+// A turn that changed no page file, in a folder with no page, has no
+// Preview line.
+func TestTurnWithoutAPageHasNoPreviewLink(t *testing.T) {
+	m := newTestModel(t)
+	t.Cleanup(m.stopPreviews)
+	m.runID, m.running = 1, true
+	event(m, agent.Event{Type: "tool_call", Name: "edit_file", Args: `{"path":"main.go"}`})
+	event(m, agent.Event{Type: "tool_result", Name: "edit_file", Path: "main.go", Change: "modified", LinesAdded: 1})
+	m.Update(runDoneMsg{run: m.runID, answer: "Fixed it."})
+	if v := squash(view(m)); strings.Contains(v, "Preview") {
+		t.Fatalf("a Go change shouldn't get a Preview line:\n%s", v)
 	}
 }
