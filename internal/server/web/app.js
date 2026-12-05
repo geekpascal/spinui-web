@@ -1608,7 +1608,7 @@ function updateComposerChrome() {
     if (editingQueueId) {
       els.taskInput.placeholder = COMPOSER_PLACEHOLDER_EDITING;
     } else if (pendingPlanApproval) {
-      els.taskInput.placeholder = "Ask for changes, or click Build…";
+      els.taskInput.placeholder = "Ask for changes, or approve the plan…";
     } else {
       els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE;
     }

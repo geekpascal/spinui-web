@@ -55,6 +55,23 @@ function parsePlanChecklist(content) {
     });
 }
 
+/** Phases are the ### headings with steps under them, as the plan page groups them. */
+function planPhaseCount(content) {
+  let phases = 0;
+  let inPhase = false;
+  let counted = false;
+  for (const line of String(content || "").split("\n")) {
+    if (/^\s{0,3}#{1,6}\s/.test(line)) {
+      inPhase = /^\s{0,3}###\s+\S/.test(line);
+      counted = false;
+    } else if (inPhase && !counted && /^\s*- \[[ xX]\]/.test(line)) {
+      phases += 1;
+      counted = true;
+    }
+  }
+  return phases;
+}
+
 function serializePlanChecklist(items, opts = {}) {
   const keepEmpty = Boolean(opts.keepEmpty);
   return items
@@ -436,7 +453,7 @@ function renderPlanWorkspace(content = activePlanContent, opts = {}) {
   const parts = planDocumentParts(content);
   const state = pendingPlanApproval ? "review" : planWorkspaceState;
   const copy = {
-    review: ["Ready for review", "View the plan, then click Build in chat to start implementing."],
+    review: ["Ready for review", "Read the plan, then choose Approve & build in chat to start."],
     revising: ["Changes requested", "The agent is rewriting the plan from your feedback."],
     approved: ["Approved", "Click Build in chat if the agent has not started yet."],
     building: ["Building", "The agent is working through the approved plan."],
@@ -569,7 +586,7 @@ function setPlanReviewLock(locked) {
   if (els.taskInput) {
     els.taskInput.disabled = false;
     els.taskInput.placeholder = locked
-      ? "Ask for changes, or click Build…"
+      ? "Ask for changes, or approve the plan…"
       : (isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE);
   }
   syncComposerSendButton();
@@ -683,25 +700,28 @@ function renderActivePlan(content, opts = {}) {
 
   // Gate card: pause after plan is written — Build starts implementation.
   if (isReview) {
-    // The agent revising an approved plan keeps its ticked steps, so say how
-    // much is already done instead of presenting finished work as new.
-    const stepLabel = `${total} step${total === 1 ? "" : "s"}`;
-    const meta = completed > 0
-      ? `${stepLabel} · ${completed} already done · review the rest`
-      : `${stepLabel} · review, then build`;
+    // Laid out like VS Code's chat confirmation box: a bold question, one
+    // line of detail with the plan's title as the link to the Plan tab, then
+    // the two decisions, the primary one first. The agent revising an
+    // approved plan keeps its ticked steps, so the detail says how much is
+    // already done instead of presenting finished work as new.
+    const phases = planPhaseCount(content);
+    let scope = `${total} step${total === 1 ? "" : "s"}`;
+    if (phases > 1) scope += ` in ${phases} phases`;
+    const detail = completed > 0
+      ? `${scope}, ${completed} already done.`
+      : `${scope}. Nothing is built until you approve.`;
     const card = document.createElement("div");
     card.className = "plan-ready-notice";
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", "Build this plan?");
     card.innerHTML = `
-      <span class="plan-ready-icon"><span class="codicon codicon-checklist" aria-hidden="true"></span></span>
-      <span class="plan-ready-copy">
-        <strong>Plan ready</strong>
-        <span>${meta}</span>
-      </span>
-      <span class="plan-ready-actions">
-        <button type="button" class="plan-ready-open">View plan</button>
+      <div class="plan-ready-title"><span class="codicon codicon-checklist" aria-hidden="true"></span>Build this plan?</div>
+      <div class="plan-ready-detail"><button type="button" class="plan-ready-open" title="Open the plan">${escapeHTML(planTitle)}</button> · ${escapeHTML(detail)}</div>
+      <div class="plan-ready-actions">
+        <button type="button" class="plan-ready-approve">Approve &amp; build</button>
         <button type="button" class="plan-ready-revise">Request changes</button>
-        <button type="button" class="plan-ready-approve">Approve plan <span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
-      </span>
+      </div>
     `;
     card.querySelector(".plan-ready-open")?.addEventListener("click", () => setEditorView("plan"));
     card.querySelector(".plan-ready-revise")?.addEventListener("click", () => beginPlanRevision());

@@ -47,6 +47,26 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	p := e.open(t, dir)
 	p.send("[smoke:plan-page] Plan a landing page")
 	p.waitFor("the plan's gate card", visible("#activePlanContainer .plan-ready-notice"))
+	// The card reads like VS Code's chat confirmation: a question, the plan's
+	// title as the link to it with its size, then Approve & build in blue and
+	// Request changes outlined at full text colour, not greyed out.
+	if got := p.text(`(() => {
+		const card = document.querySelector("#activePlanContainer .plan-ready-notice");
+		const style = (sel) => getComputedStyle(card.querySelector(sel));
+		return [
+			card.querySelector(".plan-ready-title").textContent.trim(),
+			card.querySelector(".plan-ready-detail").textContent.trim(),
+			[...card.querySelectorAll(".plan-ready-actions button")].map((b) => b.textContent.trim()).join(", "),
+			style(".plan-ready-approve").backgroundColor,
+			style(".plan-ready-revise").color,
+		].join(" | ");
+	})()`); got != "Build this plan? | Plan: Planner landing page · 2 steps. Nothing is built until you approve. | Approve & build, Request changes | rgb(0, 120, 212) | rgb(204, 204, 204)" {
+		t.Errorf("the gate card reads %q", got)
+	}
+	// The plan's title is the way into the plan from the card.
+	if got := p.text(`(setEditorView("editor"), document.querySelector("#activePlanContainer .plan-ready-open").click(), editorView)`); got != "plan" {
+		t.Errorf("clicking the plan's title in the card shows the %q view, want the Plan tab", got)
+	}
 	p.waitFor("the Plan tab to show the plan's page", visible("#planPageFrame")+
 		` && document.querySelector("#planPageFrame").src.includes("/p/")`,
 		`"the frame is at " + document.querySelector("#planPageFrame").src`)
