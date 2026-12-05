@@ -63,6 +63,8 @@ func cmdTUI(args []string) int {
 		OpenURL: OpenBrowser,
 		Resumed: resumed,
 		Motion:  tui.MotionAllowed(os.Stdout),
+		// A hand over the transcript's links, where the terminal shows one.
+		Hyperlinks: tui.HyperlinksAllowed(os.Stdout),
 		Restart: func(conversationFile string) {
 			os.Setenv(resumeEnv, conversationFile)
 			requestRestart(os.Args[1:])

@@ -55,6 +55,9 @@ type Options struct {
 	// welcome's intro plays once, and a band of light crosses the mark now
 	// and then.
 	Motion bool
+	// Hyperlinks is whether to mark the transcript's web addresses as links
+	// (HyperlinksAllowed), so the terminal shows a hand over them.
+	Hyperlinks bool
 }
 
 // ── Messages ────────────────────────────────────────────────────────────────
@@ -1788,6 +1791,12 @@ func (m *model) refresh() {
 	b.WriteString("\n")
 	content := b.String()
 	m.lines = strings.Split(content, "\n")
+	if m.opts.Hyperlinks {
+		for i, line := range m.lines {
+			m.lines[i] = markLinks(line)
+		}
+		content = strings.Join(m.lines, "\n")
+	}
 	m.vp.SetContent(content)
 	if atBottom {
 		m.vp.GotoBottom()
