@@ -157,7 +157,7 @@ func TestChatRefusesABusyFolder(t *testing.T) {
 	}
 
 	code, out, _ = chat("agent-1")
-	if code != http.StatusConflict || !strings.Contains(out["error"].(string), "already working") {
+	if code != http.StatusConflict || !strings.Contains(out["error"].(string), "already working") || out["busyAgent"] != "agent-1" {
 		t.Errorf("the same tab again: %d %v", code, out)
 	}
 }

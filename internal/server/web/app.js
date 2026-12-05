@@ -1970,6 +1970,10 @@ async function stopAgent() {
 // The run the page follows: the open agent tab's. Switching tabs leaves it
 // running on the server; the page detaches, and attaches again on return.
 let followedRun = null; // { agentId, controller, detached, stopping }
+// How many times in a row the page has had to find the open tab's run again
+// without seeing one end, so a stream that keeps failing stops trying.
+let runRefollows = 0;
+const MAX_RUN_REFOLLOWS = 5;
 
 /**
  * Stop following the open tab's run without stopping it, before the chat
@@ -1987,6 +1991,52 @@ function detachFromRun() {
   currentActivityFeed = null;
   setRunning(false);
   void refreshRunBadges();
+}
+
+/**
+ * Find the open tab's run again after the page lost it, and follow it: its
+ * stream dropped (Chrome drops open requests when the network changes, even
+ * to localhost), or a message was refused because the agent was still at
+ * work. The run went on in SpinUI all along. Once SpinUI answers, the chat is
+ * drawn again as on a reload: the saved turns, then the run from its start,
+ * with any approval it waits for. A message refused meanwhile waits in the
+ * queue and goes once the run is done.
+ */
+async function refollowRun(agentId, { dropped = false, busy = false, message = "" } = {}) {
+  runRefollows++;
+  const giveUp = (text) => {
+    if (!errorShownThisRun) {
+      addActivityItem(text, "error", null, text);
+      errorShownThisRun = true;
+    }
+  };
+  if (runRefollows > MAX_RUN_REFOLLOWS) {
+    giveUp(message || "This agent is already working: wait for it, or stop it first");
+    return;
+  }
+  if (dropped) {
+    showToast("Lost the connection to the agent — reconnecting…", "warning", { duration: 4000 });
+    for (let attempt = 0; ; attempt++) {
+      // Another tab, or a run followed since: switching tabs follows by itself.
+      if (agentId !== currentAgentId || followedRun) return;
+      const ok = await fetch(`/api/agent/runs?session=${encodeURIComponent(currentSessionId)}`)
+        .then((res) => res.ok)
+        .catch(() => false);
+      if (ok) break;
+      if (attempt >= 30) {
+        markServerUnreachable();
+        giveUp(message || "The connection to SpinUI dropped");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(500 * 2 ** attempt, 4000)));
+    }
+  } else if (busy) {
+    showToast("This agent is still working — showing what it's doing. Your message goes when it's done.", "info", { duration: 5000 });
+  }
+  if (agentId !== currentAgentId || followedRun) return;
+  await restoreChatFromAgent(agentId, { adoptProject: false });
+  // The run had ended by then: send what waits.
+  if (!isRunning && !drainingMessageQueue) void drainMessageQueue();
 }
 
 /** Follow an agent tab's run that's going (after a switch or a reload). */
@@ -2145,7 +2195,10 @@ async function runTask(task, opts = {}) {
   currentAssistantBody = addMessage("assistant", "", { index: currentTurnCount + 1 });
   currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
 
-  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, opts);
+  // If the agent turns out to be still at work, the message waits in the
+  // queue as it was written.
+  const queueItem = { id: crypto.randomUUID(), text: task || "", images: imagesToSend, files: filesToSend, selections: selectionsToSend };
+  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, { ...opts, queueItem });
 }
 
 async function executeChatRun(task, images, files = [], opts = {}) {
@@ -2158,6 +2211,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   chatAbortController = new AbortController();
   const run = { agentId: currentAgentId, controller: chatAbortController, detached: false, stopping: false };
   followedRun = run;
+  // Set when the page loses the run and should find it again once this
+  // request is cleaned up: { dropped, message } or { busy }.
+  let refollow = null;
+  let sawRunEnd = false;
   // Show initial Thinking indicator in the chat bubble
   showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
@@ -2224,6 +2281,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       err.status = res.status;
       err.suggestTask = !!data.suggestTask;
       err.busyProject = data.busyProject || "";
+      err.busyAgent = data.busyAgent || "";
       throw err;
     }
     void refreshRunBadges();
@@ -2288,8 +2346,20 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       scheduleRender();
     };
 
+    const takeEvent = (line) => {
+      const event = JSON.parse(line);
+      if (event.type === "run_end") sawRunEnd = true;
+      handleEvent(event, currentAssistantBody, appendToken);
+    };
     while (true) {
-      const { done, value } = await reader.read();
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if (err?.name !== "AbortError") err.streamDropped = true;
+        throw err;
+      }
+      const { done, value } = chunk;
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
@@ -2298,15 +2368,21 @@ async function executeChatRun(task, images, files = [], opts = {}) {
 
       for (const line of lines) {
         if (!line.trim()) continue;
-        handleEvent(JSON.parse(line), currentAssistantBody, appendToken);
+        takeEvent(line);
       }
     }
 
     if (buffer.trim()) {
-      handleEvent(JSON.parse(buffer), currentAssistantBody, appendToken);
+      takeEvent(buffer);
     }
 
     flushRender(true);
+    if (sawRunEnd) {
+      runRefollows = 0;
+    } else if (!run.detached) {
+      // The stream ended before the run did.
+      refollow = { dropped: true, message: "The connection to SpinUI dropped" };
+    }
   } catch (error) {
     if (run.detached) {
       // Left for another tab: the run goes on, and nothing here changes.
@@ -2322,10 +2398,21 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       // The run went (its tab was closed elsewhere): nothing to follow.
       currentAssistantBody?.closest(".chat-turn")?.remove();
       currentAssistantBody = null;
+    } else if (error.status === 409 && error.busyAgent === run.agentId && runRefollows < MAX_RUN_REFOLLOWS) {
+      // This tab's agent is still at work, and the page lost track of it
+      // (its stream dropped): the message waits, and the page follows the run.
+      if (opts.queueItem) {
+        messageQueue.unshift(opts.queueItem);
+        renderMessageQueue();
+      }
+      refollow = { busy: true };
     } else if (error.status === 409) {
       // Another run holds the folder, or this tab is already at work.
       addRunRefusedCard(error.message, { suggestTask: error.suggestTask, project: error.busyProject });
       errorShownThisRun = true;
+    } else if (error.streamDropped) {
+      // The run goes on in SpinUI; the page finds it again below.
+      refollow = { dropped: true, message: error.message };
     } else {
       if (!error.status) markServerUnreachable();
       if (!errorShownThisRun) {
@@ -2357,6 +2444,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     currentAssistantBody = null;
     currentActivityFeed = null;
     setRunning(false);
+    if (refollow) {
+      await refollowRun(run.agentId, refollow);
+      return;
+    }
     const openPath = currentFilePath;
     const openProject = currentProject;
     projectTreeCache = {};

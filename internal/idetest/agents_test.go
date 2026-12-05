@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -167,4 +168,94 @@ func TestAgentsSideBySide(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "never.txt")); err == nil {
 		t.Error("the stopped run's command ran")
 	}
+}
+
+// cutChatStream makes the page's next /api/chat stream one the test can cut,
+// as Chrome does to open requests when the network changes (even to
+// localhost): window.cutChatStream() fails the page's read with "network
+// error" and lets go of the connection. The run goes on in SpinUI.
+const cutChatStream = `(() => {
+  const realFetch = window.fetch;
+  window.fetch = async (...args) => {
+    const res = await realFetch(...args);
+    const url = String(args[0]?.url || args[0]);
+    if (!url.includes("/api/chat") || !res.ok || !res.body) return res;
+    window.fetch = realFetch;
+    const reader = res.body.getReader();
+    const body = new ReadableStream({
+      start(controller) {
+        window.cutChatStream = () => {
+          controller.error(new TypeError("network error"));
+          reader.cancel().catch(() => {});
+        };
+      },
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+    });
+    return new Response(body, { status: res.status, headers: res.headers });
+  };
+  return true;
+})()`
+
+const somethingWentWrong = `"errors: " + [...document.querySelectorAll("#messages .error-card, #messages .activity-item.error, #messages .run-refused-card")].map((el) => el.textContent.trim()).join(" | ")`
+
+// When the page loses an agent's stream mid-run, it finds the run again and
+// shows it from the start, still waiting for its Run click, instead of
+// "Something went wrong — network error" with the run going on unseen.
+func TestDroppedStreamFollowsTheRunAgain(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "dropped", site("Dropped"))
+	e.model.script("dropped", script{
+		steps: []step{{tool: "run_command", args: map[string]any{"command": "touch after-the-drop.txt"}}},
+		reply: "Made it after the drop.",
+	})
+	p := e.open(t, dir)
+	p.eval(cutChatStream)
+	p.send("[smoke:dropped] Make a file")
+	p.waitFor("the command's Run button", visible(runButton))
+
+	p.eval(`window.cutChatStream(); true`)
+	p.waitFor("the page to follow the run again", `followedRun && isRunning && !!document.querySelector(`+jsString(runButton)+`)`,
+		followState, somethingWentWrong)
+	if errs := p.text(somethingWentWrong); errs != "errors: " {
+		t.Errorf("the dropped stream showed an error: %s", errs)
+	}
+	p.click(runButton)
+	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("Made it after the drop.")`, followState)
+	waitForFile(t, filepath.Join(dir, "after-the-drop.txt"), "")
+	if got := p.text(`String((document.querySelector("#messages").textContent.match(/Made it after the drop\./g) || []).length)`); got != "1" {
+		t.Errorf("the reply shows %s times, want once", got)
+	}
+}
+
+// A message sent while the tab's own agent is still at work, which the page
+// had lost track of, isn't refused with "already working": the page shows
+// the run, and the message waits in the queue and goes once the run is done.
+func TestMessageToABusyAgentWaitsForIt(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "busy", site("Busy"))
+	e.model.script("busy-first", script{
+		steps: []step{{tool: "run_command", args: map[string]any{"command": "touch first.txt"}}},
+		reply: "First is done.",
+	})
+	e.model.script("busy-next", script{reply: "Next is done."})
+	p := e.open(t, dir)
+	p.send("[smoke:busy-first] Make a file")
+	p.waitFor("the command's Run button", visible(runButton))
+
+	// The page loses the run, as when its stream dropped before this fix.
+	p.eval(`detachFromRun(); true`)
+	p.send("[smoke:busy-next] Then this")
+	p.waitFor("the page to follow the run, with the message queued",
+		`followedRun && isRunning && messageQueue.length === 1 && !!document.querySelector(`+jsString(runButton)+`)`,
+		followState, somethingWentWrong)
+	if txt := p.text(`document.querySelector("#messages").textContent`); strings.Contains(txt, "already working") {
+		t.Errorf("the page still says the agent is already working: %s", p.text(somethingWentWrong))
+	}
+	p.click(runButton)
+	p.waitFor("the first reply, then the queued message's", `document.querySelector("#messages").textContent.includes("First is done.") &&
+  document.querySelector("#messages").textContent.includes("Next is done.") && messageQueue.length === 0`, followState)
 }
