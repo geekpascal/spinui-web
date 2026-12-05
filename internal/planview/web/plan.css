@@ -92,6 +92,7 @@ button { font: inherit; }
 .state .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-text-3); flex: none; }
 .state.waiting .dot { background: #eab308; box-shadow: 0 0 0 3px var(--c-yellow-soft); }
 .state.building .dot { background: var(--c-brand-3); box-shadow: 0 0 0 3px var(--c-brand-soft); }
+.state.paused .dot { background: var(--c-text-3); box-shadow: 0 0 0 3px var(--c-default-soft); }
 .state.done .dot { background: var(--c-green-3); box-shadow: 0 0 0 3px var(--c-green-soft); }
 .state-text { overflow: hidden; text-overflow: ellipsis; }
 

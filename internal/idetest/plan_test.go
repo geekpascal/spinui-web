@@ -152,6 +152,9 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	if got := p.text(twisty); got != "true | Steps (0/3) | false" {
 		t.Errorf("open, the steps' twisty reads %q", got)
 	}
+	// The Plan tab agrees: with the agent stopped, the page says the build
+	// is paused, not still going.
+	inPage("the page to say the build is paused", `document.querySelector("#status .state-text")?.textContent === "Paused · 0 of 3" ? "yes" : "no"`)
 
 	approved, err := os.ReadFile(filepath.Join(dir, ".spinui", "plan.approved.md"))
 	if err != nil {

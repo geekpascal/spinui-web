@@ -494,3 +494,49 @@ func TestStateSaysWhenThePlanChanged(t *testing.T) {
 		t.Errorf("after a revision updated = %v, want later than %v", revised, first)
 	}
 }
+
+// An approved plan with steps left reads as building only while the agent
+// is at work. Once it stops, the page says the plan is paused. A host that
+// can't tell leaves it as building, and a plan waiting for an OK is never
+// paused.
+func TestStateSaysWhenTheBuildIsPaused(t *testing.T) {
+	paused := func(s *Server) bool {
+		t.Helper()
+		var st stateJSON
+		if err := json.Unmarshal(do(s, "GET", s.at("api/plan"), "").Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.Counts.Steps == 0 || st.Counts.Done == st.Counts.Steps {
+			t.Fatalf("the test plan needs steps left, has %d of %d done", st.Counts.Done, st.Counts.Steps)
+		}
+		return st.Paused
+	}
+	building := false
+	withBuilding := func(waiting bool) *Server {
+		_, h := newTestServer(t, waiting)
+		host := h.host()
+		host.Building = func() bool { return building }
+		return New(host)
+	}
+
+	s := withBuilding(false)
+	if !paused(s) {
+		t.Errorf("with the agent stopped, the approved plan isn't paused")
+	}
+	before := s.fingerprint()
+	building = true
+	if paused(s) {
+		t.Errorf("with the agent at work, the approved plan reads as paused")
+	}
+	if s.fingerprint() == before {
+		t.Errorf("the agent starting didn't change what open pages are told")
+	}
+
+	building = false
+	if paused(withBuilding(true)) {
+		t.Errorf("a plan waiting for its OK reads as paused")
+	}
+	if s, _ := newTestServer(t, false); paused(s) {
+		t.Errorf("with no way to tell, the approved plan reads as paused")
+	}
+}

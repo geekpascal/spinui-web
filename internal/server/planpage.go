@@ -113,6 +113,12 @@ func (s *Server) planPage(sessionID, project, agentID string) *planview.Server {
 				}
 				return writePlanMarkdown(sessionID, project, agentID, md)
 			},
+			// Approved with steps left, the page says Building only while
+			// the agent's run is going, and Paused once it has stopped.
+			Building: func() bool {
+				run := s.findRun(firstNonEmpty(sessionID, "default"), agentID)
+				return run != nil && run.live()
+			},
 		}
 	})
 }

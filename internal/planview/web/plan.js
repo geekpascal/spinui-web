@@ -269,6 +269,7 @@
     if (s.status === "waiting") return ["waiting", "Waiting for your OK"];
     const { steps, done } = s.counts;
     if (steps > 0 && done === steps) return ["done", "Built"];
+    if (steps > 0 && s.paused) return ["paused", `Paused · ${done} of ${steps}`];
     if (steps > 0) return ["building", `Building · ${done} of ${steps}`];
     return ["building", "Approved"];
   }
