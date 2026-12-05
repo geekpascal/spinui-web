@@ -150,6 +150,8 @@ type model struct {
 	activity      string
 	thinkingMode  bool      // true while waiting on model between tools/tokens
 	activitySince time.Time // when current thinking phase started
+	retryNotice   *block    // the "reconnecting" line while the provider connection is retried
+	retryAttempts int       // the latest attempt that line reports
 	queue         []string
 	frameDue      bool
 
@@ -709,6 +711,7 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 	}
 	stopped := m.stopping
 	m.running, m.stopping, m.cancel, m.activity, m.thinkingMode = false, false, nil, "", false
+	m.retryNotice = nil
 
 	// After a stop, queued messages aren't sent: they go back in the box, to
 	// edit or send. Otherwise the next one runs.
@@ -834,7 +837,24 @@ func (m *model) applyEvent(e agent.Event) {
 		}
 		m.push(&block{kind: kindNotice, tone: "warn", text: text})
 	case "retry":
-		m.push(&block{kind: kindNotice, tone: "warn", text: e.Content})
+		// One line per outage, updated on each attempt, and the status line
+		// says what is happening instead of cycling "Reasoning…".
+		if m.retryNotice == nil {
+			m.retryNotice = m.push(&block{kind: kindNotice, tone: "warn"})
+		}
+		m.retryNotice.text = e.Content
+		m.retryNotice.invalidate()
+		m.retryAttempts = e.Step
+		m.thinkingMode = false
+		m.activity = reconnectingActivity(e)
+	case "retry_ok":
+		if m.retryNotice != nil {
+			m.retryNotice.tone = "ok"
+			m.retryNotice.text = reconnectedText(m.retryAttempts)
+			m.retryNotice.invalidate()
+			m.retryNotice = nil
+		}
+		m.setThinkingActivity()
 	case "failover":
 		m.push(&block{kind: kindNotice, tone: "warn", text: fmt.Sprintf("Switched from %s to %s", e.Content, e.Args)})
 	case "budget", "notice":
@@ -846,12 +866,32 @@ func (m *model) applyEvent(e agent.Event) {
 		m.tokens += e.TotalTokens
 		m.cost += e.CostUSD
 	case "error":
+		m.retryNotice = nil
 		m.push(&block{kind: kindError, text: e.Error})
 	case "done":
 		if e.Partial {
 			m.push(&block{kind: kindNotice, tone: "warn", text: "Reached the step limit — send “continue” to keep going."})
 		}
 	}
+}
+
+// reconnectingActivity is the status line while the provider connection is
+// retried: "Reconnecting to anthropic (attempt 3 of 10)…".
+func reconnectingActivity(e agent.Event) string {
+	if _, rest, ok := strings.Cut(e.Content, "reconnecting"); ok {
+		return "Reconnecting" + rest
+	}
+	if e.Step > 0 {
+		return fmt.Sprintf("Reconnecting (attempt %d)…", e.Step)
+	}
+	return "Reconnecting…"
+}
+
+func reconnectedText(attempts int) string {
+	if attempts == 1 {
+		return "Connection issue — reconnected after 1 attempt"
+	}
+	return fmt.Sprintf("Connection issue — reconnected after %d attempts", attempts)
 }
 
 var thinkingVerbs = []string{
