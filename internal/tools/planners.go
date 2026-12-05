@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -133,107 +134,143 @@ func clearPlanCheckpoint(projectAbs string) {
 func (r *Registry) managePlanTool() Tool {
 	return Tool{
 		Name: "manage_plan",
-		Description: "Create and maintain a detailed implementation plan for complex tasks. " +
-			"The plan is stored in internal agent memory and presented in a dedicated Plan review tab. " +
-			"Write a thorough plan like Cursor / Claude Code plan mode: overview, approach, and a checklist of todos — not a vague one-line list. " +
-			"action='set' pauses for approval the first time in a turn. " +
-			"After approval, use action='set' or 'append' to update progress — those updates do not require re-approval.",
+		Description: "Create and maintain the plan for a task: .spinui/plan.md, which the user reviews in the terminal and as a page in the browser " +
+			"with its diagrams drawn, mockups live at desktop and phone size, snapshots, palette swatches and phases. " +
+			"Write markdown: # Title, ## Overview, then what the task needs of: ## Design direction (mood, palette as hex codes with names, type), " +
+			"a ```mermaid diagram (a flowchart of the user flow or the architecture, a sequence of a key interaction), ```html mockups of key screens, " +
+			"## Steps with ### phases of - [ ] checkboxes, ## Risks, and ## Done when (plain bullets). " +
+			"action='set' pauses for the user's OK the first time in a turn; later sets and appends update progress without asking. " +
+			"action='snapshot' takes a picture of a reference website (url) or of a page you built (page), saves it in .spinui/plan/ " +
+			"and gives you the markdown line that shows it in the plan.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action": map[string]any{
-					"type":        "string",
-					"description": "One of: 'view' (read the current plan), 'set' (replace the entire plan), 'append' (add to the plan), 'clear' (delete the plan when fully completed)",
+					"type": "string",
+					"description": "One of: 'view' (read the current plan), 'set' (replace the entire plan), 'append' (add to the plan), " +
+						"'snapshot' (save a picture of a website or page for the plan), 'clear' (delete the plan when fully completed)",
 				},
 				"content": map[string]any{
 					"type": "string",
-					"description": "Full markdown plan body (required for 'set' and 'append'). Preferred structure:\n" +
-						"# Title\n## Overview\n(2-4 sentences on the goal)\n## Approach\n(key decisions / tradeoffs)\n## Todos\n- [ ] concrete step\n- [ ] ...\n" +
-						"Include enough detail that a human can approve or request precise revisions before implementation.",
+					"description": "Full markdown plan body (required for 'set' and 'append'). Structure:\n" +
+						"# Title\n## Overview\n(2-4 sentences on the goal and who it's for)\n" +
+						"## Design direction\n- Mood: …\n- Palette: Ink #0F172A · Paper #F8FAFC · Accent #6366F1\n- Type: Inter for UI, Fraunces for headings\n" +
+						"## User flow\n```mermaid\nflowchart TD\n  A[Landing] --> B{Signed in?}\n  B -- yes --> C[Dashboard]\n  B -- no --> D[Sign up]\n```\n" +
+						"## Mockups\n```html title=\"Hero\"\n<section>…self-contained HTML and CSS…</section>\n```\n" +
+						"## Steps\n### Phase 1 — Foundation\n- [ ] concrete step\n### Phase 2 — Pages\n- [ ] …\n" +
+						"## Risks\n- …\n## Done when\n- …\n" +
+						"Keep a small task's plan small: an overview and its steps. Give enough detail that the user can approve it or ask for precise changes.",
+				},
+				"url": map[string]any{
+					"type":        "string",
+					"description": "For snapshot: a public website to take a picture of as a reference, e.g. https://linear.app, or a page on this computer (http://localhost:5173/)",
+				},
+				"page": map[string]any{
+					"type":        "string",
+					"description": "For snapshot: a page of the project instead, e.g. index.html. Leave out url and page for the main page",
+				},
+				"caption": map[string]any{
+					"type":        "string",
+					"description": "For snapshot: what the picture shows, e.g. Linear's pricing cards. Default: the page's title",
+				},
+				"size": map[string]any{
+					"type":        "string",
+					"enum":        []string{"desktop", "phone"},
+					"description": "For snapshot: the screen size (default desktop)",
 				},
 			},
 			"required": []string{"action"},
 		},
-		Execute: func(args map[string]any) Result {
-			action, _ := args["action"].(string)
-			content, _ := args["content"].(string)
-
-			active := r.ActiveProjectName()
-			if active == "" {
-				return Result{Error: "no active project. A project must be open to use manage_plan."}
-			}
-
-			projectAbs, err := r.ProjectAbsPath(active)
-			if err != nil {
-				return Result{Error: err.Error()}
-			}
-
-			planDir := filepath.Join(projectAbs, ".spinui")
-			planFile := filepath.Join(planDir, "plan.md")
-
-			resolvePlanFile := func() string {
-				if _, err := os.Stat(planFile); err == nil {
-					return planFile
-				}
-				if r.ActiveAgent() != "" {
-					uuidFile := filepath.Join(planDir, "plan-"+r.ActiveAgent()+".md")
-					if _, err := os.Stat(uuidFile); err == nil {
-						return uuidFile
-					}
-				}
-				return planFile
-			}
-
-			switch action {
-			case "view":
-				data, err := os.ReadFile(resolvePlanFile())
-				if err != nil {
-					if os.IsNotExist(err) {
-						return Result{Output: "No plan exists yet."}
-					}
-					return Result{Error: err.Error()}
-				}
-				return Result{Output: string(data)}
-
-			case "set":
-				if err := os.MkdirAll(planDir, 0o755); err != nil {
-					return Result{Error: err.Error()}
-				}
-				if err := os.WriteFile(planFile, []byte(content), 0o644); err != nil {
-					return Result{Error: err.Error()}
-				}
-				writePlanCheckpoint(projectAbs, content)
-				writePlanJSON(projectAbs, content)
-				return Result{Output: content}
-
-			case "append":
-				if err := os.MkdirAll(planDir, 0o755); err != nil {
-					return Result{Error: err.Error()}
-				}
-				f, err := os.OpenFile(planFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-				if err != nil {
-					return Result{Error: err.Error()}
-				}
-				if _, err := f.WriteString("\n" + content); err != nil {
-					f.Close()
-					return Result{Error: err.Error()}
-				}
-				f.Close()
-				data, _ := os.ReadFile(planFile)
-				writePlanCheckpoint(projectAbs, string(data))
-				writePlanJSON(projectAbs, string(data))
-				return Result{Output: string(data)}
-
-			case "clear":
-				if err := os.Remove(planFile); err != nil && !os.IsNotExist(err) {
-					return Result{Error: err.Error()}
-				}
-				clearPlanCheckpoint(projectAbs)
-				return Result{Output: "Plan cleared successfully."}
-
-			default:
-				return Result{Error: "invalid action. Must be 'view', 'set', 'append', or 'clear'."}
-			}
+		ExecuteContext: func(ctx context.Context, args map[string]any) Result {
+			return r.managePlan(ctx, args)
 		},
+		Execute: func(args map[string]any) Result {
+			return r.managePlan(context.Background(), args)
+		},
+	}
+}
+
+func (r *Registry) managePlan(ctx context.Context, args map[string]any) Result {
+	action, _ := args["action"].(string)
+	content, _ := args["content"].(string)
+
+	active := r.ActiveProjectName()
+	if active == "" {
+		return Result{Error: "no active project. A project must be open to use manage_plan."}
+	}
+
+	projectAbs, err := r.ProjectAbsPath(active)
+	if err != nil {
+		return Result{Error: err.Error()}
+	}
+
+	planDir := filepath.Join(projectAbs, ".spinui")
+	planFile := filepath.Join(planDir, "plan.md")
+
+	resolvePlanFile := func() string {
+		if _, err := os.Stat(planFile); err == nil {
+			return planFile
+		}
+		if r.ActiveAgent() != "" {
+			uuidFile := filepath.Join(planDir, "plan-"+r.ActiveAgent()+".md")
+			if _, err := os.Stat(uuidFile); err == nil {
+				return uuidFile
+			}
+		}
+		return planFile
+	}
+
+	switch action {
+	case "view":
+		data, err := os.ReadFile(resolvePlanFile())
+		if err != nil {
+			if os.IsNotExist(err) {
+				return Result{Output: "No plan exists yet."}
+			}
+			return Result{Error: err.Error()}
+		}
+		return Result{Output: string(data)}
+
+	case "set":
+		if err := os.MkdirAll(planDir, 0o755); err != nil {
+			return Result{Error: err.Error()}
+		}
+		if err := os.WriteFile(planFile, []byte(content), 0o644); err != nil {
+			return Result{Error: err.Error()}
+		}
+		writePlanCheckpoint(projectAbs, content)
+		writePlanJSON(projectAbs, content)
+		return Result{Output: content}
+
+	case "append":
+		if err := os.MkdirAll(planDir, 0o755); err != nil {
+			return Result{Error: err.Error()}
+		}
+		f, err := os.OpenFile(planFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		if _, err := f.WriteString("\n" + content); err != nil {
+			f.Close()
+			return Result{Error: err.Error()}
+		}
+		f.Close()
+		data, _ := os.ReadFile(planFile)
+		writePlanCheckpoint(projectAbs, string(data))
+		writePlanJSON(projectAbs, string(data))
+		return Result{Output: string(data)}
+
+	case "clear":
+		if err := os.Remove(planFile); err != nil && !os.IsNotExist(err) {
+			return Result{Error: err.Error()}
+		}
+		clearPlanCheckpoint(projectAbs)
+		return Result{Output: "Plan cleared successfully."}
+
+	case "snapshot":
+		return r.planSnapshot(ctx, projectAbs, args)
+
+	default:
+		return Result{Error: "invalid action. Must be 'view', 'set', 'append', 'snapshot' or 'clear'."}
 	}
 }

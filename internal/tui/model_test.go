@@ -201,7 +201,7 @@ func TestPlanApprovalAndChangeRequest(t *testing.T) {
 
 	req := &approvalRequest{kind: approvePlan, plan: plan, resp: make(chan approvalResponse, 1)}
 	m.Update(approvalMsg{req: req})
-	if v := view(m); !strings.Contains(v, "Proposed plan") || !strings.Contains(v, "Build this plan?") {
+	if v := view(m); !strings.Contains(v, "PROPOSED PLAN") || !strings.Contains(v, "Build this plan?") {
 		t.Fatalf("plan not shown:\n%s", v)
 	}
 	m.Update(key("n"))

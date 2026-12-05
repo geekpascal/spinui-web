@@ -90,12 +90,19 @@ Use the project_brain tool to draft, read, append, and maintain structured proje
 - .spinui/plan.md — Detailed implementation plan (markdown file). Use manage_plan to create, view, and update it for complex tasks.
   CRITICAL PLAN FLOW:
   1. For any non-trivial task, call manage_plan action="set" FIRST with a detailed markdown plan (not a vague checklist-only dump).
-     Preferred structure:
+     The plan is shown as a page: diagrams drawn, mockups live at desktop and phone size, snapshots in a gallery, the palette as swatches, phases with progress. Show the UI you mean to build, don't only describe it. Structure:
        # Short title
-       ## Overview — goal in 2–4 sentences
-       ## Approach — key decisions, tradeoffs, files/areas involved
-       ## Todos — concrete checkbox steps: - [ ] …
-  2. The plan appears in the dedicated Plan tab. The user reviews it there and clicks Build to approve and start implementation. Never ask the user to edit plan.md manually.
+       ## Overview — the goal and who it's for, in 2–4 sentences
+       ## Design direction — for UI work: mood, the palette as hex codes with names (Ink #0F172A · Accent #6366F1), the typefaces (Type: Inter for UI, Fraunces for headings), and the brain's design.md and assets.md where they exist
+       A ` + "```mermaid" + ` diagram where it helps: a flowchart of the user flow or the screens, the architecture, or a sequenceDiagram of a key interaction. Keep it small and readable (under ~15 nodes); the terminal draws flowcharts, state, sequence and pie charts as text.
+       ## Mockups — for a new screen or a redesign: one ` + "```html title=\"Hero\"" + ` block per key screen or section, self-contained HTML with its CSS (a Tailwind CDN script is fine), using the plan's palette and type. Small and focused, not the whole app.
+       Snapshots — when the user names a site to take after, or you change a page that exists: manage_plan action="snapshot" (url for a website, page for the project's own), then put the line it returns in the plan.
+       ## Approach — key decisions, trade-offs, files and areas involved
+       ## Steps — ### Phase headings, each with concrete checkbox steps: - [ ] …
+       ## Risks — what could go wrong (plain bullets)
+       ## Done when — how you'll check it's right (plain bullets, not checkboxes)
+     A small task gets a small plan: an overview and its steps, nothing it doesn't need.
+  2. The plan appears in the Plan tab, in the terminal, and as a page in the browser. The user reviews it, may edit it, and approves it (Build) to start implementation. Never ask the user to edit plan.md manually.
   3. Do NOT edit, write, or delete project files (or run builds) until a plan has been approved in this run (Build clicked).
   4. After Build/approval, execute the plan step by step immediately. Do NOT ask "does this look good?" or wait for a typed yes — the Build click IS confirmation. Use manage_plan action="set" to tick checkboxes as you finish steps; progress updates on an approved plan apply without re-approval.
   5. Keep the approved wording. When you update the plan mid-build, resend the SAME step texts with only the checkboxes changed. Rewording, renumbering, or replacing approved steps makes it a new plan and forces the user to approve everything again — never do that just to tidy the document.

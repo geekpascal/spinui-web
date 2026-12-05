@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Plan · SpinUI</title>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/plan.css">
+<script src="assets/plan.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./" aria-label="SpinUI plan">
+    <img class="mark" src="assets/logo.svg" alt="" width="28" height="28" decoding="async">
+    <span class="brand-name">SpinUI</span>
+    <span class="crumb" id="project"></span>
+    <span class="crumb crumb-here">Plan</span>
+  </a>
+  <div class="status" id="status" aria-live="polite"></div>
+  <div class="actions">
+    <button class="icon-btn" id="theme" type="button" title="Switch light and dark" aria-label="Switch light and dark">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+    </button>
+    <button class="btn ghost" id="edit" type="button" title="Edit the plan's text (E)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>
+      <span>Edit</span>
+    </button>
+    <button class="btn ghost" id="changes" type="button" hidden>Request changes</button>
+    <button class="btn primary" id="approve" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+      <span>Approve &amp; build</span>
+    </button>
+  </div>
+</header>
+
+<div class="banner" id="banner" hidden>
+  <span id="banner-text">The plan changed while you were editing.</span>
+  <button class="btn small" id="banner-reload" type="button">Show the new plan</button>
+</div>
+
+<div class="layout" id="layout">
+  <nav class="toc" id="toc" aria-label="Sections"></nav>
+  <section class="source" id="source" hidden aria-label="Plan text">
+    <div class="source-head">
+      <span class="source-title">plan.md</span>
+      <span class="source-state" id="source-state"></span>
+      <span class="spacer"></span>
+      <button class="btn small ghost" id="source-cancel" type="button">Cancel</button>
+      <button class="btn small primary" id="source-save" type="button">Save <kbd>⌘S</kbd></button>
+    </div>
+    <textarea id="source-text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Plan markdown"></textarea>
+  </section>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+
+<dialog class="dialog" id="changes-dialog">
+  <form method="dialog" id="changes-form">
+    <h2>What should change?</h2>
+    <p class="dialog-sub">SpinUI reads this, revises the plan and asks you again before it builds anything.</p>
+    <textarea id="changes-notes" rows="5" placeholder="e.g. Use a warmer palette, and add a pricing page before the FAQ" required></textarea>
+    <div class="dialog-actions">
+      <button class="btn ghost" value="cancel" type="button" id="changes-cancel">Cancel</button>
+      <button class="btn primary" value="send" type="submit">Send to SpinUI</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="lightbox" id="lightbox" hidden>
+  <figure>
+    <img id="lightbox-img" alt="">
+    <figcaption id="lightbox-cap"></figcaption>
+  </figure>
+  <button class="icon-btn lightbox-close" id="lightbox-close" type="button" aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

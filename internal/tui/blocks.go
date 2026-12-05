@@ -70,6 +70,10 @@ type block struct {
 	// files-changed summary block
 	files []touchedFile
 
+	// plan blocks: the plan's page, and whether it waits for an OK
+	url     string
+	waiting bool
+
 	// reasoning blocks: started and duration time the thought
 	done bool
 
@@ -140,9 +144,11 @@ func (b *block) draw(r *renderer, width int) string {
 	case kindPreview:
 		return sAccent.Render("↗") + " " + sBold.Render("Preview") + "  " + sLink.Render(b.text) + sFaint.Render("  click to open")
 	case kindPlan:
-		title := sBrand.Render("Proposed plan")
-		body := r.markdown(b.text, width-6)
-		return sPlanBox.Width(width - 2).Render(title + "\n" + body)
+		card := r.drawPlan(b.text, width, b.waiting)
+		if link := planLink(b.url, width); link != "" {
+			card += "\n" + link
+		}
+		return card
 	case kindError:
 		return sErr.Render("✗ ") + wrap(sErr.Render(strings.TrimSpace(b.text)), width-2)
 	default: // notice
@@ -694,6 +700,13 @@ func DescribeTool(name, args, project string) ToolWords {
 			w = verbs(name, [3]string{"Check plan", "Checking plan", "Checked plan"})
 		case "clear":
 			w = verbs(name, [3]string{"Clear plan", "Clearing plan", "Cleared plan"})
+		case "snapshot":
+			w = verbs(name, [3]string{"Snapshot for plan", "Taking a snapshot for the plan", "Took a snapshot for the plan"})
+			w.Target = get("url")
+			if w.Target == "" {
+				w.Target = get("page")
+			}
+			w.Note = get("caption")
 		}
 	case "use_skill":
 		w.Target, w.Note = get("name"), get("file")

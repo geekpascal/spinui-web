@@ -34,6 +34,7 @@ import (
 	"spinui/internal/localrun"
 	"spinui/internal/mcp"
 	"spinui/internal/memory"
+	"spinui/internal/planview"
 	"spinui/internal/skills"
 	"spinui/internal/tools"
 )
@@ -111,6 +112,7 @@ type approvalRequest struct {
 	cwd       string
 	note      string // approveCommand: why the checker asks about it
 	plan      string
+	block     *block // approvePlan: the plan's card, redrawn when the plan is edited
 	questions []tools.AskUserQuestion
 	resp      chan approvalResponse
 }
@@ -183,7 +185,13 @@ type model struct {
 	answers      []tools.AskUserAnswer
 	autoApprove  atomic.Bool
 	approvedPlan atomic.Value // string: the plan the user approved
-	allowedTools sync.Map     // MCP tool name → true: "always" for this session
+
+	// The plan's page in the browser, started the first time a plan is
+	// shown, and the plan waiting for an OK that it reads.
+	planSrv       *planview.Server
+	planSrvFailed bool
+	plans         planShare
+	allowedTools  sync.Map // MCP tool name → true: "always" for this session
 
 	marks map[markSize]string // rendered wordmark per size
 
@@ -356,6 +364,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case approvalMsg:
 		m.beginApproval(msg.req)
 		m.refresh()
+		return m, nil
+
+	case planDecisionMsg, planRevisedMsg, planEditedMsg:
+		m.handlePlanMsg(msg)
 		return m, nil
 
 	case runDoneMsg:
@@ -1086,7 +1098,9 @@ func (m *model) beginApproval(req *approvalRequest) {
 		m.activity = "Waiting for you"
 		m.input.Blur()
 	case approvePlan:
-		m.push(&block{kind: kindPlan, text: req.plan})
+		m.plans.set(req.plan)
+		req.block = m.push(&block{kind: kindPlan, text: req.plan, url: m.planPageURL(), waiting: true})
+		m.notifyPlanPage()
 		m.activity = "Waiting for you"
 		m.input.Blur()
 	case approveQuestion:
@@ -1153,6 +1167,14 @@ func (m *model) approvalKey(key string) tea.Cmd {
 		switch key {
 		case "y", "enter":
 			m.resolve(true, localrun.RebuildPlanArgs(req.plan))
+		case "e":
+			return editPlan(req.plan)
+		case "o":
+			if url := m.planPageURL(); url != "" && m.opts.OpenURL != nil && m.opts.OpenURL(url) {
+				m.push(&block{kind: kindNotice, text: "Opened the plan in your browser. Approve it there or here."})
+			} else if url != "" {
+				m.push(&block{kind: kindNotice, text: "Open " + url + " in your browser to see the plan."})
+			}
 		case "n", "c":
 			m.mode = modePlanNotes
 			m.input.Placeholder = "What should change? Enter sends it back to the agent"
@@ -1214,6 +1236,14 @@ func (m *model) resolve(approved bool, args string) {
 	select {
 	case m.pending.resp <- approvalResponse{approved: approved, args: args}:
 	default:
+	}
+	if m.pending.kind == approvePlan {
+		m.plans.clear()
+		if b := m.pending.block; b != nil {
+			b.waiting = false
+			b.invalidate()
+		}
+		m.notifyPlanPage()
 	}
 	m.pending = nil
 	m.mode = modePrompt
@@ -2221,7 +2251,7 @@ func (m *model) panelView() string {
 		if m.mode == modePlanNotes {
 			body = title + "\n" + keys("enter", "send changes", "esc", "back")
 		} else {
-			body = title + "  " + sFaint.Render("the plan is shown above") + "\n" + keys("y", "approve & build", "n", "request changes", "esc", "reject")
+			body = title + "  " + sFaint.Render("the plan is shown above") + "\n" + keys("y", "approve & build", "e", "edit", "o", "open in browser", "n", "request changes", "esc", "reject")
 		}
 	case approveQuestion:
 		idx := len(m.answers)
