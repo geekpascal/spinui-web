@@ -12,7 +12,7 @@ import (
 )
 
 // handleBrain exposes a project's .spinui/ Project Brain documents (context,
-// research, design, icons, arch, practices, deliverables, notes) and project
+// research, design, assets, arch, practices, deliverables, notes) and project
 // skills so the user can inspect, draft, edit, or clear them in the IDE.
 //
 //	GET    /api/brain?session=…&project=…   all brain docs + project skills

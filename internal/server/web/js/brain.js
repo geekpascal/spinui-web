@@ -3,7 +3,7 @@
  * Moved from app.js; uses app.js globals (els, currentProject, showToast…) at runtime.
  */
 // ── Project Brain (.spinui/) ─────────────────────────────────────────────────
-// Structured markdown blueprints for context, research, design DNA, icons &
+// Structured markdown blueprints for context, research, design DNA, asset DNA &
 // assets, architecture, best practices, deliverables, and working notes.
 
 const BRAIN_SKILLS_KEY = "__skills__";
@@ -98,7 +98,7 @@ function renderBrain() {
   if (!host) return;
 
   if (!currentProject) {
-    host.innerHTML = `<div class="panel-empty">Open a project to inspect and edit its .spinui/ Project Brain (design, icons, architecture, research, best practices, deliverables, and project skills).</div>`;
+    host.innerHTML = `<div class="panel-empty">Open a project to inspect and edit its .spinui/ Project Brain (design, asset DNA, architecture, research, best practices, deliverables, and project skills).</div>`;
     return;
   }
 

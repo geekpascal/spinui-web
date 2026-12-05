@@ -1610,7 +1610,7 @@ const helpText = `**Commands**
 | ` + "`/model [provider] [model]`" + ` | show or switch the model |
 | ` + "`/mcp`" + ` | MCP servers and their tools |
 | ` + "`/skills`" + ` | installed skills |
-| ` + "`/brain`" + ` | this project's .spinui/ brain (design, arch, icons, research, deliverables) |
+| ` + "`/brain`" + ` | this project's .spinui/ brain (design, assets, arch, research, deliverables) |
 | ` + "`/memory`" + ` | what SpinUI remembers about this project |
 | ` + "`/remember <text>`" + ` | add a note the agent follows every run |
 | ` + "`/forget <n>`" + ` | remove memory number n from /memory |
