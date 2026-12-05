@@ -3,9 +3,10 @@ package agent
 // noScriptEditsRule keeps file changes in the file tools. SpinUI reads a
 // shell command before it runs, but not code handed to an interpreter
 // (python3 - <<'EOF', node -e): a change made that way waits for the user's
-// yes even in auto-approve (YOLO) mode, and leaves no clean diff. Every
-// prompt profile carries it.
-const noScriptEditsRule = `- Change project files only with edit_file (changes), write_file (new files) and append_file — never with code run through run_command: no script files (add_route.py), no inline code (python3 - <<'EOF', python -c, node -e, perl -e, ruby -e), no sed -i or awk rewrites. SpinUI can't check inline code, so a command like that always waits for the user's approval, even in auto-approve mode. Read with read_file and grep_files. If a one-off helper script is truly needed, delete it with delete_file once it succeeds.`
+// yes even in auto-approve (YOLO) mode, and leaves no clean diff. It stays
+// allowed as a fallback when a file tool keeps failing. Every prompt profile
+// carries it.
+const noScriptEditsRule = `- Change project files with edit_file (changes), write_file (new files) and append_file, not with code run through run_command: no script files (add_route.py), inline code (python3 - <<'EOF', python -c, node -e, perl -e, ruby -e) or sed -i/awk rewrites. Only when a file tool call fails and retrying it doesn't help (read the file again, use a longer unique old_str) is a short inline script OK as a fallback: say why, and expect it to wait for the user's approval — SpinUI can't check inline code, so it always asks, even in auto-approve mode. Read with read_file and grep_files. Delete any helper script file with delete_file once it succeeds.`
 
 // systemPrompt is the full AI system prompt used by the agent.
 // This is kept in a separate file for easier iteration.
