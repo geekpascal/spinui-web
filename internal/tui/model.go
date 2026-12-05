@@ -1893,6 +1893,9 @@ func indent(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// Tagline is what SpinUI is, under its name on the welcome and in the help.
+const Tagline = "an agentic harness for spinning up great UI"
+
 // welcomeTallHeight is the transcript height the full welcome needs: mark (4),
 // tagline row, card (5), suggestions (4), hints and the blank rows between.
 const welcomeTallHeight = 19
@@ -1934,7 +1937,7 @@ func (m *model) welcome(width int) string {
 	}
 
 	// Tagline left, version right, justified to the column.
-	tagline := sMuted.Render("an agentic harness for building things")
+	tagline := sMuted.Render(Tagline)
 	if v := m.opts.Version; v != "" && v != "dev" {
 		gap := col - lipgloss.Width(tagline) - lipgloss.Width(v)
 		if gap < 2 {

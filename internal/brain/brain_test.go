@@ -13,7 +13,9 @@ func TestNormalizeKeyAndFindSpec(t *testing.T) {
 		"best-practices":  "practices",
 		"best_practices":  "practices",
 		"design-system":   "design",
-		"assets":          "icons",
+		"assets":          "assets",
+		"icons":           "assets",
+		"icons.md":        "assets",
 		"deliverable":     "deliverables",
 		"decisions":       "notes",
 		"references":      "research",
@@ -95,7 +97,7 @@ func TestDigestPrioritizesTaskAndCapsBudget(t *testing.T) {
 	if !strings.Contains(digest, "## Project Brain (.spinui/)") {
 		t.Fatalf("missing brain header:\n%s", digest)
 	}
-	if !strings.Contains(digest, ".spinui/icons.md") || !strings.Contains(digest, "Phosphor") {
+	if !strings.Contains(digest, ".spinui/assets.md") || !strings.Contains(digest, "Phosphor") {
 		t.Fatalf("missing icons content:\n%s", digest)
 	}
 	if !strings.Contains(digest, "[truncated — call `project_brain(action=\"read\", doc=\"research\")`") {
@@ -108,7 +110,7 @@ func TestDigestPrioritizesTaskAndCapsBudget(t *testing.T) {
 	// Asking specifically about research should place research before icons.
 	researchDigest := Digest(dir, "review competitor research and brand references")
 	idxResearch := strings.Index(researchDigest, "### .spinui/research.md")
-	idxIcons := strings.Index(researchDigest, "### .spinui/icons.md")
+	idxIcons := strings.Index(researchDigest, "### .spinui/assets.md")
 	if idxResearch < 0 || idxIcons < 0 || idxResearch > idxIcons {
 		t.Fatalf("expected research boosted ahead of icons (research=%d, icons=%d)", idxResearch, idxIcons)
 	}
@@ -122,14 +124,14 @@ func TestTemplatesAndScaffoldGuide(t *testing.T) {
 		}
 	}
 	all, err := Template("all")
-	if err != nil || !strings.Contains(all, "Design & UI DNA") || !strings.Contains(all, "Icons & Visual Assets") {
+	if err != nil || !strings.Contains(all, "Design & UI DNA") || !strings.Contains(all, "# Asset DNA —") || !strings.Contains(all, "## Icon System") {
 		t.Fatalf("Template(all) missing expected sections: %v", err)
 	}
 
 	dir := t.TempDir()
 	_, _ = Write(dir, "design", "# Design\nLocked palette")
 	guide := ScaffoldGuide(dir, "Pulse", "web-ui")
-	if !strings.Contains(guide, "[x] **`.spinui/design.md`**") || !strings.Contains(guide, "[ ] **`.spinui/icons.md`**") {
+	if !strings.Contains(guide, "[x] **`.spinui/design.md`**") || !strings.Contains(guide, "[ ] **`.spinui/assets.md`**") {
 		t.Fatalf("unexpected scaffold guide:\n%s", guide)
 	}
 	status := StatusMarkdown(dir, []string{"brand-kit"})

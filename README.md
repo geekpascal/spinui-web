@@ -5,8 +5,9 @@
 <h1 align="center">SpinUI</h1>
 
 <p align="center">
-  <b>The open-source coding agent for your terminal and your browser.</b><br>
-  Describe what you want. SpinUI plans it, writes the code, runs it and shows you the result.<br>
+  <b>The open-source agentic harness for spinning up great UI.</b><br>
+  Describe the app or page you want. SpinUI plans it, designs it, writes the code, runs it and shows you the result,<br>
+  in your terminal or your browser.<br>
   Use Claude, GPT, Gemini, DeepSeek or Kimi, or a free model running on your own computer.
 </p>
 

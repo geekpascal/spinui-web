@@ -1,4 +1,5 @@
-// Command spinui is a local coding agent with a terminal UI and a browser IDE.
+// Command spinui is an agentic harness for spinning up great UI: a local
+// coding agent with a terminal UI and a browser IDE.
 //
 //	spinui                 terminal UI for the current folder
 //	spinui open [folder]   open a folder in the browser IDE

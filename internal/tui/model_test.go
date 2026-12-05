@@ -63,7 +63,7 @@ func event(m *model, e agent.Event) {
 func TestWelcomeShowsFolderAndModel(t *testing.T) {
 	m := newTestModel(t)
 	v := view(m)
-	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", "agentic harness for building things", "shell", "asks before each command · /auto to skip"} {
+	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", Tagline, "shell", "asks before each command · /auto to skip"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("welcome view lacks %q:\n%s", want, v)
 		}
@@ -358,7 +358,7 @@ func TestSlashCommandsAndQueue(t *testing.T) {
 
 	m.input.SetValue("/clear")
 	m.Update(key("enter"))
-	if len(m.blocks) != 0 || !strings.Contains(view(m), "agentic harness for building things") {
+	if len(m.blocks) != 0 || !strings.Contains(view(m), Tagline) {
 		t.Fatal("/clear should return to the welcome screen")
 	}
 
