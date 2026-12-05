@@ -57,6 +57,13 @@ type agentRun struct {
 	seen     bool          // someone watched it end, or opened its tab since
 	finished chan struct{} // closed when it ends
 
+	// autoApprove is YOLO mode for the run. It starts as the message's
+	// setting, and the page changes it when YOLO is switched in Settings, so
+	// a run already going follows the switch. yoloOn is closed, and replaced,
+	// each time it turns on, to answer the approvals it would have skipped.
+	autoApprove bool
+	yoloOn      chan struct{}
+
 	// saveMu orders the run's last save against a page loading the agent:
 	// saved is set, under it, once the turn is on disk. Until then a page
 	// that loads the agent attaches to the run for the turn.
@@ -75,7 +82,27 @@ func newAgentRun(sessionID, agentID, project, folder string, cancel context.Canc
 		wake:      make(chan struct{}),
 		state:     runRunning,
 		finished:  make(chan struct{}),
+		yoloOn:    make(chan struct{}),
 	}
+}
+
+// yolo reports whether YOLO mode is on for the run, and a channel that is
+// closed when it is next turned on.
+func (run *agentRun) yolo() (bool, <-chan struct{}) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.autoApprove, run.yoloOn
+}
+
+// setAutoApprove turns YOLO mode on or off for the run.
+func (run *agentRun) setAutoApprove(on bool) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if on && !run.autoApprove {
+		close(run.yoloOn)
+		run.yoloOn = make(chan struct{})
+	}
+	run.autoApprove = on
 }
 
 // Write keeps one event line. A json.Encoder writes each event in one call.
@@ -400,6 +427,7 @@ func (s *Server) initRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agent/runs", s.handleAgentRuns)
 	mux.HandleFunc("/api/agent/attach", s.handleAgentAttach)
 	mux.HandleFunc("/api/agent/stop", s.handleAgentStop)
+	mux.HandleFunc("/api/agent/auto-approve", s.handleAgentAutoApprove)
 }
 
 // handleAgentRuns lists the session's runs, for the tabs' badges.
@@ -461,4 +489,36 @@ func (s *Server) handleAgentStop(w http.ResponseWriter, r *http.Request) {
 	sessionID := firstNonEmpty(req.SessionID, "default")
 	stopped := s.stopRun(sessionID, strings.TrimSpace(req.AgentID), 5*time.Second)
 	writeJSON(w, http.StatusOK, map[string]bool{"stopped": stopped})
+}
+
+// handleAgentAutoApprove switches YOLO mode for the session's runs that are
+// going, when it's switched in Settings: a run reads it at each approval, not
+// only when its message was sent. Turning it on answers the approvals waiting
+// that YOLO mode would have skipped; the ones it always asks about stay.
+func (s *Server) handleAgentAutoApprove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var req struct {
+		SessionID   string `json:"sessionId"`
+		AutoApprove bool   `json:"autoApprove"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	sessionID := firstNonEmpty(req.SessionID, "default")
+	s.runsMu.Lock()
+	var live []*agentRun
+	for _, run := range s.runs {
+		if run.sessionID == sessionID && run.live() {
+			live = append(live, run)
+		}
+	}
+	s.runsMu.Unlock()
+	for _, run := range live {
+		run.setAutoApprove(req.AutoApprove)
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"runs": len(live)})
 }
