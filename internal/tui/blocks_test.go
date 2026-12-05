@@ -234,6 +234,45 @@ func TestTranscriptShowsRelativePathsSummariesAndThoughtTime(t *testing.T) {
 	}
 }
 
+func TestStatusLineSaysReconnectingWhileTheProviderIsRetried(t *testing.T) {
+	m := newTestModel(t)
+	m.runID, m.running = 1, true
+
+	event(m, agent.Event{Type: "reasoning", Content: "Plan the change."})
+	for attempt := 1; attempt <= 3; attempt++ {
+		event(m, agent.Event{
+			Type:    "retry",
+			Step:    attempt,
+			Content: "Connection issue — reconnecting to anthropic (attempt " + string(rune('0'+attempt)) + " of 10)…",
+		})
+	}
+	if got := m.currentActivity(); got != "Reconnecting to anthropic (attempt 3 of 10)…" {
+		t.Fatalf("activity while retrying = %q, want the reconnect attempt", got)
+	}
+	v := squash(view(m))
+	if n := strings.Count(v, "reconnecting to anthropic"); n != 1 {
+		t.Fatalf("transcript shows %d reconnecting lines, want one updated line:\n%s", n, v)
+	}
+	if !strings.Contains(v, "attempt 3 of 10") || !strings.Contains(v, "Reconnecting to anthropic (attempt 3 of 10)") {
+		t.Fatalf("transcript or status line lacks the latest attempt:\n%s", v)
+	}
+
+	event(m, agent.Event{Type: "retry_ok"})
+	if got := m.currentActivity(); got != thinkingVerbs[0] {
+		t.Fatalf("activity after reconnecting = %q, want %q", got, thinkingVerbs[0])
+	}
+	v = squash(view(m))
+	if !strings.Contains(v, "reconnected after 3 attempts") || strings.Contains(v, "reconnecting to anthropic") {
+		t.Fatalf("the reconnect line should say it recovered:\n%s", v)
+	}
+
+	// A later outage gets a line of its own.
+	event(m, agent.Event{Type: "retry", Step: 1, Content: "Connection issue — reconnecting to anthropic (attempt 1 of 10)…"})
+	if v := squash(view(m)); !strings.Contains(v, "reconnected after 3 attempts") || !strings.Contains(v, "attempt 1 of 10") {
+		t.Fatalf("a second outage should add a new line:\n%s", v)
+	}
+}
+
 func TestInlineDiffPreviewAndFilesSummaryRenderInTUI(t *testing.T) {
 	m := newTestModel(t)
 	m.runID, m.running = 1, true
