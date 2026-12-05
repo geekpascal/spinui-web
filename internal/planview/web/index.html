@@ -65,10 +65,17 @@
   <aside class="aside" aria-label="On this page"><nav class="outline" id="toc"></nav></aside>
 </div>
 
-<dialog class="dialog" id="changes-dialog">
+<dialog class="dialog" id="changes-dialog" aria-labelledby="changes-title">
   <form method="dialog" id="changes-form">
-    <h2>What should change?</h2>
-    <p class="dialog-sub">SpinUI reads this, revises the plan and asks you again before it builds anything.</p>
+    <header class="dialog-head">
+      <span class="dialog-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/><path d="M8 9h8M8 12h5"/></svg>
+      </span>
+      <div class="dialog-titles">
+        <h2 id="changes-title">What should change?</h2>
+        <p class="dialog-sub">SpinUI reads this, revises the plan and asks you again before it builds anything.</p>
+      </div>
+    </header>
     <textarea id="changes-notes" rows="5" placeholder="e.g. Use a warmer palette, and add a pricing page before the FAQ" required></textarea>
     <div class="dialog-actions">
       <button class="button alt" value="cancel" type="button" id="changes-cancel">Cancel</button>

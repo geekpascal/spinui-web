@@ -67,7 +67,7 @@ func ScaffoldGuide(projectAbs, app, kind string) string {
 
 	b.WriteString("\nRecommended UI build rhythm:\n")
 	b.WriteString("1. Check `## Skills` first and load matching installed skills with `use_skill`.\n")
-	b.WriteString("2. Research references (`web_search`/`fetch_url`) + call `design_tool(aspect=\"profile\" / \"tokens\" / \"assets\" / \"icons\")`.\n")
+	b.WriteString("2. Research references (`design_tool(aspect=\"references\")` then `look_at_site` on 1–2, `web_search`/`fetch_url`) + call `design_tool(aspect=\"profile\" / \"tokens\" / \"assets\" / \"icons\")`.\n")
 	b.WriteString("3. Lock `.spinui/context.md`, `.spinui/research.md`, `.spinui/design.md`, `.spinui/assets.md`, `.spinui/arch.md`, `.spinui/practices.md`, and `.spinui/deliverables.md`.\n")
 	b.WriteString("4. Build cleanly, verify with `check_page` / tests, and check off `.spinui/deliverables.md`.\n")
 	return b.String()

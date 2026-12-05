@@ -1608,7 +1608,7 @@ function updateComposerChrome() {
     if (editingQueueId) {
       els.taskInput.placeholder = COMPOSER_PLACEHOLDER_EDITING;
     } else if (pendingPlanApproval) {
-      els.taskInput.placeholder = "Ask for changes, or click Build…";
+      els.taskInput.placeholder = "Ask for changes, or approve the plan…";
     } else {
       els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE;
     }
@@ -1949,7 +1949,7 @@ function setRunning(running) {
   if (!running) {
     void refreshGitFileStatus();
   }
-  // Refresh Created Plan status (Building… / Build / Complete) when run state flips.
+  // Refresh the plan card (building, paused, built) when the run state flips.
   if (activePlanContent && !pendingPlanApproval) {
     const items = parsePlanChecklist(activePlanContent);
     const complete = items.length > 0 && items.every((item) => item.done);

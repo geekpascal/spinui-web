@@ -47,6 +47,10 @@ type Host struct {
 	Decide func(Decision)
 	// Save writes an edit to a plan already approved (.spinui/plan.md).
 	Save func(dir, md string) error
+	// Building reports whether the agent is at work now. When it isn't, an
+	// approved plan with steps left reads as paused, not building. Nil means
+	// the page can't tell, and a plan with steps left reads as building.
+	Building func() bool
 }
 
 // Decision is the user's answer to a plan, from the page.
@@ -135,7 +139,9 @@ func (s *Server) Notify() {
 }
 
 // watch notices changes on disk (the agent ticking steps, a new snapshot)
-// and tells open pages.
+// and the agent starting or stopping, and tells open pages. It looks only
+// while a page is open, and tells them on its first look too: a page that
+// loaded just before a change, and before that look, would miss it.
 func (s *Server) watch() {
 	last := ""
 	t := time.NewTicker(800 * time.Millisecond)
@@ -152,11 +158,8 @@ func (s *Server) watch() {
 		if n == 0 {
 			continue
 		}
-		v := s.fingerprint()
-		if v != last {
-			if last != "" {
-				s.Notify()
-			}
+		if v := s.fingerprint(); v != last {
+			s.Notify()
 			last = v
 		}
 	}
@@ -166,6 +169,10 @@ func (s *Server) fingerprint() string {
 	md, status := s.current()
 	var b strings.Builder
 	b.WriteString(status + plan.Version(md))
+	if s.host.Building != nil {
+		// The agent starting or stopping changes what the page says.
+		b.WriteString(strconv.FormatBool(s.host.Building()))
+	}
 	if dir := s.dir(); dir != "" {
 		for _, f := range []string{"design.md", "plan"} {
 			if info, err := os.Stat(filepath.Join(dir, ".spinui", f)); err == nil {
@@ -614,6 +621,7 @@ type stateJSON struct {
 	Project  string        `json:"project"`
 	Title    string        `json:"title"`
 	Counts   plan.Counts   `json:"counts"`
+	Paused   bool          `json:"paused,omitempty"` // approved, steps left, and the agent isn't at work
 	Palette  []swatchJSON  `json:"palette"`
 	Fonts    []string      `json:"fonts"`
 	Design   *designJSON   `json:"design,omitempty"`
@@ -694,6 +702,9 @@ func (s *Server) state(mdText, status string) stateJSON {
 		Fonts:    strs(d.Fonts),
 		Sections: []sectionJSON{},
 		Updated:  s.updated(plan.Version(mdText), status).UTC().Format(time.RFC3339),
+	}
+	if c := st.Counts; status == "saved" && c.Steps > 0 && c.Done < c.Steps && s.host.Building != nil {
+		st.Paused = !s.host.Building()
 	}
 	if dir := s.dir(); dir != "" {
 		st.Project = filepath.Base(dir)
