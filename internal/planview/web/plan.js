@@ -18,30 +18,16 @@
   // ---- Small helpers --------------------------------------------------
 
   const icons = {
-    flow: '<path d="M4 6h6v4H4zM14 14h6v4h-6zM7 10v4a2 2 0 0 0 2 2h5"/>',
-    design: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="16" cy="10" r="1.3"/><path d="M12 21a2.5 2.5 0 0 1 0-5h1.5a2.5 2.5 0 0 0 2.5-2.5"/>',
-    steps: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>',
-    risks: '<path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4.5M12 17.5v.01"/>',
-    checks: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
-    overview: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
-    other: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>',
-    mockup: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M8 21h8"/>',
-    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/>',
-    desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
-    tablet: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/>',
-    phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
-    open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
-    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
-    zoom: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.3-4.3M11 8v6M8 11h6"/>',
     up: '<path d="m6 15 6-6 6 6"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
-    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    clipboard: '<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>',
+    arrow: '<path d="M8 16 16 8M9 8h7v7"/>',
   };
-  const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.other}</svg>`;
+  const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || ""}</svg>`;
 
   function h(tag, attrs = {}, ...kids) {
     const el = document.createElement(tag);
@@ -106,8 +92,6 @@
     for (const sec of s.sections) if (!Array.isArray(sec.blocks)) sec.blocks = [];
   }
 
-  const slug = (s, i) => (String(s || "part").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "part") + "-" + i;
-
   // ---- Colour -----------------------------------------------------------
 
   function rgb(hex) {
@@ -144,36 +128,19 @@
       });
     }
     return mermaidReady.then((m) => {
-      const css = getComputedStyle(document.documentElement);
-      const v = (name) => css.getPropertyValue(name).trim();
+      // The look of Mermaid's own docs: crisp outlined boxes with soft offset
+      // shadows and mono labels, light or dark with the page.
+      const mono = 'ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
       m.initialize({
         startOnLoad: false,
         securityLevel: "strict",
-        theme: "base",
-        fontFamily: v("--sans"),
-        flowchart: { curve: "basis", padding: 14, htmlLabels: true },
+        theme: dark() ? "redux-dark" : "redux",
+        look: "neo",
+        // Mono labels, as in those docs. The theme's own font isn't on most
+        // machines, so it would fall back to Arial.
+        fontFamily: mono,
+        themeVariables: { fontFamily: mono },
         sequence: { mirrorActors: false },
-        themeVariables: {
-          darkMode: dark(),
-          background: v("--bg-2"),
-          primaryColor: v("--accent-soft"),
-          primaryTextColor: v("--text"),
-          primaryBorderColor: v("--accent"),
-          secondaryColor: v("--panel-2"),
-          tertiaryColor: v("--panel"),
-          lineColor: v("--muted"),
-          textColor: v("--text"),
-          mainBkg: v("--accent-soft"),
-          nodeBorder: v("--accent"),
-          clusterBkg: v("--panel-2"),
-          clusterBorder: v("--line-2"),
-          edgeLabelBackground: v("--bg-2"),
-          actorBkg: v("--accent-soft"),
-          actorBorder: v("--accent"),
-          noteBkgColor: v("--warn-soft"),
-          noteTextColor: v("--text"),
-          fontSize: "15px",
-        },
       });
       return m;
     });
@@ -195,6 +162,12 @@
         el.style.width = vb.width + "px";
         el.style.maxWidth = "100%";
         el.style.minWidth = Math.min(vb.width, 560) + "px";
+        // Shrunk to fit: a click shows it at its actual size.
+        requestAnimationFrame(() => {
+          const shrunk = el.getBoundingClientRect().width < vb.width - 1;
+          target.classList.toggle("can-zoom", shrunk);
+          target.title = shrunk ? "Click for actual size" : "";
+        });
       }
       return true;
     } catch (e) {
@@ -290,20 +263,21 @@
 
   // ---- Rendering ----------------------------------------------------------
 
-  function statusPill(s) {
-    const pill = (cls, text) => h("span", { class: "pill " + cls, title: text }, h("span", { class: "dot" }), h("span", { class: "pill-text" }, text));
-    if (!s || s.status === "none") return pill("", "No plan yet");
-    if (s.status === "waiting") return pill("waiting", "Waiting for your OK");
+  // What the plan waits on, or how far its build is.
+  function stateOf(s) {
+    if (!s || s.status === "none") return ["", "No plan yet"];
+    if (s.status === "waiting") return ["waiting", "Waiting for your OK"];
     const { steps, done } = s.counts;
-    if (steps > 0 && done === steps) return pill("done", "Built");
-    if (steps > 0) return pill("building", `Building · ${done} of ${steps}`);
-    return pill("building", "Approved");
+    if (steps > 0 && done === steps) return ["done", "Built"];
+    if (steps > 0) return ["building", `Building · ${done} of ${steps}`];
+    return ["building", "Approved"];
   }
 
   function renderBar() {
     const s = shown || state;
     $("#project").textContent = (state && state.project) || "";
-    $("#status").replaceChildren(statusPill(s));
+    const [cls, text] = stateOf(s);
+    $("#status").replaceChildren(h("span", { class: "state " + cls, title: text }, h("span", { class: "dot" }), h("span", { class: "state-text", text })));
     const waiting = state && state.status === "waiting";
     $("#approve").hidden = !waiting;
     $("#changes").hidden = !waiting;
@@ -312,46 +286,87 @@
     document.title = (s && s.title ? s.title + " · " : "") + "Plan · SpinUI";
   }
 
-  function ring(done, total) {
-    const r = 21, c = 2 * Math.PI * r;
-    const frac = total ? done / total : 0;
-    const wrap = h("div", { class: "ring" + (total && done === total ? " complete" : "") });
-    wrap.innerHTML = `<svg viewBox="0 0 52 52" aria-hidden="true"><circle class="track" cx="26" cy="26" r="${r}"/><circle class="fill" cx="26" cy="26" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c}"/></svg>`;
-    wrap.append(h("div", { class: "ring-text" }, h("b", { text: `${Math.round(frac * 100)}%` }), h("span", { text: `${done} of ${total} steps` })));
-    requestAnimationFrame(() => requestAnimationFrame(() => { const f = wrap.querySelector(".fill"); if (f) f.style.strokeDashoffset = String(c * (1 - frac)); }));
-    return wrap;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+  // ids gives each heading a unique id from its words, for links to it.
+  function idMaker() {
+    const used = new Set();
+    return (text) => {
+      const base = String(text || "part").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "part";
+      let id = base;
+      for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+      used.add(id);
+      return id;
+    };
   }
 
-  function hero(s) {
+  // A heading with a # link to itself, as docs pages have.
+  function heading(tag, title, id, ...extra) {
+    return h(tag, { id, "data-title": title },
+      h("a", { class: "header-anchor", href: "#" + id, "aria-label": `Link to ${title}`, text: "#" }), title, ...extra);
+  }
+
+  function docHeader(s) {
     const overview = s.sections.find((x) => x.kind === "overview");
     const lede = overview && overview.blocks.filter((b) => b.kind === "text").map((b) => b.html).join("");
     const c = s.counts;
-    const chip = (ic, n, word) => n ? h("span", { class: "stat" }, h("span", { html: icon(ic) }), h("b", { text: n }), ` ${word}${n === 1 ? "" : "s"}`) : null;
-    return h("header", { class: "hero" },
-      h("div", { class: "eyebrow" }, s.status === "waiting" ? "Proposed plan" : "Plan"),
+    const meta = [
+      c.phases && plural(c.phases, "phase"),
+      c.steps && plural(c.steps, "step"),
+      c.diagrams && plural(c.diagrams, "diagram"),
+      c.mockups && plural(c.mockups, "mockup"),
+      c.snapshots && plural(c.snapshots, "snapshot"),
+      s.palette.length && plural(s.palette.length, "colour"),
+    ].filter(Boolean);
+    const head = h("header", { class: "doc-header" },
       h("h1", { text: s.title || "Untitled plan" }),
       lede ? h("div", { class: "lede", html: lede }) : null,
-      h("div", { class: "stats" },
-        c.steps ? ring(c.done, c.steps) : null,
-        chip("steps", c.phases, "phase"),
-        chip("flow", c.diagrams, "diagram"),
-        chip("mockup", c.mockups, "mockup"),
-        chip("camera", c.snapshots, "snapshot"),
-        s.palette.length ? chip("design", s.palette.length, "colour") : null,
-      ));
+      meta.length ? h("div", { class: "meta" }, meta.map((m) => h("span", { text: m }))) : null);
+    if (s.status === "waiting") {
+      head.append(h("div", { class: "custom-block tip" },
+        h("p", { class: "custom-block-title", text: "Waiting for your OK" }),
+        h("p", { text: "Read it through, then Approve & build. Or Request changes: SpinUI revises the plan and asks again. Nothing is built until you approve." })));
+    } else if (c.steps) {
+      const complete = c.done === c.steps;
+      head.append(h("div", { class: "progress" + (complete ? " complete" : ""), role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(c.steps), "aria-valuenow": String(c.done), "aria-label": `${c.done} of ${c.steps} steps done` },
+        h("span", { style: `width:${(100 * c.done) / c.steps}%` })));
+      if (complete) {
+        head.append(h("div", { class: "custom-block success" },
+          h("p", { class: "custom-block-title", text: "Built" }),
+          h("p", { text: "Every step of this plan is done." })));
+      }
+    }
+    return head;
+  }
+
+  // A code block with a copy button, as docs pages show code.
+  function codeBlock(text, lang) {
+    const pre = h("pre", {}, h("code", { text }));
+    const block = h("div", { class: "code-block" });
+    const copy = h("button", { class: "copy", type: "button", title: "Copy code", "aria-label": "Copy code", html: icon("clipboard") });
+    copy.addEventListener("click", async () => {
+      const edit = block.querySelector("textarea");
+      try {
+        await navigator.clipboard.writeText(edit ? edit.value : pre.textContent);
+        copy.classList.add("copied");
+        copy.innerHTML = icon("check");
+        setTimeout(() => { copy.classList.remove("copied"); copy.innerHTML = icon("clipboard"); }, 1600);
+      } catch { toast("Couldn't copy", true); }
+    });
+    block.append(copy, lang ? h("span", { class: "code-lang", text: lang }) : null, pre);
+    return block;
   }
 
   function swatchTile(sw) {
     const onWhite = contrast(sw.hex, "#ffffff"), onBlack = contrast(sw.hex, "#000000");
-    const ink = onWhite >= onBlack ? "#ffffff" : "#0b0b0f";
     const best = Math.max(onWhite, onBlack);
-    const grade = best >= 7 ? "AAA" : best >= 4.5 ? "AA" : best >= 3 ? "AA large" : "low";
+    const grade = best >= 7 ? "AAA" : best >= 4.5 ? "AA" : best >= 3 ? "AA large" : "Low";
     const tile = h("button", { class: "swatch", type: "button", title: `Copy ${sw.hex.toUpperCase()}` },
-      h("span", { class: "swatch-chip", style: `background:${sw.hex};color:${ink}` },
-        h("span", { text: "Aa" }), h("span", { class: "swatch-aa", text: `${grade} ${best.toFixed(1)}` })),
+      h("span", { class: "swatch-chip", style: `background:${sw.hex}` }),
       h("span", { class: "swatch-meta" },
         h("span", { class: "swatch-name", text: sw.name || "Colour" }),
-        h("span", { class: "swatch-hex", text: sw.hex })));
+        h("span", { class: "swatch-hex", text: sw.hex }),
+        h("span", { class: "swatch-aa", text: `${grade} · ${best.toFixed(1)}:1 on ${onWhite >= onBlack ? "white" : "black"}` })));
     tile.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(sw.hex.toUpperCase()); toast(`Copied ${sw.hex.toUpperCase()}`); } catch { toast(sw.hex.toUpperCase()); }
     });
@@ -360,72 +375,69 @@
 
   function fontCard(name) {
     loadFont(name);
-    const fam = `"${name.replace(/"/g, "")}", var(--sans)`;
+    const fam = `"${name.replace(/"/g, "")}", var(--font)`;
     return h("div", { class: "font" },
-      h("div", { class: "font-aa", style: `font-family:${fam}`, text: "Aa Gg" }),
+      h("div", { class: "font-aa", style: `font-family:${fam}`, text: "Aa" }),
       h("div", { class: "font-name", text: name }),
-      h("div", { class: "font-sample", style: `font-family:${fam}`, text: "Spin up something people love." }),
-      h("div", { class: "font-sample small", style: `font-family:${fam}`, text: "The quick brown fox jumps over the lazy dog — 0123456789" }));
+      h("div", { class: "font-sample", style: `font-family:${fam}`, text: "The quick brown fox jumps over the lazy dog" }));
   }
 
-  function designPanel(s, own) {
-    const box = h("div", { class: "block" });
-    if (s.palette.length) box.append(h("div", { class: "subhead", text: "Palette" }), h("div", { class: "palette" }, s.palette.map(swatchTile)));
-    if (s.fonts.length) box.append(h("div", { class: "subhead", text: "Type" }), h("div", { class: "fonts" }, s.fonts.map(fontCard)));
+  function designPanel(s, own, ids) {
+    const box = h("div", { class: "design-panel" });
+    if (s.palette.length) box.append(heading("h3", "Palette", ids("palette")), h("div", { class: "palette" }, s.palette.map(swatchTile)));
+    if (s.fonts.length) box.append(heading("h3", "Type", ids("type")), h("div", { class: "fonts" }, s.fonts.map(fontCard)));
     if (s.design && own) {
       const extra = s.design.palette.filter((p) => !s.palette.some((q) => q.hex === p.hex));
       const extraFonts = s.design.fonts.filter((f) => !s.fonts.includes(f));
       if (extra.length || extraFonts.length) {
-        box.append(h("div", { class: "subhead" }, "From the project's design DNA ", h("code", { text: s.design.path })));
+        box.append(heading("h3", "From the project's design", ids("project-design")),
+          h("p", { class: "dna-note" }, "Also in ", h("code", { text: s.design.path }), ", the project's own design."));
         if (extra.length) box.append(h("div", { class: "palette" }, extra.map(swatchTile)));
-        if (extraFonts.length) box.append(h("div", { class: "fonts", style: "margin-top:12px" }, extraFonts.map(fontCard)));
+        if (extraFonts.length) box.append(h("div", { class: "fonts" }, extraFonts.map(fontCard)));
       }
     }
     return box.childNodes.length ? box : null;
   }
 
+  // A diagram, drawn, with its code folded under it. The code can be
+  // edited in place, the drawing following as you type.
   function diagramFigure(b, interactive) {
-    const target = h("div", { class: "diagram" });
-    const fig = h("div", { class: "figure block" });
-    const kind = (b.lang || "diagram").replace(/Diagram$|-v2$|-beta$/, "");
-    const bar = h("div", { class: "figure-bar" },
-      h("span", { class: "figure-title" }, h("span", { html: icon("flow") }), kind[0].toUpperCase() + kind.slice(1)),
-      h("span", { class: "spacer" }));
-    const zoom = h("button", { class: "btn small ghost", type: "button", title: "Actual size" }, h("span", { html: icon("zoom") }));
-    zoom.addEventListener("click", () => target.classList.toggle("zoomed"));
-    const copy = h("button", { class: "btn small ghost", type: "button", title: "Copy the Mermaid source" }, h("span", { html: icon("copy") }));
-    copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(b.text); toast("Copied the diagram's source"); } catch { /* no clipboard */ } });
-    bar.append(zoom, copy);
+    const target = h("div", { class: "diagram", title: "" });
+    target.addEventListener("click", () => {
+      if (target.classList.contains("can-zoom") || target.classList.contains("zoomed")) target.classList.toggle("zoomed");
+    });
+    const block = codeBlock(b.text, "mermaid");
     if (interactive) {
-      const edit = h("button", { class: "btn small", type: "button" }, h("span", { html: icon("edit") }), h("span", { text: "Edit diagram" }));
-      edit.addEventListener("click", () => openDiagramEditor(fig, b, edit));
-      bar.append(edit);
+      const foot = h("div", { class: "code-foot" });
+      const edit = h("button", { type: "button", text: "Edit diagram" });
+      edit.addEventListener("click", () => editDiagram(block, foot, target, b));
+      foot.append(edit);
+      block.append(foot);
     }
-    fig.append(bar, target);
     drawDiagram(target, b.text);
-    return fig;
+    return h("figure", { class: "figure" }, target, h("details", { class: "details" }, h("summary", { text: "Code" }), block));
   }
 
-  function openDiagramEditor(fig, b, button) {
-    if (fig.querySelector(".diagram-edit")) return;
-    button.disabled = true;
-    const ta = h("textarea", { spellcheck: "false", "aria-label": "Diagram source" });
+  function editDiagram(block, foot, target, b) {
+    const pre = block.querySelector("pre");
+    if (!pre) return;
+    const ta = h("textarea", { class: "code-edit", spellcheck: "false", "aria-label": "Diagram code" });
     ta.value = b.text;
-    const live = h("div", { class: "diagram" });
-    const cancel = h("button", { class: "btn small ghost", type: "button", text: "Cancel" });
-    const ok = h("button", { class: "btn small primary", type: "button", text: "Save diagram" });
-    const panel = h("div", { class: "diagram-edit" }, ta, live, h("div", { class: "diagram-edit-bar" }, cancel, ok));
-    fig.append(panel);
+    ta.rows = Math.min(24, Math.max(6, b.text.split("\n").length + 1));
+    pre.replaceWith(ta);
+    const save = h("button", { type: "button", title: "Save the diagram (⌘ + Enter)" }, "Save", h("span", { class: "play" }));
+    const cancel = h("button", { type: "button", class: "quiet", text: "Cancel" });
+    foot.replaceChildren(h("span", { text: "⌘ + Enter" }), h("span", { class: "sep" }), cancel, save);
     let t = 0, valid = true;
-    const redraw = async () => { valid = await drawDiagram(live, ta.value); ok.disabled = !valid; };
+    const redraw = async () => { valid = await drawDiagram(target, ta.value); save.disabled = !valid; };
     ta.addEventListener("input", () => { clearTimeout(t); t = setTimeout(redraw, 220); });
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
-      if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); ok.click(); }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "Enter" || e.key === "s")) { e.preventDefault(); save.click(); }
+      if (e.key === "Escape") cancel.click();
     });
-    cancel.addEventListener("click", () => { panel.remove(); button.disabled = false; });
-    ok.addEventListener("click", () => { if (valid) replaceDiagram(b, ta.value); });
-    redraw();
+    cancel.addEventListener("click", () => render()); // the diagram as it is
+    save.addEventListener("click", () => { if (valid) replaceDiagram(b, ta.value); });
     ta.focus();
   }
 
@@ -441,7 +453,7 @@
     // some embedded browsers refuse to load any frame that has one.
     const frame = h("iframe", { src, title: b.title || "Mockup", loading: "lazy", referrerpolicy: "no-referrer" });
     view.append(frame);
-    const device = h("div", { class: "device " + which }, h("div", { class: "device-chrome" }, h("i"), h("i"), h("i")), view);
+    const device = h("div", { class: "device " + which }, view);
     const fit = () => {
       const [w, ht] = devices[device.classList.contains("phone") ? "phone" : device.classList.contains("tablet") ? "tablet" : "desktop"];
       const scale = Math.min(1, view.clientWidth / w);
@@ -451,31 +463,28 @@
       view.style.height = Math.round(ht * scale) + "px";
     };
     new ResizeObserver(fit).observe(view);
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "Screen size" });
+    const tabs = h("div", { class: "tabs", role: "group", "aria-label": "Screen size" });
     for (const d of ["desktop", "tablet", "phone"]) {
-      const btn = h("button", { type: "button", "aria-pressed": d === which ? "true" : "false", title: `${d[0].toUpperCase() + d.slice(1)} · ${devices[d][0]}px` },
-        h("span", { html: icon(d) }), h("span", { text: d === "desktop" ? "Desktop" : d === "tablet" ? "Tablet" : "Phone" }));
+      const btn = h("button", { type: "button", "aria-pressed": d === which ? "true" : "false", title: `${devices[d][0]} px wide` },
+        d === "desktop" ? "Desktop" : d === "tablet" ? "Tablet" : "Phone");
       btn.addEventListener("click", () => {
         deviceChoice[b.mockup] = d;
         device.className = "device " + d;
-        seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === btn ? "true" : "false"));
+        tabs.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === btn ? "true" : "false"));
         requestAnimationFrame(fit);
-        setTimeout(fit, 380);
+        setTimeout(fit, 320);
       });
-      seg.append(btn);
+      tabs.append(btn);
     }
-    const open = h("a", { class: "btn small ghost", href: src, target: "_blank", rel: "noopener", title: "Open in a new tab" }, h("span", { html: icon("open") }));
-    return h("div", { class: "figure block" },
-      h("div", { class: "figure-bar" },
-        h("span", { class: "figure-title" }, h("span", { html: icon("mockup") }), b.title || "Mockup"),
-        h("span", { class: "tag", text: "live HTML" }),
-        h("span", { class: "spacer" }), seg, open),
-      h("div", { class: "stage" }, device));
+    tabs.append(h("span", { class: "spacer" }), h("a", { href: src, target: "_blank", rel: "noopener", title: "Open in a new tab" }, "Open", h("span", { html: icon("arrow") })));
+    return h("figure", { class: "figure" },
+      h("figcaption", { class: "figure-caption" }, h("b", { text: b.title || "Mockup" }), h("span", { class: "badge info", text: "live HTML" })),
+      tabs, h("div", { class: "stage" }, device));
   }
 
   function snapshotFigure(b) {
     const img = h("img", { src: b.src, alt: b.title || "Snapshot", loading: "lazy", decoding: "async" });
-    const fig = h("figure", { class: "snap" }, img, h("figcaption", {}, h("span", { html: icon("camera") }), b.title || b.src));
+    const fig = h("figure", { class: "snap" }, img, h("figcaption", { text: b.title || b.src }));
     img.addEventListener("error", () => fig.classList.add("broken"));
     fig.addEventListener("click", () => {
       $("#lightbox-img").src = b.src;
@@ -486,23 +495,21 @@
     return fig;
   }
 
-  function phasesView(b, interactive, firstOpen) {
-    const wrap = h("div", { class: "phases block" });
+  function phasesView(b, interactive, firstOpen, ids) {
+    const wrap = h("div", { class: "phases" });
+    const named = b.phases.length > 1 || b.phases.some((p) => p.title);
     b.phases.forEach((p, pi) => {
       const done = p.steps.filter((x) => x.done).length;
-      const complete = p.steps.length > 0 && done === p.steps.length;
-      const current = !complete && p.steps.some((x) => x.line === firstOpen);
-      const el = h("div", { class: "phase" + (complete ? " complete" : "") + (current ? " current" : "") });
-      el.append(h("div", { class: "phase-node", html: complete ? icon("check") : String(pi + 1) }));
-      el.append(h("div", { class: "phase-head" },
-        h("span", { class: "phase-title", text: p.title || `Phase ${pi + 1}` }),
-        h("span", { class: "phase-count", text: `${done}/${p.steps.length}` })));
-      el.append(h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: `width:${p.steps.length ? (100 * done) / p.steps.length : 0}%` })));
+      if (named) {
+        const title = p.title || `Phase ${pi + 1}`;
+        wrap.append(heading("h3", title, ids(title), h("span", { class: "phase-count", text: `${done} of ${p.steps.length}` })));
+      }
       const list = h("ul", { class: "steps" });
       p.steps.forEach((st, si) => {
         const box = h("input", { type: "checkbox", "aria-label": st.text, checked: st.done, disabled: !interactive });
         box.addEventListener("change", () => setStepDone(st.line, box.checked));
         const text = h("span", { class: "step-text", html: st.html });
+        if (st.line === firstOpen) text.append(h("span", { class: "badge", text: "Next" }));
         const li = h("li", { class: "step" + (st.done ? " done" : "") + (st.line === firstOpen ? " next" : "") }, box, text);
         if (interactive) {
           const tool = (name, title, fn, show = true) => show ? h("button", { type: "button", title, "aria-label": title, html: icon(name), onclick: fn }) : null;
@@ -531,41 +538,43 @@
         list.append(li);
       });
       if (interactive && p.steps.length) {
-        const input = h("input", { placeholder: "Add a step…", "aria-label": `Add a step to ${p.title || "this phase"}` });
+        const input = h("input", { placeholder: "Add a step", "aria-label": `Add a step to ${p.title || "this phase"}` });
         input.addEventListener("keydown", (e) => {
           if (e.key === "Enter" && input.value.trim()) addStep(p.steps[p.steps.length - 1].line, input.value);
         });
         list.append(h("li", { class: "add-step" }, h("span", { html: icon("plus") }), input));
       }
-      el.append(list);
-      wrap.append(el);
+      wrap.append(list);
     });
     return wrap;
   }
 
-  function sectionView(sec, i, s, interactive, firstOpen, ownDesign) {
+  function sectionView(sec, s, interactive, firstOpen, ownDesign, ids) {
     const kind = sec.kind || "other";
-    const hasFlow = sec.blocks.some((b) => b.kind === "diagram");
-    const ic = kind === "other" ? (hasFlow ? "flow" : sec.blocks.some((b) => b.kind === "mockup") ? "mockup" : sec.blocks.some((b) => b.kind === "snapshot") ? "image" : "other") : kind;
-    const el = h("section", { class: "section " + kind, id: slug(sec.title, i) });
-    if (sec.title) el.append(h("div", { class: "section-head" }, h("span", { class: "section-icon", html: icon(ic) }), h("h2", { text: sec.title })));
+    const el = h("section", { class: "section " + kind });
+    if (sec.title) {
+      const head = heading("h2", sec.title, ids(sec.title));
+      const steps = sec.blocks.flatMap((b) => (b.phases || []).flatMap((p) => p.steps));
+      if (steps.length) head.dataset.count = `${steps.filter((x) => x.done).length}/${steps.length}`;
+      el.append(head);
+    }
     if (kind === "design") {
-      const panel = designPanel(s, ownDesign);
+      const panel = designPanel(s, ownDesign, ids);
       if (panel) el.append(panel);
     }
     let gallery = null;
     for (const b of sec.blocks) {
       if (b.kind !== "snapshot") gallery = null;
       switch (b.kind) {
-        case "text": if (b.html.trim()) el.append(h("div", { class: "prose block", html: b.html })); break;
+        case "text": if (b.html.trim()) el.append(h("div", { class: "prose", html: b.html })); break;
         case "diagram": el.append(diagramFigure(b, interactive)); break;
         case "mockup": el.append(mockupFigure(b, s)); break;
         case "snapshot":
-          if (!gallery) { gallery = h("div", { class: "gallery block" }); el.append(gallery); }
+          if (!gallery) { gallery = h("div", { class: "gallery" }); el.append(gallery); }
           gallery.append(snapshotFigure(b));
           break;
-        case "steps": el.append(phasesView(b, interactive, firstOpen)); break;
-        case "code": el.append(h("pre", { class: "code block" }, h("code", { text: b.text }))); break;
+        case "steps": el.append(phasesView(b, interactive, firstOpen, ids)); break;
+        case "code": el.append(codeBlock(b.text, b.lang)); break;
       }
     }
     return el;
@@ -577,7 +586,6 @@
     const seq = ++renderSeq;
     if (!s || s.status === "none" && !s.markdown) {
       main.replaceChildren(h("div", { class: "empty" },
-        h("div", { class: "orb" }),
         h("h1", { text: "No plan yet" }),
         h("p", { text: "Ask SpinUI to plan something, like “Plan a landing page for a running app”. The plan shows up here, with its diagrams, mockups and steps, as soon as it's ready." })));
       $("#toc").replaceChildren();
@@ -587,60 +595,78 @@
     let firstOpen = -1;
     for (const sec of s.sections) for (const b of sec.blocks) for (const p of b.phases || []) for (const st of p.steps) if (!st.done && firstOpen < 0) firstOpen = st.line;
 
+    const ids = idMaker();
     const frag = document.createDocumentFragment();
-    frag.append(hero(s));
+    frag.append(docHeader(s));
     let designShown = false;
     const lead = s.sections.find((x) => x.kind === "overview");
-    s.sections.forEach((sec, i) => {
+    s.sections.forEach((sec) => {
       if (sec === lead) {
-        // Its words are the hero's; anything else in it gets a section.
+        // Its words are the header's; anything else in it gets a section.
         const rest = sec.blocks.filter((b) => b.kind !== "text");
         if (!rest.length) return;
         sec = { ...sec, title: sec.title || "Plan", blocks: rest };
       }
-      const view = sectionView(sec, i, s, interactive, firstOpen, !designShown);
+      frag.append(sectionView(sec, s, interactive, firstOpen, !designShown, ids));
       if (sec.kind === "design") designShown = true;
-      view.style.animationDelay = Math.min(i * 40, 240) + "ms";
-      frag.append(view);
     });
     if (!designShown && (s.palette.length || s.fonts.length || s.design)) {
-      const panel = designPanel(s, true);
-      if (panel) {
-        const view = h("section", { class: "section design", id: "design-dna" },
-          h("div", { class: "section-head" }, h("span", { class: "section-icon", html: icon("design") }), h("h2", { text: "Design" })), panel);
-        frag.append(view);
-      }
+      const panel = designPanel(s, true, ids);
+      if (panel) frag.append(h("section", { class: "section design" }, heading("h2", "Design", ids("design")), panel));
     }
     if (seq !== renderSeq) return;
     const y = window.scrollY;
     main.replaceChildren(frag);
     window.scrollTo(0, y);
-    renderToc(s);
+    renderToc();
   }
 
-  function renderToc(s) {
+  // "On this page": the plan's sections, and the parts within them.
+  function renderToc() {
     const toc = $("#toc");
-    const links = [h("div", { class: "toc-label", text: "On this plan" })];
-    main.querySelectorAll("section.section").forEach((sec) => {
-      const title = sec.querySelector("h2");
-      if (!title) return;
-      const steps = sec.querySelectorAll(".step").length;
-      const done = sec.querySelectorAll(".step.done").length;
-      links.push(h("a", { href: "#" + sec.id }, h("span", { text: title.textContent }), steps ? h("span", { class: "count", text: `${done}/${steps}` }) : null));
-    });
-    toc.replaceChildren(...links);
-    const byId = new Map([...toc.querySelectorAll("a")].map((a) => [a.getAttribute("href").slice(1), a]));
-    if (renderToc.io) renderToc.io.disconnect();
-    renderToc.io = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (e.isIntersecting) {
-          byId.forEach((a) => a.classList.remove("on"));
-          const a = byId.get(e.target.id);
-          if (a) a.classList.add("on");
-        }
+    const root = h("ul");
+    let last = null, sub = null;
+    for (const hd of main.querySelectorAll("h2[id], h3[id]")) {
+      const a = h("a", { href: "#" + hd.id, title: hd.dataset.title || "" }, hd.dataset.title || hd.textContent,
+        hd.dataset.count ? h("span", { class: "count", text: hd.dataset.count }) : null);
+      if (hd.tagName === "H3" && last) {
+        if (!sub) { sub = h("ul"); last.append(sub); }
+        sub.append(h("li", {}, a));
+      } else {
+        last = h("li", {}, a);
+        sub = null;
+        root.append(last);
       }
-    }, { rootMargin: "-80px 0px -65% 0px" });
-    main.querySelectorAll("section.section").forEach((sec) => renderToc.io.observe(sec));
+    }
+    if (!root.childNodes.length) { toc.replaceChildren(); return; }
+    toc.replaceChildren(h("div", { class: "outline-marker" }), h("div", { class: "outline-title", text: "On this page" }), root);
+    trackToc();
+  }
+
+  // The outline marks the part of the plan being read.
+  function trackToc() {
+    const links = [...$("#toc").querySelectorAll("a")];
+    const marker = $("#toc .outline-marker");
+    trackToc.update = () => {
+      const line = $(".nav").getBoundingClientRect().bottom + 40;
+      let current = null;
+      for (const a of links) {
+        const hd = document.getElementById(a.getAttribute("href").slice(1));
+        if (hd && hd.getBoundingClientRect().top <= line) current = a;
+      }
+      if (links.length && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) current = links[links.length - 1];
+      links.forEach((a) => a.classList.toggle("on", a === current));
+      if (marker) {
+        marker.style.opacity = current ? "1" : "0";
+        if (current) marker.style.top = current.offsetTop + 7 + "px";
+      }
+    };
+    if (!trackToc.bound) {
+      trackToc.bound = true;
+      addEventListener("scroll", () => trackToc.update(), { passive: true });
+      addEventListener("resize", () => trackToc.update());
+    }
+    trackToc.update();
   }
 
   // ---- The whole-plan editor ----------------------------------------------
@@ -738,9 +764,11 @@
 
   // ---- Theme, lightbox, keys ----------------------------------------------
 
-  // The IDE is dark, so in its Plan tab the page starts dark too.
-  const savedTheme = localStorage.getItem("spinui-plan-theme") || (embedded ? "dark" : "");
-  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  // Light, as a docs page, unless the switch was set to dark.
+  const savedTheme = localStorage.getItem("spinui-plan-theme");
+  if (savedTheme === "light" || savedTheme === "dark") document.documentElement.dataset.theme = savedTheme;
+  const syncSwitch = () => $("#theme").setAttribute("aria-checked", dark() ? "true" : "false");
+  syncSwitch();
   const popout = $("#popout");
   if (popout && embedded) {
     popout.href = location.pathname; // the same page, in a tab of its own
@@ -750,9 +778,10 @@
     const next = dark() ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     localStorage.setItem("spinui-plan-theme", next);
+    syncSwitch();
     render(); // diagrams pick up the new colours
   });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (document.documentElement.dataset.theme === "auto") render(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (document.documentElement.dataset.theme === "auto") { syncSwitch(); render(); } });
 
   const closeLightbox = () => { $("#lightbox").hidden = true; $("#lightbox-img").removeAttribute("src"); };
   $("#lightbox").addEventListener("click", (e) => { if (e.target.id !== "lightbox-img") closeLightbox(); });
