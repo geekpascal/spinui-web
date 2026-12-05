@@ -656,6 +656,22 @@ body.plan-review-pending #composer {
   container: plan-workspace / inline-size;
 }
 
+/* The plan's own page (Plan v2), when it loads; the view below is the
+   fallback. */
+.plan-page-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--editor-bg);
+}
+
+.plan-workspace-view.has-plan-page .plan-workspace-scroll,
+.plan-workspace-view.has-plan-page .editor-selection-toolbar {
+  display: none;
+}
+
 .plan-workspace-scroll {
   width: 100%;
   height: 100%;

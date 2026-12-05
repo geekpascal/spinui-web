@@ -68,6 +68,10 @@ type Server struct {
 	done   chan struct{}
 	drafts map[string]string // edits being previewed, by version
 	order  []string
+
+	// mounted is a page served by another app's server (Pages), whose own
+	// guard checks the Host header: it may answer to more names than these.
+	mounted bool
 }
 
 // Start serves the plan page on a free port of this computer only. The
@@ -97,8 +101,11 @@ func (s *Server) URL() string {
 	if s.ln == nil {
 		return ""
 	}
-	return fmt.Sprintf("http://%s/p/%s/", s.ln.Addr().String(), s.token)
+	return "http://" + s.ln.Addr().String() + s.Path()
 }
+
+// Path is the page's path on whichever server serves it.
+func (s *Server) Path() string { return "/p/" + s.token + "/" }
 
 // Close stops serving.
 func (s *Server) Close() {
@@ -193,7 +200,7 @@ func (s *Server) current() (md, status string) {
 
 // ServeHTTP serves /p/<token>/…
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !localHost(r.Host) {
+	if !s.mounted && !localHost(r.Host) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
