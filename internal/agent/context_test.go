@@ -66,6 +66,23 @@ func TestTaskForClassificationStripsWorkspaceContext(t *testing.T) {
 	}
 }
 
+// Every prompt size tells the agent to change files with its file tools,
+// not with inline code: SpinUI can't check inline code, so it waits for a
+// yes even in auto-approve mode. The agent once edited a CSS file with
+// python3 - <<'EOF' and the user was asked to approve it with YOLO on.
+func TestEveryPromptKeepsFileChangesInTheFileTools(t *testing.T) {
+	t.Setenv("SMART_CONTEXT", "1")
+	for _, task := range []string{"rename foo to bar", "add a footer link", "build a react ecommerce site"} {
+		name, prompt := systemPromptForTask(task)
+		if !strings.Contains(prompt, noScriptEditsRule) {
+			t.Errorf("the %s prompt doesn't steer file changes away from inline scripts", name)
+		}
+	}
+	if lean := leanSystemPrompt("proj", nil); !strings.Contains(lean, "never to change files") {
+		t.Error("the lean prompt doesn't steer file changes away from inline scripts")
+	}
+}
+
 func TestSmartContextDisabledUsesFullPrompt(t *testing.T) {
 	t.Setenv("SMART_CONTEXT", "0")
 	name, prompt := systemPromptForTask("rename foo to bar")
