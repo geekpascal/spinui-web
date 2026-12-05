@@ -828,6 +828,7 @@ function renderActivePlan(content, opts = {}) {
 
   header.addEventListener("click", () => {
     activePlanExpanded = list.classList.toggle("hidden") === false;
+    activePlanToggled = true;
     drawHeader();
   });
 }
