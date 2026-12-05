@@ -403,8 +403,8 @@ function previewRouteOf(url) {
 
 /** The URL that shows route in the frame. */
 function previewUrlForRoute(route) {
-  const trimmed = String(route || "").trim() || "/";
-  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  // A path on the preview's own site: "//about.html" isn't another host.
+  const path = "/" + String(route || "").trim().replace(/^\/+/, "");
   if (devPreviewUrl) return new URL(path, devPreviewUrl).toString();
   return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
 }
