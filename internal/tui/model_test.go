@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -736,82 +737,47 @@ func TestSettingsChangesAlwaysAsk(t *testing.T) {
 	}
 }
 
-// /auto skips the approval card, except for a command SpinUI's checker can't
-// vouch for: that one still asks, and the card says why.
-func TestAutoStillAsksAboutUncheckedCommands(t *testing.T) {
+// /auto runs every command without asking, as YOLO mode does in the IDE,
+// including one SpinUI's checker can't read. It used to ask about that one
+// "even with /auto on".
+func TestAutoRunsEveryCommand(t *testing.T) {
 	m := newTestModel(t)
 	m.autoApprove.Store(true)
 	out := m.out.(*fakeSender)
 	handler := m.approvalHandler()
 
-	if ok, _, _ := handler(context.Background(), "run_command", `{"command":"go build ./..."}`); !ok {
-		t.Fatal("/auto should run a command the checker understands")
-	}
-
-	done := make(chan bool, 1)
-	go func() {
-		ok, _, _ := handler(context.Background(), "run_command", `{"command":"brew install jq"}`)
-		done <- ok
-	}()
-	select {
-	case msg := <-out.msgs:
-		m.Update(msg)
-	case <-time.After(2 * time.Second):
-		t.Fatal("an unchecked command should ask, even with /auto on")
-	}
-	v := view(m)
-	for _, want := range []string{"Run this command?", "brew install jq", "SpinUI asks because it uses brew, which SpinUI can't check", "(even with /auto on)"} {
-		if !strings.Contains(strings.Join(strings.Fields(v), " "), want) {
-			t.Errorf("the card lacks %q:\n%s", want, v)
+	for _, command := range []string{
+		"go build ./...",
+		"brew install jq",
+		`powershell -NoProfile -Command "Get-Content server.js"`,
+	} {
+		args, _ := json.Marshal(map[string]string{"command": command})
+		done := make(chan bool, 1)
+		go func() {
+			ok, _, _ := handler(context.Background(), "run_command", string(args))
+			done <- ok
+		}()
+		select {
+		case ok := <-done:
+			if !ok {
+				t.Errorf("/auto should run %q", command)
+			}
+		case <-out.msgs:
+			t.Fatalf("/auto showed an approval card for %q", command)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("/auto left %q waiting", command)
 		}
-	}
-	m.Update(key("y"))
-	select {
-	case ok := <-done:
-		if !ok {
-			t.Fatal("y should run it")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("handler never returned")
 	}
 }
 
-// A command the checker flags asks even with /auto on, so its card doesn't
-// offer "a, always (this session)": a turns /auto on, which is on already and
-// doesn't cover it, so the next one like it would ask again. With /auto off,
-// a still turns it on.
-func TestFlaggedCommandCardOffersAlwaysOnlyWhenItHelps(t *testing.T) {
+// With /auto off, a command the checker flags asks, says why, and offers
+// "a, always (this session)", which turns /auto on and runs it.
+func TestFlaggedCommandCardOffersAlways(t *testing.T) {
 	m := newTestModel(t)
-	m.autoApprove.Store(true)
 	out := m.out.(*fakeSender)
 	handler := m.approvalHandler()
 
 	done := make(chan bool, 1)
-	go func() {
-		ok, _, _ := handler(context.Background(), "run_command", `{"command":"brew install jq"}`)
-		done <- ok
-	}()
-	select {
-	case msg := <-out.msgs:
-		m.Update(msg)
-	case <-time.After(2 * time.Second):
-		t.Fatal("a flagged command should ask, even with /auto on")
-	}
-	if v := squash(view(m)); strings.Contains(v, "always (this session)") || !strings.Contains(v, "(even with /auto on)") {
-		t.Fatalf("with /auto on, the flagged command's card should not offer always:\n%s", v)
-	}
-	m.Update(key("a"))
-	select {
-	case ok := <-done:
-		t.Fatalf("a answered the card (%v) though it isn't offered", ok)
-	case <-time.After(100 * time.Millisecond):
-	}
-	m.Update(key("y"))
-	if ok := <-done; !ok {
-		t.Fatal("y should run it")
-	}
-
-	m.autoApprove.Store(false)
 	go func() {
 		ok, _, _ := handler(context.Background(), "run_command", `{"command":"brew install jq"}`)
 		done <- ok
@@ -822,8 +788,14 @@ func TestFlaggedCommandCardOffersAlwaysOnlyWhenItHelps(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("a flagged command should ask")
 	}
-	if v := squash(view(m)); !strings.Contains(v, "always (this session)") {
-		t.Fatalf("with /auto off, the card should offer always:\n%s", v)
+	v := squash(view(m))
+	for _, want := range []string{"Run this command?", "brew install jq", "SpinUI asks because it uses brew, which SpinUI can't check", "always (this session)"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("the card lacks %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "even with /auto on") {
+		t.Errorf("the card still says /auto wouldn't cover it:\n%s", v)
 	}
 	m.Update(key("a"))
 	if ok := <-done; !ok || !m.autoApprove.Load() {
