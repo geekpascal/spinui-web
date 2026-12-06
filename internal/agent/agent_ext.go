@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 
 	"spinui/internal/llm"
@@ -200,66 +199,6 @@ Before delivering your final answer, quickly:
 4. If complete, deliver your final answer with the project name
 
 Be honest — flag anything incomplete rather than pretending it's done.`, task)
-}
-
-// ── Structured output formatting ─────────────────────────────────────────────
-
-// formatFinalAnswer restructures the raw LLM answer into a clean, scannable format.
-func formatFinalAnswer(raw, task, projectName string) string {
-	// If well-structured, keep as-is
-	if strings.Contains(raw, "## ") || strings.Contains(raw, "### ") {
-		return raw
-	}
-
-	var b strings.Builder
-	b.WriteString("## ✅ Task Complete\n\n")
-
-	summary := extractFirstPara(raw)
-	if summary == "" {
-		summary = fmt.Sprintf("Completed: %s", task)
-	}
-	b.WriteString("### Summary\n")
-	b.WriteString(summary)
-	b.WriteString("\n\n")
-
-	if projectName != "" {
-		b.WriteString(fmt.Sprintf("**Project:** `%s`\n\n", projectName))
-	}
-
-	body := strings.TrimPrefix(raw, summary)
-	body = strings.TrimSpace(body)
-	if body != "" {
-		b.WriteString("### Details\n")
-		b.WriteString(body)
-		b.WriteString("\n\n")
-	}
-
-	b.WriteString("### Next Steps\n")
-	b.WriteString("Preview it live, or ask me for changes.\n")
-
-	return b.String()
-}
-
-func extractFirstPara(text string) string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	end := strings.Index(text, "\n\n")
-	if end < 0 {
-		end = strings.Index(text, "\n")
-	}
-	if end < 0 {
-		if len(text) > 300 {
-			return text[:297] + "..."
-		}
-		return text
-	}
-	result := strings.TrimSpace(text[:end])
-	if len(result) > 300 {
-		return result[:297] + "..."
-	}
-	return result
 }
 
 // ── Context: ensure unused imports compile ────────────────────────────────────

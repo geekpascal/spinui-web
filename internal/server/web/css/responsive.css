@@ -1119,9 +1119,16 @@ body.plan-review-pending #composer {
   gap: 8px;
   margin-top: 12px;
 }
+/* A run paused at MAX_ITERATIONS: the Stopped line's row, with the plan
+   card's primary button at its end. */
+.run-paused .agent-stopped-row { padding: 3px 3px 3px 10px; }
+.run-paused .agent-stopped-detail { flex: 1; }
+.run-paused .agent-stopped-glyph .codicon { font-size: 12px; }
+.run-paused .run-partial-continue { flex-shrink: 0; padding: 2px 8px; }
 .plan-ready-approve,
 .plan-ready-revise,
-.plan-progress-build {
+.plan-progress-build,
+.run-partial-continue {
   padding: 4px 8px;
   border: 1px solid rgba(255, 255, 255, 0.1); /* button.border */
   border-radius: 4px;
@@ -1132,11 +1139,14 @@ body.plan-review-pending #composer {
   cursor: pointer;
 }
 .plan-ready-approve,
-.plan-progress-build { background: #0078d4; color: #fff; } /* button.background, button.foreground */
+.plan-progress-build,
+.run-partial-continue { background: #0078d4; color: #fff; } /* button.background, button.foreground */
 .plan-ready-approve:hover,
-.plan-progress-build:hover { background: #026ec1; } /* button.hoverBackground */
+.plan-progress-build:hover,
+.run-partial-continue:hover { background: #026ec1; } /* button.hoverBackground */
 .plan-ready-revise { background: transparent; color: #ccc; } /* button.secondaryBackground, .secondaryForeground */
 .plan-ready-revise:hover { background: #2b2b2b; } /* button.secondaryHoverBackground */
+.run-partial-continue:focus-visible,
 .plan-ready-open:focus-visible,
 .plan-ready-approve:focus-visible,
 .plan-ready-revise:focus-visible,

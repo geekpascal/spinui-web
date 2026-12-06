@@ -904,8 +904,6 @@ li > .code-block {
 
 .file-change-card,
 .command-card,
-.run-complete-banner,
-.run-partial-banner,
 .agent-stopped-banner,
 .error-card {
   overflow: hidden;
@@ -1345,110 +1343,6 @@ li > .code-block {
 
 .command-card.is-success {
   border-color: #ceead6;
-}
-
-.run-complete-banner {
-  border-color: #ceead6;
-  background: #f6faf7;
-}
-
-.run-complete-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-}
-
-.run-complete-icon-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  color: #137333;
-  background: #e6f4ea;
-  border-radius: 7px;
-}
-
-.run-complete-icon-wrap svg {
-  display: block;
-  width: 16px;
-  height: 16px;
-}
-
-.run-complete-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.run-complete-title {
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.run-complete-sub {
-  color: #5f6368;
-  font-size: 10px;
-  line-height: 1.35;
-}
-
-.run-partial-banner {
-  border-color: #fdd663;
-  background: #fffbf0;
-}
-
-.run-partial-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-}
-
-.run-partial-icon-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  color: #5f4300;
-  background: #fef7e0;
-  border-radius: 7px;
-}
-
-.run-partial-icon-wrap svg {
-  display: block;
-  width: 12px;
-  height: 12px;
-}
-
-.run-partial-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.run-partial-title {
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.run-partial-sub {
-  color: #5f6368;
-  font-size: 10px;
-  line-height: 1.35;
 }
 
 /* Compact stopped status — single quiet row, not a large status card */

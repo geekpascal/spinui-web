@@ -248,8 +248,6 @@
 
 [data-theme="dark"] .file-change-card,
 [data-theme="dark"] .command-card,
-[data-theme="dark"] .run-complete-banner,
-[data-theme="dark"] .run-partial-banner,
 [data-theme="dark"] .agent-stopped-banner,
 [data-theme="dark"] .error-card {
   background: var(--surface-2);
@@ -296,26 +294,6 @@
 
 [data-theme="dark"] .command-line {
   border-top-color: var(--outline);
-}
-
-[data-theme="dark"] .run-complete-banner {
-  border-color: rgba(78, 201, 176, 0.35);
-  background: rgba(78, 201, 176, 0.08);
-}
-
-[data-theme="dark"] .run-complete-icon-wrap {
-  color: var(--green);
-  background: rgba(78, 201, 176, 0.15);
-}
-
-[data-theme="dark"] .run-partial-banner {
-  border-color: rgba(220, 220, 170, 0.35);
-  background: rgba(220, 220, 170, 0.08);
-}
-
-[data-theme="dark"] .run-partial-icon-wrap {
-  color: var(--yellow);
-  background: rgba(220, 220, 170, 0.12);
 }
 
 [data-theme="dark"] .agent-stopped-banner {
