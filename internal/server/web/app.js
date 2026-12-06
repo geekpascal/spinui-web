@@ -3479,6 +3479,8 @@ async function handleCopyBrief(turnEl, button) {
 
 function addMessage(role, content, { images = [], files = [], selections = [], index = null } = {}) {
   hideWelcome();
+  // A newer message answers any paused run's Continue.
+  if (role === "user") settlePartialBanners();
 
   const turn = document.createElement("article");
   turn.className = `chat-turn ${role}`;

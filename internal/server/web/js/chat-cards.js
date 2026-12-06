@@ -1441,7 +1441,7 @@ function addRunCompleteBanner() {
   
   if (feed.querySelector(".run-complete-banner")) return; // Prevent duplicates
   
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
+  const changes = turnFileChanges(feed);
   // A page check is drawn as a command card, but on its own it isn't work
   // to report: it runs after the answer, in a group of its own.
   const commands = feed.querySelectorAll(".command-card:not(.page-check-card)").length;
@@ -1478,11 +1478,18 @@ function addRunCompleteBanner() {
   feed.appendChild(card);
 }
 
+// turnFileChanges counts the files a run changed. The run's steps can each
+// have a feed of their own, so it counts across the whole turn, not only the
+// feed the banner goes in.
+function turnFileChanges(feed) {
+  return (feed.closest(".turn-content") || feed).querySelectorAll(".file-change-card:not(.is-error)").length;
+}
+
 function addPartialCompleteBanner(maxSteps) {
   const feed = getActivityFeed();
   if (!feed) return;
   if (feed.querySelector(".run-partial-banner")) return;
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
+  const changes = turnFileChanges(feed);
   const limit = Number(maxSteps) > 0 ? Number(maxSteps) : null;
   const title = limit ? `Step limit reached (${limit} rounds)` : "Step limit reached";
   // Refresh explorer if changes were made
@@ -1491,10 +1498,10 @@ function addPartialCompleteBanner(maxSteps) {
     window.explorerNeedsRefresh = false;
   }
   
-  const subtext =
-    changes > 0
-      ? `${changes} file change${changes === 1 ? "" : "s"} already saved. Send "continue" or describe what's left to keep building.`
-      : 'Send "continue" or describe what is left to keep building.';
+  // Like Claude's end of turn: the summary above says what was done, and the
+  // card asks one question with the answer as a button, so picking the work
+  // up again is a click rather than typing "continue".
+  const saved = changes > 0 ? `${changes} file change${changes === 1 ? "" : "s"} saved. ` : "";
   const card = document.createElement("div");
   card.className = "run-partial-banner";
   card.innerHTML = `
@@ -1502,13 +1509,35 @@ function addPartialCompleteBanner(maxSteps) {
       <span class="run-partial-icon-wrap">${PAUSE_ICON_SVG}</span>
       <div class="run-partial-meta">
         <span class="run-partial-title">${escapeHTML(title)}</span>
-        <span class="run-partial-sub">${escapeHTML(subtext)}</span>
+        <span class="run-partial-sub">${escapeHTML(`${saved}Pick up where it left off?`)}</span>
       </div>
       <span class="change-badge badge-stopped">Paused</span>
     </div>
+    <div class="run-partial-actions">
+      <button type="button" class="run-partial-continue">Continue</button>
+      <button type="button" class="run-partial-dismiss">Not now</button>
+    </div>
   `;
+  const sub = card.querySelector(".run-partial-sub");
+  card.querySelector(".run-partial-continue").addEventListener("click", () => {
+    if (isRunning) return;
+    settlePartialBanners();
+    void runTask("continue");
+  });
+  card.querySelector(".run-partial-dismiss").addEventListener("click", () => {
+    settlePartialBanners();
+    sub.textContent = `${saved}Send "continue" when you want to pick it up.`;
+  });
+  // Only the latest pause can be continued.
+  settlePartialBanners();
   feed.appendChild(card);
   scrollChat();
+}
+
+// settlePartialBanners takes the buttons off paused cards once they've been
+// answered or a newer message has moved the chat on.
+function settlePartialBanners() {
+  document.querySelectorAll("#messages .run-partial-actions").forEach((el) => el.remove());
 }
 
 function addStoppedBanner() {
@@ -1524,7 +1553,7 @@ function addStoppedBanner() {
     window.explorerNeedsRefresh = false;
   }
 
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
+  const changes = turnFileChanges(feed);
   let detail = "Ready when you are";
   if (assistantHasContent && changes > 0) {
     detail = `Kept partial reply · ${changes} file change${changes === 1 ? "" : "s"}`;

@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"spinui/internal/llm"
 	"spinui/internal/tools"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -26,16 +24,10 @@ type Agent struct {
 
 // New creates an agent with default settings.
 func New(client *llm.Client, registry *tools.Registry) *Agent {
-	max := 60
-	if v := os.Getenv("MAX_ITERATIONS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			max = n
-		}
-	}
 	return &Agent{
 		llm:    client,
 		tools:  registry,
-		max:    max,
+		max:    maxIterations(),
 		healer: NewSelfHealer(DefaultSelfHealConfig()),
 	}
 }
@@ -803,7 +795,7 @@ func (a *Agent) finishWithWrapUp(ctx context.Context, messages []llm.Message, em
 	// Build verification prompt if file work was done
 	verifyPrompt := buildVerificationInjection(taskMsg, messages)
 	wrapContent := fmt.Sprintf(
-		"You hit the step limit (%d). Do NOT call any tools. Reply with a concise summary: what you completed, which project/files changed, and what the user should do next. If work is incomplete, say what remains and suggest they send another message to continue.",
+		"You hit the step limit (%d). Do NOT call any tools. Reply with a concise summary: what you completed, which project/files changed, and, if work is incomplete, what remains. SpinUI offers the user a way to pick up from here, so don't explain how to continue.",
 		a.max,
 	)
 	if verifyPrompt != "" {
