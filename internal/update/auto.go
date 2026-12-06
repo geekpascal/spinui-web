@@ -33,7 +33,7 @@ var autoFailed sync.Map
 // they start and every hour after. It returns the version now on disk, put
 // there by this call or by another spinui, or "" when there is nothing to
 // do: a source build, auto-update turned off, no newer release, or another
-// spinui installing it right now. It asks GitHub at most once a day.
+// spinui installing it right now. It asks GitHub at most once an hour.
 func AutoInstall(ctx context.Context, current, target string) (string, error) {
 	if !IsRelease(current) || !AutoEnabled() {
 		return "", nil

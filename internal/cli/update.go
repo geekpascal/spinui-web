@@ -30,7 +30,7 @@ func cmdUpdate(args []string) int {
 				"  Checks GitHub for a newer SpinUI release and installs it after asking.\n" +
 				"  --check  only report whether an update exists\n" +
 				"  --yes    install without asking\n\n" +
-				"  SpinUI also checks once a day on its own and mentions new versions.\n" +
+				"  SpinUI also checks every hour on its own and mentions new versions.\n" +
 				"  Set SPINUI_NO_UPDATE_CHECK=1 to turn that off.")
 			return 0
 		default:
