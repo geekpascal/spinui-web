@@ -93,9 +93,28 @@ func TestPullRequestFromCardToMerge(t *testing.T) {
 		SpinEditor.lineAt(SpinEditor.selection().start).line === 2`)
 
 	// Ask the agent: it gets the comment, where it is, and to leave git alone.
+	// Its run tidies up after the reply shows, and on a slow machine the user
+	// is typing the commit message before it's done: hold its last step
+	// until then, so this happens every time.
+	p.eval(`(() => {
+  const refresh = refreshAgents;
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  window.runEnd = { held: false, done: false, release };
+  refreshAgents = async (...args) => {
+    runEnd.held = true;
+    await hold;
+    try {
+      return await refresh(...args);
+    } finally {
+      setTimeout(() => (runEnd.done = true));
+    }
+  };
+})()`)
 	p.click(`#prBody [data-pr-action="ask"][data-comment="11"]`)
 	p.waitFor("the agent's reply", `document.querySelector("#messages").textContent.includes("Made the heading #0f766e.")`)
 	waitForFile(t, filepath.Join(dir, "styles.css"), "#0f766e")
+	p.waitFor("the run's last step to be held", `runEnd.held`)
 	asked := e.model.lastMessage("prfix")
 	for _, want := range []string{
 		`Address this comment on pull request #1 "Teal heading" (feature/teal into main).`,
@@ -114,6 +133,10 @@ func TestPullRequestFromCardToMerge(t *testing.T) {
 	p.click("#sourceControlButton")
 	p.waitFor("styles.css under Changes", visible(`#scBody .sc-row[data-path="styles.css"]`), scBodyText)
 	p.typeInto("#scMessage", "Darken the heading")
+	// The run ends while the message is typed: the cursor stays in it, and
+	// Cmd+Enter commits rather than going to the chat.
+	p.eval(`runEnd.release()`)
+	p.waitFor("the run's last step", `runEnd.done`)
 	pressCommitShortcut(p)
 	p.waitFor("the card's Push", visible(`#scPullCard [data-pr-action="push"]`)+
 		` && document.querySelector("#scPullCard").innerText.includes("1 commit not on GitHub")`, prCardText)

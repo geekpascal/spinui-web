@@ -823,6 +823,8 @@ function showPickedElementShot(element) {
   open.querySelectorAll(middle).forEach((node) => node.remove());
   open.querySelector(".element-card-foot").before(...card.querySelectorAll(middle));
   open.querySelectorAll(".element-card-picture").forEach(wireElementCardPicture);
+  // The new thumbnail can move the chips after it.
+  placeElementCards(els.composerImageChips);
 }
 
 /** The pictures of picked elements to send with a message, as images; only a model that can see gets them. */
@@ -968,7 +970,8 @@ function highlightHTMLTag(tag) {
 function placeElementCard(chip) {
   const card = chip.querySelector(".element-card");
   const bar = chip.closest(".composer-image-chips");
-  if (!card || !bar) return;
+  // A bar not on the screen (the chat panel closed) has no place to give.
+  if (!card || !bar?.offsetWidth) return;
   const inset = 12;
   const barBox = bar.getBoundingClientRect();
   const chipBox = chip.getBoundingClientRect();
@@ -980,6 +983,16 @@ function placeElementCard(chip) {
   card.style.setProperty("--element-card-pointer", `${Math.round(Math.min(Math.max(pointer, 16), width - 16))}px`);
 }
 
+/**
+ * Place every chip's card on the next frame, once the chips (and the chat
+ * panel a pick opens) are laid out. The mouse entering a chip places its
+ * card again, but a card mustn't rely on that: on a slow Mac in CI one
+ * opened that hadn't been placed, its pointer nowhere.
+ */
+function placeElementCards(chipBar) {
+  requestAnimationFrame(() => chipBar?.querySelectorAll(".element-chip").forEach(placeElementCard));
+}
+
 /** Wire the picked-element chips renderImageChips drew: their cards' placement, pictures and file links. */
 function wirePreviewElementChips(chipBar) {
   chipBar.querySelectorAll(".element-chip").forEach((chip) => {
@@ -987,6 +1000,7 @@ function wirePreviewElementChips(chipBar) {
     chip.addEventListener("mouseenter", place);
     chip.addEventListener("focusin", place);
   });
+  placeElementCards(chipBar);
   chipBar.querySelectorAll(".element-card-picture").forEach(wireElementCardPicture);
   chipBar.querySelectorAll(".element-card-source[data-path]").forEach((btn) => {
     btn.addEventListener("click", (event) => {
