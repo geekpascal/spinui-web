@@ -250,7 +250,16 @@ func TestPreviewPickShowsAPictureOfTheElement(t *testing.T) {
 	pickElement(p, src, ".later", "p.later")
 	const first, second = chip + ":nth-of-type(1)", chip + ":nth-of-type(2)"
 	p.waitFor("the chip to give up on a picture", `document.querySelector(`+strconv.Quote(second+" .element-card-missing")+`)`)
+	// The card is placed before the mouse comes, so one shown without the
+	// mouse entering its chip (a slow Mac did that) points at it too; the
+	// mouse coming doesn't move it.
+	placed := `document.querySelector(` + strconv.Quote(second+" .element-card") + `).style.getPropertyValue("--element-card-pointer")`
+	p.waitFor("the second chip's card placed before the mouse comes", placed+` !== ""`)
+	before := p.text(placed)
 	openCard(p, second)
+	if after := p.text(placed); after != before {
+		t.Errorf("the second chip's card moved when the mouse came: its pointer went from %s to %s", before, after)
+	}
 	if got := p.text(`(() => {
   const chip = document.querySelector(` + strconv.Quote(second) + `);
   const card = chip.querySelector(".element-card");

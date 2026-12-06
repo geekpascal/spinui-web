@@ -2539,11 +2539,28 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     scheduleBrainPanelRefresh();
     scheduleMemoryPanelRefresh();
     scheduleUsagePanelRefresh();
-    els.taskInput.focus();
+    focusChatAfterRun();
     if (!drainingMessageQueue) {
       void drainMessageQueue();
     }
   }
+}
+
+/**
+ * Put the cursor back in the chat box once a run ends, unless the person
+ * has gone on to type somewhere else meanwhile, a commit message or a file
+ * say: taking the cursor from there would send what they type next, and a
+ * Cmd+Enter meant for a commit, to the chat.
+ */
+function focusChatAfterRun() {
+  const active = document.activeElement;
+  const typingElsewhere =
+    !!active &&
+    active !== els.taskInput &&
+    (active.isContentEditable ||
+      active.tagName === "TEXTAREA" ||
+      (active.tagName === "INPUT" && /^(text|search|email|url|tel|password|number)$/.test(active.type)));
+  if (!typingElsewhere) els.taskInput?.focus();
 }
 
 // clearCommandApprovalWait removes the "Waiting for command approval..." row
