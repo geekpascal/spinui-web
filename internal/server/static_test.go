@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,44 @@ func TestStaticFilesRevalidateWithETag(t *testing.T) {
 	serveIndex(rec, req)
 	if rec.Code != http.StatusNotModified {
 		t.Fatalf("index with a matching ETag: code %d", rec.Code)
+	}
+}
+
+// The tab icon is there however Chrome asks for it. Its links change address
+// with each version, so Chrome fetches the icon again after an update instead
+// of keeping a missing or old one, and /favicon.ico (which browsers ask for
+// by themselves) is the icon too, not a 404 page.
+func TestIDETabIconIsFreshAndAtTheRoot(t *testing.T) {
+	old := Version
+	Version = "v9.9.9"
+	t.Cleanup(func() { Version = old })
+
+	rec := httptest.NewRecorder()
+	serveIndex(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	links := regexp.MustCompile(`href="(/images/favicon/[^"]*)"`).FindAllStringSubmatch(rec.Body.String(), -1)
+	if len(links) < 6 {
+		t.Fatalf("the IDE page has %d icon links, want the 6 in index.html", len(links))
+	}
+	h := staticHandler(t)
+	for _, m := range links {
+		if !strings.HasSuffix(m[1], "?v=v9.9.9") {
+			t.Errorf("icon link %s doesn't carry the version", m[1])
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, m[1], nil))
+		if rec.Code != http.StatusOK || strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("%s: code %d, %s", m[1], rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+
+	want, err := fs.ReadFile(webFS, "web/images/favicon/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), want) {
+		t.Fatalf("/favicon.ico: code %d, %d bytes, want SpinUI's %d-byte icon", rec.Code, rec.Body.Len(), len(want))
 	}
 }
 

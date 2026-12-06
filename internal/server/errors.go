@@ -10,6 +10,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +166,12 @@ func (s *notFoundStaticFS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveIndex(w, r)
 		return
 	}
+	// Browsers ask for /favicon.ico by themselves (for history and
+	// bookmarks, or when a page's icon links fail), so it's SpinUI's icon
+	// rather than a 404 page.
+	if path == "favicon.ico" {
+		path = "images/favicon/favicon.ico"
+	}
 
 	f, err := s.fs.Open(path)
 	if err != nil {
@@ -191,10 +199,22 @@ func serveIndex(w http.ResponseWriter, r *http.Request) {
 			"The SpinUI home page could not be loaded.", false)
 		return
 	}
+	data = versionIconLinks(data, Version)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	content := bytes.NewReader(data)
 	setStaticCacheHeaders(w, "index.html", content)
 	http.ServeContent(w, r, "index.html", time.Time{}, content)
+}
+
+// iconLinkHref matches the IDE page's links to its tab icons and manifest.
+var iconLinkHref = regexp.MustCompile(`href="(/images/favicon/[^"?]+)"`)
+
+// versionIconLinks gives the tab icon links an address that changes with
+// each SpinUI version. Chrome keeps tab icons in a store of its own and can
+// go on showing a missing or old icon for an address it has already seen;
+// a new address makes it fetch the icon again.
+func versionIconLinks(page []byte, version string) []byte {
+	return iconLinkHref.ReplaceAll(page, []byte(`href="${1}?v=`+url.QueryEscape(version)+`"`))
 }
 
 // staticETags caches each embedded file's ETag. The files are compiled into
