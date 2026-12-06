@@ -2276,6 +2276,7 @@ async function runTask(task, opts = {}) {
 
 async function executeChatRun(task, images, files = [], opts = {}) {
   activityItems = new Map();
+  resetTrace();
   pendingWritePaths = [];
   errorShownThisRun = false;
   assistantHasContent = false;
@@ -2506,6 +2507,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       const turnContent = currentAssistantBody.closest(".turn-content");
       if (turnContent) {
         cleanupFinishedTurnPlaceholders(turnContent);
+        closeLiveThought(traceLastAt);
+        removeTraceWorking();
+        // A run the page lost and will find again isn't over: it keeps its chain open.
+        if (!refollow) foldTurnTrace(turnContent, traceLastAt);
       }
       stopAllStreamingIndicators(turnContent);
       currentAssistantBody.classList.remove("streaming");
@@ -2550,7 +2555,15 @@ function clearCommandApprovalWait() {
   });
 }
 
+// Events that only keep the books; they don't end a thought or a wait.
+const QUIET_EVENTS = new Set(["usage", "config", "context", "prefetch", "skills"]);
+
 function handleEvent(event, assistantBody, appendToken) {
+  noteTraceTime(event.at);
+  if (event.type !== "reasoning" && !QUIET_EVENTS.has(event.type)) {
+    closeLiveThought(event.at);
+    removeTraceWorking();
+  }
   switch (event.type) {
     case "agent_title": {
       // Rename untitled agents from the truncated first user message.
@@ -2580,7 +2593,7 @@ function handleEvent(event, assistantBody, appendToken) {
       appendToken(event.content || "");
       break;
     case "reasoning":
-      if (event.content) appendReasoningDelta(assistantBody, event.content);
+      if (event.content) appendReasoningDelta(assistantBody, event.content, event.at);
       break;
     case "route": {
       const provider = String(event.content || "").trim();
@@ -2646,6 +2659,7 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     }
     case "tool_call":
+      if (isTraceTool(event.name)) addTraceToolStep(event);
       showWorkingPlaceholderIfNeeded(assistantBody, event.name, event.args);
       if (isFileTool(event.name)) {
         const path = extractPath(event.args);
@@ -2723,6 +2737,7 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     case "tool_result":
+      if (isTraceTool(event.name)) resolveTraceToolStep(event);
       if (isFileTool(event.name)) {
         const path = event.path || extractPath(event.args) || pendingWritePaths.shift() || extractPathFromOutput(event.output);
         if (event.error) {
@@ -2953,7 +2968,7 @@ function isSpinuiPath(path) {
   return isAgentMemoryPath(path);
 }
 
-/** Stream Kimi / thinking-model reasoning into a collapsible block (not the answer). */
+/** Stream thinking-model reasoning into the turn's thought rows (not the answer). */
 // A reasoning stream is the single highest-volume thing the UI receives: Kimi
 // K3 on high/max thinks for tens of thousands of characters, delivered as
 // thousands of few-character deltas. Writing each one straight to the DOM meant
@@ -2998,14 +3013,16 @@ function flushReasoning() {
   }
   body.dataset.reasoningLen = String(len);
 
-  if (assistantBody) showWorkingPlaceholderIfNeeded(assistantBody, "thinking", "");
+  // A live thought shows its newest lines.
+  if (body.closest(".trace-thought.is-live")) body.scrollTop = body.scrollHeight;
+  scrollChat();
 }
 
-function appendReasoningDelta(assistantBody, delta) {
+function appendReasoningDelta(assistantBody, delta, at) {
   if (!assistantBody || !delta) return;
-  // Fast path for the overwhelming majority of deltas: same turn as the last
-  // one, so skip the DOM walk and just extend the buffer.
-  if (pendingReasoning.body && pendingReasoning.assistantBody === assistantBody) {
+  // Fast path for the overwhelming majority of deltas: same thought as the
+  // last one, so skip the DOM work and just extend the buffer.
+  if (pendingReasoning.body && pendingReasoning.body === liveThought?.body) {
     pendingReasoning.text += delta;
     if (!pendingReasoning.scheduled) {
       pendingReasoning.scheduled = true;
@@ -3013,36 +3030,10 @@ function appendReasoningDelta(assistantBody, delta) {
     }
     return;
   }
-  const turn = assistantBody.closest(".chat-turn") || assistantBody.closest(".turn-content")?.parentElement;
-  const host = turn?.querySelector(".turn-content") || assistantBody.parentElement;
-  if (!host) {
-    showWorkingPlaceholderIfNeeded(assistantBody, "thinking", "");
-    return;
-  }
-
-  let details = host.querySelector(".agent-reasoning");
-  if (!details) {
-    details = document.createElement("details");
-    details.className = "agent-reasoning";
-    details.open = false;
-    const summary = document.createElement("summary");
-    summary.className = "agent-reasoning-summary";
-    const label = document.createElement("span");
-    label.className = "text-shimmer";
-    label.style.setProperty("--spread", `${"Agent thinking traces".length * 2}px`);
-    label.textContent = "Agent thinking traces";
-    summary.append(label);
-    const body = document.createElement("pre");
-    body.className = "agent-reasoning-body";
-    details.append(summary, body);
-    // Place before the current assistant body / first response block.
-    const anchor = host.querySelector(".turn-body.agent-response") || assistantBody;
-    host.insertBefore(details, anchor);
-  }
-
-  const body = details.querySelector(".agent-reasoning-body");
+  // The thought being written, or a new row at the end of the turn's chain.
+  const body = liveThoughtBody(at);
   if (!body) return;
-  // A new turn owns a new <pre>; land whatever is buffered on the old one first.
+  // A new thought owns a new element; land whatever is buffered on the old one first.
   if (pendingReasoning.body && pendingReasoning.body !== body) flushReasoning();
   pendingReasoning.body = body;
   pendingReasoning.assistantBody = assistantBody;
@@ -3060,6 +3051,14 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   // progress indicator underneath the "Plan ready" card.
   if (pendingPlanApproval) return;
   if (activeAskUser && !activeAskUser.resolved && !activeAskUser.historical) return;
+  // Once the turn's chain has rows, they say what is going on: the reply
+  // keeps no "Reading…" placeholder, and a wait for the model's next step
+  // shows as a "Working" row at the end of the chain.
+  if (turnHasTrace(assistantBody)) {
+    assistantBody.closest(".turn-content")?.querySelectorAll(".agent-tool-state-row").forEach((el) => el.remove());
+    if ((toolName === "thinking" || toolName === "thinking_next_steps") && !liveThought) showTraceWorking();
+    return;
+  }
 
   let icon = "codicon-gear";
   let text = "Working...";
@@ -4909,17 +4908,26 @@ function renderPastEvents(feed, events, assistantBody = null) {
   const oldFeed = currentActivityFeed;
   const oldItems = activityItems;
   const oldPending = pendingWritePaths;
+  const oldToolRows = traceToolRows;
   const pendingCommands = [];
+  // The newest event time, for "Worked for 18s".
+  let lastAt = 0;
   
   currentActivityFeed = feed;
   activityItems = new Map();
   pendingWritePaths = [];
+  traceToolRows = new Map();
   // The turn's plan, for the line that says it was built.
   let replayPlan = "";
   let replayPlanOpen = false;
   
   for (const event of events) {
+    if (typeof event.at === "number" && event.at > lastAt) lastAt = event.at;
+    if (event.type !== "reasoning" && !QUIET_EVENTS.has(event.type)) replayCloseThought(feed, event.at);
     switch (event.type) {
+      case "reasoning":
+        if (event.content) replayThoughtDelta(feed, event.content, event.at);
+        break;
       // Internal tuning details — see the note in handleEvent. Not rendered.
       case "context":
       case "prefetch":
@@ -4928,6 +4936,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         addActivityItem(`Loaded skills: ${event.content}`, "done");
         break;
       case "tool_call":
+        if (isTraceTool(event.name)) addTraceToolStep(event, feed);
         if (isFileTool(event.name)) {
           const path = event.path || extractPath(event.args);
           pendingWritePaths.push(path);
@@ -4951,6 +4960,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         // Historical: answers already flowed through as tool_result; skip interactive card.
         break;
       case "tool_result":
+        if (isTraceTool(event.name)) resolveTraceToolStep(event, feed);
         if (event.name === "check_page") {
           addPageCheckCard(event);
         } else if (event.name === "ask_user" && event.output && !event.error) {
@@ -5067,10 +5077,14 @@ function renderPastEvents(feed, events, assistantBody = null) {
   }
   
   if (replayPlanOpen && replayPlan) addPlanBuiltRecord(feed, replayPlan);
+  replayCloseThought(feed, lastAt);
+  // A reopened turn folds its chain as it did when it finished.
+  if (assistantBody) foldTurnTrace(assistantBody.closest(".turn-content"), lastAt);
 
   currentActivityFeed = oldFeed;
   activityItems = oldItems;
   pendingWritePaths = oldPending;
+  traceToolRows = oldToolRows;
 }
 
 // Override restoreChatFromAgent to fetch events and render traces on reload!

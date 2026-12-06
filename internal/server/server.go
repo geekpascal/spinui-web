@@ -939,7 +939,10 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 	var turnEvents []agent.Event
 	var partialAnswer strings.Builder
 
+	runStart := time.Now()
 	finalAnswer, err := ag.RunWithMessages(ctx, agentMessages, func(e agent.Event) bool {
+		// At 1ms or later, so a stamp is never left out as zero.
+		e.At = max(1, time.Since(runStart).Milliseconds())
 		if err := enc.Encode(e); err != nil {
 			return false
 		}
