@@ -93,8 +93,74 @@ async function ensureProjectTree(projectName, { force = false } = {}) {
   const data = await res.json();
   const tree = data.tree || [];
   projectTreeCache[projectName] = tree;
+  projectTreeSigs[projectName] = data.sig || "";
   applyDefaultFolderCollapse(projectName, tree);
   return tree;
+}
+
+// ── Files changed outside SpinUI ──────────────────────────────────────────
+
+/** Each shown project's tree fingerprint, as /api/project/tree last gave it. */
+const projectTreeSigs = {};
+const EXPLORER_WATCH_EVERY_MS = 3000;
+let explorerWatchBusy = false;
+// A changed tree read while a name was being typed, still to be drawn.
+let explorerRedrawDue = false;
+
+/**
+ * Show files another agent, a terminal or the person added, removed or
+ * renamed, as VS Code does: every few seconds while SpinUI is on the screen,
+ * and at once when its tab comes back. Folders stay open as they were, and
+ * a name being typed for a new or renamed file is left alone. A file that
+ * only changed inside gets its git badge when the tab comes back.
+ */
+function initExplorerWatch() {
+  setInterval(() => void checkExplorerForOutsideChanges(), EXPLORER_WATCH_EVERY_MS);
+  const onReturn = () => {
+    if (document.visibilityState !== "visible") return;
+    void checkExplorerForOutsideChanges();
+    void refreshGitFileStatus();
+  };
+  document.addEventListener("visibilitychange", onReturn);
+  window.addEventListener("focus", onReturn);
+}
+
+async function checkExplorerForOutsideChanges() {
+  if (explorerWatchBusy || document.visibilityState !== "visible") return;
+  if (inlineCreateState || inlineRenameState) return;
+  const shown = Object.keys(projectTreeCache).filter((name) => expandedProjects.has(name) && projectTreeSigs[name]);
+  if (!shown.length) return;
+  explorerWatchBusy = true;
+  try {
+    let changed = explorerRedrawDue;
+    for (const name of shown) {
+      const sig = projectTreeSigs[name];
+      const params = new URLSearchParams({ session: currentSessionId, project: name, since: sig });
+      const res = await fetch(`/api/project/tree?${params}`);
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => ({}));
+      // Something SpinUI did meanwhile already read the tree again.
+      if (data.unchanged || !Array.isArray(data.tree) || projectTreeSigs[name] !== sig) continue;
+      projectTreeCache[name] = data.tree;
+      projectTreeSigs[name] = data.sig || "";
+      applyDefaultFolderCollapse(name, data.tree);
+      changed = true;
+    }
+    if (!changed) return;
+    // A name began being typed while the trees were read: draw them after.
+    if (inlineCreateState || inlineRenameState) {
+      explorerRedrawDue = true;
+      return;
+    }
+    explorerRedrawDue = false;
+    await renderExplorer({ preserveScroll: true });
+    void refreshGitFileStatus();
+    if (window.SourceControl?.active) void window.SourceControl.refresh();
+  } catch {
+    // SpinUI isn't answering; the connection strip says so.
+  } finally {
+    explorerWatchBusy = false;
+  }
 }
 
 function saveExplorerScroll() {
