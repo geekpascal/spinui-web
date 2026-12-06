@@ -219,6 +219,12 @@ type model struct {
 
 	notifiedInstalled bool // told the user a newer spinui was installed
 	opening           bool // /open is starting or reaching the browser IDE
+
+	// The command menu (commands.go): the chosen row, the text after "/" it
+	// was chosen for, and the text Esc closed it on.
+	menuSel       int
+	menuFor       string
+	menuClosedFor string
 }
 
 func newModel(sess *localrun.Session, opts Options, dark bool) *model {
@@ -469,6 +475,13 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	// Approval choices are single keys while the text box is not in use.
 	if m.pending != nil && m.mode == modePrompt {
 		return m.approvalKey(key), true
+	}
+
+	if handled, run := m.menuKey(key); handled {
+		if run {
+			return m.submit(), true
+		}
+		return nil, true
 	}
 
 	// Images: dropping files on the terminal pastes their paths, and Ctrl+V
@@ -1639,28 +1652,8 @@ func (m *model) modelCommand(args []string) {
 	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("Now using %s · %s", cfg.Provider, cfg.Model)})
 }
 
-const helpText = `**Commands**
-
-| | |
-|---|---|
-| ` + "`/model [provider] [model]`" + ` | show or switch the model |
-| ` + "`/mcp`" + ` | MCP servers and their tools |
-| ` + "`/skills`" + ` | installed skills |
-| ` + "`/brain`" + ` | this project's .spinui/ brain (design, assets, arch, research, deliverables) |
-| ` + "`/memory`" + ` | what SpinUI remembers about this project |
-| ` + "`/remember <text>`" + ` | add a note the agent follows every run |
-| ` + "`/forget <n>`" + ` | remove memory number n from /memory |
-| ` + "`/auto`" + ` | toggle running shell commands without asking |
-| ` + "`/open`" + ` | open this folder in the browser IDE, starting it if needed |
-| ` + "`/cost`" + ` | tokens and spend so far |
-| ` + "`/files`" + ` | files created, edited, or deleted this session |
-| ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |
-| ` + "`/restart`" + ` | switch to a newly installed SpinUI, keeping this conversation |
-| ` + "`/clear`" + ` | start a fresh conversation |
-| ` + "`/resume`" + ` | restore the last conversation in this folder |
-| ` + "`/quit`" + ` | leave |
-
-**Keys** — Enter send · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
+var helpText = "**Commands**\n\n" + commandTable() + `
+**Keys** — Enter send · / opens the command menu: ↑/↓ choose, Tab fills in, Enter runs, Esc closes · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
 
 Images: drag an image file into the terminal, or copy one and press Ctrl+V; it shows as [Image #1] and goes with the message.
 
@@ -1783,6 +1776,9 @@ func (m *model) layout() {
 	panel := lipgloss.Height(m.panelView())
 	if q := m.queueView(); q != "" {
 		panel += lipgloss.Height(q)
+	}
+	if menu := m.menuView(); menu != "" {
+		panel += lipgloss.Height(menu)
 	}
 	inputBox := m.inputRows + 2
 	h := m.height - headerHeight - statusHeight - inputBox - panel
@@ -2164,6 +2160,9 @@ func (m *model) View() string {
 	if q := m.queueView(); q != "" {
 		sections = append(sections, q)
 	}
+	if menu := m.menuView(); menu != "" {
+		sections = append(sections, menu)
+	}
 	sections = append(sections, m.inputView(), m.statusView())
 	return lipgloss.JoinVertical(lipgloss.Left, sections...)
 }
@@ -2386,6 +2385,8 @@ func (m *model) statusView() string {
 	}
 	hint := "/help"
 	switch {
+	case len(m.menuItems()) > 0:
+		hint = "↑↓ choose · tab fill in · enter run · esc close"
 	case m.running:
 		hint = "esc stop"
 	case m.input.Value() != "":
