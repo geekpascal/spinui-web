@@ -37,7 +37,8 @@ func (a *Agent) SetApprovalHandler(handler ApprovalHandler) {
 	a.approval = handler
 }
 
-// Run executes the agent loop until the model finishes or max iterations is hit.
+// Run executes the agent loop until the model finishes, or until it reaches
+// MAX_ITERATIONS when that is set.
 func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 	return a.RunWithEvents(ctx, task, nil)
 }
@@ -200,7 +201,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	autoTestDecisions := make(testApprovals)
 	resetErrorLearner(a.tools)
 
-	for step := 1; step <= a.max; step++ {
+	for step := 1; a.max <= 0 || step <= a.max; step++ {
 		clearToolCache(a.tools)
 		if !emit(Event{Type: "step", Step: step}) {
 			return "", ctx.Err()
@@ -217,7 +218,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			go prefetch.WarmContext(ctx, a.tools)
 		}
 
-		if remaining := a.max - step + 1; remaining == 3 {
+		if a.max > 0 && a.max-step+1 == 3 {
 			messages = append(messages, llm.Message{
 				Role:    "user",
 				Content: "[Step budget: about 3 steps left. Finish current work and reply with a summary — avoid new tool calls unless critical.]",
@@ -368,16 +369,12 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				emit(Event{Type: "token", Content: note})
 			}
 			tg.finish()
-			answer := replyText
-			if !openPlan && !looksLikePrematureStop(replyText) {
-				answer = formatFinalAnswer(replyText, taskMsg, "")
-			}
-			answer += checkNote
+			answer := replyText + checkNote
 			emit(Event{Type: "done", Answer: answer})
 			return answer, nil
 		}
 
-		if step >= a.max {
+		if a.max > 0 && step >= a.max {
 			break
 		}
 
@@ -753,7 +750,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 				emit(Event{Type: "token", Content: note})
 			}
 			tg.finish()
-			answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "") + checkNote
+			answer := llm.MessageString(reply) + checkNote
 			emit(Event{Type: "done", Answer: answer})
 			return answer, nil
 		}
@@ -816,7 +813,7 @@ func (a *Agent) finishWithWrapUp(ctx context.Context, messages []llm.Message, em
 		}
 	}, nil)
 	if err == nil {
-		answer := formatFinalAnswer(llm.MessageString(reply), taskMsg, "")
+		answer := strings.TrimSpace(llm.MessageString(reply))
 		if answer != "" && len(reply.ToolCalls) == 0 {
 			emit(Event{Type: "done", Answer: answer, Partial: true, Step: a.max})
 			return answer, nil
@@ -824,11 +821,11 @@ func (a *Agent) finishWithWrapUp(ctx context.Context, messages []llm.Message, em
 	}
 
 	if last := lastAssistantContent(messages); last != "" {
-		answer := formatFinalAnswer(fmt.Sprintf(
+		answer := fmt.Sprintf(
 			"I reached the step limit (%d) before finishing. Here's the latest progress:\n\n%s\n\nSend another message in this chat to continue where I left off.",
 			a.max,
 			last,
-		), taskMsg, "")
+		)
 		emit(Event{Type: "done", Answer: answer, Partial: true, Step: a.max})
 		return answer, nil
 	}

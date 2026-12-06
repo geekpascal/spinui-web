@@ -255,7 +255,7 @@ const NEW_AGENT_ACTION_LABEL = "New agent";
 const AGENT_AVATAR_HTML = `<img class="agent-brand-img ai-gif-avatar" src="/images/ai.gif" alt="" width="20" height="20" decoding="async" />`;
 
 // SVG icon constants  ->  extracted to /js/utils.js
-// BRIEF_ICON_SVG, BUILD_COMPLETE_ICON_SVG, STOP_ICON_SVG, PAUSE_ICON_SVG, CHECK_ICON_SVG, ERROR_ICON_SVG
+// BRIEF_ICON_SVG, STOP_ICON_SVG, CHECK_ICON_SVG, ERROR_ICON_SVG
 
 // renderStatusIcon, setCopyActionIcon  ->  extracted to /js/utils.js
 // renderToastIcon  ->  extracted to /js/toast.js
@@ -2815,10 +2815,11 @@ function handleEvent(event, assistantBody, appendToken) {
       if (assistantBody) {
         cleanupFinishedTurnPlaceholders(assistantBody.closest(".turn-content"));
       }
+      // A finished run ends with its answer, as in Claude: no card under it.
       if (event.partial) {
         addPartialCompleteBanner(event.step);
       } else {
-        addRunCompleteBanner();
+        refreshExplorerAfterRun();
       }
       break;
     case "error":
