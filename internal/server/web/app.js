@@ -4262,19 +4262,45 @@ let chatTouchStartY = null;
 
 // escapeHTML  ->  extracted to /js/utils.js
 
-async function refreshGitFileStatus() {
-  if (!currentProject) return;
+// refreshGitFileStatus reads git status for the open project and redraws the
+// explorer's M/U/D badges from it. While the agent writes, calls arrive in
+// bursts: they share one read at a time, and a call made during a read gets
+// one more read after it, so an older answer never lands after a newer one.
+let gitStatusRead = null;
+let gitStatusReadAgain = false;
+
+function refreshGitFileStatus() {
+  if (gitStatusRead) {
+    gitStatusReadAgain = true;
+    return gitStatusRead;
+  }
+  gitStatusRead = (async () => {
+    try {
+      do {
+        gitStatusReadAgain = false;
+        await readGitFileStatus();
+      } while (gitStatusReadAgain);
+    } finally {
+      gitStatusRead = null;
+    }
+  })();
+  return gitStatusRead;
+}
+
+async function readGitFileStatus() {
+  const project = currentProject;
+  if (!project) return;
   try {
-    const statusRes = await fetch(`/api/git/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`);
+    const statusRes = await fetch(`/api/git/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(project)}`);
     if (!statusRes.ok) return;
     const data = await statusRes.json();
     if (!data.status) return;
     Object.keys(fileStates).forEach((k) => {
-      if (k.startsWith(currentProject + "/")) delete fileStates[k];
+      if (k.startsWith(project + "/")) delete fileStates[k];
     });
     Object.keys(data.status).forEach((filePath) => {
       const stateCode = data.status[filePath];
-      if (stateCode) fileStates[`${currentProject}/${filePath}`] = stateCode;
+      if (stateCode) fileStates[`${project}/${filePath}`] = stateCode;
     });
     await renderExplorer({ preserveScroll: true });
     window.SourceControl?.onFilesChanged?.();
