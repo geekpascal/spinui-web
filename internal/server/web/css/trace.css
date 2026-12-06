@@ -207,7 +207,8 @@ button.trace-line:focus-visible {
   color: var(--text-secondary);
   background: #181818;
   border: 1px solid var(--outline);
-  border-radius: 4px;
+  /* As round as the code blocks in a reply (.turn-body pre). */
+  border-radius: 8px;
   font: 400 11.5px/1.5 var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
