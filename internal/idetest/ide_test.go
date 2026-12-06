@@ -118,13 +118,13 @@ func TestFailedCommandShowsItsOutput(t *testing.T) {
 	p.click("#messages .command-card .cmd-inline.run")
 	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("The folder isn't there.")`)
 	if p.text(`String(`+failedCommandCardWithOutput+`)`) != "true" {
-		t.Errorf(`the failed command's card isn't "Run touch", Failed, with its output: %s`, p.text(commandCards))
+		t.Errorf(`the failed command's card isn't "Ran touch …", Failed, with its output: %s`, p.text(commandCards))
 	}
 
 	saved := reopenChat(p)
 	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("The folder isn't there.")`)
 	if p.text(`String(`+failedCommandCardWithOutput+`)`) != "true" {
-		t.Errorf(`in the reopened chat, the failed command's card isn't "Run touch", Failed, with its output: %s`+"\nthe saved events: %s", p.text(commandCards), saved)
+		t.Errorf(`in the reopened chat, the failed command's card isn't "Ran touch …", Failed, with its output: %s`+"\nthe saved events: %s", p.text(commandCards), saved)
 	}
 }
 
@@ -177,24 +177,26 @@ func reopenChat(p *page) string {
 }
 
 // cancelledCommandCard is true when the chat has exactly one command card,
-// titled "Run touch", and it says Cancelled. failedCommandCardWithOutput is
-// true when the chat has exactly one command card, titled "Run touch", it
-// says Failed, and its output, shown, has the shell's "No such file or
+// titled "Didn't run touch …", and it says Cancelled.
+// failedCommandCardWithOutput is true when the chat has exactly one command
+// card, titled "Ran touch …", it says Failed, and its output, shown once the
+// turn's folded steps are opened, has the shell's "No such file or
 // directory". A settled card once kept its running title, "Running Touch".
 // commandCards describes the command cards, for a failure.
 const (
 	failedCommandCardWithOutput = `(() => {
+  document.querySelectorAll("#messages .trace-fold:not(.open) > .trace-toggle").forEach((b) => b.click());
   const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
   const panel = cards[0]?.querySelector(".command-output-panel");
   return cards.length === 1 && cards[0].classList.contains("is-error") &&
-    cards[0].querySelector(".command-card-title")?.textContent.trim() === "Run touch" &&
+    /^Ran touch /.test(cards[0].querySelector(".command-card-title")?.textContent.trim()) &&
     cards[0].querySelector(".change-badge")?.textContent.trim() === "Failed" &&
     !!panel && !!panel.offsetParent && panel.textContent.includes("No such file or directory");
 })()`
 	cancelledCommandCard = `(() => {
   const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
   return cards.length === 1 && cards[0].classList.contains("state-cancelled") &&
-    cards[0].querySelector(".command-card-title")?.textContent.trim() === "Run touch" &&
+    /^Didn't run touch /.test(cards[0].querySelector(".command-card-title")?.textContent.trim()) &&
     cards[0].querySelector(".change-badge")?.textContent.trim() === "Cancelled";
 })()`
 	commandCards = `[...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")]

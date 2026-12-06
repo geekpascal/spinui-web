@@ -78,6 +78,11 @@ type Event struct {
 	// Cost / latency instrumentation (Type == "usage" or "budget")
 	CostUSD   float64 `json:"costUSD,omitempty"`
 	LatencyMs int64   `json:"latencyMs,omitempty"`
+
+	// At is when the event happened, in milliseconds since the run started.
+	// The IDE server sets it, so the agent pane can say how long each thought
+	// and the whole turn took, live and when the chat is reopened.
+	At int64 `json:"at,omitempty"`
 }
 
 // EventHandler receives live agent updates. Return false to stop the run.
