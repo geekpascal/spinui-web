@@ -1435,80 +1435,68 @@ function addCommandResultCard(message, output, isError) {
   feed.appendChild(fallback);
 }
 
-function addRunCompleteBanner() {
-  const feed = getActivityFeed();
-  if (!feed) return;
-  
-  if (feed.querySelector(".run-complete-banner")) return; // Prevent duplicates
-  
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
-  // A page check is drawn as a command card, but on its own it isn't work
-  // to report: it runs after the answer, in a group of its own.
-  const commands = feed.querySelectorAll(".command-card:not(.page-check-card)").length;
-  const errors = feed.querySelectorAll(".error-card, .file-change-card.is-error").length;
-  
-  // Don't show the banner if no tools were used (just a text response)
-  if (changes === 0 && commands === 0 && errors === 0) {
-    return;
-  }
-  
-  // Refresh explorer if changes were made
+// refreshExplorerAfterRun reloads the file tree once a run has added or
+// removed files, so the explorer shows them as soon as the run ends.
+function refreshExplorerAfterRun() {
   if (window.explorerNeedsRefresh && currentProject) {
     void refreshProjectTreeInExplorer(currentProject, { preserveScroll: true });
     window.explorerNeedsRefresh = false;
   }
-  
-  const subtext =
-    changes > 0
-      ? `${changes} file change${changes === 1 ? "" : "s"} applied`
-      : "Ready";
-      
-  const card = document.createElement("div");
-  card.className = "run-complete-banner";
-  card.innerHTML = `
-    <div class="run-complete-head">
-      <span class="run-complete-icon-wrap">${BUILD_COMPLETE_ICON_SVG}</span>
-      <div class="run-complete-meta">
-        <span class="run-complete-title">Task Complete</span>
-        <span class="run-complete-sub">${escapeHTML(subtext)}</span>
-      </div>
-      <span class="change-badge badge-created">Done</span>
-    </div>
-  `;
-  feed.appendChild(card);
 }
 
+// turnFileChanges counts the files a run changed. The run's steps can each
+// have a feed of their own, so it counts across the whole turn, not only the
+// feed the note goes in.
+function turnFileChanges(feed) {
+  return (feed.closest(".turn-content") || feed).querySelectorAll(".file-change-card:not(.is-error)").length;
+}
+
+// addPartialCompleteBanner marks a run that reached MAX_ITERATIONS. It is the
+// Stopped line's quiet row, with a Continue button at its end: the summary
+// above says what was done, and picking the work up again is one click.
 function addPartialCompleteBanner(maxSteps) {
   const feed = getActivityFeed();
   if (!feed) return;
-  if (feed.querySelector(".run-partial-banner")) return;
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
-  const limit = Number(maxSteps) > 0 ? Number(maxSteps) : null;
-  const title = limit ? `Step limit reached (${limit} rounds)` : "Step limit reached";
-  // Refresh explorer if changes were made
-  if (window.explorerNeedsRefresh && currentProject) {
-    void refreshProjectTreeInExplorer(currentProject, { preserveScroll: true });
-    window.explorerNeedsRefresh = false;
-  }
-  
-  const subtext =
-    changes > 0
-      ? `${changes} file change${changes === 1 ? "" : "s"} already saved. Send "continue" or describe what's left to keep building.`
-      : 'Send "continue" or describe what is left to keep building.';
+  if (feed.querySelector(".run-paused")) return;
+  refreshExplorerAfterRun();
+
+  const changes = turnFileChanges(feed);
+  const limit = Number(maxSteps) > 0 ? Number(maxSteps) : 0;
+  const detail = [
+    limit ? `${limit} steps` : "Step limit reached",
+    changes > 0 ? `${changes} file change${changes === 1 ? "" : "s"} saved` : "",
+  ].filter(Boolean).join(" \u00b7 ");
+
   const card = document.createElement("div");
-  card.className = "run-partial-banner";
+  card.className = "agent-stopped-banner run-paused";
+  card.setAttribute("role", "status");
   card.innerHTML = `
-    <div class="run-partial-head">
-      <span class="run-partial-icon-wrap">${PAUSE_ICON_SVG}</span>
-      <div class="run-partial-meta">
-        <span class="run-partial-title">${escapeHTML(title)}</span>
-        <span class="run-partial-sub">${escapeHTML(subtext)}</span>
-      </div>
-      <span class="change-badge badge-stopped">Paused</span>
+    <div class="agent-stopped-row">
+      <span class="agent-stopped-glyph" aria-hidden="true"><span class="codicon codicon-debug-pause"></span></span>
+      <span class="agent-stopped-label">Paused</span>
+      <span class="agent-stopped-sep" aria-hidden="true"></span>
+      <span class="agent-stopped-detail">${escapeHTML(detail)}</span>
+      <button type="button" class="run-partial-continue">Continue</button>
     </div>
   `;
+  card.title = limit
+    ? `The run reached its limit of ${limit} steps (MAX_ITERATIONS). Continue picks up where it left off.`
+    : "The run reached its step limit. Continue picks up where it left off.";
+  card.querySelector(".run-partial-continue").addEventListener("click", () => {
+    if (isRunning) return;
+    settlePartialBanners();
+    void runTask("continue");
+  });
+  // Only the latest pause can be continued.
+  settlePartialBanners();
   feed.appendChild(card);
   scrollChat();
+}
+
+// settlePartialBanners takes Continue off paused notes once it's been
+// clicked or a newer message has moved the chat on.
+function settlePartialBanners() {
+  document.querySelectorAll("#messages .run-paused .run-partial-continue").forEach((el) => el.remove());
 }
 
 function addStoppedBanner() {
@@ -1518,13 +1506,9 @@ function addStoppedBanner() {
   feed.querySelectorAll(".agent-stopped-banner").forEach((el) => el.remove());
   clearPendingActivity();
 
-  // Refresh explorer if changes were made
-  if (window.explorerNeedsRefresh && currentProject) {
-    void refreshProjectTreeInExplorer(currentProject, { preserveScroll: true });
-    window.explorerNeedsRefresh = false;
-  }
+  refreshExplorerAfterRun();
 
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
+  const changes = turnFileChanges(feed);
   let detail = "Ready when you are";
   if (assistantHasContent && changes > 0) {
     detail = `Kept partial reply · ${changes} file change${changes === 1 ? "" : "s"}`;

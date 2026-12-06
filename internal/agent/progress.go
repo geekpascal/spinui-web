@@ -24,18 +24,25 @@ func newProgressTracker() *progressTracker {
 	}
 }
 
+// maxIterations is how many steps a run may take before it pauses and asks
+// to go on. By default there is no such limit, as in Claude Code: a run goes
+// on until the work is done or the user presses Stop, and the loop guard
+// stops a call that keeps failing. MAX_ITERATIONS sets one; 0 means none.
 func maxIterations() int {
 	if v := strings.TrimSpace(os.Getenv("MAX_ITERATIONS")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n
 		}
 	}
-	return 150
+	return 0
 }
 
 // advance increments the counter and returns guidance if near budget.
 func (pt *progressTracker) advance() string {
 	pt.step++
+	if pt.maxSteps <= 0 {
+		return "" // no limit, so no budget to warn about
+	}
 	remaining := pt.maxSteps - pt.step
 	pct := float64(pt.step) / float64(pt.maxSteps)
 
