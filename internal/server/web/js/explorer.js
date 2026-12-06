@@ -804,24 +804,13 @@ function buildPathTree(paths) {
   return root;
 }
 
+// markFileState is told that a file was written or deleted. The M/U/D badges
+// come from git alone: guessing one here put an M on files git ignores, such
+// as .env, and the guess stayed whenever git's answer didn't arrive.
 function markFileState(workspacePath, change) {
   if (!workspacePath) return;
-  if (change === "deleted") {
-    fileStates[workspacePath] = "D";
-    return;
-  }
-  if (change === "modified" || change === "appended") {
-    fileStates[workspacePath] = "M";
-    return;
-  }
-  if (change === "created" && fileStates[workspacePath] !== "M") {
-    fileStates[workspacePath] = "U";
-  }
-  
-  // The optimistic state above is a placeholder; git is the authority on
-  // whether a file reads as new, modified or deleted.
   void refreshGitFileStatus();
-  // Immediately refresh explorer tree to load newly created/deleted files
+  // New and deleted files change the tree itself, not only a badge.
   if (change === "created" || change === "deleted") {
     window.explorerNeedsRefresh = true;
   }
