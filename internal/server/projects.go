@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -308,10 +310,35 @@ func (s *Server) handleProjectTree(w http.ResponseWriter, r *http.Request) {
 		return tree[i].Path < tree[j].Path
 	})
 
+	// The explorer asks every few seconds whether files were added, removed
+	// or renamed outside SpinUI (another agent, a terminal). It sends the sig
+	// of the tree it has; while that's still the tree, the answer is small.
+	sig := projectTreeSig(tree)
+	if since := r.URL.Query().Get("since"); since != "" && since == sig {
+		writeJSON(w, http.StatusOK, map[string]any{"project": project, "sig": sig, "unchanged": true})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"project": project,
 		"tree":    tree,
+		"sig":     sig,
 	})
+}
+
+// projectTreeSig is a short fingerprint of a sorted tree: its paths and
+// which are folders. Any file or folder added, removed or renamed changes it.
+func projectTreeSig(tree []treeNode) string {
+	h := sha256.New()
+	for _, n := range tree {
+		if n.IsDir {
+			h.Write([]byte("d "))
+		} else {
+			h.Write([]byte("f "))
+		}
+		h.Write([]byte(n.Path))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 func (s *Server) handleProjectFile(w http.ResponseWriter, r *http.Request) {

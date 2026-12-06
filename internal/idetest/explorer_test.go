@@ -2,11 +2,77 @@ package idetest
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
-var badgeRuns int
+var badgeRuns, outsideRuns int
+
+// Files another agent or a terminal adds, removes or renames show in the
+// explorer by themselves, as in VS Code; the page used to need a reload.
+// A folder the person opened stays open, and a name they're typing for a
+// new file isn't wiped: the change shows once they're done.
+func TestExplorerShowsFilesChangedOutsideSpinUI(t *testing.T) {
+	e := start(t)
+	outsideRuns++
+	files := site("Outside")
+	files["src/app.js"] = "console.log('app');\n"
+	dir := e.project(t, fmt.Sprintf("outside-%d", outsideRuns), files)
+	p := e.open(t, dir)
+	p.waitFor("src in the explorer", visible(`#explorerTree .folder-item[data-path="src"]`))
+	p.click(`#explorerTree .folder-item[data-path="src"]`)
+	p.waitFor("src open", visible(`#explorerTree [data-path="src/app.js"]`))
+
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree := `[...document.querySelectorAll("#explorerTree [data-path]")].map((r) => r.dataset.path).join(", ")`
+
+	write("notes.md", "# Notes\n")
+	write("src/api.js", "export {};\n")
+	write("docs/guide.md", "# Guide\n")
+	p.waitFor("the new files", visible(`#explorerTree [data-path="notes.md"]`)+" && "+
+		visible(`#explorerTree [data-path="src/api.js"]`)+" && "+visible(`#explorerTree .folder-item[data-path="docs"]`), tree)
+	if p.text(`String(!!document.querySelector('#explorerTree [data-path="docs/guide.md"]'))`) != "false" {
+		t.Errorf("a new folder opened by itself: %s", p.text(tree))
+	}
+
+	if err := os.Rename(filepath.Join(dir, "notes.md"), filepath.Join(dir, "todo.md")); err != nil {
+		t.Fatal(err)
+	}
+	p.waitFor("the rename", visible(`#explorerTree [data-path="todo.md"]`)+
+		` && !document.querySelector('#explorerTree [data-path="notes.md"]')`, tree)
+	if p.text("String("+visible(`#explorerTree [data-path="src/app.js"]`)+")") != "true" {
+		t.Errorf("src closed when the tree was drawn again: %s", p.text(tree))
+	}
+
+	// While a new file's name is typed, a change outside waits for it.
+	p.eval(`void promptNewFile()`)
+	p.waitFor("the new file's name box", visible(`#explorerTree .inline-create-input`))
+	p.typeInto(`#explorerTree .inline-create-input`, "dra")
+	write("late.md", "# Late\n")
+	// Past one of the explorer's checks, then one more for certain.
+	time.Sleep(3500 * time.Millisecond)
+	p.eval(`checkExplorerForOutsideChanges().then(() => true)`)
+	if got := p.text(`(() => { const box = document.querySelector("#explorerTree .inline-create-input");
+  return !box ? "gone" : box.value + (document.activeElement === box ? " (typing)" : " (not focused)"); })()`); got != "dra (typing)" {
+		t.Fatalf("the name box after a change outside: %s", got)
+	}
+	if p.text("String("+visible(`#explorerTree [data-path="late.md"]`)+")") == "true" {
+		t.Errorf("the tree was drawn again under the name box")
+	}
+	p.press("Escape")
+	p.waitFor("the change after the name box closed", visible(`#explorerTree [data-path="late.md"]`), tree)
+}
 
 // The explorer's M/U/D badges come from git alone. A file the agent writes
 // used to get a guessed badge straight away, and the guess stayed when git's

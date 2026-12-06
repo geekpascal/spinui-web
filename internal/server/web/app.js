@@ -1537,6 +1537,7 @@ function bindEvents() {
   els.expandAgentPanel?.addEventListener("click", () => setAgentPanelOpen(true));
 
   initPromptDialog();
+  initExplorerWatch();
 
   els.explorerFilter.addEventListener("input", () => {
     explorerFilterText = els.explorerFilter.value;
