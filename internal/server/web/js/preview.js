@@ -616,6 +616,10 @@ function onPreviewMessage(event) {
     previewBridgeOrigin = event.origin;
     previewPicking = false;
     renderPreviewPickButton();
+  } else if (data.type === "start-live-preview") {
+    // The button on SpinUI's "This app needs a live server" page, which
+    // disables itself once clicked.
+    void startDevPreview();
   } else if (data.type === "error" && typeof data.text === "string") {
     appendDebugLine(data.text, "error");
     notePreviewError(data.text);
