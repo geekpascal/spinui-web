@@ -1265,7 +1265,7 @@ body.plan-review-pending #composer {
 
   /* Hide background interface to focus cleanly on the warning */
   .shell,
-  #serverOfflineBanner,
+  #connectionStrip,
   .toast-stack,
   .global-loading,
   dialog {

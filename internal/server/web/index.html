@@ -77,15 +77,6 @@
     </div>
   </div>
 
-  <div class="server-offline-banner hidden" id="serverOfflineBanner" role="alert">
-    <span class="codicon codicon-cloud-offline"></span>
-    <span class="offline-banner-copy">
-      <strong>Can't reach SpinUI</strong>
-      <span>Check that the server is running and your connection is active.</span>
-    </span>
-    <button class="offline-retry-btn" id="offlineRetryButton" type="button">Retry</button>
-  </div>
-
   <div class="update-card hidden" id="updateCard" role="status" aria-live="polite">
     <span class="codicon codicon-arrow-circle-up" aria-hidden="true"></span>
     <div class="update-card-body">
@@ -162,6 +153,12 @@
       <div class="top-app-bar-spacer"></div>
     </header>
 
+    <div class="connection-strip hidden" id="connectionStrip">
+      <span class="codicon codicon-debug-disconnect" aria-hidden="true"></span>
+      <span class="connection-strip-text" id="connectionStripText" role="status"></span>
+      <span class="connection-strip-detail" id="connectionStripDetail"></span>
+      <button class="connection-strip-action" id="connectionStripReconnect" type="button">Reconnect now</button>
+    </div>
     <div class="workspace" id="workspace">
       <aside class="sidebar-panel" id="sidebarPanel">
         <div class="pane-resizer pane-resizer-sidebar" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Resize the explorer" title="Drag to resize. Double-click to reset." tabindex="0"></div>

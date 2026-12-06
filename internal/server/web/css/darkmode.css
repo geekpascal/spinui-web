@@ -769,22 +769,6 @@
   border-color: rgba(244, 135, 113, 0.35);
 }
 
-[data-theme="dark"] .server-offline-banner {
-  color: var(--red);
-  background: rgba(244, 135, 113, 0.12);
-  border-bottom-color: rgba(244, 135, 113, 0.35);
-}
-
-[data-theme="dark"] .offline-retry-btn {
-  color: var(--red);
-  background: var(--surface-2);
-  border-color: rgba(244, 135, 113, 0.35);
-}
-
-[data-theme="dark"] .offline-retry-btn:hover {
-  background: var(--sidebar-hover);
-}
-
 [data-theme="dark"] .tree-folder-dot {
   background: var(--accent-text);
 }

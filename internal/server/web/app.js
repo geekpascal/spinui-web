@@ -140,7 +140,10 @@ const els = {
   agentBody: document.getElementById("agentBody"),
   toggleAgentPanel: document.getElementById("toggleAgentPanel"),
   expandAgentPanel: document.getElementById("expandAgentPanel"),
-  serverOfflineBanner: document.getElementById("serverOfflineBanner"),
+  connectionStrip: document.getElementById("connectionStrip"),
+  connectionStripText: document.getElementById("connectionStripText"),
+  connectionStripDetail: document.getElementById("connectionStripDetail"),
+  connectionStripReconnect: document.getElementById("connectionStripReconnect"),
   updateCard: document.getElementById("updateCard"),
   updateCardText: document.getElementById("updateCardText"),
   updateCardInstall: document.getElementById("updateCardInstall"),
@@ -148,7 +151,6 @@ const els = {
   updateCardDismiss: document.getElementById("updateCardDismiss"),
   updateCheckInput: document.getElementById("updateCheckInput"),
   updateCheckHint: document.getElementById("updateCheckHint"),
-  offlineRetryButton: document.getElementById("offlineRetryButton"),
   previewError: document.getElementById("previewError"),
   previewErrorMessage: document.getElementById("previewErrorMessage"),
   previewLoading: document.getElementById("previewLoading"),
@@ -616,42 +618,91 @@ window.TaskReview?.bindUI?.();
 
 // getTheme, applyTheme, initTheme  ->  extracted to /js/theme.js
 
+// ── Connection strip ────────────────────────────────────────────────────────
+// A request that gets no answer asks /api/health; only when that fails too
+// does the strip come up under the title bar. An HTTP error from a running
+// SpinUI never shows it. While it is up, health is checked every few seconds,
+// and the strip closes itself when SpinUI answers again.
+const RECONNECT_EVERY_MS = 4000;
+const NOT_RUNNING_AFTER_MS = 30000;
+let serverDownSince = 0;
+let reconnectAt = 0;
+let reconnectTimer = null;
+let reconnectTick = null;
+let healthCheck = null;
+
 function initServerStatus() {
-  window.addEventListener("online", () => checkServerHealth());
-  window.addEventListener("offline", () => setServerOnline(false));
-  els.offlineRetryButton?.addEventListener("click", async () => {
-    const ok = await checkServerHealth();
-    if (ok) {
-      await loadProviders();
-            await loadApps(currentProject);
+  window.addEventListener("online", () => void checkServerHealth());
+  window.addEventListener("offline", () => void checkServerHealth());
+  els.connectionStripReconnect?.addEventListener("click", () => void checkServerHealth());
+}
+
+function checkServerHealth() {
+  // Requests that fail together share one check.
+  if (healthCheck) return healthCheck;
+  healthCheck = (async () => {
+    renderConnectionStrip(true);
+    let ok = false;
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      ok = res.ok;
+    } catch {
+      ok = false;
     }
-  });
+    healthCheck = null;
+    setServerOnline(ok);
+    return ok;
+  })();
+  return healthCheck;
 }
 
 function setServerOnline(online) {
-  els.serverOfflineBanner?.classList.toggle("hidden", online);
-  document.body.classList.toggle("has-offline-banner", !online);
+  if (online) {
+    const wasDown = serverDownSince > 0;
+    serverDownSince = 0;
+    clearTimeout(reconnectTimer);
+    clearInterval(reconnectTick);
+    reconnectTimer = reconnectTick = null;
+    els.connectionStrip?.classList.add("hidden");
+    document.body.classList.remove("has-connection-strip");
+    if (wasDown) void reloadAfterReconnect();
+    return;
+  }
+  if (!serverDownSince) serverDownSince = Date.now();
+  els.connectionStrip?.classList.remove("hidden");
+  document.body.classList.add("has-connection-strip");
+  clearTimeout(reconnectTimer);
+  reconnectAt = Date.now() + RECONNECT_EVERY_MS;
+  reconnectTimer = setTimeout(() => void checkServerHealth(), RECONNECT_EVERY_MS);
+  reconnectTick ||= setInterval(() => renderConnectionStrip(), 1000);
+  renderConnectionStrip();
 }
 
-async function checkServerHealth() {
-  if (!navigator.onLine) {
-    setServerOnline(false);
-    return false;
-  }
+function renderConnectionStrip(checking = !!healthCheck) {
+  if (!serverDownSince || !els.connectionStrip) return;
+  const notRunning = Date.now() - serverDownSince >= NOT_RUNNING_AFTER_MS;
+  const port = location.port && location.port !== "8080" ? ` --port ${location.port}` : "";
+  const secs = Math.max(1, Math.ceil((reconnectAt - Date.now()) / 1000));
+  els.connectionStrip.classList.toggle("not-running", notRunning);
+  els.connectionStripText.textContent = notRunning ? "SpinUI isn't running." : "Lost the connection to SpinUI.";
+  els.connectionStripDetail.innerHTML = notRunning
+    ? `Start it again with <code>spinui web${port}</code>. This page reconnects by itself.`
+    : checking ? "Reconnecting…" : `Reconnecting in ${secs}s…`;
+  els.connectionStripReconnect.disabled = checking;
+}
+
+async function reloadAfterReconnect() {
   try {
-    const res = await fetch("/api/health");
-    if (!res.ok) throw new Error("health check failed");
-    const data = await res.json();
-    setServerOnline(true);
-    return true;
-  } catch {
-    setServerOnline(false);
-    return false;
+    await loadProviders();
+    await loadApps(currentProject);
+  } catch (error) {
+    console.error("Reload after reconnecting failed:", error);
   }
 }
 
+// A request got no answer: show the strip only if SpinUI's health check fails.
 function markServerUnreachable() {
-  setServerOnline(false);
+  void checkServerHealth();
 }
 
 function initAgentPanel() {
@@ -2040,7 +2091,10 @@ async function refollowRun(agentId, { dropped = false, busy = false, message = "
       if (agentId !== currentAgentId || followedRun) return;
       const ok = await fetch(`/api/agent/runs?session=${encodeURIComponent(currentSessionId)}`)
         .then((res) => res.ok)
-        .catch(() => false);
+        .catch(() => {
+          markServerUnreachable(); // no answer at all: SpinUI may have stopped
+          return false;
+        });
       if (ok) break;
       if (attempt >= 30) {
         markServerUnreachable();
