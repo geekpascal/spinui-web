@@ -142,6 +142,7 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
   if (!project) return;
   if (project === currentProject) {
     devPreviewUrl = null;
+    devPreviewOwnUrl = null;
   }
   const params = new URLSearchParams({ session: sessionId, project });
   try {
@@ -152,6 +153,10 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
 }
 
 let devPreviewUrl = null;
+// The app's own address, for a tab of its own and the address bar. The frame
+// may show it through SpinUI's frame proxy instead (preview_proxy.go), which
+// lets an app that refuses to be framed show in the preview.
+let devPreviewOwnUrl = null;
 
 /**
  * Serve a static project from its own loopback origin. Returns the origin's
@@ -206,7 +211,8 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         // Normalise once here so the iframe, the "open in new tab" button and
         // the debug labels all agree on one URL — and so a session started in
         // the preview is still valid in the new tab.
-        devPreviewUrl = sameSitePreviewUrl(status.url);
+        devPreviewUrl = sameSitePreviewUrl(status.frameUrl || status.url);
+        devPreviewOwnUrl = sameSitePreviewUrl(status.url);
         hidePreviewLoading();
         hidePreviewError();
         loadPreviewFrame(devPreviewUrl);
@@ -252,7 +258,7 @@ function getPreviewDocUrl(sessionId, project, path = "") {
 function openPreviewInNewTab() {
   if (!currentProject) return;
   if (devPreviewUrl) {
-    window.open(previewUrlForRoute(previewRoute), "_blank", "noopener,noreferrer");
+    window.open(previewUrlForRoute(previewRoute, devPreviewOwnUrl || devPreviewUrl), "_blank", "noopener,noreferrer");
     return;
   }
   const previewPath = currentFilePath?.endsWith(".html") ? currentFilePath : "index.html";
@@ -322,6 +328,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
   hidePreviewError();
   hidePreviewLoading();
   devPreviewUrl = null;
+  devPreviewOwnUrl = null;
 
   try {
     const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -352,6 +359,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
     const origin = await startStaticPreviewOrigin(previewPath);
     if (origin) {
       devPreviewUrl = origin.base;
+      devPreviewOwnUrl = origin.base;
       loadPreviewFrame(origin.page);
       return;
     }
@@ -401,11 +409,11 @@ function previewRouteOf(url) {
   }
 }
 
-/** The URL that shows route in the frame. */
-function previewUrlForRoute(route) {
+/** The URL that shows route in the frame, or on base (the app's own address, for a tab). */
+function previewUrlForRoute(route, base = devPreviewUrl) {
   // A path on the preview's own site: "//about.html" isn't another host.
   const path = "/" + String(route || "").trim().replace(/^\/+/, "");
-  if (devPreviewUrl) return new URL(path, devPreviewUrl).toString();
+  if (base) return new URL(path, base).toString();
   return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
 }
 
@@ -430,7 +438,8 @@ function setPreviewRoute(route) {
   if (origin) {
     let host = "";
     try {
-      host = devPreviewUrl ? new URL(devPreviewUrl).host : "";
+      const own = devPreviewOwnUrl || devPreviewUrl;
+      host = own ? new URL(own).host : "";
     } catch {
       host = "";
     }
