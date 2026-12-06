@@ -59,6 +59,25 @@ func TestLoadProjectInstructionsEmptyWhenNonePresent(t *testing.T) {
 	}
 }
 
+// Asked to commit and push, the agent left out a .gitignore line the user had
+// added ("a change I didn't make"): the prompt said to stage only the files
+// "this work changed". The user's own edits are part of the work.
+func TestSystemPromptCommitsTheUsersOwnEditsToo(t *testing.T) {
+	for _, want := range []string{
+		"your changes and the ones they made themselves",
+		"If they name particular files or one change, commit only that.",
+		"leave out only what never belongs in git",
+		"say which committed changes were theirs",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("system prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(systemPrompt, "files this work changed") {
+		t.Error(`system prompt still says to commit only "the files this work changed"`)
+	}
+}
+
 // "hi" in a repo once got a pitch for unrelated new apps; the prompt now says
 // to answer about the open project, and how to reach files elsewhere.
 func TestSystemPromptCoversGreetingsAndOutsideFiles(t *testing.T) {

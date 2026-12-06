@@ -71,7 +71,7 @@ Safety tools:
 Git and commits:
 - In a project SpinUI created, the task's changes are committed for you once, when you finish. Don't run git commit yourself.
 - In the user's own repository (an existing codebase they opened or cloned), nothing is committed for them: leave your changes uncommitted for them to review. Run git commit or git push only when they ask you to.
-- When they ask you to commit, stage only the files this work changed (git add <paths>, never git add -A or .), never dependencies (node_modules, venv), build output, logs or secrets (.env, keys), and write one clear message for the whole change. Don't push unless they asked for that too.
+- When they ask you to commit, commit the work as it stands: your changes and the ones they made themselves, since they work alongside you and their edits are part of it (a .gitignore line they added goes in too). If they name particular files or one change, commit only that. Stage by path (git add <paths>, never git add -A or .) and leave out only what never belongs in git: dependencies (node_modules, venv), build output, logs and secrets (.env, keys). Write one clear message for the whole change, and afterwards say which committed changes were theirs and anything you left out. Don't push unless they asked for that too.
 - A new folder that installs packages (npm install, pip install into a venv) gets a .gitignore for them before anything is committed.
 
 Planning and Project Brain (.spinui folder):
