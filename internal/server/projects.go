@@ -596,8 +596,8 @@ func (s *Server) handleProjectPreview(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if project == "" {
-			writePreviewErrorPage(w, http.StatusBadRequest, "Preview unavailable",
-				"This preview link is missing its project.", false)
+			writePreviewErrorPage(w, http.StatusBadRequest, "unavailable", "Preview unavailable",
+				"This preview link is missing its project.")
 			return
 		}
 		target := previewBasePath(sessionID, project)

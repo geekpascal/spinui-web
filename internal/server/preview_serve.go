@@ -208,8 +208,8 @@ func indexOfTag(doc, tag string) int {
 func (s *Server) handlePreviewNamespace(w http.ResponseWriter, r *http.Request) {
 	sessionID, project, rel, ok := parsePreviewPath(r.URL.Path)
 	if !ok {
-		writePreviewErrorPage(w, http.StatusNotFound, "Preview unavailable",
-			"This preview link is missing its session or project.", false)
+		writePreviewErrorPage(w, http.StatusNotFound, "unavailable", "Preview unavailable",
+			"This preview link is missing its session or project.")
 		return
 	}
 
@@ -236,8 +236,8 @@ func (s *Server) servePreviewPath(w http.ResponseWriter, r *http.Request, sessio
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return
 		}
-		writePreviewErrorPage(w, http.StatusMethodNotAllowed, "Not supported",
-			"The preview only serves project files.", false)
+		writePreviewErrorPage(w, http.StatusMethodNotAllowed, "unavailable", "Not supported",
+			"The preview only serves project files.")
 		return
 	}
 
@@ -262,8 +262,8 @@ func (s *Server) servePreviewPath(w http.ResponseWriter, r *http.Request, sessio
 
 	abs, err := projectFilePath(sessionID, project, rel)
 	if err != nil {
-		writePreviewErrorPage(w, http.StatusBadRequest, "Preview blocked",
-			"That path is outside the project.", false)
+		writePreviewErrorPage(w, http.StatusBadRequest, "blocked", "Preview blocked",
+			"That path is outside the project.")
 		return
 	}
 
@@ -308,8 +308,8 @@ func (s *Server) servePreviewMiss(w http.ResponseWriter, r *http.Request, sessio
 				}
 			}
 		}
-		writePreviewErrorPage(w, http.StatusNotFound, "Page not found",
-			fmt.Sprintf("This project has no file at %q.", rel), false)
+		writePreviewErrorPage(w, http.StatusNotFound, "file", "Page not found",
+			fmt.Sprintf("This project has no file at %q.", rel))
 		return
 	}
 	if isPreviewAuthAction(r) {
@@ -360,16 +360,22 @@ func (s *Server) writePreviewFile(w http.ResponseWriter, r *http.Request, sessio
 	}
 }
 
-// writePreviewPlanError explains why a project has no static entry, using the
-// classifier's reason, and offers the live-preview path when one exists.
+// writePreviewPlanError explains why a project has no static entry. An app
+// SpinUI can run gets a Start live preview button; otherwise the
+// classifier's reason says what's missing.
 func (s *Server) writePreviewPlanError(w http.ResponseWriter, sessionID, project string, err error) {
 	plan := detectPreviewMode(sessionID, project)
-	reason := firstNonEmpty(plan.Reason, "No previewable entry was found in this project.")
-	title := "Preview not ready"
 	if plan.CanDevPreview {
-		title = "This app needs a live server"
+		writePreviewNotice(w, http.StatusNotFound, previewNotice{
+			Icon:    "server",
+			Title:   "This app needs a live server",
+			Message: liveServerMessage(plan),
+			Live:    true,
+		})
+		return
 	}
-	writePreviewErrorPage(w, http.StatusNotFound, title, reason, plan.CanDevPreview)
+	reason := firstNonEmpty(plan.Reason, "No previewable entry was found in this project.")
+	writePreviewErrorPage(w, http.StatusNotFound, "file", "Preview not ready", reason)
 }
 
 // servePreviewRefererAsset routes a root-relative request ("/styles.css",
@@ -436,27 +442,4 @@ func previewRefererContext(r *http.Request) (sessionID, project string, ok bool)
 func projectFileExists(sessionID, project, rel string) bool {
 	_, err := statProjectFile(sessionID, project, rel)
 	return err == nil
-}
-
-// writePreviewErrorPage renders a readable HTML page. Preview responses are
-// top-level documents in the frame, so an error must never be raw JSON.
-func writePreviewErrorPage(w http.ResponseWriter, status int, title, message string, canDevPreview bool) {
-	hint := ""
-	if canDevPreview {
-		hint = `<p class="hint">Use <strong>Start live preview</strong> in the Preview tab to run this app's dev server.</p>`
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", previewDocumentCSP(false))
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8">
-<title>%s</title><style>%s
-.card{max-width:560px;margin:14vh auto;padding:28px 32px;background:#161922;border:1px solid #262b38;border-radius:14px}
-h1{margin:0 0 10px;font-size:18px}
-p{margin:0;color:#b6bdcc;font-size:14px}
-p.hint{margin-top:16px;color:#9aa3b5;font-size:13px}
-</style></head>
-<body><div class="card"><h1>%s</h1><p>%s</p>%s</div></body></html>`,
-		html.EscapeString(title), previewShellCSS,
-		html.EscapeString(title), html.EscapeString(message), hint)
 }
