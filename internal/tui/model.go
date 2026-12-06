@@ -42,8 +42,10 @@ import (
 // Options are hooks the command line provides.
 type Options struct {
 	Version string
-	// OpenInBrowser shows the folder in the browser IDE (/open).
-	OpenInBrowser func(dir string) error
+	// OpenInBrowser shows the folder in the browser IDE (/open), starting
+	// the IDE when it isn't running. It returns the IDE's address when it
+	// started it, "" when one was running already.
+	OpenInBrowser func(dir string) (started string, err error)
 	// OpenURL opens a web address in the browser, for a link clicked in the
 	// transcript (the TUI takes the mouse, so the terminal can't).
 	OpenURL func(url string) bool
@@ -216,6 +218,7 @@ type model struct {
 	inputOverflow bool // the text outgrew the box, so the textarea scrolled
 
 	notifiedInstalled bool // told the user a newer spinui was installed
+	opening           bool // /open is starting or reaching the browser IDE
 }
 
 func newModel(sess *localrun.Session, opts Options, dark bool) *model {
@@ -312,6 +315,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case updateInstalledMsg:
 		m.showUpdateInstalled(msg)
+		m.refresh()
+		return m, nil
+
+	case openDoneMsg:
+		m.showOpened(msg)
 		m.refresh()
 		return m, nil
 
@@ -1347,13 +1355,9 @@ func (m *model) command(line string) tea.Cmd {
 			m.push(&block{kind: kindNotice, tone: "ok", text: "Auto-approve off: you will be asked before each command."})
 		}
 	case "/open":
-		if m.opts.OpenInBrowser == nil {
-			m.push(&block{kind: kindError, text: "Opening the browser IDE is not available here."})
-		} else if err := m.opts.OpenInBrowser(m.sess.Dir); err != nil {
-			m.push(&block{kind: kindError, text: err.Error()})
-		} else {
-			m.push(&block{kind: kindNotice, tone: "ok", text: "Opened this folder in the browser IDE."})
-		}
+		cmd := m.openCommand()
+		m.refresh()
+		return cmd
 	case "/brain":
 		m.push(&block{kind: kindAssistant, text: brainSummary(m.sess.Dir)})
 	case "/memory":
@@ -1647,7 +1651,7 @@ const helpText = `**Commands**
 | ` + "`/remember <text>`" + ` | add a note the agent follows every run |
 | ` + "`/forget <n>`" + ` | remove memory number n from /memory |
 | ` + "`/auto`" + ` | toggle running shell commands without asking |
-| ` + "`/open`" + ` | open this folder in the browser IDE |
+| ` + "`/open`" + ` | open this folder in the browser IDE, starting it if needed |
 | ` + "`/cost`" + ` | tokens and spend so far |
 | ` + "`/files`" + ` | files created, edited, or deleted this session |
 | ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |

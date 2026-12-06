@@ -153,7 +153,7 @@ Give the agent new tools with MCP servers, teach it your team's way of working w
 - **Esc** stops the task and any command it started.
 - **Enter** sends, and **Shift+Enter** or **Ctrl+J** adds a line. Messages you send while the agent works wait in a queue.
 - Drag in an image file, or copy one and press **Ctrl+V**, to send it with your message.
-- `/model` switches model, `/open` shows the folder in the browser IDE, `/auto` runs commands without asking, and `/help` lists the rest.
+- `/model` switches model, `/open` shows the folder in the browser IDE (starting it if needed), `/auto` runs commands without asking, and `/help` lists the rest.
 
 ### Updates
 
