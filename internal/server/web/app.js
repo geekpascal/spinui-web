@@ -2237,6 +2237,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   // Show initial Thinking indicator in the chat bubble
   showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
+  planOpenThisRun = false;
   if (opts.preservePlan && activePlanContent) {
     // Build kickoff: keep the approved plan card and flip it to Building…
     planWorkspaceState = "building";
@@ -2815,11 +2816,13 @@ function handleEvent(event, assistantBody, appendToken) {
       if (assistantBody) {
         cleanupFinishedTurnPlaceholders(assistantBody.closest(".turn-content"));
       }
-      // A finished run ends with its answer, as in Claude: no card under it.
+      // A finished run ends with its answer, as in Claude: no card under it,
+      // only a line saying so when it built a plan.
       if (event.partial) {
         addPartialCompleteBanner(event.step);
       } else {
         refreshExplorerAfterRun();
+        if (planOpenThisRun && activePlanContent) addPlanBuiltRecord(getActivityFeed(), activePlanContent);
       }
       break;
     case "error":
@@ -4857,6 +4860,9 @@ function renderPastEvents(feed, events, assistantBody = null) {
   currentActivityFeed = feed;
   activityItems = new Map();
   pendingWritePaths = [];
+  // The turn's plan, for the line that says it was built.
+  let replayPlan = "";
+  let replayPlanOpen = false;
   
   for (const event of events) {
     switch (event.type) {
@@ -4910,6 +4916,8 @@ function renderPastEvents(feed, events, assistantBody = null) {
               const items = parsePlanChecklist(event.newContent);
               const complete = items.length > 0 && items.every((item) => item.done);
               renderActivePlan(event.newContent, { mode: complete ? "progress" : "paused" });
+              replayPlan = event.newContent;
+              if (!complete) replayPlanOpen = true;
             }
             break;
           }
@@ -4954,6 +4962,8 @@ function renderPastEvents(feed, events, assistantBody = null) {
             const items = parsePlanChecklist(event.output);
             const complete = items.length > 0 && items.every((item) => item.done);
             renderActivePlan(event.output, { mode: complete ? "progress" : "paused" });
+            replayPlan = event.output;
+            if (!complete) replayPlanOpen = true;
           }
         }
         break;
@@ -5002,6 +5012,8 @@ function renderPastEvents(feed, events, assistantBody = null) {
     }
   }
   
+  if (replayPlanOpen && replayPlan) addPlanBuiltRecord(feed, replayPlan);
+
   currentActivityFeed = oldFeed;
   activityItems = oldItems;
   pendingWritePaths = oldPending;

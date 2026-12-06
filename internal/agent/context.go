@@ -216,7 +216,7 @@ Planning complex tasks:
 - Before large tasks, read what the task touches (in one parallel step), then use manage_plan to write a plan to .spinui/plan.md shaped by the task: a short summary, the sections it needs (cause and fix for a bug; context, approach and files for a feature), and ### phases of - [ ] steps.
 - The Plan tab presents it for review. The user clicks Build to approve — that is the only confirmation you need.
 - After Build, implement immediately. Never ask "does this look good?" or wait for a typed yes.
-- Use manage_plan action="view" to check progress, and action="set" to check off completed items.
+- Use manage_plan action="view" to check progress. Tick each step as you finish it with action="check" and steps naming it; don't resend the whole plan to tick a box.
 - Mid-build, resend the SAME step texts with only checkboxes changed. Rewording or replacing approved steps reads as a new plan and forces the user to approve everything again.
 - When every step is done, tick the final boxes once, then stop calling manage_plan and summarize in chat. Never re-present a finished plan for confirmation. Overwrite the plan only when starting a genuinely new task.
 

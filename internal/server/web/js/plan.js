@@ -668,6 +668,26 @@ function startBuildingApprovedPlan() {
   );
 }
 
+// planOpenThisRun: the run's plan had steps left at some point, so when the
+// run ends with all of them ticked, the chat says the plan was built.
+let planOpenThisRun = false;
+
+// addPlanBuiltRecord adds the line that stays in the chat once a plan is
+// built and its card has left the agent pane.
+function addPlanBuiltRecord(feed, content) {
+  if (!feed || feed.querySelector(".plan-built-record")) return;
+  const items = parsePlanChecklist(content);
+  if (!items.length || items.some((item) => !item.done)) return;
+  const title = planDocumentParts(content).title || "Implementation plan";
+  const steps = items.length === 1 ? "The step is done." : `All ${items.length} steps are done.`;
+  const row = document.createElement("div");
+  row.className = "plan-built-record";
+  row.innerHTML = `<span class="codicon codicon-pass" aria-hidden="true"></span>` +
+    `<span>Plan built: <button type="button" class="plan-built-open" title="Open the plan">${escapeHTML(title)}</button>. ${steps}</span>`;
+  row.querySelector(".plan-built-open").addEventListener("click", () => setEditorView("plan"));
+  feed.appendChild(row);
+}
+
 function renderActivePlan(content, opts = {}) {
   if (!els.activePlanContainer) return;
   const mode = opts.mode || (pendingPlanApproval ? "review" : "progress");
@@ -694,6 +714,16 @@ function renderActivePlan(content, opts = {}) {
     planWorkspaceState = total > 0 && completed === total ? "complete" : isRunning ? "building" : "approved";
   }
   renderPlanWorkspace(content);
+
+  const isComplete = total > 0 && completed === total;
+  if (isRunning && !isComplete && !isStale && !isReview) planOpenThisRun = true;
+  // A finished plan leaves the agent pane once the run is over, as Claude
+  // Code clears its todo list; the chat keeps a line saying it was built.
+  if (isComplete && !isRunning && !isReview) {
+    els.activePlanContainer.classList.add("hidden");
+    els.activePlanContainer.innerHTML = "";
+    return;
+  }
 
   els.activePlanContainer.classList.remove("hidden");
   els.activePlanContainer.innerHTML = "";
@@ -736,7 +766,6 @@ function renderActivePlan(content, opts = {}) {
   // is the step list, drawn like VS Code's chat todo list: a twisty, "Steps
   // (2/6)", then a pass, record or circle icon per step. Plans from an
   // earlier session are stale: viewable, not buildable.
-  const isComplete = total > 0 && completed === total;
   const canBuild = !isStale && !isRunning && !isComplete;
   let icon = "codicon-checklist";
   let status = "Plan approved";

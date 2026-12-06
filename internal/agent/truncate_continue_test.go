@@ -106,7 +106,9 @@ func TestIncompleteResumeOpenPlanAfterTools(t *testing.T) {
 	t.Parallel()
 	var tr truncRecovery
 	p, ok := tr.tryIncompleteResume("The paste toolbar is in place.", true, true, false)
-	if !ok || !strings.Contains(p, "unchecked") {
+	// Often the work is done and only the boxes aren't: the nudge asks for
+	// the finished steps to be ticked before anything else.
+	if !ok || !strings.Contains(p, `tick every step you have already finished, with manage_plan action="check"`) {
 		t.Fatalf("expected open-plan resume, got %q ok=%v", p, ok)
 	}
 }
@@ -275,7 +277,7 @@ func TestEmptyReplyIsNotAStall(t *testing.T) {
 	if _, ok := tr.tryIncompleteResume("", false, false, false); ok {
 		t.Fatal("an empty reply to a question was pushed into work")
 	}
-	if p, ok := tr.tryIncompleteResume("", true, true, false); !ok || !strings.Contains(p, "unchecked") {
+	if p, ok := tr.tryIncompleteResume("", true, true, false); !ok || !strings.Contains(p, `manage_plan action="check"`) {
 		t.Fatalf("an open plan should still continue, got %q ok=%v", p, ok)
 	}
 }
