@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -53,10 +54,16 @@ func TestAgentsSideBySide(t *testing.T) {
 		return []step{{tool: "run_command", args: map[string]any{"command": "touch " + file}}}
 	}
 	e.model.script("duo-main", script{steps: command("from-main.txt"), reply: "Main is done."})
+	// The task's run lasts until the test has seen it working from the main
+	// tab; a fixed pause could end first on a slow machine (macOS CI).
+	taskReply := make(chan struct{})
+	var replyOnce sync.Once
+	finishTask := func() { replyOnce.Do(func() { close(taskReply) }) }
+	t.Cleanup(finishTask)
 	e.model.script("duo-task", script{
 		steps: []step{{tool: "write_file", args: map[string]any{"path": task + "/task.txt", "content": "from the task\n"}}},
 		reply: "The task is done.",
-		pause: 3 * time.Second,
+		hold:  taskReply,
 	})
 	e.model.script("duo-busy", script{reply: "This shouldn't run."})
 	e.model.script("duo-again", script{steps: command("again.txt"), reply: "Again, done."})
@@ -94,6 +101,7 @@ func TestAgentsSideBySide(t *testing.T) {
 		` && isRunning && `+visible(runButton)+
 		` && document.querySelector("#messages").textContent.includes("Make a file")`, followState)
 	p.waitFor("the task's tab working", tabRun(taskAgent, "running"), tabRuns)
+	finishTask()
 	p.waitFor("the task's tab done", tabRun(taskAgent, "done"), tabRuns)
 	waitForFile(t, filepath.Join(tree, "task.txt"), "from the task")
 	if _, err := os.Stat(filepath.Join(dir, "task.txt")); err == nil {
