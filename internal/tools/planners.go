@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -142,6 +144,7 @@ func (r *Registry) managePlanTool() Tool {
 			"## Design direction (mood, palette as hex codes with names, type), a ```mermaid diagram, ```html mockups of key screens, " +
 			"a table of the files that change, ## Steps with ### phases of - [ ] checkboxes, risks, open questions, and how it'll be verified (plain bullets). " +
 			"action='set' pauses for the user's OK the first time in a turn; later sets and appends update progress without asking. " +
+			"As you finish steps, tick them with action='check' and steps naming them, instead of resending the whole plan. " +
 			"action='snapshot' takes a picture of a reference website (url) or of a page you built (page), saves it in .spinui/plan/ " +
 			"and gives you the markdown line that shows it in the plan.",
 		Parameters: map[string]any{
@@ -150,7 +153,8 @@ func (r *Registry) managePlanTool() Tool {
 				"action": map[string]any{
 					"type": "string",
 					"description": "One of: 'view' (read the current plan), 'set' (replace the entire plan), 'append' (add to the plan), " +
-						"'snapshot' (save a picture of a website or page for the plan), 'clear' (delete the plan when fully completed)",
+						"'check' (tick the finished steps named in steps), 'snapshot' (save a picture of a website or page for the plan), " +
+						"'clear' (delete the plan when fully completed)",
 				},
 				"content": map[string]any{
 					"type": "string",
@@ -169,6 +173,11 @@ func (r *Registry) managePlanTool() Tool {
 						"## Risks\n- …\n## Done when\n- A saved search shows in the sidebar after a reload\n" +
 						"A bug fix instead reads: what happens, the cause (file and line), the fix, steps, how it's verified. " +
 						"A small change gets a short summary and its steps. Give enough detail that the user can approve it or ask for precise changes.",
+				},
+				"steps": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "For check: the steps you finished, each as its text in the plan's checklist (or its number, counting from 1)",
 				},
 				"url": map[string]any{
 					"type":        "string",
@@ -269,6 +278,26 @@ func (r *Registry) managePlan(ctx context.Context, args map[string]any) Result {
 		writePlanJSON(projectAbs, string(data))
 		return Result{Output: string(data)}
 
+	case "check":
+		path := resolvePlanFile()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return Result{Error: "No plan exists yet."}
+			}
+			return Result{Error: err.Error()}
+		}
+		ticked, err := tickPlanSteps(string(data), stringArgs(args["steps"]))
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		if err := os.WriteFile(path, []byte(ticked), 0o644); err != nil {
+			return Result{Error: err.Error()}
+		}
+		writePlanCheckpoint(projectAbs, ticked)
+		writePlanJSON(projectAbs, ticked)
+		return Result{Output: ticked}
+
 	case "clear":
 		if err := os.Remove(planFile); err != nil && !os.IsNotExist(err) {
 			return Result{Error: err.Error()}
@@ -280,6 +309,88 @@ func (r *Registry) managePlan(ctx context.Context, args map[string]any) Result {
 		return r.planSnapshot(ctx, projectAbs, args)
 
 	default:
-		return Result{Error: "invalid action. Must be 'view', 'set', 'append', 'snapshot' or 'clear'."}
+		return Result{Error: "invalid action. Must be 'view', 'set', 'append', 'check', 'snapshot' or 'clear'."}
 	}
+}
+
+// tickPlanSteps ticks the checklist steps named in steps, each by its text
+// (ignoring case, spacing and markdown marks) or its number counting from 1.
+// It changes nothing unless every name matches a step, and the error then
+// lists the steps still open, as they read, so the next call can name them.
+func tickPlanSteps(plan string, steps []string) (string, error) {
+	if len(steps) == 0 {
+		return "", fmt.Errorf("check needs steps: the finished steps, each as its text in the plan")
+	}
+	lines := strings.Split(plan, "\n")
+	var boxes []int // indexes of the checklist lines
+	for i, line := range lines {
+		if planCheckRe.MatchString(line) {
+			boxes = append(boxes, i)
+		}
+	}
+	text := func(i int) string { return planCheckRe.FindStringSubmatch(lines[i])[2] }
+	var missing []string
+	var found []int
+	for _, step := range steps {
+		at := -1
+		if n, err := strconv.Atoi(strings.TrimSpace(step)); err == nil && n >= 1 && n <= len(boxes) {
+			at = boxes[n-1]
+		} else {
+			for _, i := range boxes {
+				if sameStep(text(i), step) {
+					at = i
+					break
+				}
+			}
+		}
+		if at < 0 {
+			missing = append(missing, strings.TrimSpace(step))
+			continue
+		}
+		found = append(found, at)
+	}
+	if len(missing) > 0 {
+		var open []string
+		for _, i := range boxes {
+			if m := planCheckRe.FindStringSubmatch(lines[i]); m[1] == " " {
+				open = append(open, "- "+m[2])
+			}
+		}
+		return "", fmt.Errorf("no step in the plan reads %q. Nothing was ticked. The steps still open:\n%s",
+			strings.Join(missing, `", "`), strings.Join(open, "\n"))
+	}
+	for _, at := range found {
+		lines[at] = strings.Replace(lines[at], "[ ]", "[x]", 1)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// sameStep compares a step's text with a name for it, leaving out case,
+// spacing, markdown marks and a closing full stop.
+func sameStep(a, b string) bool {
+	norm := func(s string) string {
+		s = strings.NewReplacer("`", "", "*", "", "_", "").Replace(strings.ToLower(s))
+		return strings.TrimSuffix(strings.Join(strings.Fields(s), " "), ".")
+	}
+	return norm(a) == norm(b)
+}
+
+// stringArgs reads a list of strings from a tool argument.
+func stringArgs(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = v
+	case string:
+		if strings.TrimSpace(v) != "" {
+			out = []string{v}
+		}
+	}
+	return out
 }

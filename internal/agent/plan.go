@@ -119,7 +119,7 @@ func (p Plan) SubGoalDirective() string {
 		return ""
 	}
 	return fmt.Sprintf(
-		"Current sub-goal (%d of %d): %s. Complete ONLY this step now, then mark it done with manage_plan action=\"set\" before starting the next step.",
+		"Current sub-goal (%d of %d): %s. Complete ONLY this step now, then tick it with manage_plan action=\"check\" before starting the next step.",
 		idx+1, len(p.Todos), p.Todos[idx].Text,
 	)
 }

@@ -1088,6 +1088,27 @@ body.plan-review-pending #composer {
 }
 .plan-ready-open:hover,
 .plan-progress-open:hover { text-decoration: underline; }
+/* What stays in the chat once a built plan's card leaves the pane. */
+.plan-built-record {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.plan-built-record .codicon { position: relative; top: 2px; color: #89d185; } /* charts.green */
+.plan-built-open {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #4daafc; /* textLink.foreground */
+  font: inherit;
+  cursor: pointer;
+}
+.plan-built-open:hover { text-decoration: underline; }
 /* Flex with wrap: the cards live in the agent panel, whose width is set by
    the panel splitter rather than the viewport, so the buttons wrap on their
    own content width, which a viewport media query cannot see. */
