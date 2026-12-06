@@ -57,6 +57,11 @@ type devServerEntry struct {
 	// studioOrigin is the SpinUI origin a static preview origin's pages
 	// report their errors and routes to (see preview_bridge.go).
 	studioOrigin string
+
+	// frameProxy serves a dev server's app to the preview frame, without
+	// the headers that stop it being framed (preview_proxy.go).
+	frameProxy *http.Server
+	framePort  int
 }
 
 type devServerBroker struct {
@@ -110,11 +115,17 @@ func (e *devServerEntry) shutdown() {
 	port := e.port
 	srv := e.httpServer
 	e.httpServer = nil
+	proxy := e.frameProxy
+	e.frameProxy = nil
+	e.framePort = 0
 	e.state = devServerStopped
 	e.mu.Unlock()
 
 	if srv != nil {
 		_ = srv.Close()
+	}
+	if proxy != nil {
+		_ = proxy.Close()
 	}
 	// Kill the whole tree first. cmd.exe / sh is only a wrapper — Process.Kill
 	// or cancelling CommandContext would stop that wrapper and leave node/python
@@ -144,6 +155,14 @@ func (e *devServerEntry) snapshot() map[string]any {
 	}
 	if e.port > 0 && e.state == devServerReady {
 		out["url"] = fmt.Sprintf("http://127.0.0.1:%d/", e.port)
+		// A server SpinUI started (not a static origin, which is SpinUI's
+		// own and can be framed) is framed through the proxy.
+		if e.cmd != nil && e.httpServer == nil {
+			if port, err := e.startFrameProxyLocked(); err == nil {
+				out["frameUrl"] = fmt.Sprintf("http://127.0.0.1:%d/", port)
+				out["framePort"] = port
+			}
+		}
 	}
 	if e.err != "" {
 		out["error"] = e.err
