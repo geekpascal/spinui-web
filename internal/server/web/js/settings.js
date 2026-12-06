@@ -5,7 +5,10 @@
  */
 // ── SpinUI updates ──────────────────────────────────────────────────────────
 // The server checks GitHub at most once a day (when the setting is on) and
-// installs a release only when the user clicks Update and confirms.
+// installs a newer release by itself, then this card offers Restart now: the
+// user picks the moment, so no agent run is cut off. With
+// SPINUI_NO_AUTO_UPDATE it only says a release is available, and installs it
+// when the user clicks Update and confirms.
 
 let updateState = null;
 const updateDismissedKey = "spinui.updateDismissed";
@@ -26,11 +29,12 @@ function renderUpdates() {
   if (!s) return;
   if (els.updateCheckInput) els.updateCheckInput.checked = Boolean(s.enabled);
   if (els.updateCheckHint) {
+    const when = s.enabled && !s.auto && !s.sourceBuild ? "Daily check only" : "Daily";
     els.updateCheckHint.textContent = s.sourceBuild
-      ? `Daily · ${s.current}, built from source`
+      ? `${when} · ${s.current}, built from source`
       : s.latest && s.latest !== s.current
-        ? `Daily · ${s.current} · ${s.latest} available`
-        : `Daily · ${s.current}${s.latest ? ", up to date" : ""}`;
+        ? `${when} · ${s.current} · ${s.latest} available`
+        : `${when} · ${s.current}${s.latest ? ", up to date" : ""}`;
   }
   const card = els.updateCard;
   if (!card) return;
@@ -172,7 +176,14 @@ function bindUpdates() {
       if (!res.ok) throw new Error(data.error || `Could not save (${res.status})`);
       updateState = data;
       renderUpdates();
-      showToast(enabled ? "SpinUI will check for updates once a day." : "Automatic update checks are off.", "success");
+      showToast(
+        !enabled
+          ? "Automatic updates are off."
+          : data.auto
+            ? "SpinUI will install new releases by itself and offer Restart now."
+            : "SpinUI will check for updates once a day.",
+        "success"
+      );
     } catch (err) {
       els.updateCheckInput.checked = !enabled;
       showToast(err.message, "error");

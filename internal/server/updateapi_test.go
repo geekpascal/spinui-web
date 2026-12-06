@@ -115,3 +115,49 @@ func TestRestartEndpoint(t *testing.T) {
 		t.Fatalf("GET: %d", rec.Code)
 	}
 }
+
+// The IDE installs releases by itself, but only as a release build with
+// auto-update on; a source build never replaces itself.
+func TestAutoUpdateRunsOnlyForReleases(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SPINUI_CONFIG_DIR", dir)
+	t.Setenv("SPINUI_NO_UPDATE_CHECK", "")
+	t.Setenv("SPINUI_NO_AUTO_UPDATE", "")
+	// Today's saved answer: up to date, so nothing asks GitHub.
+	saved := `{"checkedAt":"` + time.Now().UTC().Format(time.RFC3339) + `","latest":"v0.1.0","url":""}`
+	if err := os.WriteFile(filepath.Join(dir, "update-check.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := Version
+	t.Cleanup(func() { Version = old })
+
+	Version = "5ca97f4"
+	s := New("0")
+	s.startAutoUpdate()
+	if s.stopAutoUpdate != nil {
+		t.Fatal("a source build started installing updates")
+	}
+
+	Version = "v0.1.0"
+	t.Setenv("SPINUI_NO_AUTO_UPDATE", "1")
+	s = New("0")
+	s.startAutoUpdate()
+	if s.stopAutoUpdate != nil {
+		t.Fatal("SPINUI_NO_AUTO_UPDATE=1 should leave installing to the user")
+	}
+
+	t.Setenv("SPINUI_NO_AUTO_UPDATE", "")
+	s = New("0")
+	s.startAutoUpdate()
+	if s.stopAutoUpdate == nil {
+		t.Fatal("a release build should look for updates to install")
+	}
+	s.stopAutoUpdate()
+
+	rec := httptest.NewRecorder()
+	s.handleUpdate(rec, httptest.NewRequest(http.MethodGet, "/api/update", nil))
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got["auto"] != true {
+		t.Fatalf("GET /api/update = %s; want auto: true", rec.Body)
+	}
+}

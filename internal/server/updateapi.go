@@ -19,6 +19,54 @@ var installedUpdate struct {
 	version string // a release installed by this server, waiting for a restart
 }
 
+// autoUpdateEvery is how often a running IDE looks for a release to install
+// by itself. Only the first look in a day asks GitHub; the rest read its
+// saved answer.
+const autoUpdateEvery = time.Hour
+
+// startAutoUpdate installs newer releases in the background, on start and
+// every hour after, unless auto-update is off or this is a source build. It
+// never restarts the IDE: the page offers Restart now, and the user picks
+// the moment, as no agent run should be cut off.
+func (s *Server) startAutoUpdate() {
+	if !update.IsRelease(Version) || !update.AutoEnabled() {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.stopAutoUpdate = cancel
+	go func() {
+		for {
+			s.autoUpdateOnce(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(autoUpdateEvery):
+			}
+		}
+	}()
+}
+
+func (s *Server) autoUpdateOnce(ctx context.Context) {
+	installedUpdate.Lock()
+	done := installedUpdate.version != ""
+	installedUpdate.Unlock()
+	if done || !update.AutoEnabled() { // the Settings switch may have turned it off
+		return
+	}
+	target, err := update.Target()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	// A failed install leaves the Update button, which explains the failure.
+	if v, err := update.AutoInstall(ctx, Version, target); err == nil && v != "" {
+		installedUpdate.Lock()
+		installedUpdate.version = v
+		installedUpdate.Unlock()
+	}
+}
+
 // handleUpdate reports whether a newer SpinUI exists (GET) and installs it
 // when the user clicks Update in the IDE (POST {"version": "v1.2.3"}). Only
 // the latest release from SpinUI's own repository can be installed, and the
@@ -114,6 +162,7 @@ func updateResponse(st update.Status) map[string]any {
 		"available":     st.Available && pending == "",
 		"notify":        st.Notify && pending == "",
 		"enabled":       st.Enabled,
+		"auto":          st.Auto,
 		"sourceBuild":   !update.IsRelease(st.Current),
 		"restartNeeded": pending,
 	}
