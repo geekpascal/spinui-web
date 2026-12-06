@@ -4,7 +4,7 @@
  * Moved from app.js; uses app.js globals at runtime.
  */
 // ── SpinUI updates ──────────────────────────────────────────────────────────
-// The server checks GitHub at most once a day (when the setting is on) and
+// The server checks GitHub about once an hour (when the setting is on) and
 // installs a newer release by itself, then this card offers Restart now: the
 // user picks the moment, so no agent run is cut off. With
 // SPINUI_NO_AUTO_UPDATE it only says a release is available, and installs it
@@ -29,7 +29,7 @@ function renderUpdates() {
   if (!s) return;
   if (els.updateCheckInput) els.updateCheckInput.checked = Boolean(s.enabled);
   if (els.updateCheckHint) {
-    const when = s.enabled && !s.auto && !s.sourceBuild ? "Daily check only" : "Daily";
+    const when = s.enabled && !s.auto && !s.sourceBuild ? "Hourly check only" : "Hourly";
     els.updateCheckHint.textContent = s.sourceBuild
       ? `${when} · ${s.current}, built from source`
       : s.latest && s.latest !== s.current
@@ -181,7 +181,7 @@ function bindUpdates() {
           ? "Automatic updates are off."
           : data.auto
             ? "SpinUI will install new releases by itself and offer Restart now."
-            : "SpinUI will check for updates once a day.",
+            : "SpinUI will check for updates every hour.",
         "success"
       );
     } catch (err) {

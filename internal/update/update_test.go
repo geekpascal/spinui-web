@@ -134,7 +134,7 @@ func TestVersions(t *testing.T) {
 	}
 }
 
-func TestCheckCachesForADay(t *testing.T) {
+func TestCheckAsksGitHubAgainAfterAnHour(t *testing.T) {
 	f := newFakeGitHub(t, "v0.2.0")
 	ctx := context.Background()
 
@@ -143,10 +143,25 @@ func TestCheckCachesForADay(t *testing.T) {
 		t.Fatalf("status = %+v, err = %v", st, err)
 	}
 	if _, err := Check(ctx, "v0.1.0", false); err != nil || f.apiCalls.Load() != 1 {
-		t.Fatalf("second check within a day should use the saved answer (API calls: %d)", f.apiCalls.Load())
+		t.Fatalf("second check right away should use the saved answer (API calls: %d)", f.apiCalls.Load())
 	}
 	if _, err := Check(ctx, "v0.1.0", true); err != nil || f.apiCalls.Load() != 2 {
 		t.Fatalf("forced check should ask GitHub (API calls: %d)", f.apiCalls.Load())
+	}
+
+	// A release published since the last ask is seen within the hour: a saved
+	// answer 40 minutes old is still used, one an hour old is not, so each
+	// hourly look in a running spinui or IDE asks.
+	saved, _ := readCache()
+	saved.CheckedAt = time.Now().Add(-40 * time.Minute)
+	writeCache(saved)
+	if _, err := Check(ctx, "v0.1.0", false); err != nil || f.apiCalls.Load() != 2 {
+		t.Fatalf("a 40-minute-old answer should be used (API calls: %d)", f.apiCalls.Load())
+	}
+	saved.CheckedAt = time.Now().Add(-time.Hour)
+	writeCache(saved)
+	if _, err := Check(ctx, "v0.1.0", false); err != nil || f.apiCalls.Load() != 3 {
+		t.Fatalf("an hour-old answer should make it ask GitHub again (API calls: %d)", f.apiCalls.Load())
 	}
 
 	// Up to date, and a source build: no unprompted notice.

@@ -56,7 +56,12 @@ var (
 )
 
 const (
-	checkEvery  = 24 * time.Hour
+	// checkEvery is how old the saved answer may get before GitHub is asked
+	// again: a new release reaches a running spinui or IDE within the hour.
+	// It is a little under an hour so each hourly look asks, even when the
+	// last ask finished a moment after its look began. Unauthenticated, the
+	// API allows 60 asks an hour from one address.
+	checkEvery  = 55 * time.Minute
 	maxDownload = 200 << 20
 )
 
@@ -203,7 +208,8 @@ func writeCache(c cached) {
 
 // Check returns the update status. Unless force is set, it asks GitHub only
 // when automatic checks are on, this binary is a release, and the saved
-// answer is over a day old; otherwise it uses the saved answer.
+// answer is about an hour old (checkEvery); otherwise it uses the saved
+// answer.
 func Check(ctx context.Context, current string, force bool) (Status, error) {
 	st := Status{Current: current, Enabled: Enabled(), Auto: AutoEnabled()}
 	c, ok := readCache()

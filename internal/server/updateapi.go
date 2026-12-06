@@ -20,8 +20,8 @@ var installedUpdate struct {
 }
 
 // autoUpdateEvery is how often a running IDE looks for a release to install
-// by itself. Only the first look in a day asks GitHub; the rest read its
-// saved answer.
+// by itself. A look asks GitHub when the saved answer is about an hour old,
+// so an IDE and a terminal session running side by side don't both ask.
 const autoUpdateEvery = time.Hour
 
 // startAutoUpdate installs newer releases in the background, on start and
@@ -76,7 +76,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		st, _ := update.Check(ctx, Version, false) // the saved answer if it is under a day old
+		st, _ := update.Check(ctx, Version, false) // the saved answer if it is under an hour old
 		writeJSON(w, http.StatusOK, updateResponse(st))
 	case http.MethodPost:
 		var req struct {
@@ -117,7 +117,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleUpdateSettings turns the daily check on or off (POST {"enabled": bool}).
+// handleUpdateSettings turns the hourly check on or off (POST {"enabled": bool}).
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
