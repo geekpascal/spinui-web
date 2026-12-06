@@ -27,7 +27,7 @@ type updateInstalledMsg struct {
 // startupUpdateCheck looks for a newer release on start. With auto-update
 // on (the default) it installs one in the background; with
 // SPINUI_NO_AUTO_UPDATE it only says one is available. It uses the saved
-// answer when it is less than a day old, and does nothing for source builds
+// answer when it is under an hour old, and does nothing for source builds
 // or when SPINUI_NO_UPDATE_CHECK is set.
 func startupUpdateCheck(version string) tea.Cmd {
 	if !update.IsRelease(version) || !update.Enabled() {
@@ -39,8 +39,9 @@ func startupUpdateCheck(version string) tea.Cmd {
 	return checkUpdates(version, false, false)
 }
 
-// autoUpdateEvery is how often a long session looks again. Only the first
-// look in a day asks GitHub; the rest read its saved answer.
+// autoUpdateEvery is how often a long session looks again. A look asks
+// GitHub when the saved answer is about an hour old, so a session and an
+// IDE running side by side don't both ask.
 const autoUpdateEvery = time.Hour
 
 // autoUpdateTickMsg is the hourly look for a release to install.
