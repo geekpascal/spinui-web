@@ -30,6 +30,9 @@ type script struct {
 	thinkFor time.Duration // how long the model stops after that thinking
 	reply    string        // the closing message, once every step has run
 	pause    time.Duration // how long the model thinks before the reply
+	// hold, if set, keeps the reply back until the test closes it, for a
+	// check that needs the run still going however slow the machine is.
+	hold <-chan struct{}
 }
 
 type step struct {
@@ -154,6 +157,7 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	finish := "stop"
 	var pause time.Duration
+	var hold <-chan struct{}
 	// The model stops after the chunk at this index for thinkFor.
 	thinkEnd, thinkFor := -1, time.Duration(0)
 
@@ -203,7 +207,7 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 			}}})
 			finish = "tool_calls"
 		default:
-			pause = s.pause
+			pause, hold = s.pause, s.hold
 			think(s.think)
 			thinkEnd, thinkFor = len(chunks)-1, s.thinkFor
 			say(s.reply)
@@ -218,6 +222,13 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 	case <-time.After(pause):
 	case <-r.Context().Done():
 		return
+	}
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	flusher, _ := w.(http.Flusher)
