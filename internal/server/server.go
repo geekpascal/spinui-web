@@ -778,20 +778,17 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		command := runArgs.Command
 		cwd := runArgs.Cwd
 
-		// YOLO mode runs commands immediately (the UI shows the running state
-		// from tool_call/tool_result), except one the checker can't vouch
-		// for: that one always asks, with the reason on the card.
-		check := registry.CheckRunCommand(args)
-		yolo, _ := run.yolo()
-		if yolo && check.Verdict != tools.CommandAsks {
+		// YOLO mode runs every command at once, as Claude Code's bypass mode
+		// does (the UI shows the running state from tool_call/tool_result),
+		// including one the checker can't vouch for. A command the checker
+		// blocks still never runs: run_command refuses it.
+		if yolo, _ := run.yolo(); yolo {
 			return true, args, nil
 		}
+		check := registry.CheckRunCommand(args)
 		note := ""
 		if check.Verdict == tools.CommandAsks {
 			note = "SpinUI asks because " + check.Reason
-			if yolo {
-				note += " (even in YOLO mode)"
-			}
 		}
 
 		approvalID := newApprovalID()
@@ -807,15 +804,8 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			return false, args, err
 		}
 
-		// Switching YOLO mode on while this waits answers it, unless the
-		// checker flagged the command.
-		var res commandApprovalResult
-		var err error
-		if check.Verdict == tools.CommandAsks {
-			res, err = s.waitForCommandApproval(ctx, approvalID, command)
-		} else {
-			res, err = s.waitForSkippableApproval(ctx, run, approvalID, command)
-		}
+		// Switching YOLO mode on while this waits answers it.
+		res, err := s.waitForSkippableApproval(ctx, run, approvalID, command)
 		settle(approvalID, err, res.Approved)
 		if err != nil {
 			return false, args, err

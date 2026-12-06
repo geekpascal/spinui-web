@@ -140,7 +140,7 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   if (!feed) return;
 
   const cwdLine = cwd ? `<div class="command-card-cwd">in <code>${escapeHTML(cwd)}</code></div>` : "";
-  // Why SpinUI's command checker wants a yes for this one (shown even in YOLO mode).
+  // Why SpinUI's command checker wants a yes for this one (YOLO mode doesn't ask).
   const noteLine = note ? `<div class="command-card-cwd command-card-note">${escapeHTML(note)}</div>` : "";
   const card = document.createElement("div");
   card.className = "command-card state-pending";

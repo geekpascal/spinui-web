@@ -156,6 +156,33 @@ func TestYOLOSwitchedOnMidRunAppliesAtOnce(t *testing.T) {
 	}
 }
 
+// YOLO mode runs every command without asking, as Claude Code's bypass mode
+// does, including one SpinUI's checker can't read (inline PowerShell). It
+// used to ask about that one "even in YOLO mode", which stopped the run. A
+// command the checker blocks still never runs.
+func TestYOLORunsCommandsTheCheckerCantRead(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "yolo", site("YOLO"))
+	e.model.script("yolo-all", script{
+		steps: []step{
+			{tool: "run_command", args: map[string]any{"command": `powershell -NoProfile -Command "Get-Content index.html"`}},
+			{tool: "run_command", args: map[string]any{"command": "touch made.txt"}},
+			{tool: "run_command", args: map[string]any{"command": "sudo touch blocked.txt"}},
+		},
+		reply: "Ran all three.",
+	})
+	p := e.open(t, dir)
+	// As the switch on the Settings dialog's Approvals tab does.
+	p.eval(`els.autoApproveInput.checked = true; els.autoApproveInput.dispatchEvent(new Event("change")); true`)
+	p.send("[smoke:yolo-all] Read the page, then make a file")
+	p.waitFor("the reply, with no command waiting for a Run click", `document.querySelector("#messages").textContent.includes("Ran all three.")`,
+		`"pending cards: " + document.querySelectorAll("#messages .command-card.state-pending").length + ", notes: " + [...document.querySelectorAll("#messages .command-card-note")].map((n) => n.textContent).join(" | ")`)
+	waitForFile(t, filepath.Join(dir, "made.txt"), "")
+	if _, err := os.Stat(filepath.Join(dir, "blocked.txt")); err == nil {
+		t.Error("YOLO ran a command the checker blocks (sudo)")
+	}
+}
+
 // reopenChat shows the chat again from its saved events, as when it is
 // reopened, and returns the saved events' types, for a failure. The server
 // saves a run's events as it ends, which can be after the reply shows, so it

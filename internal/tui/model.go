@@ -1034,12 +1034,13 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 		var req *approvalRequest
 		switch toolName {
 		case "run_command":
-			// /auto runs commands without asking, except one the checker
-			// can't vouch for: that one always asks.
-			check := m.sess.Registry.CheckRunCommand(args)
-			if m.autoApprove.Load() && check.Verdict != tools.CommandAsks {
+			// /auto runs every command without asking, as YOLO mode does in
+			// the IDE. A command the checker blocks still never runs:
+			// run_command refuses it.
+			if m.autoApprove.Load() {
 				return true, args, nil
 			}
+			check := m.sess.Registry.CheckRunCommand(args)
 			command, cwd := localrun.CommandArgs(args)
 			req = &approvalRequest{kind: approveCommand, command: command, cwd: cwd}
 			if check.Verdict == tools.CommandAsks {
@@ -1142,14 +1143,6 @@ func (m *model) beginApproval(req *approvalRequest) {
 	m.fitInput()
 }
 
-// alwaysCantHelp reports a command card where "a, always (this session)"
-// would promise what it can't do: a turns /auto on, and /auto is on already
-// and doesn't cover a command the checker flagged, so the next one like it
-// would ask again.
-func alwaysCantHelp(req *approvalRequest, auto bool) bool {
-	return req.kind == approveCommand && req.note != "" && auto
-}
-
 func (m *model) approvalKey(key string) tea.Cmd {
 	req := m.pending
 	switch req.kind {
@@ -1160,9 +1153,6 @@ func (m *model) approvalKey(key string) tea.Cmd {
 		case "n", "esc":
 			m.resolve(false, "")
 		case "a":
-			if alwaysCantHelp(req, m.autoApprove.Load()) {
-				break // not offered: see alwaysCantHelp
-			}
 			m.autoApprove.Store(true)
 			m.push(&block{kind: kindNotice, tone: "warn", text: "Auto-approve is on for this session: commands run without asking. /auto turns it off."})
 			m.resolve(true, "")
@@ -2218,15 +2208,10 @@ func (m *model) panelView() string {
 		body = title + "  " + sFaint.Render("in "+where) + "\n" + cmd + "\n"
 		if req.note != "" {
 			note := "SpinUI asks because " + req.note
-			if m.autoApprove.Load() {
-				note += " (even with /auto on)"
-			}
 			body += sMuted.Render(ansi.Wordwrap(note, max(20, w-6), " ")) + "\n"
 		}
 		if m.mode == modeEditCmd {
 			body += keys("enter", "run edited", "esc", "back")
-		} else if alwaysCantHelp(req, m.autoApprove.Load()) {
-			body += keys("y", "run", "e", "edit", "n", "skip")
 		} else {
 			body += keys("y", "run", "e", "edit", "a", "always (this session)", "n", "skip")
 		}
