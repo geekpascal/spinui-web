@@ -58,6 +58,8 @@ func (sess *Session) undoFor(agentID string, base *tools.Registry) *tools.UndoSe
 
 // Server hosts the web UI and chat API.
 type Server struct {
+	stopAutoUpdate context.CancelFunc // ends the hourly look for updates
+
 	port          string
 	otherPorts    []string // tried in order when port is taken or reserved
 	sessions      map[string]*Session
@@ -197,6 +199,7 @@ func (s *Server) ListenAndServe() error {
 		return fmt.Errorf("database init failed: %w", err)
 	}
 	go pruneOldSessions()
+	s.startAutoUpdate()
 
 	mux := http.NewServeMux()
 
@@ -355,6 +358,9 @@ func (s *Server) OnReady(fn func(url string)) {
 // Terminal shells and dev servers outlive a request by design, so they have
 // to be stopped explicitly or they survive the app that spawned them.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.stopAutoUpdate != nil {
+		s.stopAutoUpdate()
+	}
 	s.stopAllRuns(5 * time.Second)
 	s.ptys.stopAll()
 	s.devServers.stopAll()

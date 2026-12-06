@@ -31,7 +31,7 @@ var slashCommands = []slashCommand{
 	{name: "/open", desc: "open this folder in the browser IDE, starting it if needed"},
 	{name: "/cost", desc: "tokens and spend so far", aliases: []string{"/usage"}},
 	{name: "/files", desc: "files created, edited, or deleted this session", aliases: []string{"/diff"}},
-	{name: "/update", desc: "check for a newer SpinUI (`/update install` installs it)", aliases: []string{"/upgrade"}},
+	{name: "/update", desc: "check for a newer SpinUI now (`/update install` installs it; updates also install by themselves)", aliases: []string{"/upgrade"}},
 	{name: "/restart", desc: "switch to a newly installed SpinUI, keeping this conversation"},
 	{name: "/clear", desc: "start a fresh conversation", aliases: []string{"/new"}},
 	{name: "/resume", desc: "restore the last conversation in this folder"},

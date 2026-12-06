@@ -157,7 +157,9 @@ Give the agent new tools with MCP servers, teach it your team's way of working w
 
 ### Updates
 
-SpinUI checks for a new release once a day and shows a notice, but never installs one by itself. Run `spinui update`, type `/update install` in the terminal UI, or click **Update** in the IDE. Each checks the download's SHA-256 before swapping it in. Then restart with **Restart now** in the IDE or `/restart` in the terminal UI. Set `SPINUI_NO_UPDATE_CHECK=1` to turn the check off.
+SpinUI updates itself. Once a day it checks for a new release and installs it in the background, after checking the download's SHA-256. It never restarts on its own: the terminal UI shows `✔ Update installed · /restart to apply`, and the IDE offers **Restart now**. Your conversation comes with you.
+
+To install by hand, run `spinui update` or type `/update install`. Set `SPINUI_NO_AUTO_UPDATE=1` to only be told about new releases, or `SPINUI_NO_UPDATE_CHECK=1` (or the switch in the IDE's Settings) to turn checking off. Builds from source never replace themselves.
 
 ## Extending the agent
 

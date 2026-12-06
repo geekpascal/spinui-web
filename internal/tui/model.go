@@ -217,8 +217,9 @@ type model struct {
 	inputRows     int  // rows the text box shows: its wrapped text, up to inputMaxRows
 	inputOverflow bool // the text outgrew the box, so the textarea scrolled
 
-	notifiedInstalled bool // told the user a newer spinui was installed
-	opening           bool // /open is starting or reaching the browser IDE
+	notifiedInstalled bool   // told the user a newer spinui was installed
+	updateReady       string // the version installed, waiting for /restart
+	opening           bool   // /open is starting or reaching the browser IDE
 
 	// The command menu (commands.go): the chosen row, the text after "/" it
 	// was chosen for, and the text Esc closed it on.
@@ -278,7 +279,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled(), m.kickFace())
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), autoUpdateTick(m.opts.Version), watchInstalled(), m.kickFace())
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -334,6 +335,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refresh()
 		}
 		return m, watchInstalled()
+
+	case autoUpdateTickMsg:
+		if m.updateReady != "" {
+			return m, nil // installed; nothing more to look for until /restart
+		}
+		return m, tea.Batch(autoUpdate(m.opts.Version), autoUpdateTick(m.opts.Version))
 
 	case spinner.TickMsg:
 		if !m.running {
@@ -1780,6 +1787,9 @@ func (m *model) layout() {
 	if menu := m.menuView(); menu != "" {
 		panel += lipgloss.Height(menu)
 	}
+	if m.updateLineView() != "" {
+		panel++
+	}
 	inputBox := m.inputRows + 2
 	h := m.height - headerHeight - statusHeight - inputBox - panel
 	if h < 3 {
@@ -2162,6 +2172,9 @@ func (m *model) View() string {
 	}
 	if menu := m.menuView(); menu != "" {
 		sections = append(sections, menu)
+	}
+	if line := m.updateLineView(); line != "" {
+		sections = append(sections, line)
 	}
 	sections = append(sections, m.inputView(), m.statusView())
 	return lipgloss.JoinVertical(lipgloss.Left, sections...)

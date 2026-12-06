@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"spinui/internal/llm"
 	"spinui/internal/localrun"
@@ -107,5 +108,68 @@ func TestResumedConversationIsShown(t *testing.T) {
 	joined := strings.Join(kinds, "|")
 	if !strings.Contains(joined, "add a dark mode toggle") || !strings.Contains(joined, "the toggle is in the header") || !strings.Contains(joined, "Restarted on spinui v0.2.2") {
 		t.Fatalf("restored conversation not shown: %s", joined)
+	}
+}
+
+// An update that installed itself shows one line above the box, as Claude
+// Code's does, instead of a notice in the transcript; it stays until
+// /restart, and the command menu takes its place while open.
+func TestAutoInstalledUpdateShowsALineAboveTheBox(t *testing.T) {
+	m := newTestModel(t)
+	m.opts.Restart = func(string) {}
+	before, height := len(m.blocks), lipgloss.Height(m.View())
+
+	m.Update(updateInstalledMsg{version: "v0.2.0", auto: true})
+	if len(m.blocks) != before {
+		t.Errorf("an update that installed itself added %q to the transcript", lastNotice(m))
+	}
+	lines := strings.Split(view(m), "\n")
+	box := -1
+	for i, l := range lines {
+		if strings.HasPrefix(l, "╭") {
+			box = i
+		}
+	}
+	if box < 1 || !strings.HasSuffix(strings.TrimRight(lines[box-1], " "), "✔ Update installed · /restart to apply") {
+		t.Fatalf("no update line right above the box:\n%s", view(m))
+	}
+	if strings.TrimSpace(lines[box-1]) == lines[box-1] {
+		t.Errorf("the line isn't right-aligned: %q", lines[box-1])
+	}
+	if h := lipgloss.Height(m.View()); h != height {
+		t.Errorf("view is %d rows with the line, %d without: the transcript should give up the row", h, height)
+	}
+
+	typeKeys(m, "/re")
+	if strings.Contains(view(m), "Update installed") {
+		t.Error("the line should give way to the command menu")
+	}
+	m.input.Reset()
+	m.fitInput()
+	if !strings.Contains(view(m), "Update installed") {
+		t.Error("the line should come back when the menu closes")
+	}
+
+	// Installed: the hourly look stops.
+	if _, cmd := m.Update(autoUpdateTickMsg{}); cmd != nil {
+		t.Error("kept looking for updates after one was installed")
+	}
+}
+
+func TestStartupInstallsUnlessAutoUpdateIsOff(t *testing.T) {
+	t.Setenv("SPINUI_NO_UPDATE_CHECK", "")
+	t.Setenv("SPINUI_NO_AUTO_UPDATE", "")
+	if startupUpdateCheck("v0.1.0") == nil || autoUpdateTick("v0.1.0") == nil {
+		t.Fatal("a release build should look for an update to install")
+	}
+	if autoUpdateTick("5ca97f4") != nil {
+		t.Fatal("source builds must not install updates")
+	}
+	t.Setenv("SPINUI_NO_AUTO_UPDATE", "1")
+	if autoUpdateTick("v0.1.0") != nil {
+		t.Fatal("SPINUI_NO_AUTO_UPDATE=1 must stop the hourly install")
+	}
+	if startupUpdateCheck("v0.1.0") == nil {
+		t.Fatal("SPINUI_NO_AUTO_UPDATE=1 should still check and say a release is available")
 	}
 }

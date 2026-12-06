@@ -1,14 +1,18 @@
-// Package update finds newer SpinUI releases on GitHub and, when the user
-// says yes, replaces the running spinui binary with one.
+// Package update finds newer SpinUI releases on GitHub and replaces the
+// spinui binary with one: by itself in the background (auto.go), or when the
+// user runs `spinui update`.
 //
 // Checking sends one unauthenticated request to GitHub's API, at most once a
 // day, carrying nothing about the user beyond what any HTTP request does. When
 // the API refuses, as it does after 60 requests an hour from one address, the
 // release page's redirect answers instead.
-// SPINUI_NO_UPDATE_CHECK=1 turns the automatic check off; `spinui update`
-// still works. Installing downloads the release archive for this platform,
-// verifies it against the release's checksums.txt, runs it once, and moves it
-// over the current binary. Nothing is ever installed without being asked.
+// SPINUI_NO_UPDATE_CHECK=1 turns the automatic check off, and with it
+// installing by itself; SPINUI_NO_AUTO_UPDATE=1 keeps the check but only
+// says a release is available. `spinui update` works either way. Installing
+// downloads the release archive for this platform, verifies it against the
+// release's checksums.txt, runs it once, and moves it over the current
+// binary. A running spinui is never restarted by itself: the new version
+// starts with the next restart.
 package update
 
 import (
@@ -77,6 +81,7 @@ type Status struct {
 	URL       string    `json:"url,omitempty"` // release notes
 	Available bool      `json:"available"`     // Latest is newer than Current
 	Enabled   bool      `json:"enabled"`       // the automatic check is on
+	Auto      bool      `json:"auto"`          // releases install by themselves
 	CheckedAt time.Time `json:"checkedAt,omitempty"`
 	// Notify is true when the UIs should mention the update unprompted:
 	// automatic checks are on, a newer release exists, and this binary is a
@@ -200,7 +205,7 @@ func writeCache(c cached) {
 // when automatic checks are on, this binary is a release, and the saved
 // answer is over a day old; otherwise it uses the saved answer.
 func Check(ctx context.Context, current string, force bool) (Status, error) {
-	st := Status{Current: current, Enabled: Enabled()}
+	st := Status{Current: current, Enabled: Enabled(), Auto: AutoEnabled()}
 	c, ok := readCache()
 	auto := st.Enabled && IsRelease(current)
 	if force || (auto && (!ok || time.Since(c.CheckedAt) > checkEvery)) {
