@@ -143,6 +143,7 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
   if (project === currentProject) {
     devPreviewUrl = null;
     devPreviewOwnUrl = null;
+    devPreviewLive = false;
   }
   const params = new URLSearchParams({ session: sessionId, project });
   try {
@@ -157,6 +158,9 @@ let devPreviewUrl = null;
 // may show it through SpinUI's frame proxy instead (preview_proxy.go), which
 // lets an app that refuses to be framed show in the preview.
 let devPreviewOwnUrl = null;
+// Whether the frame shows a dev server's app rather than pages SpinUI serves
+// itself, so a picked element's route isn't one of the project's files.
+let devPreviewLive = false;
 
 /**
  * Serve a static project from its own loopback origin. Returns the origin's
@@ -213,6 +217,9 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         // the preview is still valid in the new tab.
         devPreviewUrl = sameSitePreviewUrl(status.frameUrl || status.url);
         devPreviewOwnUrl = sameSitePreviewUrl(status.url);
+        // Only an app SpinUI runs is framed through its proxy; a static
+        // project's origin is SpinUI's own, its pages the project's files.
+        devPreviewLive = Boolean(status.frameUrl);
         hidePreviewLoading();
         hidePreviewError();
         loadPreviewFrame(devPreviewUrl);
@@ -329,6 +336,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
   hidePreviewLoading();
   devPreviewUrl = null;
   devPreviewOwnUrl = null;
+  devPreviewLive = false;
 
   try {
     const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -360,6 +368,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
     if (origin) {
       devPreviewUrl = origin.base;
       devPreviewOwnUrl = origin.base;
+      devPreviewLive = false;
       loadPreviewFrame(origin.page);
       return;
     }
@@ -649,7 +658,7 @@ function renderPreviewPickButton() {
   button.disabled = !previewBridgeOrigin;
   button.setAttribute("aria-pressed", String(previewPicking));
   button.title = !previewBridgeOrigin
-    ? "Pick an element: works on pages SpinUI serves itself, once they've loaded, not on a live dev server yet"
+    ? "Pick an element: works once the page has loaded, not on a server started outside SpinUI"
     : previewPicking
       ? "Click an element in the preview to add it to the chat (Esc to stop)"
       : "Pick an element to add to the chat";
@@ -779,7 +788,8 @@ async function addPickedElementToChat(picked, look) {
   if (!html.trim()) return;
   // The chip shows at once; its picture follows when it's taken.
   void loadPickedElementShot(element, pickedPageLook(look));
-  const file = previewFileForRoute(previewRoute);
+  // An app's page is made by its code, so the chip names its route.
+  const file = devPreviewLive ? "" : previewFileForRoute(previewRoute);
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
     path: file || previewRoute,
