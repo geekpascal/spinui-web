@@ -129,10 +129,24 @@ func (b *block) render(r *renderer, width int) string {
 	return b.cache
 }
 
+// drawUser is the user's turn: the chat box's violet ❯ before its first
+// line, the lines after it lined up under the text, all on a faint tint.
+func drawUser(text string, width int) string {
+	lines := strings.Split(sUser.Width(width-3).Render(strings.TrimSpace(text)), "\n")
+	for i, line := range lines {
+		mark := "  "
+		if i == 0 {
+			mark = "❯ "
+		}
+		lines[i] = sUserMark.Render(mark) + line
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (b *block) draw(r *renderer, width int) string {
 	switch b.kind {
 	case kindUser:
-		return sUser.Width(width - 2).Render(strings.TrimSpace(b.text))
+		return drawUser(b.text, width)
 	case kindAssistant:
 		return r.markdown(b.text, width)
 	case kindReasoning:
