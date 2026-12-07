@@ -370,13 +370,22 @@ func (p *page) problem(s string) {
 // test.
 func (p *page) eval(js string) json.RawMessage {
 	p.t.Helper()
+	v, err := p.tryEval(js)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+// tryEval runs js in the IDE and returns its value, or why it has none.
+func (p *page) tryEval(js string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	raw, err := p.p.Call(ctx, "Runtime.evaluate", map[string]any{
 		"expression": js, "awaitPromise": true, "returnByValue": true,
 	})
 	if err != nil {
-		p.t.Fatalf("evaluating %s: %v", firstLine(js), err)
+		return nil, fmt.Errorf("evaluating %s: %v", firstLine(js), err)
 	}
 	var res struct {
 		Result struct {
@@ -391,9 +400,20 @@ func (p *page) eval(js string) json.RawMessage {
 	}
 	_ = json.Unmarshal(raw, &res)
 	if res.ExceptionDetails != nil {
-		p.t.Fatalf("evaluating %s: %s", firstLine(js), firstLine(res.ExceptionDetails.Exception.Description+" "+res.ExceptionDetails.Text))
+		return nil, fmt.Errorf("evaluating %s: %s", firstLine(js), firstLine(res.ExceptionDetails.Exception.Description+" "+res.ExceptionDetails.Text))
 	}
-	return res.Result.Value
+	return res.Result.Value, nil
+}
+
+// cutOffByNavigation is whether err is an evaluation the page dropped as it
+// went to a new document, as on a reload: the wait goes on with the new one.
+func cutOffByNavigation(err error) bool {
+	for _, s := range []string{"Inspected target navigated or closed", "Execution context was destroyed", "Cannot find context with specified id"} {
+		if strings.Contains(err.Error(), s) {
+			return true
+		}
+	}
+	return false
 }
 
 // text returns js's value as a string.
@@ -404,15 +424,19 @@ func (p *page) text(js string) string {
 	return s
 }
 
-// waitFor waits until js is true, up to 20 seconds. If it isn't, it says
-// what has focus, the IDE's toasts and the end of the chat, and what
-// explain, a JS string expression, gives if there is one.
+// waitFor waits until js is true, up to 20 seconds, through reloads of the
+// page. If it isn't, it says what has focus, the IDE's toasts and the end of
+// the chat, and what explain, a JS string expression, gives if there is one.
 func (p *page) waitFor(what, js string, explain ...string) {
 	p.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		var ok bool
-		_ = json.Unmarshal(p.eval("!!("+js+")"), &ok)
+		v, err := p.tryEval("!!(" + js + ")")
+		if err != nil && !cutOffByNavigation(err) {
+			p.t.Fatal(err)
+		}
+		_ = json.Unmarshal(v, &ok)
 		if ok {
 			return
 		}
