@@ -599,6 +599,9 @@
   box-shadow: 0 1px 2px rgba(60, 64, 67, 0.1);
 }
 
+/* The page in the frame sees the system's light or dark mode, as in a
+   browser tab, not SpinUI's own dark theme, and sits on the same backdrop a
+   tab would give it: white, or the dark one under dark mode. */
 .preview-frame {
   position: absolute;
   inset: 0;
@@ -606,7 +609,8 @@
   width: 100%;
   height: 100%;
   border: 0;
-  background: #fff;
+  color-scheme: light dark;
+  background: Canvas;
 }
 
 /* The preview's toolbar: reload and pick, the address, width, zoom, open in
