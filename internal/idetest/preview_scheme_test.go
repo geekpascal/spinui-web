@@ -31,9 +31,23 @@ func TestPreviewFollowsTheSystemsLightOrDarkMode(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitForFrameValue(p, src, "the page to see the system in "+mode+" mode", modeJS, mode)
+		// A tab's backdrop is its canvas colour in the mode it follows, as
+		// this browser gives it (macOS's Chrome on CI doesn't let the switch
+		// reach it).
+		tab := p.text(`(() => {
+  const probe = document.createElement("div");
+  probe.style.cssText = "color-scheme: light dark; background: Canvas";
+  document.body.append(probe);
+  const color = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return color;
+})()`)
 		backdrop := p.text(`getComputedStyle(document.querySelector("#previewFrame")).backgroundColor`)
-		if white := backdrop == "rgb(255, 255, 255)"; white != (mode == "light") {
-			t.Errorf("in %s mode the page's backdrop is %s, want it %s", mode, backdrop, map[bool]string{true: "white", false: "dark"}[mode == "light"])
+		if backdrop != tab {
+			t.Errorf("in %s mode the page's backdrop is %s, want a tab's, %s", mode, backdrop, tab)
+		}
+		if mode == "light" && backdrop != "rgb(255, 255, 255)" {
+			t.Errorf("in light mode the page's backdrop is %s, want white", backdrop)
 		}
 		if got := p.text(`getComputedStyle(document.body).backgroundColor`); got != spinUI {
 			t.Errorf("in %s mode SpinUI's own background is %s, want it to stay %s", mode, got, spinUI)
