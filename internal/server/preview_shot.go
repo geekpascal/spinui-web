@@ -58,15 +58,29 @@ func (e *devServerEntry) staticOriginBase() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", e.port)
 }
 
+// liveBase is the address of the app a dev server SpinUI started serves,
+// once it's ready, else "".
+func (e *devServerEntry) liveBase() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.cmd == nil || e.httpServer != nil || e.state != devServerReady || e.port <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", e.port)
+}
+
 // handlePreviewElementShot takes a picture of an element picked in the
 // preview, for the chat: POST {sessionId, project, route, selector, width,
 // height, colorScheme, localStorage, sessionStorage} answers {dataUrl,
 // mimeType}. The route is loaded afresh in a private headless browser at the
-// frame's size, from the project's own static preview origin, so it only
-// reaches pages of a project of this session that is being previewed. It is
-// offered the colour scheme the preview offered it and given the storage it
-// had there, so it looks as it did in the preview: SpinUI's dark frame makes
-// a page that follows the system dark, as a theme toggle's saved choice does.
+// frame's size, from the project's own static preview origin or the app its
+// dev server serves, so it only reaches pages of a project of this session
+// that is being previewed. It is offered the colour scheme the preview
+// offered it and given the storage it had there, so it looks as it did in
+// the preview: SpinUI's dark frame makes a page that follows the system
+// dark, as a theme toggle's saved choice does. An app's page also gets the
+// cookies the frame last sent the app, so a page behind a sign-in is
+// pictured signed in.
 func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -116,14 +130,18 @@ func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var base string
+	var base, cookies string
 	if s.devServers != nil {
 		if entry := s.devServers.get(sessionID, project); entry != nil {
-			base = entry.staticOriginBase()
+			if base = entry.staticOriginBase(); base == "" {
+				if base = entry.liveBase(); base != "" {
+					cookies = entry.getFrameCookies()
+				}
+			}
 		}
 	}
 	if base == "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "this project's static preview isn't running"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "this project's preview isn't running"})
 		return
 	}
 	if browser.Find() == "" {
@@ -143,7 +161,7 @@ func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	look := browser.PageLook{ColorScheme: req.ColorScheme, LocalStorage: req.LocalStorage, SessionStorage: req.SessionStorage}
+	look := browser.PageLook{ColorScheme: req.ColorScheme, LocalStorage: req.LocalStorage, SessionStorage: req.SessionStorage, Cookies: cookies}
 	data, mime, err := browser.ElementShot(ctx, pageURL, browser.Viewport{Width: req.Width, Height: req.Height}, selector, 2, look)
 	var missing *browser.ElementMissingError
 	switch {

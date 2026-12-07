@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -188,5 +189,57 @@ func TestElementShotLooksAsTheUserSawIt(t *testing.T) {
 		if dark := r>>8 < 60 && g>>8 < 60 && bl>>8 < 60; dark != c.dark {
 			t.Errorf("with %s, the bar is (%d, %d, %d), want it dark: %v", c.name, r>>8, g>>8, bl>>8, c.dark)
 		}
+	}
+}
+
+// A shot gets the cookies it's given, on the page's own address only, so a
+// page behind a sign-in is shot signed in.
+func TestElementShotSignsInWithTheCookies(t *testing.T) {
+	needBrowser(t)
+	var thirdParty atomic.Value
+	thirdParty.Store("never asked")
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		thirdParty.Store(r.Header.Get("Cookie"))
+		w.Header().Set("Content-Type", "image/gif")
+	}))
+	defer other.Close()
+	// The other server is another site: localhost, where the page is 127.0.0.1.
+	otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if c, err := r.Cookie("sid"); err != nil || c.Value != "s3cret" {
+			_, _ = w.Write([]byte(`<!doctype html><h1 id="signin">Sign in</h1>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<!doctype html><body style="margin:0"><img src="` + otherURL + `/pixel.gif" width="1" height="1">` +
+			`<nav id="staff" style="width:300px;height:60px;margin:20px;background:rgb(22,163,74)"></nav></body>`))
+	}))
+	defer app.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	b, err := launchForCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	vp := Viewport{Width: 800, Height: 600}
+
+	var missing *ElementMissingError
+	if _, _, err := elementShot(ctx, b, app.URL+"/staff", vp, "#staff", 1, PageLook{}); !errors.As(err, &missing) {
+		t.Errorf("without cookies: got %v, want the sign-in page, where #staff is missing", err)
+	}
+	data, _, err := elementShot(ctx, b, app.URL+"/staff", vp, "#staff", 1, PageLook{Cookies: "theme=dark; sid=s3cret; =bad; junk"})
+	if err != nil {
+		t.Fatalf("with the cookies: %v", err)
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, bl, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA(); r>>8 != 22 || g>>8 != 163 || bl>>8 != 74 {
+		t.Errorf("the signed-in nav is (%d, %d, %d), want (22, 163, 74)", r>>8, g>>8, bl>>8)
+	}
+	if got := thirdParty.Load().(string); got != "" {
+		t.Errorf("another site's picture was sent the cookies: %q", got)
 	}
 }

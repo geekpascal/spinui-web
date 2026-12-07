@@ -9,7 +9,9 @@ import (
 )
 
 // The preview bridge is a small script a static preview origin adds to the
-// pages it serves into SpinUI's preview frame. The frame is another origin,
+// pages it serves into SpinUI's preview frame, and the frame proxy to a dev
+// server's pages as they pass through it (preview_proxy.go). The frame is
+// another origin,
 // so SpinUI can't read its console or location; the page reports its errors
 // (uncaught errors, unhandled rejections, console.error, failed requests and
 // resources) and its route to SpinUI instead, with postMessage addressed to
@@ -45,6 +47,24 @@ func (e *devServerEntry) getStudioOrigin() string {
 	return e.studioOrigin
 }
 
+// noteFrameCookies keeps the cookies the frame sent the app (see
+// frameCookies). A page loaded without any means the frame has none now; a
+// script or fetch without any (credentials left out) says nothing.
+func (e *devServerEntry) noteFrameCookies(header string, page bool) {
+	if header == "" && !page {
+		return
+	}
+	e.mu.Lock()
+	e.frameCookies = header
+	e.mu.Unlock()
+}
+
+func (e *devServerEntry) getFrameCookies() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.frameCookies
+}
+
 // previewBridgeRequest marks r for the bridge when it loads a page into a
 // frame (Sec-Fetch-Dest: iframe) and SpinUI's origin is known.
 func previewBridgeRequest(r *http.Request, studioOrigin string) *http.Request {
@@ -61,27 +81,54 @@ func previewBridgeOrigin(r *http.Request) string {
 	return origin
 }
 
-// injectPreviewBridge adds the bridge as the document's first script, so it
-// sees the errors of every script after it.
-func injectPreviewBridge(doc, studioOrigin string) string {
+// previewBridgeScriptFor is the bridge for pages that report to
+// studioOrigin.
+func previewBridgeScriptFor(studioOrigin string) string {
 	origin, _ := json.Marshal(studioOrigin) // escapes <, > and & too
-	tag := "<script data-spinui-preview-bridge>" + strings.Replace(previewBridgeScript, "STUDIO_ORIGIN", string(origin), 1) + "</script>"
-	for _, open := range []string{"<head", "<html"} {
-		if idx := indexOfTag(doc, open); idx >= 0 {
+	return strings.Replace(previewBridgeScript, "STUDIO_ORIGIN", string(origin), 1)
+}
+
+func previewBridgeTag(script string) string {
+	return "<script data-spinui-preview-bridge>" + script + "</script>"
+}
+
+// bridgeWaitBytes is how much of a page that streams in the frame proxy
+// holds back, at most, while it waits to see where the bridge goes.
+const bridgeWaitBytes = 64 << 10
+
+// bridgePlace is where the bridge goes in doc, as its first script, so it
+// sees the errors of every script after it: after <head>, else <html>, else
+// the doctype, which must stay first, else at the start. A page still coming
+// in (final false) may be missing its <head> yet, so until <head>'s end, the
+// <body> or bridgeWaitBytes has come, ok is false: wait for more.
+func bridgePlace(doc string, final bool) (at int, ok bool) {
+	after := func(idx int) int {
+		if idx >= 0 {
 			if end := strings.Index(doc[idx:], ">"); end >= 0 {
-				at := idx + end + 1
-				return doc[:at] + tag + doc[at:]
+				return idx + end + 1
 			}
 		}
+		return -1
 	}
-	// No <head> or <html>: after the doctype, which must stay first.
-	if idx := strings.Index(strings.ToLower(doc), "<!doctype"); idx >= 0 {
-		if end := strings.Index(doc[idx:], ">"); end >= 0 {
-			at := idx + end + 1
-			return doc[:at] + tag + doc[at:]
-		}
+	if at := after(indexOfTag(doc, "<head")); at >= 0 {
+		return at, true
 	}
-	return tag + doc
+	if !final && indexOfTag(doc, "<body") < 0 && len(doc) < bridgeWaitBytes {
+		return 0, false
+	}
+	if at := after(indexOfTag(doc, "<html")); at >= 0 {
+		return at, true
+	}
+	if at := after(strings.Index(strings.ToLower(doc), "<!doctype")); at >= 0 {
+		return at, true
+	}
+	return 0, true
+}
+
+// injectPreviewBridge adds the bridge to a whole page (see bridgePlace).
+func injectPreviewBridge(doc, studioOrigin string) string {
+	at, _ := bridgePlace(doc, true)
+	return doc[:at] + previewBridgeTag(previewBridgeScriptFor(studioOrigin)) + doc[at:]
 }
 
 // previewBridgeScript reports to SpinUI ({spinuiPreview: true, ...}):
@@ -211,14 +258,19 @@ const previewBridgeScript = `(() => {
   };
   const outline = (el) => {
     if (!host) {
+      // Styled through the style objects, which a page's
+      // Content-Security-Policy doesn't block, as it does style attributes.
       host = document.createElement("spinui-picker");
-      host.setAttribute("style", "position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483647");
+      host.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483647";
       const root = host.attachShadow({ mode: "open" });
       const fixed = "position:fixed;pointer-events:none;z-index:2147483647;display:none;";
-      root.innerHTML = '<div data-box style="' + fixed + 'box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.15);border-radius:2px"></div>' +
-        '<div data-label style="' + fixed + 'padding:2px 6px;border-radius:3px;background:#1e3a8a;color:#fff;font:12px/1.5 system-ui,sans-serif;white-space:nowrap"></div>';
-      box = root.querySelector("[data-box]");
-      label = root.querySelector("[data-label]");
+      box = document.createElement("div");
+      box.setAttribute("data-box", "");
+      box.style.cssText = fixed + "box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.15);border-radius:2px";
+      label = document.createElement("div");
+      label.setAttribute("data-label", "");
+      label.style.cssText = fixed + "padding:2px 6px;border-radius:3px;background:#1e3a8a;color:#fff;font:12px/1.5 system-ui,sans-serif;white-space:nowrap";
+      root.append(box, label);
       document.documentElement.appendChild(host);
     }
     const r = el.getBoundingClientRect();
@@ -276,6 +328,23 @@ const previewBridgeScript = `(() => {
     swallow(e);
     setPicking(false, true);
   };
+  // A crosshair over the whole page, and what takes it away: from a
+  // stylesheet built in script, which a page's Content-Security-Policy
+  // doesn't block, as it does a <style> element.
+  const crosshair = () => {
+    const rule = "*{cursor:crosshair!important}";
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(rule);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      return () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet); };
+    } catch (e) {
+      const style = document.createElement("style");
+      style.textContent = rule;
+      (document.head || document.documentElement).appendChild(style);
+      return () => style.remove();
+    }
+  };
   const setPicking = (on, tell) => {
     if (on === picking) return;
     picking = on;
@@ -286,11 +355,9 @@ const previewBridgeScript = `(() => {
     window[listen]("keydown", onKey, true);
     for (const type of SWALLOWED) window[listen](type, swallow, true);
     if (on) {
-      cursor = document.createElement("style");
-      cursor.textContent = "*{cursor:crosshair!important}";
-      (document.head || document.documentElement).appendChild(cursor);
+      cursor = crosshair();
     } else {
-      if (cursor) cursor.remove();
+      if (cursor) cursor();
       if (host) host.remove();
       cursor = host = box = label = hovered = null;
       if (tell) post({ type: "pick-end" });

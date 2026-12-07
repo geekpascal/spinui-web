@@ -54,9 +54,15 @@ type devServerEntry struct {
 	logSeq     int64
 	mu         sync.Mutex
 
-	// studioOrigin is the SpinUI origin a static preview origin's pages
-	// report their errors and routes to (see preview_bridge.go).
+	// studioOrigin is the SpinUI origin a static preview origin's pages,
+	// and a dev server's pages in the frame, report their errors and routes
+	// to (see preview_bridge.go).
 	studioOrigin string
+
+	// frameCookies is the Cookie header the preview frame last sent the
+	// app through the frame proxy, so a picture of one of its pages is taken
+	// signed in as the frame is (preview_shot.go). Kept in memory only.
+	frameCookies string
 
 	// frameProxy serves a dev server's app to the preview frame, without
 	// the headers that stop it being framed (preview_proxy.go).
@@ -275,13 +281,14 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		entry := &devServerEntry{
-			sessionID: sessionID,
-			project:   project,
-			root:      root,
-			port:      port,
-			state:     devServerStarting,
-			cancel:    cancel,
-			lastUsed:  time.Now(),
+			sessionID:    sessionID,
+			project:      project,
+			root:         root,
+			port:         port,
+			state:        devServerStarting,
+			cancel:       cancel,
+			lastUsed:     time.Now(),
+			studioOrigin: studioOriginOf(r),
 		}
 		key := devServerKey(sessionID, project)
 		s.devServers.mu.Lock()
@@ -325,13 +332,14 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	entry := &devServerEntry{
-		sessionID: sessionID,
-		project:   project,
-		root:      root,
-		port:      port,
-		state:     devServerStarting,
-		cancel:    cancel,
-		lastUsed:  time.Now(),
+		sessionID:    sessionID,
+		project:      project,
+		root:         root,
+		port:         port,
+		state:        devServerStarting,
+		cancel:       cancel,
+		lastUsed:     time.Now(),
+		studioOrigin: studioOriginOf(r),
 	}
 
 	key := devServerKey(sessionID, project)

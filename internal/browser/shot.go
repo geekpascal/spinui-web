@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -31,12 +32,14 @@ func (e *ElementMissingError) Error() string { return e.Reason }
 
 // PageLook is what a page chose its look from where the user saw it, so a
 // fresh load looks the same: the colour scheme it was offered ("light" or
-// "dark"; "" keeps the browser's own) and what it had saved in its storage
-// (a theme toggle's choice, say).
+// "dark"; "" keeps the browser's own), what it had saved in its storage (a
+// theme toggle's choice, say), and the cookies it was sent, as a Cookie
+// header (a sign-in, say), which go to the page's own address only.
 type PageLook struct {
 	ColorScheme    string
 	LocalStorage   map[string]string
 	SessionStorage map[string]string
+	Cookies        string
 }
 
 // ElementShot loads pageURL at vp's size in a private headless browser, as
@@ -55,9 +58,25 @@ func ElementShot(ctx context.Context, pageURL string, vp Viewport, selector stri
 }
 
 // lookLikeTheUsers sets up p, before it loads pageURL, to load it as look
-// says: offered the same colour scheme, and with the same storage in place
-// before the page's own scripts run, for pageURL's origin only.
+// says: offered the same colour scheme, with the same cookies, and with the
+// same storage in place before the page's own scripts run, for pageURL's
+// origin only.
 func lookLikeTheUsers(ctx context.Context, p *Page, pageURL string, look PageLook) error {
+	u, err := url.Parse(pageURL)
+	if err != nil {
+		return err
+	}
+	for _, pair := range strings.Split(look.Cookies, ";") {
+		name, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if !ok || name == "" {
+			continue
+		}
+		// One at a time, so a cookie the browser won't take (a __Host-
+		// one over http, say) leaves the rest set.
+		_, _ = p.Call(ctx, "Network.setCookies", map[string]any{"cookies": []map[string]any{{
+			"name": name, "value": value, "url": u.Scheme + "://" + u.Host + "/", "path": "/",
+		}}})
+	}
 	if look.ColorScheme != "" {
 		if _, err := p.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
 			"features": []map[string]string{{"name": "prefers-color-scheme", "value": look.ColorScheme}},
@@ -67,10 +86,6 @@ func lookLikeTheUsers(ctx context.Context, p *Page, pageURL string, look PageLoo
 	}
 	if len(look.LocalStorage)+len(look.SessionStorage) == 0 {
 		return nil
-	}
-	u, err := url.Parse(pageURL)
-	if err != nil {
-		return err
 	}
 	origin, _ := json.Marshal(u.Scheme + "://" + u.Host)
 	local, _ := json.Marshal(look.LocalStorage)
