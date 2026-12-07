@@ -10,6 +10,9 @@
 
 let projectMemory = [];
 let memoryRefreshTimer = null;
+// What the panel last drew. The panel polls every 2 s; redrawing an unchanged
+// list would reset the open note editor, the caret and the scroll position.
+let memoryRenderedKey = "";
 
 /** Coalesce remember/build-command writes so the badge updates without opening the tab. */
 function scheduleMemoryPanelRefresh() {
@@ -20,11 +23,22 @@ function scheduleMemoryPanelRefresh() {
   }, 200);
 }
 
-async function refreshMemory() {
+/** The panel's content: the lessons, plus the minute (so "5 min ago" labels move
+ *  on) unless a note editor is open. */
+function memoryViewKey() {
+  const minute = memoryAdding || memoryEditingId ? 0 : Math.floor(Date.now() / 60000);
+  return JSON.stringify([currentProject, minute, projectMemory]);
+}
+
+/** Reloads the lessons; redraws the panel only when what it shows has changed. */
+async function refreshMemory({ redraw = false } = {}) {
+  const redrawIfChanged = () => {
+    if (activePanelTab === "memory" && (redraw || memoryViewKey() !== memoryRenderedKey)) renderMemory();
+  };
   if (!currentProject) {
     projectMemory = [];
     updateMemoryBadge();
-    if (activePanelTab === "memory") renderMemory();
+    redrawIfChanged();
     return;
   }
   try {
@@ -40,7 +54,7 @@ async function refreshMemory() {
     /* keep the last known list when the fetch fails */
   }
   updateMemoryBadge();
-  if (activePanelTab === "memory") renderMemory();
+  redrawIfChanged();
 }
 
 function updateMemoryBadge() {
@@ -123,7 +137,7 @@ async function addMemoryNote(text) {
     return false;
   }
   memoryAdding = false;
-  await refreshMemory();
+  await refreshMemory({ redraw: true });
   return true;
 }
 
@@ -134,7 +148,9 @@ async function updateMemoryLesson(id, patch) {
     showToast(err.message || "Could not update the memory", "error");
     return false;
   }
-  await refreshMemory();
+  // A saved edit closes its editor, even when the text did not change.
+  if ("text" in patch && memoryEditingId === id) memoryEditingId = null;
+  await refreshMemory({ redraw: true });
   return true;
 }
 
@@ -183,6 +199,7 @@ async function clearProjectMemory() {
 function renderMemory() {
   const host = els.memoryList;
   if (!host) return;
+  memoryRenderedKey = memoryViewKey();
 
   if (!currentProject) {
     host.innerHTML = `<div class="panel-empty">Open a project to see what SpinUI remembers about it.</div>`;
@@ -199,6 +216,10 @@ function renderMemory() {
       return rank(a) - rank(b) || String(b.created || "").localeCompare(String(a.created || ""));
     });
 
+  // A redraw while a note is being written keeps its text, caret and focus,
+  // and the list keeps its scroll position.
+  const draft = memoryEditorState(host);
+  const scrollTop = host.scrollTop;
   host.innerHTML = "";
   const view = document.createElement("div");
   view.className = "memory-view";
@@ -218,7 +239,7 @@ function renderMemory() {
   });
   view.appendChild(toolbar);
 
-  if (memoryAdding) view.appendChild(memoryEditor("", "Save note", (text) => addMemoryNote(text), () => {
+  if (memoryAdding) view.appendChild(memoryEditor("add", "", "Save note", (text) => addMemoryNote(text), () => {
     memoryAdding = false;
     renderMemory();
   }, "Something the agent should always know, e.g. “Use pnpm, not npm” or “Keep the API backwards compatible.”"));
@@ -273,10 +294,7 @@ function renderMemory() {
   }
   for (const lesson of notes) {
     if (memoryEditingId === lesson.id) {
-      noteSection.appendChild(memoryEditor(lesson.text || "", "Save", (text) => updateMemoryLesson(lesson.id, { text }).then((ok) => {
-        if (ok) memoryEditingId = null;
-        return ok;
-      }), () => {
+      noteSection.appendChild(memoryEditor(`edit:${lesson.id}`, lesson.text || "", "Save", (text) => updateMemoryLesson(lesson.id, { text }), () => {
         memoryEditingId = null;
         renderMemory();
       }));
@@ -317,7 +335,38 @@ function renderMemory() {
   view.appendChild(noteSection);
 
   host.appendChild(view);
-  host.querySelector(".memory-editor textarea")?.focus();
+  host.scrollTop = scrollTop;
+  restoreMemoryEditor(host, draft);
+}
+
+/** The open note editor's key, text, caret and focus, or null. */
+function memoryEditorState(host) {
+  const input = host.querySelector(".memory-editor textarea");
+  if (!input) return null;
+  return {
+    key: input.closest(".memory-editor").dataset.key,
+    text: input.value,
+    start: input.selectionStart,
+    end: input.selectionEnd,
+    focused: document.activeElement === input,
+  };
+}
+
+/** Puts back what memoryEditorState saved, if the same editor is still open.
+ *  An editor that was just opened gets the focus instead. */
+function restoreMemoryEditor(host, draft) {
+  const box = host.querySelector(".memory-editor");
+  const input = box?.querySelector("textarea");
+  if (!input) return;
+  if (!draft || draft.key !== box.dataset.key) {
+    input.focus();
+    return;
+  }
+  input.value = draft.text;
+  if (draft.focused) {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(draft.start, draft.end);
+  }
 }
 
 function memorySection(title, icon, hint) {
@@ -336,10 +385,12 @@ function memoryEmpty(text) {
   return el;
 }
 
-/** An inline editor for a note: Enter saves (Shift+Enter for a new line), Esc cancels. */
-function memoryEditor(value, saveLabel, onSave, onCancel, placeholder = "") {
+/** An inline editor for a note: Enter saves (Shift+Enter for a new line), Esc cancels.
+ *  key names which note it edits ("add" for a new one), so a redraw can keep its draft. */
+function memoryEditor(key, value, saveLabel, onSave, onCancel, placeholder = "") {
   const box = document.createElement("div");
   box.className = "memory-editor";
+  box.dataset.key = key;
   box.innerHTML = `
     <textarea rows="2" spellcheck="true"></textarea>
     <div class="memory-editor-actions">
