@@ -109,9 +109,9 @@ func TestRevertRefusesAWindowThatMissedAChange(t *testing.T) {
 	}
 	s := New("0")
 	for _, body := range []string{
-		`{"turnIndex":2,"shown":6}`, // the window still shows turns another window reverted
-		`{"turnIndex":1,"shown":4}`, // a reply, not the user's message
-		`{"turnIndex":4,"shown":4}`, // past the end
+		`{"turnIndex":2,"shown":6}`,                 // the window still shows turns another window reverted
+		`{"turnIndex":1,"shown":4}`,                 // a reply, not the user's message
+		`{"turnIndex":4,"shown":4}`,                 // past the end
 		`{"turnIndex":2,"shown":4,"text":"make c"}`, // another window went back to make b and sent make c
 	} {
 		code, payload := callAgentAPI(t, s.handleAgentRevert, http.MethodPost, session, id, body)
