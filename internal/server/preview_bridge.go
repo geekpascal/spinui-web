@@ -91,7 +91,9 @@ func injectPreviewBridge(doc, studioOrigin string) string {
 // It also picks elements. When SpinUI asks ({type: "pick", on: true}, from
 // SpinUI's origin only), it outlines the element under the pointer with its
 // name and size, and a click sends that element back ("picked": its
-// selector, size, HTML, text and main styles) instead of acting on the page.
+// selector, size, HTML, text and main styles, and the page's look: the
+// colour scheme it is offered here and what it saved in its storage, for
+// the element's picture) instead of acting on the page.
 // Escape stops it ("pick-end").
 const previewBridgeScript = `(() => {
   if (window.parent === window) return;
@@ -237,6 +239,27 @@ const previewBridgeScript = `(() => {
     e.stopImmediatePropagation();
   };
   const SWALLOWED = ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "auxclick", "contextmenu", "submit"];
+  // Each storage, up to the limits SpinUI takes (preview_shot.go): whole
+  // items only, none over 16 KB.
+  const stored = (storage) => {
+    const out = {};
+    let size = 0;
+    try {
+      const s = storage();
+      for (let i = 0; i < s.length && i < 200; i++) {
+        const k = s.key(i), v = s.getItem(k);
+        if (k === null || v === null || k.length + v.length > 16384) continue;
+        if ((size += k.length + v.length) > 65536) break;
+        out[k] = v;
+      }
+    } catch (e) {}
+    return out;
+  };
+  const lookOf = () => ({
+    colorScheme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    localStorage: stored(() => localStorage),
+    sessionStorage: stored(() => sessionStorage),
+  });
   const onClick = (e) => {
     swallow(e);
     const el = pickable(e.target) ? e.target : hovered;
@@ -245,7 +268,7 @@ const previewBridgeScript = `(() => {
     post({ type: "picked", element: {
       name: nameOf(el), selector: selectorOf(el), width: Math.round(r.width), height: Math.round(r.height),
       html: htmlOf(el), text: (el.innerText || el.textContent || "").trim().slice(0, 200), styles: stylesOf(el),
-    } });
+    }, look: lookOf() });
     setPicking(false, false);
   };
   const onKey = (e) => {

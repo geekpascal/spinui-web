@@ -637,7 +637,7 @@ function onPreviewMessage(event) {
     const asked = previewPicking;
     previewPicking = false;
     renderPreviewPickButton();
-    if (data.type === "picked" && asked) void addPickedElementToChat(data.element);
+    if (data.type === "picked" && asked) void addPickedElementToChat(data.element, data.look);
   }
 }
 
@@ -735,8 +735,30 @@ async function findPickedElementLine(file, html) {
   }
 }
 
+/**
+ * How the page chose its look in the preview, as it sent it with a pick, for
+ * the element's picture: the colour scheme and its storage. The page is the
+ * project's, so only strings within the server's limits go.
+ */
+function pickedPageLook(look) {
+  const storage = (items) => {
+    const out = {};
+    let size = 0;
+    for (const [k, v] of Object.entries(items && typeof items === "object" ? items : {}).slice(0, 200)) {
+      if (typeof v !== "string" || (size += k.length + v.length) > 65536) break;
+      out[k] = v;
+    }
+    return out;
+  };
+  return {
+    colorScheme: look?.colorScheme === "dark" || look?.colorScheme === "light" ? look.colorScheme : "",
+    localStorage: storage(look?.localStorage),
+    sessionStorage: storage(look?.sessionStorage),
+  };
+}
+
 /** Put an element the page sent back on the chat as a chip. The page is the project's, so nothing in it is trusted. */
-async function addPickedElementToChat(picked) {
+async function addPickedElementToChat(picked, look) {
   if (!picked || typeof picked !== "object" || !currentProject) return;
   const clip = (value, max) => String(value ?? "").slice(0, max);
   const element = {
@@ -756,7 +778,7 @@ async function addPickedElementToChat(picked) {
   const html = clip(picked.html, 2000);
   if (!html.trim()) return;
   // The chip shows at once; its picture follows when it's taken.
-  void loadPickedElementShot(element);
+  void loadPickedElementShot(element, pickedPageLook(look));
   const file = previewFileForRoute(previewRoute);
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
@@ -772,12 +794,14 @@ async function addPickedElementToChat(picked) {
 
 /**
  * Ask SpinUI for a picture of a picked element (preview_shot.go), taken
- * afresh at the frame's size, and put it on the element's chip when it comes.
+ * afresh at the frame's size and as the page looked in the preview (look:
+ * its colour scheme and storage), and put it on the element's chip when it
+ * comes.
  * element.shot is {state: "loading"}, then "ready" with a dataUrl, or
  * "failed" with the reason (the element only shows after the page is used,
  * say).
  */
-async function loadPickedElementShot(element) {
+async function loadPickedElementShot(element, look = {}) {
   const frame = els.previewFrame;
   element.shot = { state: "loading" };
   let shot;
@@ -792,6 +816,7 @@ async function loadPickedElementShot(element) {
         selector: element.selector,
         width: Math.round(frame?.clientWidth || 0),
         height: Math.round(frame?.clientHeight || 0),
+        ...look,
       }),
     });
     const data = await res.json().catch(() => ({}));
