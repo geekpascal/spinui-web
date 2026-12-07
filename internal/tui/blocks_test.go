@@ -366,3 +366,26 @@ func TestCheckPageStateLine(t *testing.T) {
 		}
 	}
 }
+
+// The user's turn starts with the chat box's ❯, not a rail: its other lines,
+// and the lines its text wraps onto, line up under the text, as wide as the
+// turn always was.
+func TestUserTurnStartsWithAnArrow(t *testing.T) {
+	const width = 32
+	out := (&block{kind: kindUser, text: "  hi\nmake the navbar sticky and add a footer with the address  "}).draw(nil, width)
+	lines := strings.Split(ansi.Strip(out), "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "❯ hi") {
+		t.Fatalf("the turn is %q, want it to start with ❯ hi and wrap", lines)
+	}
+	for i, line := range lines {
+		if i > 0 && (!strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ")) {
+			t.Errorf("line %d is %q, want it lined up under the text", i, line)
+		}
+		if strings.ContainsAny(line, "┃│▍") {
+			t.Errorf("line %d still has a rail: %q", i, line)
+		}
+		if w := ansi.StringWidth(line); w != width-1 {
+			t.Errorf("line %d is %d wide, want %d", i, w, width-1)
+		}
+	}
+}

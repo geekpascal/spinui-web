@@ -46,13 +46,13 @@ var (
 	sBadgeMod = lipgloss.NewStyle().Foreground(cWarn).Bold(true)
 	sBadgeDel = lipgloss.NewStyle().Foreground(cDel).Bold(true)
 
-	// The user's turn: a violet rail on the left and a faint tint.
-	sUser = lipgloss.NewStyle().
-		Border(lipgloss.ThickBorder(), false, false, false, true).
-		BorderForeground(cAccent).
-		Background(cUserBg).
-		Foreground(cText).
-		PaddingLeft(1).PaddingRight(1)
+	// The user's turn: the chat box's violet ❯ before it and a faint tint
+	// (drawUser).
+	sUserMark = lipgloss.NewStyle().Foreground(cAccent).Background(cUserBg).Bold(true)
+	sUser     = lipgloss.NewStyle().
+			Background(cUserBg).
+			Foreground(cText).
+			PaddingRight(1)
 
 	// Tool output / inline diff preview under a tool line.
 	sOutput = lipgloss.NewStyle().
