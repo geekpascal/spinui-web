@@ -1,8 +1,10 @@
 package idetest
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -156,4 +158,43 @@ test("support mail comes from SUPPORT_EMAIL", () => { assert.equal("old@example.
 	reopenChat(p)
 	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("One test still fails.")`)
 	check("reopened")
+}
+
+var quietRuns int
+
+// While the reply hasn't come, the dots by the agent's name say it is at
+// work, and the reply holds nothing: no "Thinking." line (the chain has its
+// own Thinking row for a model that does think).
+func TestWaitingForTheReplyShowsOnlyTheDots(t *testing.T) {
+	quietRuns++
+	name := fmt.Sprintf("quiet-%d", quietRuns)
+	e := start(t)
+	dir := e.project(t, name, site("Quiet"))
+	reply := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(reply) }) }
+	t.Cleanup(release)
+	e.model.script("quiet", script{reply: "Hello there.", hold: reply})
+	p := e.open(t, dir)
+	p.send("hi [smoke:quiet]")
+
+	const lastTurn = `[...document.querySelectorAll("#messages .chat-turn.assistant")].pop()`
+	p.waitFor("the dots by SpinUI", `isRunning && (() => {
+  const pill = `+lastTurn+`?.querySelector(".streaming-pill");
+  return !!pill && getComputedStyle(pill).display !== "none" && !!pill.offsetParent;
+})()`)
+	shown := `(() => {
+  const turn = ` + lastTurn + `;
+  const body = [...turn.querySelectorAll(".turn-body")].map((b) => b.innerText).join(" ").replace(/\s+/g, " ").trim();
+  return JSON.stringify({ body, placeholder: !!turn.querySelector(".agent-tool-state-row") });
+})()`
+	for _, after := range []time.Duration{0, time.Second} {
+		time.Sleep(after)
+		if got := p.text(shown); got != `{"body":"","placeholder":false}` {
+			t.Fatalf("while the reply is held, the turn shows %s, want only the dots", got)
+		}
+	}
+
+	release()
+	p.waitFor("the reply", `!isRunning && `+lastTurn+`.querySelector(".turn-body").innerText.includes("Hello there.")`)
 }

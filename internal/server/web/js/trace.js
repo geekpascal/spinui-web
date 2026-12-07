@@ -67,8 +67,8 @@ function liveThoughtBody(at) {
   if (liveThought?.body?.isConnected) return liveThought.body;
   const feed = getActivityFeed();
   if (!feed) return null;
-  // The thought row is the turn's working sign now, not the "Thinking"
-  // placeholder in the reply.
+  // The thought row is the turn's working sign now; a tool's placeholder
+  // left in the reply goes.
   feed.closest(".turn-content")?.querySelectorAll(".agent-tool-state-row").forEach((el) => el.remove());
   removeTraceWorking();
   const row = traceRow("thought", "codicon-loading codicon-modifier-spin", `<span class="trace-label text-shimmer">Thinking</span>`, { toggle: true });

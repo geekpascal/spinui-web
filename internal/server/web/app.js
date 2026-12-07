@@ -2290,8 +2290,6 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   // request is cleaned up: { dropped, message } or { busy }.
   let refollow = null;
   let sawRunEnd = false;
-  // Show initial Thinking indicator in the chat bubble
-  showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
 
   planOpenThisRun = false;
   if (opts.preservePlan && activePlanContent) {
@@ -2821,7 +2819,8 @@ function handleEvent(event, assistantBody, appendToken) {
       } else if (event.name === "check_page") {
         addPageCheckCard(event);
       }
-      // Revert to "Thinking of next steps..." placeholder while model decides next action
+      // While the model decides its next step: a "Working" row at the end
+      // of the chain, if the turn has one.
       showWorkingPlaceholderIfNeeded(assistantBody, "thinking_next_steps", "");
       break;
     case "skills": {
@@ -3077,6 +3076,13 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
     if ((toolName === "thinking" || toolName === "thinking_next_steps") && !liveThought) showTraceWorking();
     return;
   }
+  // Until then the dots by the agent's name say it is working, and the
+  // reply holds no "Thinking" line: when the model does think, the chain's
+  // own Thinking row shows it. A tool's placeholder left in the reply goes.
+  if (toolName === "thinking" || toolName === "thinking_next_steps") {
+    if (!assistantHasContent) assistantBody.querySelectorAll(".agent-tool-state-row").forEach((el) => el.remove());
+    return;
+  }
 
   let icon = "codicon-gear";
   let text = "Working...";
@@ -3155,14 +3161,6 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "lint_code") {
     icon = "codicon-check";
     text = "Linting code...";
-  } else if (toolName === "thinking") {
-    // No spinner icon for thinking; use animated text dots instead.
-    icon = "";
-    text = "Thinking";
-  } else if (toolName === "thinking_next_steps") {
-    // Keep this lightweight and text-only while the model decides next action.
-    icon = "";
-    text = "Thinking of next steps";
   } else if (toolName === "connection_restored") {
     icon = "codicon-pass-filled";
     text = "Connection restored  -  continuing...";
