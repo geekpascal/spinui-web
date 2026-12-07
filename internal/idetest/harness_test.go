@@ -76,6 +76,12 @@ func launchIDE() (*ide, error) {
 			return nil, err
 		}
 	}
+	// A git identity, as on a machine set up to commit. Without one, macOS
+	// makes one up but Linux doesn't, so there SpinUI's own commits quietly
+	// didn't happen. A repo's own identity still comes first.
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = SpinUI Smoke\n\temail = smoke@spinui.invalid\n"), 0o644); err != nil {
+		return nil, err
+	}
 
 	model := newFakeModel()
 	cleanups = append(cleanups, model.Close)

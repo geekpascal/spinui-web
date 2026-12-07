@@ -443,6 +443,9 @@ type chatRequest struct {
 	Config        llm.Config `json:"config"`
 	Images        []imageRef `json:"images,omitempty"`
 	Files         []fileRef  `json:"files,omitempty"`
+	// Brief is the message as the user wrote it, kept with the turn (see
+	// userBrief); Task is what the agent reads.
+	Brief *userBrief `json:"brief,omitempty"`
 }
 
 // imageRef describes an uploaded image for vision model support.
@@ -937,6 +940,9 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 	})
 
 	var turnEvents []agent.Event
+	if e, ok := briefEvent(req.Brief); ok {
+		turnEvents = append(turnEvents, e)
+	}
 	var partialAnswer strings.Builder
 
 	runStart := time.Now()

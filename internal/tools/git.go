@@ -570,6 +570,57 @@ func (g *GitService) RollbackBefore(projectPath, commitHash string) (string, err
 	return parent, nil
 }
 
+// RewindCommits takes a repository SpinUI created back to before the agent's
+// commits, once undo has put their files back (UndoTurns): the branch moves
+// to the first commit's parent and the index follows, while the files on
+// disk stay as they are. It moves only over those commits. When the branch
+// has anything else on top (the user's own commit), or the first commit is
+// the root, the branch stays and the undo shows as uncommitted changes. The
+// commits stay reachable from the safety ref UndoTurns saved. moved says
+// whether the branch moved.
+func (g *GitService) RewindCommits(projectPath string, commits []string) (moved bool, err error) {
+	if len(commits) == 0 {
+		return false, nil
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return false, fmt.Errorf("git is not installed")
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	ours := map[string]bool{}
+	for _, c := range commits {
+		if full := verifyCommit(projectPath, c); full != "" {
+			ours[full] = true
+		}
+	}
+	first := verifyCommit(projectPath, commits[0])
+	if first == "" {
+		return false, nil
+	}
+	parent := gitQuiet(projectPath, "rev-parse", "--verify", "-q", first+"^")
+	if parent == "" {
+		return false, nil
+	}
+	list, err := gitExec(projectPath, nil, "rev-list", parent+"..HEAD")
+	if err != nil {
+		return false, err
+	}
+	onTop := strings.Fields(list)
+	if len(onTop) == 0 {
+		return false, nil
+	}
+	for _, c := range onTop {
+		if !ours[c] {
+			return false, nil
+		}
+	}
+	if _, err := gitExec(projectPath, nil, "reset", "-q", "--mixed", parent); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // DiffSinceCommit shows what changed since a given commit.
 func (g *GitService) DiffSinceCommit(projectPath, ref string) (string, error) {
 	cmd := exec.Command("git", "diff", ref, "--stat")

@@ -61,34 +61,56 @@ func listStoredAgents(sessionID string) ([]agentMeta, error) {
 	return store.ListAgents(sessionID)
 }
 
-// undoTargets reads what undoing some turns has to put back, from those turns'
-// events (oldest first). commits holds, per project, the earliest commit the
-// turns made: a repository SpinUI created goes back to just before it. turns
-// holds, per project, each turn's start and end checkpoints: a repository the
-// user brought (where SpinUI makes no commits) has its files put back from
-// them, without moving the branch.
-func undoTargets(rounds [][]agent.Event) (commits map[string]string, turns map[string][]tools.TurnSpan) {
-	commits = map[string]string{}
-	turns = map[string][]tools.TurnSpan{}
+// undoTarget is what undoing some turns has to put back in one project.
+type undoTarget struct {
+	// commits are the commits the turns made, oldest first. SpinUI commits
+	// each turn in the repositories it created.
+	commits []string
+	// spans are each turn's start and end checkpoints, recorded in the
+	// project the turn had open.
+	spans []tools.TurnSpan
+	// unspanned: a turn committed here without checkpoints of its own (the
+	// agent changed a project it didn't have open), so only going back to
+	// before the commits undoes it.
+	unspanned bool
+}
+
+// undoTargets reads, per project, what undoing some turns has to put back,
+// from those turns' events (oldest first).
+func undoTargets(rounds [][]agent.Event) map[string]*undoTarget {
+	targets := map[string]*undoTarget{}
+	target := func(project string) *undoTarget {
+		if targets[project] == nil {
+			targets[project] = &undoTarget{}
+		}
+		return targets[project]
+	}
 	for _, round := range rounds {
+		started, committed := map[string]bool{}, map[string]bool{}
 		for _, e := range round {
 			switch e.Type {
 			case "git_commit":
-				if _, exists := commits[e.Name]; !exists {
-					commits[e.Name] = e.Output
-				}
+				t := target(e.Name)
+				t.commits = append(t.commits, e.Output)
+				committed[e.Name] = true
 			case "git_checkpoint":
-				spans := turns[e.Name]
-				switch {
+				switch t := targets[e.Name]; {
 				case e.Content == "start" && e.Output != "":
-					turns[e.Name] = append(spans, tools.TurnSpan{Start: e.Output})
-				case e.Content == "end" && len(spans) > 0 && spans[len(spans)-1].End == "":
-					spans[len(spans)-1].End = e.Output
+					t = target(e.Name)
+					t.spans = append(t.spans, tools.TurnSpan{Start: e.Output})
+					started[e.Name] = true
+				case e.Content == "end" && t != nil && len(t.spans) > 0 && t.spans[len(t.spans)-1].End == "":
+					t.spans[len(t.spans)-1].End = e.Output
 				}
 			}
 		}
+		for project := range committed {
+			if !started[project] {
+				targets[project].unspanned = true
+			}
+		}
 	}
-	return commits, turns
+	return targets
 }
 
 func loadAgentFromDisk(sessionID, agentID string) (agentMeta, []llm.Message, [][]agent.Event, error) {
@@ -312,9 +334,10 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if len(history) > 0 {
+				messages, _ := chatForUI(history, nil)
 				writeJSON(w, http.StatusOK, map[string]any{
 					"agent":    agentMeta{ID: agentID, Title: fallbackTitle},
-					"messages": uiMessagesFromHistory(history),
+					"messages": messages,
 					"events":   [][]agent.Event{},
 					"run":      follow,
 				})
@@ -328,27 +351,17 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		messages, rounds := chatForUI(msgs, events)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"agent":    meta,
-			"messages": uiMessagesFromHistory(msgs),
-			"events":   events,
+			"messages": messages,
+			"events":   rounds,
 			"run":      follow,
 		})
 
 	default:
 		methodNotAllowed(w)
 	}
-}
-
-func uiMessagesFromHistory(messages []llm.Message) []llm.Message {
-	out := make([]llm.Message, 0, len(messages))
-	for _, msg := range messages {
-		switch msg.Role {
-		case "user", "assistant":
-			out = append(out, llm.Message{Role: msg.Role, Content: msg.Content})
-		}
-	}
-	return out
 }
 
 func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
@@ -369,10 +382,18 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// turnIndex numbers the message among the chat's messages, as the IDE
+	// shows them. shown is how many messages that window shows and text the
+	// message's text there, so a window that missed a change (another window
+	// went back, or sent something since; a turn it shows was never saved) is
+	// told so instead of cutting the chat in the wrong place.
 	var req struct {
-		TurnIndex int `json:"turnIndex"`
+		TurnIndex int     `json:"turnIndex"`
+		Shown     *int    `json:"shown"`
+		Text      *string `json:"text"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+	// text is as long as the message was, so the limit is a chat message's.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChatRequestBytes)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
@@ -387,23 +408,31 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid turn index"})
 		return
 	}
+	stale := func() {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "this chat has changed since this window showed it",
+			"stale": true,
+		})
+	}
+	pos := chatPositions(msgs)
+	if req.TurnIndex >= len(pos) || msgs[pos[req.TurnIndex]].Role != "user" || (req.Shown != nil && *req.Shown != len(pos)) {
+		stale()
+		return
+	}
+	cut := pos[req.TurnIndex]
 
-	// The full text, untruncated: the client puts it straight back into the
-	// composer so the user can edit and resend. Clipping it here would silently
-	// corrupt the resent prompt.
-	revertedText := ""
-	if req.TurnIndex < len(msgs) && msgs[req.TurnIndex].Role == "user" {
-		revertedText = getMessageText(msgs[req.TurnIndex].Content)
+	// The message as the user wrote it, untruncated: the IDE puts it straight
+	// back in the composer to edit and resend.
+	brief := briefFor(msgs, events, cut)
+	if req.Text != nil && *req.Text != brief.Text {
+		stale()
+		return
 	}
 
-	var newMsgs []llm.Message
-	if req.TurnIndex < len(msgs) {
-		newMsgs = msgs[:req.TurnIndex]
-	} else {
-		newMsgs = msgs
-	}
+	newMsgs := msgs[:cut]
 
-	numRounds := req.TurnIndex / 2
+	// One round per turn that saved a reply.
+	numRounds := repliesIn(newMsgs)
 	if numRounds > len(events) {
 		numRounds = len(events)
 	}
@@ -413,7 +442,7 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	copy(newEvents, events[:numRounds])
 
 	deletedEvents := events[numRounds:]
-	projectCommits, projectTurns := undoTargets(deletedEvents)
+	targets := undoTargets(deletedEvents)
 
 	// Phase 1: put the projects' files back. Only a missing registry stops the
 	// revert (nothing has been touched then, and a retry can work); a project
@@ -428,7 +457,7 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = registry.ReloadMounts()
-	skipped, problems := undoProjectFiles(registry.Git(), registry.ProjectAbsPath, projectCommits, projectTurns)
+	skipped, problems := undoProjectFiles(registry.Git(), registry.ProjectAbsPath, targets)
 
 	// Phase 2: update the in-memory session and persist it to disk.
 	s.mu.Lock()
@@ -443,9 +472,9 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 	s.persistAgentWithEvents(sessionID, agentID, meta.Project, meta.Title, newMsgs, newEvents)
 
 	resp := map[string]any{
-		"status":       "success",
-		"revertedText": revertedText,
-		"skipped":      skipped,
+		"status":  "success",
+		"brief":   brief,
+		"skipped": skipped,
 	}
 	if len(problems) > 0 {
 		resp["status"] = "partial"
@@ -455,45 +484,49 @@ func (s *Server) handleAgentRevert(w http.ResponseWriter, r *http.Request) {
 }
 
 // undoProjectFiles puts back the files the undone turns changed, project by
-// project, and never stops at one that fails. A repository SpinUI created goes
-// back to just before the turns' first commit (RollbackBefore); the user's own
-// repository has the turns' files put back from their checkpoints
-// (UndoTurns). skipped names the projects where nothing could be done because
-// the commit or checkpoints no longer exist; problems says, per project and
-// file, what was left as it was and why.
-func undoProjectFiles(gitSvc *tools.GitService, resolve func(string) (string, error), commits map[string]string, turns map[string][]tools.TurnSpan) (skipped, problems []string) {
-	for _, project := range sortedKeys(commits) {
-		hash := commits[project]
-		absPath, err := resolve(project)
-		if err != nil {
-			continue
-		}
+// project, and never stops at one that fails. Only the turns' own changes go:
+// each file they changed goes back from their checkpoints (UndoTurns), and
+// whatever the user did outside those files, between the turns or since,
+// stays. In a repository SpinUI created the branch then goes back to before
+// the turns' commits (RewindCommits). A project the turns committed to
+// without checkpoints (not the one they had open) can only go back as a
+// whole, to just before their first commit (RollbackBefore). skipped names
+// the projects where nothing could be done because the commit or checkpoints
+// no longer exist; problems says, per project and file, what was left as it
+// was and why.
+func undoProjectFiles(gitSvc *tools.GitService, resolve func(string) (string, error), targets map[string]*undoTarget) (skipped, problems []string) {
+	rollback := func(project, absPath, hash string) {
 		if _, err := gitSvc.RollbackBefore(absPath, hash); err != nil {
 			// A commit the history references can vanish — the folder was
 			// replaced, or its history rewritten outside SpinUI.
 			if strings.Contains(err.Error(), "unknown commit") {
 				slog.Warn("revert: commit no longer exists, skipping project", "project", project, "hash", hash)
 				skipped = append(skipped, project)
-				continue
+				return
 			}
 			slog.Error("revert: failed to rollback", "project", project, "hash", hash, "error", err)
 			problems = append(problems, fmt.Sprintf("%s: files not rolled back: %v", project, err))
 		}
 	}
-	// The user's own repositories (and any turn that ended before its
-	// commit): their files go back from the turns' checkpoints, the branch
-	// stays where it is.
-	for _, project := range sortedKeys(turns) {
-		if _, committed := commits[project]; committed {
-			continue
-		}
+	for _, project := range sortedKeys(targets) {
+		t := targets[project]
 		absPath, err := resolve(project)
 		if err != nil {
 			continue
 		}
-		left, err := gitSvc.UndoTurns(absPath, turns[project])
+		if len(t.spans) == 0 || t.unspanned {
+			if len(t.commits) > 0 {
+				rollback(project, absPath, t.commits[0])
+			}
+			continue
+		}
+		left, err := gitSvc.UndoTurns(absPath, t.spans)
 		if err != nil {
 			if strings.Contains(err.Error(), "unknown commit") {
+				if len(t.commits) > 0 {
+					rollback(project, absPath, t.commits[0])
+					continue
+				}
 				slog.Warn("revert: checkpoints no longer exist, skipping project", "project", project)
 				skipped = append(skipped, project)
 				continue
@@ -511,6 +544,12 @@ func undoProjectFiles(gitSvc *tools.GitService, resolve func(string) (string, er
 		}
 		if len(left) > 0 {
 			slog.Warn("revert: some files were left as they were", "project", project, "count", len(left))
+		}
+		if len(t.commits) > 0 {
+			if _, err := gitSvc.RewindCommits(absPath, t.commits); err != nil {
+				slog.Error("revert: failed to move the branch back", "project", project, "error", err)
+				problems = append(problems, fmt.Sprintf("%s: files put back, but the branch still has the agent's commits: %v", project, err))
+			}
 		}
 	}
 	return skipped, problems
