@@ -1071,7 +1071,7 @@
       stuck.push({ h, why, by: hiddenBy(h) });
     }
     if (probes) {
-      scrollTo(0, 0);
+      scrollTo({ top: 0, behavior: "instant" });
       await sleep(250);
     }
 

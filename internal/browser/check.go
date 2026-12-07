@@ -423,15 +423,18 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 	waitIdle(4 * time.Second)
 
 	// Scroll through once so lazy images load and reveal-on-scroll sections
-	// show, then go back to the top for the screenshot.
+	// show, then go back to the top for the screenshot. Each jump is
+	// instant: on a page with scroll-behavior: smooth, scrollTo glides, and
+	// the screenshot was taken mid-glide, its sticky navbar not at the top.
 	_, _ = evaluate(ctx, p, `(async () => {
 		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+		const to = (top) => scrollTo({ top, behavior: "instant" });
 		const step = Math.max(200, Math.floor(innerHeight * 0.8));
 		const end = Math.min(document.documentElement.scrollHeight, innerHeight * 12);
-		for (let y = 0; y < end; y += step) { scrollTo(0, y); await sleep(90); }
-		scrollTo(0, document.documentElement.scrollHeight);
+		for (let y = 0; y < end; y += step) { to(y); await sleep(90); }
+		to(document.documentElement.scrollHeight);
 		await sleep(250);
-		scrollTo(0, 0);
+		to(0);
 		await sleep(250);
 		return true;
 	})()`)

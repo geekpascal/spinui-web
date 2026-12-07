@@ -16,6 +16,12 @@ const head = `<!doctype html><html><head><meta charset="utf-8">
 <style>body{margin:0;font-family:sans-serif;background:#fff;color:#111}</style>`
 
 var pages = map[string]string{
+	// A long page that scrolls smoothly, under a sticky red navbar.
+	"/smooth.html": head + `
+		<style>html{scroll-behavior:smooth} nav{position:sticky;top:0;height:64px;background:#e11d48;color:#fff}
+		section{height:900px;border-top:1px solid #ddd}</style>
+		</head><body><nav>Navbar</nav>` + strings.Repeat("<section><h2>Section</h2></section>", 12) + `</body></html>`,
+
 	"/clean.html": head + `</head><body>
 		<header><nav><a href="#a">Features</a> <a href="#b">Pricing</a></nav></header>
 		<h1 id="a">Blood Tracker</h1>
@@ -181,6 +187,23 @@ func TestCheckCleanPage(t *testing.T) {
 		if !strings.Contains(v.Outline, "Blood Tracker") {
 			t.Errorf("%s outline misses the h1: %q", v.Viewport.Name, v.Outline)
 		}
+	}
+}
+
+// On a page with scroll-behavior: smooth, the check's jumps (through the
+// page, then back to the top) glided, and the screenshot was taken while
+// the page was still on its way up: the sticky navbar wasn't at the top.
+func TestCheckShowsTheTopOfASmoothScrollingPage(t *testing.T) {
+	needBrowser(t)
+	srv := testServer(t)
+	rep := check(t, srv.URL+"/smooth.html", Desktop)
+	img, err := jpeg.Decode(bytes.NewReader(rep.Views[0].Screenshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := img.At(Desktop.Width/2, 32).RGBA()
+	if r>>8 < 180 || g>>8 > 90 || b>>8 > 110 {
+		t.Fatalf("the top of the screenshot is rgb(%d,%d,%d), not the red navbar", r>>8, g>>8, b>>8)
 	}
 }
 
