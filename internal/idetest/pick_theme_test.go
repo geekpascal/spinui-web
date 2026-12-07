@@ -38,10 +38,10 @@ func pictureMiddle(p *page) (r, g, b int) {
 }
 
 // A picked element's picture shows the page the way the preview showed it.
-// SpinUI's own dark theme makes the preview frame dark, so a page that
-// follows the system is dark there even on a light Mac, and a page's toggle
-// saves its choice in the page's storage; the fresh load the picture is
-// taken in has neither unless they come with the pick.
+// The preview frame's colour scheme decides the page's light or dark mode
+// (a dark system's, or SpinUI's own dark theme's), and a page's toggle saves
+// its choice in the page's storage; the fresh load the picture is taken in
+// has neither unless they come with the pick.
 func TestPickedElementPictureKeepsThePagesTheme(t *testing.T) {
 	e := start(t)
 	files := site("Pick Home")
@@ -63,12 +63,13 @@ func TestPickedElementPictureKeepsThePagesTheme(t *testing.T) {
 		}
 	}
 
-	pick("dark", "with nothing saved, in SpinUI's dark preview")
+	// A dark preview, set here so it doesn't hang on the test browser's system.
+	p.eval(`document.querySelector("#previewFrame").style.colorScheme = "dark", true`)
+	pick("dark", "with nothing saved, in a dark preview")
 
 	p.frameText(src, `(localStorage.setItem("theme", "light"), "")`)
 	pick("light", "after the page's toggle saved light")
 
-	// As the preview is under a light editor theme.
 	p.eval(`document.querySelector("#previewFrame").style.colorScheme = "light", true`)
 	p.frameText(src, `(localStorage.setItem("theme", "dark"), "")`)
 	pick("dark", "in a light preview, after the page's toggle saved dark")
