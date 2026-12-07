@@ -862,12 +862,14 @@ function initConfirmDialog() {
   });
 }
 
-function confirmRevertMessage() {
+function confirmRevertMessage({ replacesDraft = false } = {}) {
   return new Promise((resolve) => {
     if (!els.revertDialog) {
       resolve(window.confirm("Are you sure you want to revert to this message? This will undo all subsequent AI file changes and erase newer messages."));
       return;
     }
+    const draftNote = els.revertDialog.querySelector(".revert-draft-note");
+    if (draftNote) draftNote.hidden = !replacesDraft;
     revertConfirmResolver = resolve;
     els.revertDialog.returnValue = "";
     els.revertDialog.showModal();
@@ -1997,6 +1999,7 @@ function resizeTextarea() {
 
 function setRunning(running) {
   isRunning = running;
+  syncRevertButtons();
   // Keep the composer editable while running so follow-ups can be queued.
   els.taskInput.disabled = false;
   updateComposerChrome();
@@ -2118,8 +2121,7 @@ async function followAgentRun(agentId) {
   if (agentId !== currentAgentId || followedRun) return;
   hideWelcome();
   els.messages.querySelector(".session-loading-spinner")?.remove();
-  const turns = els.messages.querySelectorAll(".chat-turn").length;
-  currentAssistantBody = addMessage("assistant", "", { index: turns });
+  currentAssistantBody = addMessage("assistant", "", { index: chatMessageCount() });
   currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
   await executeChatRun("", [], [], { attach: true });
 }
@@ -2258,13 +2260,17 @@ async function runTask(task, opts = {}) {
   });
   renderSessionBar();
   hideWelcome();
-  const currentTurnCount = els.messages.querySelectorAll(".chat-turn").length;
-  addMessage("user", task, {
+  const currentTurnCount = chatMessageCount();
+  const userBody = addMessage("user", task, {
     images: imagesToSend,
     files: filesToSend,
     selections: selectionsToSend,
     index: currentTurnCount,
   });
+  // The message as written, for Edit and resend: this page keeps it whole,
+  // pictures included; the server keeps it without them.
+  const brief = { text: task || "", images: imagesToSend, files: filesToSend, selections: selectionsToSend };
+  userBody.closest(".chat-turn").spinuiBrief = brief;
 
   currentAssistantBody = addMessage("assistant", "", { index: currentTurnCount + 1 });
   currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
@@ -2272,7 +2278,7 @@ async function runTask(task, opts = {}) {
   // If the agent turns out to be still at work, the message waits in the
   // queue as it was written.
   const queueItem = { id: crypto.randomUUID(), text: task || "", images: imagesToSend, files: filesToSend, selections: selectionsToSend };
-  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, { ...opts, queueItem });
+  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, { ...opts, queueItem, brief: briefToKeep(brief) });
 }
 
 async function executeChatRun(task, images, files = [], opts = {}) {
@@ -2341,6 +2347,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         autoApprove: !!currentConfig.autoApprove,
         images: images.map((img) => ({ dataUrl: img.dataUrl, mimeType: img.mimeType })),
         files: files.map((f) => ({ project: f.project || currentProject || "", path: f.path || "", isDir: !!f.isDir })),
+        ...(opts.brief ? { brief: opts.brief } : {}),
       }),
       signal: chatAbortController.signal,
     });
@@ -3317,16 +3324,17 @@ function setTurnStreaming(body, isStreaming) {
 
 async function handleRevert(turnEl) {
   if (!currentAgentId) return;
-
-  // Retrieve message index from data attribute assigned on load, falling back to DOM queries
-  let turnIndex = parseInt(turnEl.dataset.messageIndex, 10);
-  if (isNaN(turnIndex)) {
-    const turns = Array.from(els.messages.querySelectorAll(".chat-turn"));
-    turnIndex = turns.indexOf(turnEl);
+  // The server refuses while the agent works; say so before the dialog.
+  if (isRunning) {
+    showToast("Stop the agent first, then go back to this message.", "info", { duration: 4000 });
+    return;
   }
-  if (turnIndex === -1) return;
+  // Only the chat's own messages are numbered (plan feedback isn't one).
+  const turnIndex = parseInt(turnEl.dataset.messageIndex, 10);
+  if (Number.isNaN(turnIndex)) return;
 
-  const confirmed = await confirmRevertMessage();
+  const replacesDraft = els.taskInput.value.trim() !== "" || attachedContext.length > 0;
+  const confirmed = await confirmRevertMessage({ replacesDraft });
   if (!confirmed) {
     return;
   }
@@ -3337,18 +3345,31 @@ async function handleRevert(turnEl) {
     const res = await fetch(`/api/agent/revert?session=${encodeURIComponent(currentSessionId)}&agent=${encodeURIComponent(currentAgentId)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ turnIndex })
+      // shown and text let the server refuse a window that missed a change.
+      body: JSON.stringify({
+        turnIndex,
+        shown: chatMessageCount(),
+        text: turnEl.spinuiBrief ? turnEl.spinuiBrief.text : turnEl.spinuiSavedText,
+      })
     });
     
     hideGlobalLoading();
+    const data = await res.json().catch(() => ({}));
     
     if (!res.ok) {
-      const data = await res.json();
+      if (data.stale) {
+        showToast("This chat changed in another window, so it has been reloaded. Try again.", "warning", { duration: 6000 });
+        await restoreChatFromAgent(currentAgentId);
+        return;
+      }
       showToast(data.error || "Failed to revert", "error");
       return;
     }
     
-    const data = await res.json();
+    // This page still has the message as it was sent, pictures included; a
+    // message loaded from the saved chat has what the server kept.
+    const brief = turnEl.spinuiBrief || data.brief || { text: turnEl.querySelector(".user-brief-text")?.textContent || "" };
+    const lostPictures = Array.isArray(brief.images) ? 0 : Number(brief.images) || 0;
     if (data.problems?.length) {
       const shown = data.problems.slice(0, 3).join("; ");
       const more = data.problems.length > 3 ? ` (and ${data.problems.length - 3} more)` : "";
@@ -3361,27 +3382,89 @@ async function handleRevert(turnEl) {
         "warning",
         { duration: 7000 }
       );
+    } else if (lostPictures > 0) {
+      showToast(
+        `Reverted. Attach the ${lostPictures === 1 ? "picture" : "pictures"} again: pictures aren't kept with the chat.`,
+        "info",
+        { duration: 7000 }
+      );
     } else {
       showToast("Reverted successfully", "success");
     }
-    const fallbackText = turnEl.querySelector('.user-brief-text')?.textContent || "";
     
-    // Put the reverted prompt back in the composer so it can be edited and resent.
-    // The server truncated history to this point, so the resend is an ordinary turn.
-    if (data.revertedText || fallbackText) {
-      els.taskInput.value = data.revertedText || fallbackText;
-      resizeTextarea();
-      els.taskInput.focus();
-    }
-    
-    // Reload the agent to refresh UI and state
+    // Reload the agent to refresh UI and state, then put the message back in
+    // the composer, as it was written, to edit and resend. The server cut the
+    // history before it, so the resend is an ordinary turn.
     await restoreChatFromAgent(currentAgentId);
+    putBriefInComposer(brief);
   } catch (err) {
     hideGlobalLoading();
     console.error("Revert error:", err);
     showToast("Network error during revert", "error");
   }
 }
+
+/**
+ * How many of the chat's messages this page shows: the user's and the
+ * agent's replies, numbered as the server numbers them. Plan feedback shows
+ * as a message but isn't one of the chat's.
+ */
+function chatMessageCount() {
+  return els.messages.querySelectorAll(".chat-turn[data-message-index]").length;
+}
+
+/** A saved user message, shown as it was written: its text and its chips. */
+function addBriefMessage(msg, index) {
+  const brief = msg.brief || { text: typeof msg.content === "string" ? msg.content : "" };
+  const body = addMessage("user", brief.text || "", {
+    index,
+    files: brief.files || [],
+    selections: brief.selections || [],
+  });
+  body.closest(".chat-turn").spinuiSavedText = brief.text || "";
+  return body;
+}
+
+/**
+ * The message as the server keeps it: no pictures (only how many), and a
+ * picked element without its picture.
+ */
+function briefToKeep(brief) {
+  return {
+    text: brief.text,
+    files: brief.files.map((f) => ({ type: "file", project: f.project || currentProject || "", path: f.path || "", isDir: !!f.isDir })),
+    selections: brief.selections.map((sel) =>
+      sel.element?.shot
+        ? { ...sel, element: { ...sel.element, shot: { state: "failed", reason: "pictures aren't kept with the chat" } } }
+        : sel
+    ),
+    images: brief.images.length,
+  };
+}
+
+/** Put a message back in the composer to edit and resend: text and chips. */
+function putBriefInComposer(brief) {
+  attachedContext.length = 0;
+  for (const img of Array.isArray(brief.images) ? brief.images : []) attachedContext.push({ ...img });
+  for (const file of brief.files || []) attachedContext.push({ ...file, type: "file" });
+  for (const sel of brief.selections || []) attachedContext.push({ ...sel, type: "selection" });
+  renderImageChips();
+  els.taskInput.value = brief.text || "";
+  resizeTextarea();
+  updateComposerSendState();
+  els.taskInput.focus();
+}
+
+const REVERT_BUTTON_TITLE = "Edit and resend (reverts subsequent changes)";
+
+/** While the agent works the revert buttons are quiet and say why. */
+function syncRevertButtons() {
+  for (const btn of els.messages.querySelectorAll(".revert-btn")) {
+    btn.setAttribute("aria-disabled", String(isRunning));
+    btn.title = isRunning ? "Stop the agent to go back to this message" : REVERT_BUTTON_TITLE;
+  }
+}
+
 
 function beginAssistantResponse(body) {
   if (!body) return;
@@ -3578,7 +3661,7 @@ function addMessage(role, content, { images = [], files = [], selections = [], i
             <button type="button" class="copy-brief-btn" title="Copy prompt" aria-label="Copy prompt">
               <span class="codicon codicon-copy copy-action-icon" aria-hidden="true"></span>
             </button>
-            <button type="button" class="revert-btn" title="Edit and resend (reverts subsequent changes)" aria-label="Edit message">
+            <button type="button" class="revert-btn" title="${isRunning ? "Stop the agent to go back to this message" : REVERT_BUTTON_TITLE}" aria-disabled="${isRunning}" aria-label="Edit message">
               <span class="svg-icon revert-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg></span>
             </button>
             ${time}
@@ -4129,7 +4212,7 @@ async function restoreChatFromAgent(agentId, { adoptProject = true } = {}) {
     let msgIdx = 0;
     for (const msg of messages) {
       if (msg.role === "user") {
-        addMessage("user", msg.content, { index: msgIdx });
+        addBriefMessage(msg, msgIdx);
       } else if (msg.role === "assistant") {
         const body = addMessage("assistant", msg.content || "", { index: msgIdx });
         enhanceMessageCode(body);
@@ -5153,7 +5236,7 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
     let msgIdx = 0;
     for (const msg of messages) {
       if (msg.role === "user") {
-        addMessage("user", msg.content, { index: msgIdx });
+        addBriefMessage(msg, msgIdx);
       } else if (msg.role === "assistant") {
         const body = addMessage("assistant", msg.content || "", { index: msgIdx });
         setTurnStreaming(body, false);

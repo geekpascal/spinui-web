@@ -229,6 +229,20 @@
   border-color: var(--outline);
 }
 
+/* While the agent works, going back waits until it stops: the button is
+   quiet, and pressing it says why. */
+:root .revert-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+:root .revert-btn[aria-disabled="true"]:hover,
+:root[data-theme] .revert-btn[aria-disabled="true"]:hover {
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+
 .turn-badges {
   display: inline-flex;
   align-items: center;
