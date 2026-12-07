@@ -22,7 +22,25 @@ const (
 	minShotSide     = 100
 	maxShotWidth    = 3840
 	maxShotHeight   = 2400
+	// The page's storage that comes with a pick (see previewBridgeScript):
+	// at most this many items and bytes from each of its two storages.
+	maxShotStorageItems = 200
+	maxShotStorageBytes = 64 << 10
+	maxShotRequestBytes = 1<<14 + 2*maxShotStorageBytes + 2*maxShotStorageItems*16
 )
+
+// storageFits says whether a page's storage that came with a pick is within
+// the limits on it.
+func storageFits(items map[string]string) bool {
+	if len(items) > maxShotStorageItems {
+		return false
+	}
+	size := 0
+	for k, v := range items {
+		size += len(k) + len(v)
+	}
+	return size <= maxShotStorageBytes
+}
 
 // shotSlots caps how many element screenshots run at once; each one starts
 // its own headless browser.
@@ -42,10 +60,13 @@ func (e *devServerEntry) staticOriginBase() string {
 
 // handlePreviewElementShot takes a picture of an element picked in the
 // preview, for the chat: POST {sessionId, project, route, selector, width,
-// height} answers {dataUrl, mimeType}. The route is loaded afresh in a
-// private headless browser at the frame's size, from the project's own
-// static preview origin, so it only reaches pages of a project of this
-// session that is being previewed.
+// height, colorScheme, localStorage, sessionStorage} answers {dataUrl,
+// mimeType}. The route is loaded afresh in a private headless browser at the
+// frame's size, from the project's own static preview origin, so it only
+// reaches pages of a project of this session that is being previewed. It is
+// offered the colour scheme the preview offered it and given the storage it
+// had there, so it looks as it did in the preview: SpinUI's dark frame makes
+// a page that follows the system dark, as a theme toggle's saved choice does.
 func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -58,9 +79,13 @@ func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request
 		Selector  string `json:"selector"`
 		Width     int    `json:"width"`
 		Height    int    `json:"height"`
+
+		ColorScheme    string            `json:"colorScheme"`
+		LocalStorage   map[string]string `json:"localStorage"`
+		SessionStorage map[string]string `json:"sessionStorage"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": decodeErrorMessage(err, 1<<14)})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxShotRequestBytes)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": decodeErrorMessage(err, maxShotRequestBytes)})
 		return
 	}
 	sessionID := firstNonEmpty(strings.TrimSpace(req.SessionID), "default")
@@ -76,6 +101,13 @@ func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request
 	case req.Width < minShotSide || req.Width > maxShotWidth || req.Height < minShotSide || req.Height > maxShotHeight:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf(
 			"width must be %d to %d and height %d to %d", minShotSide, maxShotWidth, minShotSide, maxShotHeight)})
+		return
+	case req.ColorScheme != "" && req.ColorScheme != "light" && req.ColorScheme != "dark":
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "colorScheme must be light or dark"})
+		return
+	case !storageFits(req.LocalStorage) || !storageFits(req.SessionStorage):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf(
+			"each storage may have at most %d items and %d bytes", maxShotStorageItems, maxShotStorageBytes)})
 		return
 	}
 	route, err := url.Parse(firstNonEmpty(strings.TrimSpace(req.Route), "/"))
@@ -111,7 +143,8 @@ func (s *Server) handlePreviewElementShot(w http.ResponseWriter, r *http.Request
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	data, mime, err := browser.ElementShot(ctx, pageURL, browser.Viewport{Width: req.Width, Height: req.Height}, selector, 2)
+	look := browser.PageLook{ColorScheme: req.ColorScheme, LocalStorage: req.LocalStorage, SessionStorage: req.SessionStorage}
+	data, mime, err := browser.ElementShot(ctx, pageURL, browser.Viewport{Width: req.Width, Height: req.Height}, selector, 2, look)
 	var missing *browser.ElementMissingError
 	switch {
 	case errors.As(err, &missing):

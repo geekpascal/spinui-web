@@ -75,7 +75,7 @@ func TestElementShot(t *testing.T) {
 		{"#top", 1, 200 + 16, 100 + 16, 37, 99, 235},
 		{"#late", 2, (120 + 16) * 2, (60 + 16) * 2, 220, 38, 38},
 	} {
-		data, mime, err := elementShot(ctx, b, url, vp, c.selector, c.scale)
+		data, mime, err := elementShot(ctx, b, url, vp, c.selector, c.scale, PageLook{})
 		if err != nil {
 			t.Fatalf("%s at %vx: %v", c.selector, c.scale, err)
 		}
@@ -103,7 +103,7 @@ func TestElementShot(t *testing.T) {
 	}
 
 	// Noise makes a heavy PNG, so it comes back as a JPEG.
-	data, mime, err := elementShot(ctx, b, url, vp, "#noise", 2)
+	data, mime, err := elementShot(ctx, b, url, vp, "#noise", 2, PageLook{})
 	if err != nil {
 		t.Fatalf("#noise: %v", err)
 	}
@@ -123,10 +123,70 @@ func TestElementShot(t *testing.T) {
 		"#never":   "#never isn't shown",
 		"[[":       "isn't a CSS selector",
 	} {
-		_, _, err := elementShot(ctx, b, url, vp, sel, 1)
+		_, _, err := elementShot(ctx, b, url, vp, sel, 1, PageLook{})
 		var missing *ElementMissingError
 		if !errors.As(err, &missing) || !strings.Contains(err.Error(), want) {
 			t.Errorf("shooting %s: got %v, want an *ElementMissingError with %q", sel, err, want)
+		}
+	}
+}
+
+// themedShotPage picks its theme as it loads: from what it saved in this
+// tab, else what it saved for good (under another name, so each storage is
+// told apart), else the system's.
+const themedShotPage = `<!doctype html>
+<html><head><script>
+const t = sessionStorage.getItem("tab-theme") || localStorage.getItem("theme") ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+document.documentElement.dataset.theme = t;
+</script><style>
+body { margin: 0; }
+#bar { width: 300px; height: 60px; margin: 20px; background: #fff; }
+[data-theme=dark] #bar { background: #111; }
+</style></head><body><div id="bar"></div></body></html>`
+
+// A shot loads the page as the user saw it: offered their colour scheme,
+// and with what the page saved already in its storage.
+func TestElementShotLooksAsTheUserSawIt(t *testing.T) {
+	needBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	b, err := launchForCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+
+	for _, c := range []struct {
+		name string
+		look PageLook
+		dark bool
+	}{
+		{"nothing", PageLook{}, false},
+		{"a dark scheme", PageLook{ColorScheme: "dark"}, true},
+		{"a light scheme", PageLook{ColorScheme: "light"}, false},
+		{"dark saved for good", PageLook{ColorScheme: "light", LocalStorage: map[string]string{"theme": "dark"}}, true},
+		{"dark saved in the tab", PageLook{SessionStorage: map[string]string{"tab-theme": "dark"}}, true},
+		{"light saved, in a dark scheme", PageLook{ColorScheme: "dark", LocalStorage: map[string]string{"theme": "light"}}, false},
+	} {
+		// Each on an origin of its own, as the browser keeps a page's storage.
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(themedShotPage))
+		}))
+		data, _, err := elementShot(ctx, b, srv.URL, Viewport{Width: 800, Height: 600}, "#bar", 1, c.look)
+		srv.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		size := img.Bounds().Size()
+		r, g, bl, _ := img.At(size.X/2, size.Y/2).RGBA()
+		if dark := r>>8 < 60 && g>>8 < 60 && bl>>8 < 60; dark != c.dark {
+			t.Errorf("with %s, the bar is (%d, %d, %d), want it dark: %v", c.name, r>>8, g>>8, bl>>8, c.dark)
 		}
 	}
 }
