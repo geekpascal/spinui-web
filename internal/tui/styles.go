@@ -62,12 +62,9 @@ var (
 		PaddingLeft(1).
 		MarginLeft(2)
 
-	// Compact files-changed summary box shown at the end of a turn.
-	sFilesBox = lipgloss.NewStyle().
-			Border(lipgloss.NormalBorder(), false, false, false, true).
-			BorderForeground(cAccent2).
-			PaddingLeft(1).
-			MarginLeft(0)
+	// The ● before the files a turn changed (drawFilesSummary), in the
+	// violet the summary has always had.
+	sFilesMark = lipgloss.NewStyle().Foreground(cAccent2)
 
 	sPanel = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
