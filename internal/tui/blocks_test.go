@@ -370,6 +370,41 @@ func TestCheckPageStateLine(t *testing.T) {
 // The user's turn starts with the chat box's ❯, not a rail: its other lines,
 // and the lines its text wraps onto, line up under the text, as wide as the
 // turn always was.
+// The files a turn changed read like the steps above them: a ● heading and
+// the files hung under a ⎿, their counts lined up on the right. A violet
+// rail down the side made it the one block drawn differently.
+func TestFilesSummaryHangsLikeTheSteps(t *testing.T) {
+	const width = 60
+	b := &block{kind: kindFilesSummary, files: []touchedFile{
+		{Path: "styles.css", Change: "modified", Added: 8},
+		{Path: "index.html", Change: "created", Added: 1},
+		{Path: "app.js", Change: "modified", Added: 10, Removed: 2},
+	}}
+	lines := strings.Split(ansi.Strip(b.draw(nil, width)), "\n")
+	want := []string{"● Files changed (3)  +19 −2", "  ⎿ M styles.css", "    A index.html", "    M app.js"}
+	if len(lines) != len(want) {
+		t.Fatalf("the summary is %q, want %d lines", lines, len(want))
+	}
+	for i, line := range lines {
+		if !strings.HasPrefix(line, want[i]) {
+			t.Errorf("line %d is %q, want it to start with %q", i, line, want[i])
+		}
+		if strings.ContainsAny(line, "┃│▍") {
+			t.Errorf("line %d still has a rail: %q", i, line)
+		}
+		if w := ansi.StringWidth(line); w > width-1 {
+			t.Errorf("line %d is %d wide, past %d", i, w, width-1)
+		}
+	}
+	// Each file's count ends in the same column.
+	end := ansi.StringWidth(lines[1])
+	for i, line := range lines[2:] {
+		if w := ansi.StringWidth(line); w != end {
+			t.Errorf("file row %d ends at %d, the first at %d: %q", i+2, w, end, line)
+		}
+	}
+}
+
 func TestUserTurnStartsWithAnArrow(t *testing.T) {
 	const width = 32
 	out := (&block{kind: kindUser, text: "  hi\nmake the navbar sticky and add a footer with the address  "}).draw(nil, width)
