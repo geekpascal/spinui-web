@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var badgeRuns, outsideRuns int
+var badgeRuns, outsideRuns, nameBoxRuns int
 
 // Files another agent or a terminal adds, removes or renames show in the
 // explorer by themselves, as in VS Code; the page used to need a reload.
@@ -72,6 +72,47 @@ func TestExplorerShowsFilesChangedOutsideSpinUI(t *testing.T) {
 	}
 	p.press("Escape")
 	p.waitFor("the change after the name box closed", visible(`#explorerTree [data-path="late.md"]`), tree)
+}
+
+// A name being typed in the explorer's box stays while the explorer is drawn
+// again from elsewhere: git's status read, the agent writing a file, a run
+// ending. When git's answer landed mid-word, the box went with what was
+// typed. What changed meanwhile shows once the name is in.
+func TestNameBoxOutlastsRedraws(t *testing.T) {
+	e := start(t)
+	nameBoxRuns++
+	dir := e.project(t, fmt.Sprintf("namebox-%d", nameBoxRuns), site("Box"))
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	p := e.open(t, dir)
+	p.waitFor("index.html in the explorer", visible(`#explorerTree [data-path="index.html"]`))
+	box := `(() => { const box = document.querySelector("#explorerTree .inline-create-input");
+  return !box ? "gone" : box.value + (document.activeElement === box ? " (typing)" : " (not focused)"); })()`
+
+	p.eval(`void promptNewFile()`)
+	p.waitFor("the new file's name box", visible(`#explorerTree .inline-create-input`))
+	p.typeInto(`#explorerTree .inline-create-input`, "dra")
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("# Notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.eval(`refreshGitFileStatus()
+		.then(() => refreshProjectTreeInExplorer(currentProject, { preserveScroll: true }))
+		.then(() => loadApps(currentProject))
+		.then(() => true)`)
+	// Past the box's blur, which made a file of what it held.
+	time.Sleep(600 * time.Millisecond)
+	if got := p.text(box); got != "dra (typing)" {
+		t.Fatalf("the name box after the explorer was drawn again: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dra")); err == nil {
+		t.Errorf("the half-typed name was made a file")
+	}
+
+	p.insertText("ft.md")
+	p.press("Enter")
+	p.waitFor("draft.md made and notes.md shown", visible(`#explorerTree [data-path="draft.md"]`)+" && "+
+		visible(`#explorerTree [data-path="notes.md"]`)+` && !document.querySelector("#explorerTree .inline-create-input")`,
+		`[...document.querySelectorAll("#explorerTree [data-path]")].map((r) => r.dataset.path).join(", ")`)
+	waitForFile(t, filepath.Join(dir, "draft.md"), "")
 }
 
 // The explorer's M/U/D badges come from git alone. A file the agent writes
