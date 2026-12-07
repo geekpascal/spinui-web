@@ -334,9 +334,6 @@ const ICON_BASE = "/icons";
 const EXPLORER_ICON_PRELOAD = [
   "default_file",
   "default_folder",
-  "default_folder_opened",
-  "root_folder",
-  "root_folder_opened",
   "folder_type_open",
   "file_type_html",
   "file_type_js",
