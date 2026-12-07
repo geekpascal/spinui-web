@@ -35,11 +35,10 @@ function showExplorerLoading(message = "Opening project...") {
   `;
 }
 
-function fileIconSrc(name, isDir = false, isOpen = false, isRoot = false) {
+// Icon files are named in strings built at runtime, so a plain search for
+// "file_type_go.svg" finds nothing; check this map before removing an icon.
+function fileIconSrc(name, isDir = false, isOpen = false) {
   if (isDir) {
-    if (isRoot) {
-      return `${ICON_BASE}/${isOpen ? "root_folder_opened" : "root_folder"}.svg`;
-    }
     return `${ICON_BASE}/${isOpen ? "folder_type_open" : "default_folder"}.svg`;
   }
   const ext = name.split(".").pop()?.toLowerCase() || "";
@@ -423,7 +422,7 @@ function appendProjectRow(container, project, isActive, isExpanded) {
     <button class="tree-twistie" type="button" aria-label="Toggle project">
       <span class="codicon codicon-chevron-${isExpanded ? "down" : "right"}"></span>
     </button>
-    <img class="tree-icon-img" src="${fileIconSrc(project.name, true, isExpanded, true)}" alt="" width="16" height="16" decoding="async" onerror="this.onerror=null;this.src='${ICON_BASE}/default_folder.svg'" />
+    <img class="tree-icon-img" src="${fileIconSrc(project.name, true, isExpanded)}" alt="" width="16" height="16" decoding="async" onerror="this.onerror=null;this.src='${ICON_BASE}/default_folder.svg'" />
     <span class="tree-name">${escapeHTML(project.name)}</span>
     ${project.external ? `<span class="tree-local-badge" title="${escapeHTML(project.localPath || "Opened from your computer")}">local</span>` : ""}
     <span class="tree-badge">${project.fileCount}</span>
