@@ -19,7 +19,7 @@ This document explains how SpinUI is put together — the architecture, the agen
 
 ## What is SpinUI?
 
-SpinUI is a coding agent plus the IDE you need to supervise it. You give it a task; it plans, writes files, runs commands, and iterates on its own errors — all inside a workspace you control and can inspect at every step.
+SpinUI is an agentic harness for spinning up great UI: a coding agent plus the IDE you need to supervise it. You give it a task; it plans, writes files, runs commands, and iterates on its own errors — all inside a workspace you control and can inspect at every step.
 
 ```
 You ──task──► SpinUI agent ──messages──► LLM

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"spinui/internal/util"
 )
@@ -153,6 +154,32 @@ type Config struct {
 	// ReasoningEffort controls Kimi K3 thinking depth: low | high | max.
 	// Omitted for other providers. Prefer low for fast agent tool loops.
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+
+	// keyEnv names the environment variable APIKey was read from, when the
+	// caller did not bring its own key. Each request reads it again (see
+	// Client.apiKey), so a key saved while SpinUI runs is the one sent.
+	keyEnv string
+}
+
+// CleanAPIKey strips what a paste or a hand-edited settings file can wrap
+// around an API key: surrounding spaces and line breaks, a byte-order mark
+// or zero-width characters, and one pair of matching quotes. Any of them
+// left in the header makes the provider reject the key.
+func CleanAPIKey(key string) string {
+	trim := func(s string) string {
+		return strings.TrimFunc(s, func(r rune) bool {
+			switch r {
+			case '\uFEFF', '\u200B', '\u200C', '\u200D', '\u2060':
+				return true
+			}
+			return unicode.IsSpace(r)
+		})
+	}
+	key = trim(key)
+	if n := len(key); n >= 2 && (key[0] == '"' || key[0] == '\'') && key[n-1] == key[0] {
+		key = trim(key[1 : n-1])
+	}
+	return key
 }
 
 // Providers returns the providers available in Studio.
@@ -239,7 +266,7 @@ func ResolveConfig(in Config) (Config, error) {
 		return Config{}, fmt.Errorf("unsupported model provider %q", providerID)
 	}
 
-	ownKey := strings.TrimSpace(in.APIKey)
+	ownKey := CleanAPIKey(in.APIKey)
 	baseURL := providerBaseURL(p)
 	if ownKey != "" && strings.TrimSpace(in.BaseURL) != "" {
 		baseURL = in.BaseURL
@@ -254,6 +281,9 @@ func ResolveConfig(in Config) (Config, error) {
 		ReasoningEffort: normalizeReasoningEffort(in.ReasoningEffort),
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Provider == "anthropic" {
+		cfg.BaseURL = anthropicBaseURL(cfg.BaseURL)
+	}
 	if cfg.Provider == "gemini" {
 		cfg.Model = migrateGeminiModel(cfg.Model)
 	}
@@ -266,7 +296,10 @@ func ResolveConfig(in Config) (Config, error) {
 	}
 
 	if cfg.APIKey == "" && p.EnvKey != "" {
-		cfg.APIKey = os.Getenv(p.EnvKey)
+		cfg.APIKey = CleanAPIKey(os.Getenv(p.EnvKey))
+		if cfg.APIKey != "" {
+			cfg.keyEnv = p.EnvKey
+		}
 	}
 	if cfg.APIKey == "" && p.NeedsKey {
 		return Config{}, fmt.Errorf("%s requires an API key. Add it in Settings or set %s", p.Name, p.EnvKey)
@@ -335,6 +368,18 @@ func NewClientFromConfig(cfg Config) *Client {
 	return c
 }
 
+// apiKey is the key to send now. A key ResolveConfig took from the
+// environment is read from it again, so a key the user saves while SpinUI
+// runs (spinui setup, Settings) reaches a client that was built earlier.
+func (c *Client) apiKey() string {
+	if c.cfg.keyEnv != "" {
+		if v := CleanAPIKey(os.Getenv(c.cfg.keyEnv)); v != "" {
+			return v
+		}
+	}
+	return CleanAPIKey(c.cfg.APIKey)
+}
+
 // Config returns the resolved client configuration without exposing the API key.
 func (c *Client) Config() Config {
 	cfg := c.cfg
@@ -370,7 +415,7 @@ func (c *Client) RecordUsage(u *Usage, latencyMs int64) float64 {
 	}
 	cost := costUSDFor(target.cfg.Provider, target.cfg.Model, u)
 	globalMeter.record(meterKey(target.cfg.Provider, target.cfg.Model),
-		u.PromptTokens, u.CompletionTokens, cost, latencyMs)
+		u.PromptTokens, u.CacheReadInputTokens, u.CompletionTokens, cost, latencyMs)
 	return cost
 }
 
@@ -408,10 +453,40 @@ type chatResponse struct {
 		Delta        Message `json:"delta"`
 		FinishReason string  `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *Usage `json:"usage,omitempty"`
+	Usage *chatUsage `json:"usage,omitempty"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
+}
+
+// chatUsage is a chat-completions usage report. Providers put the prompt
+// tokens they served from their cache in different places: DeepSeek in
+// prompt_cache_hit_tokens, OpenAI and Kimi in prompt_tokens_details.cached_tokens,
+// and some Kimi replies in a top-level cached_tokens. Each is part of
+// prompt_tokens.
+type chatUsage struct {
+	Usage
+	PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
+	PromptTokensDetails  *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	CachedTokens int `json:"cached_tokens"`
+}
+
+// usage returns the report as a Usage, with cache hits as cache reads.
+func (u *chatUsage) usage() *Usage {
+	out := u.Usage
+	if out.CacheReadInputTokens == 0 {
+		switch {
+		case u.PromptCacheHitTokens > 0:
+			out.CacheReadInputTokens = u.PromptCacheHitTokens
+		case u.PromptTokensDetails != nil && u.PromptTokensDetails.CachedTokens > 0:
+			out.CacheReadInputTokens = u.PromptTokensDetails.CachedTokens
+		case u.CachedTokens > 0:
+			out.CacheReadInputTokens = u.CachedTokens
+		}
+	}
+	return &out
 }
 
 func (c *Client) maxOutputTokens() int {
@@ -630,7 +705,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []ToolD
 
 	msg := parsed.Choices[0].Message
 	if parsed.Usage != nil && parsed.Usage.TotalTokens > 0 {
-		msg.Usage = parsed.Usage
+		msg.Usage = parsed.Usage.usage()
 	} else {
 		msg.Usage = EstimateUsage(messages, msg)
 	}
@@ -863,7 +938,7 @@ func (c *Client) streamChatOnce(ctx context.Context, messages []Message, tools [
 		// Some providers (DeepSeek, OpenAI with stream_options) report token
 		// usage in the final stream chunk, which may have no choices.
 		if chunk.Usage != nil && chunk.Usage.TotalTokens > 0 {
-			fullMsg.Usage = chunk.Usage
+			fullMsg.Usage = chunk.Usage.usage()
 		}
 		if len(chunk.Choices) == 0 {
 			continue
@@ -954,7 +1029,7 @@ func (c *Client) newRequest(ctx context.Context, body []byte) (*http.Request, er
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	req.Header.Set("Authorization", "Bearer "+c.apiKey())
 	req.Header.Set("HTTP-Referer", "http://localhost")
 	req.Header.Set("X-Title", "Go Coding Agent")
 	return req, nil

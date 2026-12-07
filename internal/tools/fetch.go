@@ -129,6 +129,12 @@ func isDisallowedFetchIP(ip net.IP) bool {
 		ip.IsUnspecified()
 }
 
+// notPublicError is a connection refused because the address is on this
+// computer or a private network.
+type notPublicError string
+
+func (e notPublicError) Error() string { return string(e) }
+
 // safeFetchDialContext resolves DNS and dials the validated IP directly so a
 // hostname pointing to 127.0.0.1/169.254.169.254 or performing DNS rebinding
 // cannot reach local or internal services.
@@ -139,7 +145,7 @@ func safeFetchDialContext(ctx context.Context, network, addr string) (net.Conn, 
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if isDisallowedFetchIP(ip) {
-			return nil, fmt.Errorf("fetching private or local addresses is not allowed")
+			return nil, notPublicError("fetching private or local addresses is not allowed")
 		}
 		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
 		return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
@@ -156,7 +162,7 @@ func safeFetchDialContext(ctx context.Context, network, addr string) (net.Conn, 
 	var allowed []net.IP
 	for _, entry := range ips {
 		if isDisallowedFetchIP(entry.IP) {
-			return nil, fmt.Errorf("fetching %s is not allowed (resolved to private or local address)", host)
+			return nil, notPublicError(fmt.Sprintf("fetching %s is not allowed (resolved to private or local address)", host))
 		}
 		allowed = append(allowed, entry.IP)
 	}

@@ -3,9 +3,9 @@
 package cli
 
 import (
-	"os"
 	"syscall"
 
+	"spinui/internal/config"
 	"spinui/internal/update"
 )
 
@@ -14,5 +14,7 @@ func restartProcess(args []string) error {
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(exe, append([]string{exe}, args...), os.Environ())
+	// config.Environ leaves out what the settings files supplied, so the new
+	// process reads them afresh and sees a key saved since this one started.
+	return syscall.Exec(exe, append([]string{exe}, args...), config.Environ())
 }

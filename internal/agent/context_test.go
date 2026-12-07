@@ -66,6 +66,23 @@ func TestTaskForClassificationStripsWorkspaceContext(t *testing.T) {
 	}
 }
 
+// Every prompt size tells the agent to change files with its file tools,
+// not with inline code: SpinUI can't check inline code, so it waits for a
+// yes even in auto-approve mode. The agent once edited a CSS file with
+// python3 - <<'EOF' and the user was asked to approve it with YOLO on.
+func TestEveryPromptKeepsFileChangesInTheFileTools(t *testing.T) {
+	t.Setenv("SMART_CONTEXT", "1")
+	for _, task := range []string{"rename foo to bar", "add a footer link", "build a react ecommerce site"} {
+		name, prompt := systemPromptForTask(task)
+		if !strings.Contains(prompt, noScriptEditsRule) {
+			t.Errorf("the %s prompt doesn't steer file changes away from inline scripts", name)
+		}
+	}
+	if lean := leanSystemPrompt("proj", nil); !strings.Contains(lean, "never to change files") {
+		t.Error("the lean prompt doesn't steer file changes away from inline scripts")
+	}
+}
+
 func TestSmartContextDisabledUsesFullPrompt(t *testing.T) {
 	t.Setenv("SMART_CONTEXT", "0")
 	name, prompt := systemPromptForTask("rename foo to bar")
@@ -105,6 +122,22 @@ func TestPromptsPointAtLiveAssetHosts(t *testing.T) {
 		}
 		if !strings.Contains(prompt, `design_tool(aspect="assets")`) {
 			t.Fatal("every profile must route asset URLs through design_tool(aspect=\"assets\")")
+		}
+	}
+}
+
+// A new screen is grounded in real, well-made sites before it's designed.
+// The references and look_at_site need no search key, so every profile can
+// do it, with or without web_search.
+func TestPromptsGroundDesignInReferences(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"full":     systemPrompt,
+		"minimal":  minimalProfile.systemPrompt,
+		"moderate": moderateProfile.systemPrompt,
+		"kimi":     kimiOperatingChecklist,
+	} {
+		if !strings.Contains(prompt, `design_tool(aspect="references"`) || !strings.Contains(prompt, "look_at_site") {
+			t.Errorf("the %s prompt doesn't send UI work through design_tool(aspect=\"references\") and look_at_site", name)
 		}
 	}
 }

@@ -1,0 +1,450 @@
+/* ── trace.css                                The agent's trace, as a chain ──
+   What the agent did in a turn, one row per thought or tool call, after VS
+   Code Copilot Chat's tool chain: an icon in a 16px gutter on a 1px rail,
+   one line of text, and a chevron on rows that open. Command, file and
+   activity rows drawn by chat-cards.js take the same shape here, so the feed
+   reads as one list. Cards that wait on the user (Run/Cancel, questions)
+   keep their boxes. Loaded last: it overrides chat.css and darkmode.css. */
+
+.turn-content :is(.activity-feed, .trace-chain) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* No dashed rules around the steps: the chain is the divider. */
+.turn-content > .activity-feed-wrapper,
+.turn-content > .activity-feed-wrapper:has(+ .turn-body.agent-response) {
+  margin: 8px 0 6px;
+  padding: 0;
+  border-top: 0;
+  border-bottom: 0;
+}
+
+.turn-content .activity-feed:not(:empty) {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* The rows. */
+.turn-content :is(.activity-feed, .trace-chain) > :is(.trace-step, .command-card.resolved, .file-change-card, .activity-item) {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 24px;
+  overflow: visible;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font: 400 13px/20px var(--font-body);
+  animation: none;
+}
+
+/* The rail, from under a row's icon to the next row's. */
+.turn-content :is(.activity-feed, .trace-chain) > :is(.trace-step, .command-card.resolved, .file-change-card, .activity-item):has(+ :is(.trace-step, .command-card.resolved, .file-change-card, .activity-item))::after {
+  content: "";
+  position: absolute;
+  top: 21px;
+  bottom: -9px;
+  left: 7.5px;
+  border-left: 1px solid var(--outline);
+  pointer-events: none;
+}
+
+/* The icons, in the gutter. */
+.trace-step > .trace-ic,
+.turn-content :is(.activity-feed, .trace-chain) > .command-card.resolved .command-card-icon,
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-icon-img,
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item > :first-child {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px !important;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item > :first-child svg {
+  width: 14px;
+  height: 14px;
+}
+
+.trace-step.is-error > .trace-ic,
+.turn-content .command-card.resolved.is-error .command-card-icon,
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item.retry > :first-child {
+  color: var(--red);
+}
+
+.trace-step.is-ok > .trace-ic,
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item.done > :first-child,
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item.success > :first-child,
+.turn-content :is(.activity-feed, .trace-chain) > .git-commit-item > :first-child {
+  color: var(--green);
+}
+
+/* ── A row's line ── */
+
+.trace-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+}
+
+button.trace-line {
+  cursor: pointer;
+}
+
+button.trace-line:hover,
+button.trace-line:focus-visible {
+  color: var(--text);
+}
+
+button.trace-line:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.trace-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trace-obj {
+  color: var(--text);
+}
+
+.trace-meta {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.trace-meta code,
+.turn-content .command-card.resolved .command-card-title code {
+  padding: 0 4px;
+  color: var(--text);
+  background: var(--surface-2);
+  border-radius: 3px;
+  font: 400 11.5px/1 var(--font-mono);
+}
+
+.trace-meta code {
+  color: var(--text-secondary);
+}
+
+.trace-chev {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px !important;
+}
+
+/* ── Thinking ── */
+
+.trace-thought-text {
+  display: none;
+  margin: 4px 0 2px;
+  color: var(--text-secondary);
+  font: 400 12px/1.55 var(--font-body);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* While it is written: its newest three lines, fading out at the top. */
+.trace-thought.is-live > .trace-thought-text {
+  display: block;
+  max-height: calc(12px * 1.55 * 3);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.4em);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 1.4em);
+}
+
+.trace-thought.is-live > .trace-toggle .trace-chev {
+  display: none;
+}
+
+.trace-thought.open > .trace-thought-text {
+  display: block;
+  max-height: 320px;
+  overflow: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* Long thinking keeps only its tail in the page; say so. */
+.trace-thought-text[data-trimmed="true"]::before {
+  content: "… earlier thinking trimmed to keep the page responsive\A\A";
+  font-style: italic;
+  opacity: 0.65;
+}
+
+/* ── Output under a row ── */
+
+.trace-out,
+.turn-content .command-card.resolved .command-output-panel,
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card :is(.file-diff-panel, .file-change-error-panel) {
+  max-height: 220px;
+  margin: 6px 0 2px;
+  padding: 7px 9px;
+  overflow: auto;
+  color: var(--text-secondary);
+  background: #181818;
+  border: 1px solid var(--outline);
+  /* As round as the code blocks in a reply (.turn-body pre). */
+  border-radius: 8px;
+  font: 400 11.5px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-diff-panel {
+  max-height: none;
+  padding: 0;
+}
+
+.trace-step:not(.open) > .trace-out {
+  display: none;
+}
+
+.trace-out-fail {
+  color: var(--red);
+}
+
+/* ── Commands ── */
+
+.turn-content .command-card.resolved .command-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 0;
+}
+
+.turn-content .command-card.resolved .command-card-head[role="button"] {
+  cursor: pointer;
+}
+
+.turn-content .command-card.resolved .command-card-head[role="button"]:hover .command-card-title {
+  color: var(--text);
+}
+
+.turn-content .command-card.resolved .command-card-meta {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.turn-content .command-card.resolved .command-card-title {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font: 400 13px/20px var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-content .command-card.resolved .output-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+}
+
+.turn-content .command-card.resolved .output-toggle .codicon {
+  font-size: 12px;
+}
+
+.turn-content .command-card.resolved .command-card-cwd,
+.turn-content .command-card.resolved .card-skip-reason {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* What became of a command, a file or a test, as words after the title. */
+.turn-content :is(.activity-feed, .trace-chain) > :is(.command-card.resolved, .file-change-card) .change-badge {
+  flex: none;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border-radius: 0;
+  font: 400 12px/20px var(--font-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > :is(.command-card.resolved, .file-change-card) .change-badge.badge-error {
+  color: var(--red);
+}
+
+/* ── Files ── */
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 0;
+  background: none;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-meta {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The verb leads the row: "Created", "Modified", "Deleted". */
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-meta > .change-badge {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: 400 13px/20px var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-head[role="button"]:hover .file-change-path {
+  text-decoration: underline;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .file-change-badges {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .line-stat {
+  font: 400 11.5px/20px var(--font-mono);
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .line-stat.add { color: var(--green); }
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .line-stat.del { color: #f48771; }
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card :is(.diff-toggle, .error-toggle) {
+  flex: none;
+  padding: 0 7px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  font: 400 11.5px/18px var(--font-body);
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card :is(.diff-toggle, .error-toggle):hover {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .file-change-card .card-skip-reason {
+  padding: 0;
+  font-size: 12px;
+}
+
+/* ── Activity rows (route, commit, lint…) ── */
+
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item .activity-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 20px;
+}
+
+.turn-content :is(.activity-feed, .trace-chain) > .activity-item .git-commit-mini-hash {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+/* ── Tests ── */
+
+.test-failure-rollback {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--yellow);
+  font: 400 12px/1.5 var(--font-body);
+}
+
+.test-failure-rollback .codicon {
+  flex: none;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.test-failure-rollback code {
+  padding: 0 4px;
+  background: var(--surface-2);
+  border-radius: 3px;
+  font: 400 11px var(--font-mono);
+}
+
+/* ── Text said on the way, inside the fold ── */
+
+.chat-turn.assistant .trace-said > .turn-body.agent-response {
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.chat-turn.assistant .trace-said > .turn-body.agent-response > :first-child { margin-top: 0; }
+.chat-turn.assistant .trace-said > .turn-body.agent-response > :last-child { margin-bottom: 0; }
+
+/* ── The fold ── */
+
+.trace-fold > .trace-chain {
+  display: none;
+}
+
+.trace-fold.open > .trace-chain {
+  display: flex;
+  margin: 10px 0 2px;
+}
+
+/* A reply's empty "Thinking…" placeholder, once the chain took over. */
+.turn-content > .turn-body.agent-response:empty:not(:last-child) {
+  display: none;
+}

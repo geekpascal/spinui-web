@@ -47,11 +47,9 @@ function addFileChangeCard({ path, change, oldContent = "", newContent = "", lin
     <div class="file-change-head" ${change !== "error" && change !== "deleted" && change !== "skipped" ? 'title="Open in editor" role="button" tabindex="0"' : ""}>
       <img class="file-change-icon-img" src="${iconSrc}" alt="" width="16" height="16" onerror="this.onerror=null;this.src='${ICON_BASE}/default_file.svg'" />
       <div class="file-change-meta">
-        <span class="file-change-path">${escapeHTML(path)}</span>
-        <span class="file-change-badges">
-          <span class="change-badge ${badge.className}">${badge.label}</span>
-          ${change !== "error" && change !== "deleted" && change !== "skipped" ? `<span class="line-stat add">+${linesAdded}</span><span class="line-stat del">-${linesRemoved}</span>` : ""}
-        </span>
+        <span class="change-badge ${badge.className}">${badge.label}</span>
+        <span class="file-change-path" title="${escapeHTML(path)}">${escapeHTML(path)}</span>
+        ${change !== "error" && change !== "deleted" && change !== "skipped" ? `<span class="file-change-badges"><span class="line-stat add">+${linesAdded}</span><span class="line-stat del">−${linesRemoved}</span></span>` : ""}
       </div>
       ${change === "error" ? `<button class="error-toggle" type="button" aria-expanded="false">Details</button>` : ""}
       ${change !== "error" && (oldContent || newContent) ? `<button class="diff-toggle" type="button" aria-expanded="false">Diff</button>` : ""}
@@ -110,29 +108,31 @@ function addFileChangeCard({ path, change, oldContent = "", newContent = "", lin
 function addAutoApprovedCommandCard(command, cwd = "") {
   const feed = getActivityFeed();
   if (!feed) return;
-
-
+  removeTraceWorking();
   const card = document.createElement("div");
   card.className = "command-card state-running resolved";
   card.dataset.command = command;
   card.dataset.autoApproved = "true";
-  card.innerHTML = `
-    <div class="command-card-head">
-      <span class="codicon codicon-terminal command-card-icon"></span>
-      <div class="command-card-meta">
-        <span class="command-card-title">Shell command</span>
-        <span class="change-badge badge-created">Running</span>
-      </div>
-      <span class="codicon codicon-loading command-spinner"></span>
-    </div>
-    ${cwd ? `<div class="command-card-cwd">in <code>${escapeHTML(cwd)}</code></div>` : ""}
-    <div class="command-terminal">
-      <div class="command-body">
-        <pre class="command-line">${formatCommandPromptHTML(command)}</pre>
-      </div>
-    </div>
-  `;
+  card.innerHTML = commandRowHTML({ icon: "codicon-loading codicon-modifier-spin", verb: "Running", command, cwd });
   feed.appendChild(card);
+}
+
+// commandRowHTML is a command's row in the trace: an icon on the rail,
+// "Ran `npm test`", what became of it, and a chevron when there is output
+// to open. The full command is the title's tooltip.
+function commandRowHTML({ icon, verb, command, badge = "", toggle = false, open = false, cwd = "" }) {
+  const cmd = String(command || "").trim();
+  const shown = cmd.length > 160 ? `${cmd.slice(0, 159)}…` : cmd;
+  return `
+    <div class="command-card-head"${toggle ? ' role="button" tabindex="0"' : ""}>
+      <span class="codicon ${icon} command-card-icon" aria-hidden="true"></span>
+      <div class="command-card-meta">
+        <span class="command-card-title" title="${escapeHTML(cmd)}">${verb}${shown ? ` <code>${escapeHTML(shown)}</code>` : " a command"}</span>
+        ${badge}
+      </div>
+      ${toggle ? `<button class="output-toggle" type="button" aria-expanded="${open}" aria-label="Output"><span class="codicon codicon-chevron-${open ? "down" : "right"}" aria-hidden="true"></span></button>` : ""}
+    </div>
+    ${cwd ? `<div class="command-card-cwd">in <code>${escapeHTML(cwd)}</code></div>` : ""}`;
 }
 
 function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
@@ -140,7 +140,7 @@ function addCommandApprovalCard(approvalId, command, cwd = "", note = "") {
   if (!feed) return;
 
   const cwdLine = cwd ? `<div class="command-card-cwd">in <code>${escapeHTML(cwd)}</code></div>` : "";
-  // Why SpinUI's command checker wants a yes for this one (shown even in YOLO mode).
+  // Why SpinUI's command checker wants a yes for this one (YOLO mode doesn't ask).
   const noteLine = note ? `<div class="command-card-cwd command-card-note">${escapeHTML(note)}</div>` : "";
   const card = document.createElement("div");
   card.className = "command-card state-pending";
@@ -876,35 +876,18 @@ function configureCommandInput(input) {
 function setCommandCardRunning(card, command) {
   card.dataset.command = command;
   card.className = "command-card state-running resolved";
-  card.innerHTML = `
-    <div class="command-card-head">
-      <span class="codicon codicon-terminal command-card-icon"></span>
-      <div class="command-card-meta">
-        <span class="command-card-title">${escapeHTML(truncateCommand(command))}</span>
-        <span class="change-badge badge-modified">Running</span>
-      </div>
-      <span class="codicon codicon-loading command-spinner"></span>
-    </div>
-    <div class="command-terminal">
-      <div class="command-body">
-        <pre class="command-line">${formatCommandPromptHTML(command)}</pre>
-      </div>
-    </div>
-  `;
+  card.innerHTML = commandRowHTML({ icon: "codicon-loading codicon-modifier-spin", verb: "Running", command });
 }
 
 function setCommandCardCancelled(card, command) {
   card.dataset.command = command;
   card.className = "command-card state-cancelled resolved";
-  card.innerHTML = `
-    <div class="command-card-head">
-      <span class="codicon codicon-terminal command-card-icon"></span>
-      <div class="command-card-meta">
-        <span class="command-card-title">${escapeHTML(commandCardTitle(command))}</span>
-        <span class="change-badge badge-deleted">Cancelled</span>
-      </div>
-    </div>
-  `;
+  card.innerHTML = commandRowHTML({
+    icon: "codicon-circle-slash",
+    verb: "Didn't run",
+    command,
+    badge: `<span class="change-badge badge-deleted">Cancelled</span>`,
+  });
 }
 
 // refusalReason is why SpinUI didn't carry out a call the model made ("Not
@@ -934,54 +917,43 @@ function setCommandCardResult(card, { isError, output, error }) {
   const skipped = isError ? refusalReason(error || output) : "";
   if (skipped) {
     card.className = "command-card state-done resolved is-skipped";
-    card.innerHTML = `
-      <div class="command-card-head">
-        <span class="codicon codicon-debug-step-over command-card-icon"></span>
-        <div class="command-card-meta">
-          <span class="command-card-title">${escapeHTML(!command ? "Shell command" : command.length > 60 ? `${command.slice(0, 59)}…` : command)}</span>
-          <span class="command-card-badges"><span class="change-badge badge-skipped">Skipped</span></span>
-        </div>
-      </div>
-      <div class="card-skip-reason">${escapeHTML(skipped)}</div>`;
+    card.innerHTML = `${commandRowHTML({
+      icon: "codicon-debug-step-over",
+      verb: "Didn't run",
+      command,
+      badge: `<span class="change-badge badge-skipped">Skipped</span>`,
+    })}<div class="card-skip-reason">${escapeHTML(skipped)}</div>`;
     return;
   }
-  const badge = isError
-    ? `<span class="change-badge badge-error">Failed</span>`
-    : `<span class="change-badge badge-created">Done</span>`;
   const resultText = isError ? [error, output].filter(Boolean).join("\n") : output || "";
   const hasOutput = Boolean(String(resultText).trim());
-
-  const showOutputByDefault = isError && hasOutput;
-  const showTerminal = Boolean(command || showOutputByDefault);
+  // A failure shows what it printed straight away; a success keeps it folded.
+  const open = isError && hasOutput;
 
   card.className = `command-card state-done resolved${isError ? " is-error" : " is-success"}`;
-  card.innerHTML = `
-    <div class="command-card-head">
-      <span class="codicon codicon-terminal command-card-icon"></span>
-      <div class="command-card-meta">
-        <span class="command-card-title">${escapeHTML(commandCardTitle(command))}</span>
-        <span class="command-card-badges">${badge}</span>
-      </div>
-      ${hasOutput ? `<button class="output-toggle" type="button" aria-expanded="${showOutputByDefault}">${showOutputByDefault ? "Hide" : "Output"}</button>` : ""}
-    </div>
-    <div class="command-terminal${showTerminal ? "" : " hidden"}">
-      ${command ? `<div class="command-body"><pre class="command-line">${formatCommandPromptHTML(command)}</pre></div>` : ""}
-      ${hasOutput ? `<pre class="command-output-panel${showOutputByDefault ? "" : " hidden"}">${hasANSI(resultText) ? ansiToHTML(resultText) : escapeHTML(resultText)}</pre>` : ""}
-    </div>
-  `;
+  card.innerHTML = `${commandRowHTML({
+    icon: isError ? "codicon-error" : "codicon-terminal",
+    verb: "Ran",
+    command,
+    badge: isError ? `<span class="change-badge badge-error">Failed</span>` : "",
+    toggle: hasOutput,
+    open,
+  })}${hasOutput ? `<pre class="command-output-panel${open ? "" : " hidden"}">${hasANSI(resultText) ? ansiToHTML(resultText) : escapeHTML(resultText)}</pre>` : ""}`;
 
+  const head = card.querySelector(".command-card-head");
   const toggle = card.querySelector(".output-toggle");
   const panel = card.querySelector(".command-output-panel");
-  const terminal = card.querySelector(".command-terminal");
-
-  toggle?.addEventListener("click", () => {
-    const isHidden = panel.classList.toggle("hidden");
-    const open = !isHidden;
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.textContent = open ? "Hide" : "Output";
-    
-    if (terminal && !command) {
-      terminal.classList.toggle("hidden", isHidden);
+  if (!toggle || !panel) return;
+  const flip = () => {
+    const nowOpen = panel.classList.toggle("hidden") === false;
+    toggle.setAttribute("aria-expanded", String(nowOpen));
+    toggle.querySelector(".codicon").className = `codicon codicon-chevron-${nowOpen ? "down" : "right"}`;
+  };
+  head.addEventListener("click", flip);
+  head.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      flip();
     }
   });
 }
@@ -1414,10 +1386,9 @@ function addCommandResultCard(message, output, isError) {
   const cancelledCard = isError && userCancelled(message || output)
     ? [...feed.querySelectorAll(".command-card.state-cancelled")].pop()
     : null;
-  const card =
-    feed.querySelector(".command-card.state-running") ||
-    cancelledCard ||
-    feed.querySelector(".command-card.resolved:last-of-type");
+  // A command with neither, one that ran without asking, gets a card of its
+  // own: an earlier command's finished card is never reused.
+  const card = feed.querySelector(".command-card.state-running") || cancelledCard;
 
   if (card) {
     // A failed command shows what it printed under its error, as it does
@@ -1436,80 +1407,68 @@ function addCommandResultCard(message, output, isError) {
   feed.appendChild(fallback);
 }
 
-function addRunCompleteBanner() {
-  const feed = getActivityFeed();
-  if (!feed) return;
-  
-  if (feed.querySelector(".run-complete-banner")) return; // Prevent duplicates
-  
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
-  // A page check is drawn as a command card, but on its own it isn't work
-  // to report: it runs after the answer, in a group of its own.
-  const commands = feed.querySelectorAll(".command-card:not(.page-check-card)").length;
-  const errors = feed.querySelectorAll(".error-card, .file-change-card.is-error").length;
-  
-  // Don't show the banner if no tools were used (just a text response)
-  if (changes === 0 && commands === 0 && errors === 0) {
-    return;
-  }
-  
-  // Refresh explorer if changes were made
+// refreshExplorerAfterRun reloads the file tree once a run has added or
+// removed files, so the explorer shows them as soon as the run ends.
+function refreshExplorerAfterRun() {
   if (window.explorerNeedsRefresh && currentProject) {
     void refreshProjectTreeInExplorer(currentProject, { preserveScroll: true });
     window.explorerNeedsRefresh = false;
   }
-  
-  const subtext =
-    changes > 0
-      ? `${changes} file change${changes === 1 ? "" : "s"} applied`
-      : "Ready";
-      
-  const card = document.createElement("div");
-  card.className = "run-complete-banner";
-  card.innerHTML = `
-    <div class="run-complete-head">
-      <span class="run-complete-icon-wrap">${BUILD_COMPLETE_ICON_SVG}</span>
-      <div class="run-complete-meta">
-        <span class="run-complete-title">Task Complete</span>
-        <span class="run-complete-sub">${escapeHTML(subtext)}</span>
-      </div>
-      <span class="change-badge badge-created">Done</span>
-    </div>
-  `;
-  feed.appendChild(card);
 }
 
+// turnFileChanges counts the files a run changed. The run's steps can each
+// have a feed of their own, so it counts across the whole turn, not only the
+// feed the note goes in.
+function turnFileChanges(feed) {
+  return (feed.closest(".turn-content") || feed).querySelectorAll(".file-change-card:not(.is-error)").length;
+}
+
+// addPartialCompleteBanner marks a run that reached MAX_ITERATIONS. It is the
+// Stopped line's quiet row, with a Continue button at its end: the summary
+// above says what was done, and picking the work up again is one click.
 function addPartialCompleteBanner(maxSteps) {
   const feed = getActivityFeed();
   if (!feed) return;
-  if (feed.querySelector(".run-partial-banner")) return;
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
-  const limit = Number(maxSteps) > 0 ? Number(maxSteps) : null;
-  const title = limit ? `Step limit reached (${limit} rounds)` : "Step limit reached";
-  // Refresh explorer if changes were made
-  if (window.explorerNeedsRefresh && currentProject) {
-    void refreshProjectTreeInExplorer(currentProject, { preserveScroll: true });
-    window.explorerNeedsRefresh = false;
-  }
-  
-  const subtext =
-    changes > 0
-      ? `${changes} file change${changes === 1 ? "" : "s"} already saved. Send "continue" or describe what's left to keep building.`
-      : 'Send "continue" or describe what is left to keep building.';
+  if (feed.querySelector(".run-paused")) return;
+  refreshExplorerAfterRun();
+
+  const changes = turnFileChanges(feed);
+  const limit = Number(maxSteps) > 0 ? Number(maxSteps) : 0;
+  const detail = [
+    limit ? `${limit} steps` : "Step limit reached",
+    changes > 0 ? `${changes} file change${changes === 1 ? "" : "s"} saved` : "",
+  ].filter(Boolean).join(" \u00b7 ");
+
   const card = document.createElement("div");
-  card.className = "run-partial-banner";
+  card.className = "agent-stopped-banner run-paused";
+  card.setAttribute("role", "status");
   card.innerHTML = `
-    <div class="run-partial-head">
-      <span class="run-partial-icon-wrap">${PAUSE_ICON_SVG}</span>
-      <div class="run-partial-meta">
-        <span class="run-partial-title">${escapeHTML(title)}</span>
-        <span class="run-partial-sub">${escapeHTML(subtext)}</span>
-      </div>
-      <span class="change-badge badge-stopped">Paused</span>
+    <div class="agent-stopped-row">
+      <span class="agent-stopped-glyph" aria-hidden="true"><span class="codicon codicon-debug-pause"></span></span>
+      <span class="agent-stopped-label">Paused</span>
+      <span class="agent-stopped-sep" aria-hidden="true"></span>
+      <span class="agent-stopped-detail">${escapeHTML(detail)}</span>
+      <button type="button" class="run-partial-continue">Continue</button>
     </div>
   `;
+  card.title = limit
+    ? `The run reached its limit of ${limit} steps (MAX_ITERATIONS). Continue picks up where it left off.`
+    : "The run reached its step limit. Continue picks up where it left off.";
+  card.querySelector(".run-partial-continue").addEventListener("click", () => {
+    if (isRunning) return;
+    settlePartialBanners();
+    void runTask("continue");
+  });
+  // Only the latest pause can be continued.
+  settlePartialBanners();
   feed.appendChild(card);
   scrollChat();
+}
+
+// settlePartialBanners takes Continue off paused notes once it's been
+// clicked or a newer message has moved the chat on.
+function settlePartialBanners() {
+  document.querySelectorAll("#messages .run-paused .run-partial-continue").forEach((el) => el.remove());
 }
 
 function addStoppedBanner() {
@@ -1519,13 +1478,9 @@ function addStoppedBanner() {
   feed.querySelectorAll(".agent-stopped-banner").forEach((el) => el.remove());
   clearPendingActivity();
 
-  // Refresh explorer if changes were made
-  if (window.explorerNeedsRefresh && currentProject) {
-    void refreshProjectTreeInExplorer(currentProject, { preserveScroll: true });
-    window.explorerNeedsRefresh = false;
-  }
+  refreshExplorerAfterRun();
 
-  const changes = feed.querySelectorAll(".file-change-card:not(.is-error)").length;
+  const changes = turnFileChanges(feed);
   let detail = "Ready when you are";
   if (assistantHasContent && changes > 0) {
     detail = `Kept partial reply · ${changes} file change${changes === 1 ? "" : "s"}`;
@@ -1586,59 +1541,55 @@ function buildErrorCard(detail, text) {
 
 // -- Auto-test reporting ------------------------------------------------
 //
-// SPINUI_AUTO_ROLLBACK is on by default, so a failed test suite can reset the
-// project with `git reset --hard`. That has to be visible: the card below is
-// the only place the user finds out their files were reverted.
+// After a turn changes a project, its test suite runs. The result is a row
+// of the trace: "Tests passed in ominios", or "Tests failed in ominios ·
+// 1 of 5", which opens to the output. If SPINUI_AUTO_ROLLBACK reset the
+// project, that is said under the row, open or not: the row is the only
+// place the user finds out their files were reverted.
+
+function testCommandOf(event) {
+  return String(event.content || "").replace(/\s+passed$/, "").trim();
+}
 
 function addTestPassedCard(event) {
   const feed = getActivityFeed();
   if (!feed) return;
-
-  const item = document.createElement("div");
-  item.className = "activity-item test-passed-item";
-  const label = `Tests passed${event.name ? ` in ${event.name}` : ""}: ${event.content || ""}`.trim();
-  item.innerHTML = `
-    <span class="test-passed-icon" aria-hidden="true">${TEST_PASSED_ICON_SVG}</span>
-    <span class="activity-label">${escapeHTML(label)}</span>
-  `;
-  feed.appendChild(item);
+  removeTraceWorking();
+  const command = testCommandOf(event);
+  const row = traceRow("result", "codicon-pass",
+    `<span class="trace-label"><span class="trace-obj">Tests passed</span>${event.name ? ` in ${escapeHTML(event.name)}` : ""}</span>` +
+    (command ? ` <span class="trace-meta"><code>${escapeHTML(command)}</code></span>` : ""));
+  row.classList.add("test-passed-item", "is-ok");
+  feed.appendChild(row);
   scrollChat();
 }
 
 function addTestFailureCard(event) {
   const feed = getActivityFeed();
   if (!feed) return;
-
-  const card = document.createElement("div");
-  card.className = `activity-card test-failure-card${event.rolledBack ? " rolled-back" : ""}`;
-
-  const project = event.name ? escapeHTML(event.name) : "project";
-  const command = event.content ? escapeHTML(event.content) : "tests";
+  removeTraceWorking();
+  const command = testCommandOf(event) || "tests";
   const output = (event.output || "").trim();
-
-  card.innerHTML = `
-    <div class="test-failure-head">
-      <span class="codicon codicon-beaker-stop" aria-hidden="true"></span>
-      <span class="test-failure-title">Tests failed in ${project}</span>
-      <code class="test-failure-cmd">${command}</code>
-    </div>
-    ${
-      event.rolledBack
-        ? `<div class="test-failure-rollback">
-             <span class="codicon codicon-discard" aria-hidden="true"></span>
-             <span>Project was reset to the last commit — changes from this turn were discarded.
-             Set <code>SPINUI_AUTO_ROLLBACK=0</code> to keep them.</span>
-           </div>`
-        : ""
-    }
-    ${output ? `<pre class="test-failure-output"><code></code></pre>` : ""}
-  `;
-
+  const counts = testCounts(output);
+  const row = traceRow("result", "codicon-error",
+    `<span class="trace-label"><span class="trace-obj">Tests failed</span> in ${escapeHTML(event.name || "the project")}</span>` +
+    ` <span class="trace-meta">${counts ? `${counts.failed} of ${counts.total} · ` : ""}<code>${escapeHTML(command)}</code></span>`,
+    { toggle: !!output });
+  row.classList.add("test-failure-card", "is-error");
+  if (event.rolledBack) row.classList.add("rolled-back");
+  row.insertAdjacentHTML("beforeend", `${
+    event.rolledBack
+      ? `<div class="test-failure-rollback">
+           <span class="codicon codicon-discard" aria-hidden="true"></span>
+           <span>Reset to the last commit: this turn's changes were discarded.
+           Set <code>SPINUI_AUTO_ROLLBACK=0</code> to keep them.</span>
+         </div>`
+      : ""
+  }${output ? `<pre class="trace-out test-failure-output"></pre>` : ""}`);
   if (output) {
-    // textContent, not innerHTML: test output is arbitrary program output.
-    card.querySelector(".test-failure-output code").textContent = output;
+    // Escaped line by line: test output is arbitrary program output.
+    row.querySelector(".test-failure-output").innerHTML = testOutputHTML(output);
   }
-
-  feed.appendChild(card);
+  feed.appendChild(row);
   scrollChat();
 }

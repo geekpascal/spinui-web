@@ -2,7 +2,13 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +64,7 @@ func event(m *model, e agent.Event) {
 func TestWelcomeShowsFolderAndModel(t *testing.T) {
 	m := newTestModel(t)
 	v := view(m)
-	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", "agentic harness for building things", "shell", "asks before each command · /auto to skip"} {
+	for _, want := range []string{"SpinUI", m.sess.Project, "deepseek", Tagline, "shell", "asks before each command · /auto to skip"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("welcome view lacks %q:\n%s", want, v)
 		}
@@ -116,6 +122,64 @@ func TestCommandApproval(t *testing.T) {
 	}
 }
 
+// fillTranscript runs enough steps that the transcript is taller than the view.
+func fillTranscript(m *model) {
+	m.runID, m.running = 1, true
+	event(m, agent.Event{Type: "step", Step: 1})
+	for i := 0; i < 30; i++ {
+		path := fmt.Sprintf("app/part%02d.js", i)
+		event(m, agent.Event{Type: "tool_call", Name: "read_file", Args: fmt.Sprintf(`{"path":%q}`, path)})
+		event(m, agent.Event{Type: "tool_result", Name: "read_file", Output: "12 lines"})
+	}
+}
+
+// approveCheck asks to run a command, as the agent does, and answers y. The
+// approval and the agent's events come on separate channels, so the command's
+// own line can arrive while the card is up: the transcript grows under it.
+func approveCheck(t *testing.T, m *model) {
+	t.Helper()
+	req := &approvalRequest{kind: approveCommand, command: "node --check app.js", cwd: "app", resp: make(chan approvalResponse, 1)}
+	m.Update(approvalMsg{req: req})
+	event(m, agent.Event{Type: "tool_call", Name: "run_command", Args: `{"command":"node --check app.js"}`})
+	m.Update(key("y"))
+	if r := <-req.resp; !r.approved {
+		t.Fatal("y should approve")
+	}
+}
+
+func TestTranscriptFollowsThroughAnApproval(t *testing.T) {
+	m := newTestModel(t)
+	fillTranscript(m)
+	if !m.vp.AtBottom() {
+		t.Fatal("the transcript should follow the steps before the approval")
+	}
+	approveCheck(t, m)
+	event(m, agent.Event{Type: "tool_result", Name: "run_command", Output: "app.js: no syntax errors"})
+	event(m, agent.Event{Type: "token", Content: "Done. Kitebird now has a light theme."})
+
+	if !m.vp.AtBottom() {
+		t.Fatalf("after the approval the view stopped following: offset %d of %d lines, %d tall", m.vp.YOffset, m.vp.TotalLineCount(), m.vp.Height)
+	}
+	if v := view(m); !strings.Contains(v, "Done. Kitebird now has a light theme.") {
+		t.Fatalf("the summary is out of view:\n%s", v)
+	}
+}
+
+func TestScrolledUpTranscriptStaysPutThroughAnApproval(t *testing.T) {
+	m := newTestModel(t)
+	fillTranscript(m)
+	m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	if m.vp.AtBottom() {
+		t.Fatal("pgup should leave the bottom")
+	}
+	top := m.vp.YOffset
+	approveCheck(t, m)
+	event(m, agent.Event{Type: "token", Content: "Done."})
+	if m.vp.AtBottom() || m.vp.YOffset != top {
+		t.Fatalf("a view the user scrolled up should stay where it is: offset %d, was %d", m.vp.YOffset, top)
+	}
+}
+
 func TestCommandApprovalEdit(t *testing.T) {
 	m := newTestModel(t)
 	req := &approvalRequest{kind: approveCommand, command: "npm install", cwd: "app", resp: make(chan approvalResponse, 1)}
@@ -138,7 +202,7 @@ func TestPlanApprovalAndChangeRequest(t *testing.T) {
 
 	req := &approvalRequest{kind: approvePlan, plan: plan, resp: make(chan approvalResponse, 1)}
 	m.Update(approvalMsg{req: req})
-	if v := view(m); !strings.Contains(v, "Proposed plan") || !strings.Contains(v, "Build this plan?") {
+	if v := view(m); !strings.Contains(v, "PROPOSED PLAN") || !strings.Contains(v, "Build this plan?") {
 		t.Fatalf("plan not shown:\n%s", v)
 	}
 	m.Update(key("n"))
@@ -295,7 +359,7 @@ func TestSlashCommandsAndQueue(t *testing.T) {
 
 	m.input.SetValue("/clear")
 	m.Update(key("enter"))
-	if len(m.blocks) != 0 || !strings.Contains(view(m), "agentic harness for building things") {
+	if len(m.blocks) != 0 || !strings.Contains(view(m), Tagline) {
 		t.Fatal("/clear should return to the welcome screen")
 	}
 
@@ -673,17 +737,45 @@ func TestSettingsChangesAlwaysAsk(t *testing.T) {
 	}
 }
 
-// /auto skips the approval card, except for a command SpinUI's checker can't
-// vouch for: that one still asks, and the card says why.
-func TestAutoStillAsksAboutUncheckedCommands(t *testing.T) {
+// /auto runs every command without asking, as YOLO mode does in the IDE,
+// including one SpinUI's checker can't read. It used to ask about that one
+// "even with /auto on".
+func TestAutoRunsEveryCommand(t *testing.T) {
 	m := newTestModel(t)
 	m.autoApprove.Store(true)
 	out := m.out.(*fakeSender)
 	handler := m.approvalHandler()
 
-	if ok, _, _ := handler(context.Background(), "run_command", `{"command":"go build ./..."}`); !ok {
-		t.Fatal("/auto should run a command the checker understands")
+	for _, command := range []string{
+		"go build ./...",
+		"brew install jq",
+		`powershell -NoProfile -Command "Get-Content server.js"`,
+	} {
+		args, _ := json.Marshal(map[string]string{"command": command})
+		done := make(chan bool, 1)
+		go func() {
+			ok, _, _ := handler(context.Background(), "run_command", string(args))
+			done <- ok
+		}()
+		select {
+		case ok := <-done:
+			if !ok {
+				t.Errorf("/auto should run %q", command)
+			}
+		case <-out.msgs:
+			t.Fatalf("/auto showed an approval card for %q", command)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("/auto left %q waiting", command)
+		}
 	}
+}
+
+// With /auto off, a command the checker flags asks, says why, and offers
+// "a, always (this session)", which turns /auto on and runs it.
+func TestFlaggedCommandCardOffersAlways(t *testing.T) {
+	m := newTestModel(t)
+	out := m.out.(*fakeSender)
+	handler := m.approvalHandler()
 
 	done := make(chan bool, 1)
 	go func() {
@@ -694,22 +786,20 @@ func TestAutoStillAsksAboutUncheckedCommands(t *testing.T) {
 	case msg := <-out.msgs:
 		m.Update(msg)
 	case <-time.After(2 * time.Second):
-		t.Fatal("an unchecked command should ask, even with /auto on")
+		t.Fatal("a flagged command should ask")
 	}
-	v := view(m)
-	for _, want := range []string{"Run this command?", "brew install jq", "SpinUI asks because it uses brew, which SpinUI can't check", "(even with /auto on)"} {
-		if !strings.Contains(strings.Join(strings.Fields(v), " "), want) {
+	v := squash(view(m))
+	for _, want := range []string{"Run this command?", "brew install jq", "SpinUI asks because it uses brew, which SpinUI can't check", "always (this session)"} {
+		if !strings.Contains(v, want) {
 			t.Errorf("the card lacks %q:\n%s", want, v)
 		}
 	}
-	m.Update(key("y"))
-	select {
-	case ok := <-done:
-		if !ok {
-			t.Fatal("y should run it")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("handler never returned")
+	if strings.Contains(v, "even with /auto on") {
+		t.Errorf("the card still says /auto wouldn't cover it:\n%s", v)
+	}
+	m.Update(key("a"))
+	if ok := <-done; !ok || !m.autoApprove.Load() {
+		t.Fatalf("a should run it and turn /auto on (ran %v, auto %v)", ok, m.autoApprove.Load())
 	}
 }
 
@@ -760,5 +850,86 @@ func TestMemoryCommands(t *testing.T) {
 		if strings.Contains(l.Text, "5173") {
 			t.Fatal("the note is still saved")
 		}
+	}
+}
+
+// A turn that changed a page ends with a Preview line: the project's page on
+// a local port, the same address turn after turn, and a click on it opens the
+// browser. There was no way to open what the agent made from the CLI.
+func TestTurnThatChangedAPageEndsWithAPreviewLink(t *testing.T) {
+	m := newTestModel(t)
+	t.Cleanup(m.stopPreviews)
+	var opened []string
+	m.opts.OpenURL = func(u string) bool { opened = append(opened, u); return true }
+	if err := os.WriteFile(filepath.Join(m.sess.Dir, "index.html"), []byte("<h1>Victor's CV</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	turn := func(path string) {
+		t.Helper()
+		m.runID++
+		m.running = true
+		m.turnFiles = nil
+		event(m, agent.Event{Type: "tool_call", Name: "edit_file", Args: `{"path":"` + path + `"}`})
+		event(m, agent.Event{Type: "tool_result", Name: "edit_file", Path: path, Change: "modified", LinesAdded: 1, LinesRemoved: 1})
+		m.Update(runDoneMsg{run: m.runID, answer: "Restyled it."})
+	}
+	turn("css/skin.css")
+
+	v := squash(view(m))
+	link := regexp.MustCompile(`Preview (http://127\.0\.0\.1:\d+/index\.html) click to open`).FindStringSubmatch(v)
+	if link == nil {
+		t.Fatalf("the turn doesn't end with a Preview link:\n%s", v)
+	}
+	res, err := http.Get(link[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "Victor's CV") {
+		t.Fatalf("the link serves %d %q, want the page", res.StatusCode, body)
+	}
+
+	// Click the address where the screen shows it.
+	header := lipgloss.Height(m.headerView())
+	clicked := false
+	for i, line := range m.lines {
+		plain := ansi.Strip(line)
+		at := strings.Index(plain, link[1])
+		if at < 0 || i < m.vp.YOffset || i >= m.vp.YOffset+m.vp.Height {
+			continue
+		}
+		x := ansi.StringWidth(plain[:at]) + 3
+		m.Update(tea.MouseMsg{X: x, Y: header + i - m.vp.YOffset, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		clicked = true
+		break
+	}
+	if !clicked {
+		t.Fatal("the Preview line isn't on screen")
+	}
+	if len(opened) != 1 || opened[0] != link[1] {
+		t.Fatalf("clicking the link opened %v, want %s", opened, link[1])
+	}
+
+	// The next turn shows the same address.
+	turn("index.html")
+	if n := strings.Count(squash(view(m)), link[1]); n != 2 {
+		t.Fatalf("the second turn's link differs from the first (%d of %s on screen)", n, link[1])
+	}
+}
+
+// A turn that changed no page file, in a folder with no page, has no
+// Preview line.
+func TestTurnWithoutAPageHasNoPreviewLink(t *testing.T) {
+	m := newTestModel(t)
+	t.Cleanup(m.stopPreviews)
+	m.runID, m.running = 1, true
+	event(m, agent.Event{Type: "tool_call", Name: "edit_file", Args: `{"path":"main.go"}`})
+	event(m, agent.Event{Type: "tool_result", Name: "edit_file", Path: "main.go", Change: "modified", LinesAdded: 1})
+	m.Update(runDoneMsg{run: m.runID, answer: "Fixed it."})
+	// The header shows the test's folder, whose name says Preview: look for the line.
+	if v := squash(view(m)); strings.Contains(v, "↗ Preview") || strings.Contains(v, "click to open") {
+		t.Fatalf("a Go change shouldn't get a Preview line:\n%s", v)
 	}
 }

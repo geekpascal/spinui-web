@@ -50,8 +50,8 @@ func TestCostUSDFor(t *testing.T) {
 
 func TestMeterRecordAndTotal(t *testing.T) {
 	resetMeterForTest()
-	globalMeter.record(meterKey("a", "b"), 100, 50, 0.5, 120)
-	globalMeter.record(meterKey("a", "b"), 200, 100, 1.5, 80)
+	globalMeter.record(meterKey("a", "b"), 100, 0, 50, 0.5, 120)
+	globalMeter.record(meterKey("a", "b"), 200, 0, 100, 1.5, 80)
 
 	if got := globalMeter.totalCostUSD(); got != 2.0 {
 		t.Fatalf("total cost = %v, want 2.0", got)
@@ -70,7 +70,7 @@ func TestBudgetExceeded(t *testing.T) {
 	if globalMeter.budgetExceeded() {
 		t.Fatal("fresh meter should not exceed budget")
 	}
-	globalMeter.record(meterKey("a", "b"), 0, 0, 1.01, 0)
+	globalMeter.record(meterKey("a", "b"), 0, 0, 0, 1.01, 0)
 	if !globalMeter.budgetExceeded() {
 		t.Fatal("meter exceeding budget should report true")
 	}
@@ -78,7 +78,7 @@ func TestBudgetExceeded(t *testing.T) {
 	// Unset budget → never exceeded.
 	t.Setenv("SPINUI_BUDGET_USD", "")
 	resetMeterForTest()
-	globalMeter.record(meterKey("a", "b"), 0, 0, 999, 0)
+	globalMeter.record(meterKey("a", "b"), 0, 0, 0, 999, 0)
 	if globalMeter.budgetExceeded() {
 		t.Fatal("no budget configured should never be exceeded")
 	}

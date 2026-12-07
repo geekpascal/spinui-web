@@ -28,5 +28,7 @@ func Run(sess *localrun.Session, opts Options) error {
 	if m.cancel != nil {
 		m.cancel()
 	}
+	m.stopPreviews()
+	m.closePlanPage()
 	return err
 }

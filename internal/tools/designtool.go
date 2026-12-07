@@ -1,6 +1,12 @@
 package tools
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"spinui/internal/brain"
+)
 
 // DesignTool returns the design tool that agents call for UI/UX guidance.
 // The agent should call this proactively when building any UI — it returns
@@ -8,13 +14,13 @@ import "strings"
 func (r *Registry) DesignTool() Tool {
 	return Tool{
 		Name:        "design_tool",
-		Description: "Get expert UI/UX design guidance for building professional, beautiful web apps. Call with aspect='full' for the complete design skill set, or pick a specific aspect. For any new project call aspect='tokens' first to get the three-tier token architecture (Primitive→Semantic→Component) with motion, elevation, and OKLCH color guidance. Call aspect='assets' BEFORE writing any UI that shows photos, avatars, logos, or a textured/wallpaper background — it returns verified, ready-to-paste CDN URLs so you never invent a broken image link or hand-draw an asset a CDN already serves. Optionally pass a style personality for a curated palette — choose from: 'saas', 'editorial', 'playful', 'devtool', 'organic', 'creative', 'minimal', 'bold', 'glassmorphism', 'brutalist'. The goal is production-quality, breathtaking UI — never basic or homework-grade output.",
+		Description: "Get expert UI/UX design guidance for building professional, beautiful web apps. Call with aspect='full' for the complete design skill set, or pick a specific aspect. For any new project call aspect='tokens' first to get the three-tier token architecture (Primitive→Semantic→Component) with motion, elevation, and OKLCH color guidance. Call aspect='assets' BEFORE writing any UI that shows photos, avatars, logos, or a textured/wallpaper background — it returns verified, ready-to-paste CDN URLs so you never invent a broken image link or hand-draw an asset a CDN already serves. For a new screen or a redesign, call aspect='references' with kind (landing, pricing, docs, dashboard, forms, auth, shop, portfolio, blog, mobile, components, galleries) to get real, well-designed sites for that kind of screen, then open 1–2 with look_at_site and build from what it measures. Optionally pass a style personality for a curated palette — choose from: 'saas', 'editorial', 'playful', 'devtool', 'organic', 'creative', 'minimal', 'bold', 'glassmorphism', 'brutalist'. The goal is production-quality, breathtaking UI — never basic or homework-grade output.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"aspect": map[string]any{
 					"type":        "string",
-					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers — use instead of guessing image links), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates). Use 'tailwind' only if explicitly requested.",
+					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers — use instead of guessing image links), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates), 'references' (real, well-designed sites for one kind of screen; use with the 'kind' param). Use 'tailwind' only if explicitly requested.",
 				},
 				"stack": map[string]any{
 					"type":        "string",
@@ -28,6 +34,10 @@ func (r *Registry) DesignTool() Tool {
 					"type":        "string",
 					"description": "App name and one-line description (e.g. 'TaskFlow — a kanban productivity tool for remote teams'). Used with aspect='profile' to generate a domain-specific, unique design identity.",
 				},
+				"kind": map[string]any{
+					"type":        "string",
+					"description": "With aspect='references': the kind of screen. One of 'landing', 'pricing', 'docs', 'dashboard', 'forms', 'auth', 'shop', 'portfolio', 'blog', 'mobile', 'components', 'galleries' (or a phrase such as 'saas pricing page'). Leave it out to list every kind.",
+				},
 			},
 			"required": []string{"aspect"},
 		},
@@ -36,9 +46,84 @@ func (r *Registry) DesignTool() Tool {
 			stack, _ := args["stack"].(string)
 			style, _ := args["style"].(string)
 			app, _ := args["app"].(string)
-			return Result{Output: designGuidance(aspect, stack, style, app)}
+			guidance := designGuidance(aspect, stack, style, app)
+			if aspect == "references" {
+				kind, _ := args["kind"].(string)
+				guidance = designReferences(kind)
+			}
+			return Result{Output: withProjectDesign(r.activeProjectAbs(), aspect, style, guidance)}
 		},
 	}
+}
+
+// projectDesignCapBytes limits how much of the project's own design doc goes
+// in front of the guidance. The rest is one project_brain read away.
+const projectDesignCapBytes = 6000
+
+// withProjectDesign puts the project's chosen design in front of the generic
+// guidance, so the model keeps the project's colours, fonts and icons instead
+// of the generic ones that follow. Icon and asset questions use
+// .spinui/assets.md when it holds rules of its own (not just the inventory
+// SpinUI keeps), design.md otherwise. A project with neither gets the
+// guidance unchanged.
+func withProjectDesign(projectAbs, aspect, style, guidance string) string {
+	if strings.TrimSpace(projectAbs) == "" {
+		return guidance
+	}
+	keys := []string{"design"}
+	switch aspect {
+	case "icons", "assets", "images", "media":
+		keys = []string{"assets", "design"}
+	}
+	var doc brain.Doc
+	for _, key := range keys {
+		if d, err := brain.Read(projectAbs, key); err == nil && d.Exists && hasOwnRules(d) {
+			doc = d
+			break
+		}
+	}
+	if !doc.Exists {
+		return guidance
+	}
+
+	body, cut := cutAtLine(doc.Content, projectDesignCapBytes)
+	var b strings.Builder
+	fmt.Fprintf(&b, "## This project's design: .spinui/%s\n", doc.Spec.Filename)
+	b.WriteString("This project has already chosen its design. Use these exact values (colours, fonts, spacing, icons). Everything after this section is generic guidance: use it only for what this file doesn't cover, never to replace a value set here.\n")
+	if aspect == "profile" || style != "" {
+		b.WriteString("Don't make a new palette or style kit unless the user asked for a redesign. If they did, save the new design to .spinui/design.md with project_brain afterwards.\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(body)
+	if cut {
+		fmt.Fprintf(&b, "\n… [cut short; read the rest with project_brain(action=\"read\", doc=%q)]", doc.Spec.Key)
+	}
+	b.WriteString("\n\n---\n\n## Generic guidance (not specific to this project)\n\n")
+	b.WriteString(guidance)
+	return b.String()
+}
+
+// hasOwnRules is whether a brain doc says more than what SpinUI writes into
+// assets.md by itself (its inventory).
+func hasOwnRules(d brain.Doc) bool {
+	return d.Spec.Key != "assets" || brain.HasAssetRules(d.Content)
+}
+
+// cutAtLine shortens s to at most limit bytes, at a line break when there is
+// one in the second half, and never inside a character.
+func cutAtLine(s string, limit int) (string, bool) {
+	if len(s) <= limit {
+		return s, false
+	}
+	cut := limit
+	if nl := strings.LastIndex(s[:cut], "\n"); nl > limit/2 {
+		cut = nl
+	} else {
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+	}
+	return strings.TrimRight(s[:cut], "\n "), true
 }
 
 // designGuidance returns design system content for the requested aspect, style, and app.
@@ -79,6 +164,8 @@ func designGuidance(aspect, stack, style, app string) string {
 		return designProfile(app)
 	case "tokens":
 		return designTokens()
+	case "references":
+		return designReferences("")
 	default:
 		return fullDesignSystem(stack)
 	}

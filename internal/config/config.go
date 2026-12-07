@@ -58,6 +58,8 @@ func SetValue(key, value string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
+	env.Lock()
+	defer env.Unlock()
 
 	var lines []string
 	if data, err := os.ReadFile(path); err == nil {
@@ -79,16 +81,39 @@ func SetValue(key, value string) (string, error) {
 		lines = append(lines, key+"="+quote(value))
 	}
 
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := writePrivate(path, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
 		return "", err
 	}
-	_ = os.Chmod(path, 0o600)
 	if value == "" {
 		_ = os.Unsetenv(key)
 	} else {
 		_ = os.Setenv(key, value)
 	}
+	recordLocked(key, value)
 	return path, nil
+}
+
+// writePrivate replaces path with data (mode 0600) in one step, so another
+// spinui reading its settings mid-write sees the old file or the new one,
+// never a half-written file without its keys.
+func writePrivate(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".env-*.tmp") // created 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op once renamed
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	_ = os.Chmod(path, 0o600)
+	return nil
 }
 
 func quote(v string) string {

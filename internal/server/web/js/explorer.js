@@ -92,8 +92,74 @@ async function ensureProjectTree(projectName, { force = false } = {}) {
   const data = await res.json();
   const tree = data.tree || [];
   projectTreeCache[projectName] = tree;
+  projectTreeSigs[projectName] = data.sig || "";
   applyDefaultFolderCollapse(projectName, tree);
   return tree;
+}
+
+// ── Files changed outside SpinUI ──────────────────────────────────────────
+
+/** Each shown project's tree fingerprint, as /api/project/tree last gave it. */
+const projectTreeSigs = {};
+const EXPLORER_WATCH_EVERY_MS = 3000;
+let explorerWatchBusy = false;
+// A changed tree read while a name was being typed, still to be drawn.
+let explorerRedrawDue = false;
+
+/**
+ * Show files another agent, a terminal or the person added, removed or
+ * renamed, as VS Code does: every few seconds while SpinUI is on the screen,
+ * and at once when its tab comes back. Folders stay open as they were, and
+ * a name being typed for a new or renamed file is left alone. A file that
+ * only changed inside gets its git badge when the tab comes back.
+ */
+function initExplorerWatch() {
+  setInterval(() => void checkExplorerForOutsideChanges(), EXPLORER_WATCH_EVERY_MS);
+  const onReturn = () => {
+    if (document.visibilityState !== "visible") return;
+    void checkExplorerForOutsideChanges();
+    void refreshGitFileStatus();
+  };
+  document.addEventListener("visibilitychange", onReturn);
+  window.addEventListener("focus", onReturn);
+}
+
+async function checkExplorerForOutsideChanges() {
+  if (explorerWatchBusy || document.visibilityState !== "visible") return;
+  if (inlineCreateState || inlineRenameState) return;
+  const shown = Object.keys(projectTreeCache).filter((name) => expandedProjects.has(name) && projectTreeSigs[name]);
+  if (!shown.length) return;
+  explorerWatchBusy = true;
+  try {
+    let changed = explorerRedrawDue;
+    for (const name of shown) {
+      const sig = projectTreeSigs[name];
+      const params = new URLSearchParams({ session: currentSessionId, project: name, since: sig });
+      const res = await fetch(`/api/project/tree?${params}`);
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => ({}));
+      // Something SpinUI did meanwhile already read the tree again.
+      if (data.unchanged || !Array.isArray(data.tree) || projectTreeSigs[name] !== sig) continue;
+      projectTreeCache[name] = data.tree;
+      projectTreeSigs[name] = data.sig || "";
+      applyDefaultFolderCollapse(name, data.tree);
+      changed = true;
+    }
+    if (!changed) return;
+    // A name began being typed while the trees were read: draw them after.
+    if (inlineCreateState || inlineRenameState) {
+      explorerRedrawDue = true;
+      return;
+    }
+    explorerRedrawDue = false;
+    await renderExplorer({ preserveScroll: true });
+    void refreshGitFileStatus();
+    if (window.SourceControl?.active) void window.SourceControl.refresh();
+  } catch {
+    // SpinUI isn't answering; the connection strip says so.
+  } finally {
+    explorerWatchBusy = false;
+  }
 }
 
 function saveExplorerScroll() {
@@ -199,7 +265,23 @@ async function syncProjectListCounts() {
   }
 }
 
+// The name boxes as last drawn, to tell a redraw that opens or closes one
+// from a redraw that would only take it away.
+let nameBoxDrawn = { create: null, rename: null };
+
+// While a new file's name, or a file's new name, is typed in the tree, a
+// redraw from elsewhere (a git status read, the agent writing a file, a run
+// ending) would take the box away with what was typed: when it went, its
+// blur made a file of the half-typed name. That redraw is skipped; the draw
+// that closes the box shows all that changed meanwhile.
+function nameBeingTyped() {
+  if (!inlineCreateState && !inlineRenameState) return false;
+  if (nameBoxDrawn.create !== inlineCreateState || nameBoxDrawn.rename !== inlineRenameState) return false;
+  return !!els.explorerTree?.querySelector(".inline-create-input, .inline-rename-input");
+}
+
 async function renderExplorer({ preserveScroll = false } = {}) {
+  if (nameBeingTyped()) return;
   const renderId = ++explorerRenderId;
   recomputeDirtyFolders();
   projects = deduplicateProjects(projects);
@@ -252,6 +334,7 @@ async function renderExplorer({ preserveScroll = false } = {}) {
   if (renderId !== explorerRenderId) {
     return;
   }
+  nameBoxDrawn = { create: inlineCreateState, rename: inlineRenameState };
 
   for (const project of visibleProjects) {
     const isActive = project.name === currentProject;
@@ -803,24 +886,13 @@ function buildPathTree(paths) {
   return root;
 }
 
+// markFileState is told that a file was written or deleted. The M/U/D badges
+// come from git alone: guessing one here put an M on files git ignores, such
+// as .env, and the guess stayed whenever git's answer didn't arrive.
 function markFileState(workspacePath, change) {
   if (!workspacePath) return;
-  if (change === "deleted") {
-    fileStates[workspacePath] = "D";
-    return;
-  }
-  if (change === "modified" || change === "appended") {
-    fileStates[workspacePath] = "M";
-    return;
-  }
-  if (change === "created" && fileStates[workspacePath] !== "M") {
-    fileStates[workspacePath] = "U";
-  }
-  
-  // The optimistic state above is a placeholder; git is the authority on
-  // whether a file reads as new, modified or deleted.
   void refreshGitFileStatus();
-  // Immediately refresh explorer tree to load newly created/deleted files
+  // New and deleted files change the tree itself, not only a badge.
   if (change === "created" || change === "deleted") {
     window.explorerNeedsRefresh = true;
   }

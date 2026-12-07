@@ -158,9 +158,9 @@ func printHelp(w io.Writer) {
 		for _, line := range strings.Split(tui.Wordmark(width-4), "\n") {
 			b.WriteString("  " + line + "\n")
 		}
-		b.WriteString("\n  " + mutedStyle.Render("an agentic harness for building things") + "\n\n")
+		b.WriteString("\n  " + mutedStyle.Render(tui.Tagline) + "\n\n")
 	} else {
-		b.WriteString("\n  " + brand("SpinUI") + mutedStyle.Render("  an agentic harness for building things") + "\n\n")
+		b.WriteString("\n  " + brand("SpinUI") + mutedStyle.Render("  "+tui.Tagline) + "\n\n")
 	}
 	b.WriteString("  " + boldStyle.Render("Usage") + "\n")
 	b.WriteString(row("spinui", "Chat with the agent about this folder (terminal UI)"))

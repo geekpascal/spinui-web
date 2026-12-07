@@ -19,6 +19,54 @@ var installedUpdate struct {
 	version string // a release installed by this server, waiting for a restart
 }
 
+// autoUpdateEvery is how often a running IDE looks for a release to install
+// by itself. A look asks GitHub when the saved answer is about an hour old,
+// so an IDE and a terminal session running side by side don't both ask.
+const autoUpdateEvery = time.Hour
+
+// startAutoUpdate installs newer releases in the background, on start and
+// every hour after, unless auto-update is off or this is a source build. It
+// never restarts the IDE: the page offers Restart now, and the user picks
+// the moment, as no agent run should be cut off.
+func (s *Server) startAutoUpdate() {
+	if !update.IsRelease(Version) || !update.AutoEnabled() {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.stopAutoUpdate = cancel
+	go func() {
+		for {
+			s.autoUpdateOnce(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(autoUpdateEvery):
+			}
+		}
+	}()
+}
+
+func (s *Server) autoUpdateOnce(ctx context.Context) {
+	installedUpdate.Lock()
+	done := installedUpdate.version != ""
+	installedUpdate.Unlock()
+	if done || !update.AutoEnabled() { // the Settings switch may have turned it off
+		return
+	}
+	target, err := update.Target()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	// A failed install leaves the Update button, which explains the failure.
+	if v, err := update.AutoInstall(ctx, Version, target); err == nil && v != "" {
+		installedUpdate.Lock()
+		installedUpdate.version = v
+		installedUpdate.Unlock()
+	}
+}
+
 // handleUpdate reports whether a newer SpinUI exists (GET) and installs it
 // when the user clicks Update in the IDE (POST {"version": "v1.2.3"}). Only
 // the latest release from SpinUI's own repository can be installed, and the
@@ -28,7 +76,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		st, _ := update.Check(ctx, Version, false) // the saved answer if it is under a day old
+		st, _ := update.Check(ctx, Version, false) // the saved answer if it is under an hour old
 		writeJSON(w, http.StatusOK, updateResponse(st))
 	case http.MethodPost:
 		var req struct {
@@ -69,7 +117,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleUpdateSettings turns the daily check on or off (POST {"enabled": bool}).
+// handleUpdateSettings turns the hourly check on or off (POST {"enabled": bool}).
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -114,6 +162,7 @@ func updateResponse(st update.Status) map[string]any {
 		"available":     st.Available && pending == "",
 		"notify":        st.Notify && pending == "",
 		"enabled":       st.Enabled,
+		"auto":          st.Auto,
 		"sourceBuild":   !update.IsRelease(st.Current),
 		"restartNeeded": pending,
 	}

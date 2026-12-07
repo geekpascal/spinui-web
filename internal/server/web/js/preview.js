@@ -142,6 +142,8 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
   if (!project) return;
   if (project === currentProject) {
     devPreviewUrl = null;
+    devPreviewOwnUrl = null;
+    devPreviewLive = false;
   }
   const params = new URLSearchParams({ session: sessionId, project });
   try {
@@ -152,6 +154,13 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
 }
 
 let devPreviewUrl = null;
+// The app's own address, for a tab of its own and the address bar. The frame
+// may show it through SpinUI's frame proxy instead (preview_proxy.go), which
+// lets an app that refuses to be framed show in the preview.
+let devPreviewOwnUrl = null;
+// Whether the frame shows a dev server's app rather than pages SpinUI serves
+// itself, so a picked element's route isn't one of the project's files.
+let devPreviewLive = false;
 
 /**
  * Serve a static project from its own loopback origin. Returns the origin's
@@ -206,7 +215,11 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         // Normalise once here so the iframe, the "open in new tab" button and
         // the debug labels all agree on one URL — and so a session started in
         // the preview is still valid in the new tab.
-        devPreviewUrl = sameSitePreviewUrl(status.url);
+        devPreviewUrl = sameSitePreviewUrl(status.frameUrl || status.url);
+        devPreviewOwnUrl = sameSitePreviewUrl(status.url);
+        // Only an app SpinUI runs is framed through its proxy; a static
+        // project's origin is SpinUI's own, its pages the project's files.
+        devPreviewLive = Boolean(status.frameUrl);
         hidePreviewLoading();
         hidePreviewError();
         loadPreviewFrame(devPreviewUrl);
@@ -252,7 +265,7 @@ function getPreviewDocUrl(sessionId, project, path = "") {
 function openPreviewInNewTab() {
   if (!currentProject) return;
   if (devPreviewUrl) {
-    window.open(previewUrlForRoute(previewRoute), "_blank", "noopener,noreferrer");
+    window.open(previewUrlForRoute(previewRoute, devPreviewOwnUrl || devPreviewUrl), "_blank", "noopener,noreferrer");
     return;
   }
   const previewPath = currentFilePath?.endsWith(".html") ? currentFilePath : "index.html";
@@ -322,6 +335,8 @@ async function refreshPreview({ source = "candidate" } = {}) {
   hidePreviewError();
   hidePreviewLoading();
   devPreviewUrl = null;
+  devPreviewOwnUrl = null;
+  devPreviewLive = false;
 
   try {
     const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -352,6 +367,8 @@ async function refreshPreview({ source = "candidate" } = {}) {
     const origin = await startStaticPreviewOrigin(previewPath);
     if (origin) {
       devPreviewUrl = origin.base;
+      devPreviewOwnUrl = origin.base;
+      devPreviewLive = false;
       loadPreviewFrame(origin.page);
       return;
     }
@@ -401,11 +418,11 @@ function previewRouteOf(url) {
   }
 }
 
-/** The URL that shows route in the frame. */
-function previewUrlForRoute(route) {
-  const trimmed = String(route || "").trim() || "/";
-  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  if (devPreviewUrl) return new URL(path, devPreviewUrl).toString();
+/** The URL that shows route in the frame, or on base (the app's own address, for a tab). */
+function previewUrlForRoute(route, base = devPreviewUrl) {
+  // A path on the preview's own site: "//about.html" isn't another host.
+  const path = "/" + String(route || "").trim().replace(/^\/+/, "");
+  if (base) return new URL(path, base).toString();
   return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
 }
 
@@ -430,7 +447,8 @@ function setPreviewRoute(route) {
   if (origin) {
     let host = "";
     try {
-      host = devPreviewUrl ? new URL(devPreviewUrl).host : "";
+      const own = devPreviewOwnUrl || devPreviewUrl;
+      host = own ? new URL(own).host : "";
     } catch {
       host = "";
     }
@@ -616,6 +634,10 @@ function onPreviewMessage(event) {
     previewBridgeOrigin = event.origin;
     previewPicking = false;
     renderPreviewPickButton();
+  } else if (data.type === "start-live-preview") {
+    // The button on SpinUI's "This app needs a live server" page, which
+    // disables itself once clicked.
+    void startDevPreview();
   } else if (data.type === "error" && typeof data.text === "string") {
     appendDebugLine(data.text, "error");
     notePreviewError(data.text);
@@ -624,7 +646,7 @@ function onPreviewMessage(event) {
     const asked = previewPicking;
     previewPicking = false;
     renderPreviewPickButton();
-    if (data.type === "picked" && asked) void addPickedElementToChat(data.element);
+    if (data.type === "picked" && asked) void addPickedElementToChat(data.element, data.look);
   }
 }
 
@@ -636,7 +658,7 @@ function renderPreviewPickButton() {
   button.disabled = !previewBridgeOrigin;
   button.setAttribute("aria-pressed", String(previewPicking));
   button.title = !previewBridgeOrigin
-    ? "Pick an element: works on pages SpinUI serves itself, once they've loaded, not on a live dev server yet"
+    ? "Pick an element: works once the page has loaded, not on a server started outside SpinUI"
     : previewPicking
       ? "Click an element in the preview to add it to the chat (Esc to stop)"
       : "Pick an element to add to the chat";
@@ -722,8 +744,30 @@ async function findPickedElementLine(file, html) {
   }
 }
 
+/**
+ * How the page chose its look in the preview, as it sent it with a pick, for
+ * the element's picture: the colour scheme and its storage. The page is the
+ * project's, so only strings within the server's limits go.
+ */
+function pickedPageLook(look) {
+  const storage = (items) => {
+    const out = {};
+    let size = 0;
+    for (const [k, v] of Object.entries(items && typeof items === "object" ? items : {}).slice(0, 200)) {
+      if (typeof v !== "string" || (size += k.length + v.length) > 65536) break;
+      out[k] = v;
+    }
+    return out;
+  };
+  return {
+    colorScheme: look?.colorScheme === "dark" || look?.colorScheme === "light" ? look.colorScheme : "",
+    localStorage: storage(look?.localStorage),
+    sessionStorage: storage(look?.sessionStorage),
+  };
+}
+
 /** Put an element the page sent back on the chat as a chip. The page is the project's, so nothing in it is trusted. */
-async function addPickedElementToChat(picked) {
+async function addPickedElementToChat(picked, look) {
   if (!picked || typeof picked !== "object" || !currentProject) return;
   const clip = (value, max) => String(value ?? "").slice(0, max);
   const element = {
@@ -743,8 +787,9 @@ async function addPickedElementToChat(picked) {
   const html = clip(picked.html, 2000);
   if (!html.trim()) return;
   // The chip shows at once; its picture follows when it's taken.
-  void loadPickedElementShot(element);
-  const file = previewFileForRoute(previewRoute);
+  void loadPickedElementShot(element, pickedPageLook(look));
+  // An app's page is made by its code, so the chip names its route.
+  const file = devPreviewLive ? "" : previewFileForRoute(previewRoute);
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
     path: file || previewRoute,
@@ -759,12 +804,14 @@ async function addPickedElementToChat(picked) {
 
 /**
  * Ask SpinUI for a picture of a picked element (preview_shot.go), taken
- * afresh at the frame's size, and put it on the element's chip when it comes.
+ * afresh at the frame's size and as the page looked in the preview (look:
+ * its colour scheme and storage), and put it on the element's chip when it
+ * comes.
  * element.shot is {state: "loading"}, then "ready" with a dataUrl, or
  * "failed" with the reason (the element only shows after the page is used,
  * say).
  */
-async function loadPickedElementShot(element) {
+async function loadPickedElementShot(element, look = {}) {
   const frame = els.previewFrame;
   element.shot = { state: "loading" };
   let shot;
@@ -779,6 +826,7 @@ async function loadPickedElementShot(element) {
         selector: element.selector,
         width: Math.round(frame?.clientWidth || 0),
         height: Math.round(frame?.clientHeight || 0),
+        ...look,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -819,6 +867,8 @@ function showPickedElementShot(element) {
   open.querySelectorAll(middle).forEach((node) => node.remove());
   open.querySelector(".element-card-foot").before(...card.querySelectorAll(middle));
   open.querySelectorAll(".element-card-picture").forEach(wireElementCardPicture);
+  // The new thumbnail can move the chips after it.
+  placeElementCards(els.composerImageChips);
 }
 
 /** The pictures of picked elements to send with a message, as images; only a model that can see gets them. */
@@ -964,7 +1014,8 @@ function highlightHTMLTag(tag) {
 function placeElementCard(chip) {
   const card = chip.querySelector(".element-card");
   const bar = chip.closest(".composer-image-chips");
-  if (!card || !bar) return;
+  // A bar not on the screen (the chat panel closed) has no place to give.
+  if (!card || !bar?.offsetWidth) return;
   const inset = 12;
   const barBox = bar.getBoundingClientRect();
   const chipBox = chip.getBoundingClientRect();
@@ -976,6 +1027,16 @@ function placeElementCard(chip) {
   card.style.setProperty("--element-card-pointer", `${Math.round(Math.min(Math.max(pointer, 16), width - 16))}px`);
 }
 
+/**
+ * Place every chip's card on the next frame, once the chips (and the chat
+ * panel a pick opens) are laid out. The mouse entering a chip places its
+ * card again, but a card mustn't rely on that: on a slow Mac in CI one
+ * opened that hadn't been placed, its pointer nowhere.
+ */
+function placeElementCards(chipBar) {
+  requestAnimationFrame(() => chipBar?.querySelectorAll(".element-chip").forEach(placeElementCard));
+}
+
 /** Wire the picked-element chips renderImageChips drew: their cards' placement, pictures and file links. */
 function wirePreviewElementChips(chipBar) {
   chipBar.querySelectorAll(".element-chip").forEach((chip) => {
@@ -983,6 +1044,7 @@ function wirePreviewElementChips(chipBar) {
     chip.addEventListener("mouseenter", place);
     chip.addEventListener("focusin", place);
   });
+  placeElementCards(chipBar);
   chipBar.querySelectorAll(".element-card-picture").forEach(wireElementCardPicture);
   chipBar.querySelectorAll(".element-card-source[data-path]").forEach((btn) => {
     btn.addEventListener("click", (event) => {

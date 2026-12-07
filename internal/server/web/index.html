@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="/css/worktrees.css" />
   <link rel="stylesheet" href="/css/task-review.css" />
   <link rel="stylesheet" href="/css/runs.css" />
+  <link rel="stylesheet" href="/css/trace.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -75,15 +76,6 @@
         Please use a desktop or wide screen display.
       </div>
     </div>
-  </div>
-
-  <div class="server-offline-banner hidden" id="serverOfflineBanner" role="alert">
-    <span class="codicon codicon-cloud-offline"></span>
-    <span class="offline-banner-copy">
-      <strong>Can't reach SpinUI</strong>
-      <span>Check that the server is running and your connection is active.</span>
-    </span>
-    <button class="offline-retry-btn" id="offlineRetryButton" type="button">Retry</button>
   </div>
 
   <div class="update-card hidden" id="updateCard" role="status" aria-live="polite">
@@ -162,6 +154,12 @@
       <div class="top-app-bar-spacer"></div>
     </header>
 
+    <div class="connection-strip hidden" id="connectionStrip">
+      <span class="codicon codicon-debug-disconnect" aria-hidden="true"></span>
+      <span class="connection-strip-text" id="connectionStripText" role="status"></span>
+      <span class="connection-strip-detail" id="connectionStripDetail"></span>
+      <button class="connection-strip-action" id="connectionStripReconnect" type="button">Reconnect now</button>
+    </div>
     <div class="workspace" id="workspace">
       <aside class="sidebar-panel" id="sidebarPanel">
         <div class="pane-resizer pane-resizer-sidebar" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Resize the explorer" title="Drag to resize. Double-click to reset." tabindex="0"></div>
@@ -341,6 +339,7 @@
             <p id="editorEmptyMessage">Open a file from the explorer, or ask the agent to build something.</p>
           </div>
           <section class="plan-workspace-view hidden" id="planWorkspaceView" aria-label="Implementation plan review">
+            <iframe class="plan-page-frame hidden" id="planPageFrame" title="Plan" allow="clipboard-write"></iframe>
             <div class="plan-workspace-scroll">
               <article class="plan-workspace-card">
                 <header class="plan-workspace-head">
@@ -974,8 +973,8 @@
               </label>
               <label class="settings-switch-row">
                 <span class="settings-switch-text">
-                  <span class="settings-switch-title">Check for updates</span>
-                  <span class="settings-switch-desc" id="updateCheckHint">Daily</span>
+                  <span class="settings-switch-title">Update automatically</span>
+                  <span class="settings-switch-desc" id="updateCheckHint">Hourly</span>
                 </span>
                 <input id="updateCheckInput" class="settings-switch" type="checkbox" role="switch" />
               </label>
@@ -1152,6 +1151,7 @@
       <div class="confirm-body">
         <p>Are you sure you want to revert to this message?</p>
         <p class="rollback-warning" style="margin-top: 12px; font-weight: 500;">This will undo all subsequent AI file changes and erase newer messages. You cannot undo this.</p>
+        <p class="revert-draft-note" style="margin-top: 12px;" hidden>The message you haven't sent yet will be replaced by this one.</p>
       </div>
       <div class="settings-footer">
         <button class="material-button text" value="cancel" type="submit">Cancel</button>
@@ -1343,6 +1343,7 @@
   <script src="/js/settings.js"></script>
   <script src="/js/plan.js"></script>
   <script src="/js/chat-cards.js"></script>
+  <script src="/js/trace.js"></script>
   <script src="/js/preview.js"></script>
   <script src="/js/explorer.js"></script>
   <script src="/js/editor.js"></script>

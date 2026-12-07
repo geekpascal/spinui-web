@@ -1,10 +1,13 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -133,107 +136,261 @@ func clearPlanCheckpoint(projectAbs string) {
 func (r *Registry) managePlanTool() Tool {
 	return Tool{
 		Name: "manage_plan",
-		Description: "Create and maintain a detailed implementation plan for complex tasks. " +
-			"The plan is stored in internal agent memory and presented in a dedicated Plan review tab. " +
-			"Write a thorough plan like Cursor / Claude Code plan mode: overview, approach, and a checklist of todos — not a vague one-line list. " +
-			"action='set' pauses for approval the first time in a turn. " +
-			"After approval, use action='set' or 'append' to update progress — those updates do not require re-approval.",
+		Description: "Create and maintain the plan for a task: .spinui/plan.md, which the user reviews in the terminal and as a page in the browser " +
+			"with its diagrams drawn, mockups live at desktop and phone size, snapshots, palette swatches and phases. " +
+			"Look before you plan: read what the task touches (and research a new UI or an unfamiliar library) in one parallel step, then write. For a new screen or a redesign, get design_tool(aspect=\"references\") for that kind of screen and open 1–2 with look_at_site, so the plan's research and mockups use real measured values. " +
+			"Write it like a developer's design doc for THIS task, shaped by its kind (a bug fix, a feature, a new site, a redesign, a refactor), " +
+			"not a fixed template: # Title, a short summary, then only the sections the task needs, such as context, goals, the approach and the alternatives turned down, " +
+			"## Design direction (mood, palette as hex codes with names, type), a ```mermaid diagram, ```html mockups of key screens, " +
+			"a table of the files that change, ## Steps with ### phases of - [ ] checkboxes, risks, open questions, and how it'll be verified (plain bullets). " +
+			"action='set' pauses for the user's OK the first time in a turn; later sets and appends update progress without asking. " +
+			"As you finish steps, tick them with action='check' and steps naming them, instead of resending the whole plan. " +
+			"action='snapshot' takes a picture of a reference website (url) or of a page you built (page), saves it in .spinui/plan/ " +
+			"and gives you the markdown line that shows it in the plan.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action": map[string]any{
-					"type":        "string",
-					"description": "One of: 'view' (read the current plan), 'set' (replace the entire plan), 'append' (add to the plan), 'clear' (delete the plan when fully completed)",
+					"type": "string",
+					"description": "One of: 'view' (read the current plan), 'set' (replace the entire plan), 'append' (add to the plan), " +
+						"'check' (tick the finished steps named in steps), 'snapshot' (save a picture of a website or page for the plan), " +
+						"'clear' (delete the plan when fully completed)",
 				},
 				"content": map[string]any{
 					"type": "string",
-					"description": "Full markdown plan body (required for 'set' and 'append'). Preferred structure:\n" +
-						"# Title\n## Overview\n(2-4 sentences on the goal)\n## Approach\n(key decisions / tradeoffs)\n## Todos\n- [ ] concrete step\n- [ ] ...\n" +
-						"Include enough detail that a human can approve or request precise revisions before implementation.",
+					"description": "Full markdown plan body (required for 'set' and 'append'). An example, for a feature; shape yours to the task:\n" +
+						"# Saved searches\n" +
+						"Let people save a search and get back to it from the sidebar. Saved searches live in the existing searches table, not a new store, so they sync like everything else.\n" +
+						"## Context\n" +
+						"Searches run through `api/search.ts` and are logged in `searches`; the sidebar (`Sidebar.tsx`) lists only projects today.\n" +
+						"## Approach\n" +
+						"A `saved` flag on `searches` and a sidebar section that lists them. A separate table was turned down: it would need its own sync.\n" +
+						"```mermaid\nsequenceDiagram\n  User->>UI: Save search\n  UI->>API: PATCH /searches/:id saved=true\n  API-->>UI: 200\n```\n" +
+						"## Design direction\n- Mood: quiet, like the rest of the sidebar\n- Palette: Ink #0F172A · Accent #6366F1\n- Type: Inter\n" +
+						"## Mockups\n```html title=\"Sidebar\"\n<aside>…self-contained HTML and CSS…</aside>\n```\n" +
+						"## Changes\n| File | Change |\n| --- | --- |\n| `db/searches.sql` | add `saved` |\n| `Sidebar.tsx` | a Saved section |\n" +
+						"## Steps\n### Phase 1: Data\n- [ ] Add the saved flag and its migration\n### Phase 2: Sidebar\n- [ ] List saved searches\n" +
+						"## Risks\n- …\n## Done when\n- A saved search shows in the sidebar after a reload\n" +
+						"A bug fix instead reads: what happens, the cause (file and line), the fix, steps, how it's verified. " +
+						"A small change gets a short summary and its steps. Give enough detail that the user can approve it or ask for precise changes.",
+				},
+				"steps": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "For check: the steps you finished, each as its text in the plan's checklist (or its number, counting from 1)",
+				},
+				"url": map[string]any{
+					"type":        "string",
+					"description": "For snapshot: a public website to take a picture of as a reference, e.g. https://linear.app, or a page on this computer (http://localhost:5173/)",
+				},
+				"page": map[string]any{
+					"type":        "string",
+					"description": "For snapshot: a page of the project instead, e.g. index.html. Leave out url and page for the main page",
+				},
+				"caption": map[string]any{
+					"type":        "string",
+					"description": "For snapshot: what the picture shows, e.g. Linear's pricing cards. Default: the page's title",
+				},
+				"size": map[string]any{
+					"type":        "string",
+					"enum":        []string{"desktop", "phone"},
+					"description": "For snapshot: the screen size (default desktop)",
 				},
 			},
 			"required": []string{"action"},
 		},
+		ExecuteContext: func(ctx context.Context, args map[string]any) Result {
+			return r.managePlan(ctx, args)
+		},
 		Execute: func(args map[string]any) Result {
-			action, _ := args["action"].(string)
-			content, _ := args["content"].(string)
-
-			active := r.ActiveProjectName()
-			if active == "" {
-				return Result{Error: "no active project. A project must be open to use manage_plan."}
-			}
-
-			projectAbs, err := r.ProjectAbsPath(active)
-			if err != nil {
-				return Result{Error: err.Error()}
-			}
-
-			planDir := filepath.Join(projectAbs, ".spinui")
-			planFile := filepath.Join(planDir, "plan.md")
-
-			resolvePlanFile := func() string {
-				if _, err := os.Stat(planFile); err == nil {
-					return planFile
-				}
-				if r.ActiveAgent() != "" {
-					uuidFile := filepath.Join(planDir, "plan-"+r.ActiveAgent()+".md")
-					if _, err := os.Stat(uuidFile); err == nil {
-						return uuidFile
-					}
-				}
-				return planFile
-			}
-
-			switch action {
-			case "view":
-				data, err := os.ReadFile(resolvePlanFile())
-				if err != nil {
-					if os.IsNotExist(err) {
-						return Result{Output: "No plan exists yet."}
-					}
-					return Result{Error: err.Error()}
-				}
-				return Result{Output: string(data)}
-
-			case "set":
-				if err := os.MkdirAll(planDir, 0o755); err != nil {
-					return Result{Error: err.Error()}
-				}
-				if err := os.WriteFile(planFile, []byte(content), 0o644); err != nil {
-					return Result{Error: err.Error()}
-				}
-				writePlanCheckpoint(projectAbs, content)
-				writePlanJSON(projectAbs, content)
-				return Result{Output: content}
-
-			case "append":
-				if err := os.MkdirAll(planDir, 0o755); err != nil {
-					return Result{Error: err.Error()}
-				}
-				f, err := os.OpenFile(planFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-				if err != nil {
-					return Result{Error: err.Error()}
-				}
-				if _, err := f.WriteString("\n" + content); err != nil {
-					f.Close()
-					return Result{Error: err.Error()}
-				}
-				f.Close()
-				data, _ := os.ReadFile(planFile)
-				writePlanCheckpoint(projectAbs, string(data))
-				writePlanJSON(projectAbs, string(data))
-				return Result{Output: string(data)}
-
-			case "clear":
-				if err := os.Remove(planFile); err != nil && !os.IsNotExist(err) {
-					return Result{Error: err.Error()}
-				}
-				clearPlanCheckpoint(projectAbs)
-				return Result{Output: "Plan cleared successfully."}
-
-			default:
-				return Result{Error: "invalid action. Must be 'view', 'set', 'append', or 'clear'."}
-			}
+			return r.managePlan(context.Background(), args)
 		},
 	}
+}
+
+func (r *Registry) managePlan(ctx context.Context, args map[string]any) Result {
+	action, _ := args["action"].(string)
+	content, _ := args["content"].(string)
+
+	active := r.ActiveProjectName()
+	if active == "" {
+		return Result{Error: "no active project. A project must be open to use manage_plan."}
+	}
+
+	projectAbs, err := r.ProjectAbsPath(active)
+	if err != nil {
+		return Result{Error: err.Error()}
+	}
+
+	planDir := filepath.Join(projectAbs, ".spinui")
+	planFile := filepath.Join(planDir, "plan.md")
+
+	resolvePlanFile := func() string {
+		if _, err := os.Stat(planFile); err == nil {
+			return planFile
+		}
+		if r.ActiveAgent() != "" {
+			uuidFile := filepath.Join(planDir, "plan-"+r.ActiveAgent()+".md")
+			if _, err := os.Stat(uuidFile); err == nil {
+				return uuidFile
+			}
+		}
+		return planFile
+	}
+
+	switch action {
+	case "view":
+		data, err := os.ReadFile(resolvePlanFile())
+		if err != nil {
+			if os.IsNotExist(err) {
+				return Result{Output: "No plan exists yet."}
+			}
+			return Result{Error: err.Error()}
+		}
+		return Result{Output: string(data)}
+
+	case "set":
+		if err := os.MkdirAll(planDir, 0o755); err != nil {
+			return Result{Error: err.Error()}
+		}
+		if err := os.WriteFile(planFile, []byte(content), 0o644); err != nil {
+			return Result{Error: err.Error()}
+		}
+		writePlanCheckpoint(projectAbs, content)
+		writePlanJSON(projectAbs, content)
+		return Result{Output: content}
+
+	case "append":
+		if err := os.MkdirAll(planDir, 0o755); err != nil {
+			return Result{Error: err.Error()}
+		}
+		f, err := os.OpenFile(planFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		if _, err := f.WriteString("\n" + content); err != nil {
+			f.Close()
+			return Result{Error: err.Error()}
+		}
+		f.Close()
+		data, _ := os.ReadFile(planFile)
+		writePlanCheckpoint(projectAbs, string(data))
+		writePlanJSON(projectAbs, string(data))
+		return Result{Output: string(data)}
+
+	case "check":
+		path := resolvePlanFile()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return Result{Error: "No plan exists yet."}
+			}
+			return Result{Error: err.Error()}
+		}
+		ticked, err := tickPlanSteps(string(data), stringArgs(args["steps"]))
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		if err := os.WriteFile(path, []byte(ticked), 0o644); err != nil {
+			return Result{Error: err.Error()}
+		}
+		writePlanCheckpoint(projectAbs, ticked)
+		writePlanJSON(projectAbs, ticked)
+		return Result{Output: ticked}
+
+	case "clear":
+		if err := os.Remove(planFile); err != nil && !os.IsNotExist(err) {
+			return Result{Error: err.Error()}
+		}
+		clearPlanCheckpoint(projectAbs)
+		return Result{Output: "Plan cleared successfully."}
+
+	case "snapshot":
+		return r.planSnapshot(ctx, projectAbs, args)
+
+	default:
+		return Result{Error: "invalid action. Must be 'view', 'set', 'append', 'check', 'snapshot' or 'clear'."}
+	}
+}
+
+// tickPlanSteps ticks the checklist steps named in steps, each by its text
+// (ignoring case, spacing and markdown marks) or its number counting from 1.
+// It changes nothing unless every name matches a step, and the error then
+// lists the steps still open, as they read, so the next call can name them.
+func tickPlanSteps(plan string, steps []string) (string, error) {
+	if len(steps) == 0 {
+		return "", fmt.Errorf("check needs steps: the finished steps, each as its text in the plan")
+	}
+	lines := strings.Split(plan, "\n")
+	var boxes []int // indexes of the checklist lines
+	for i, line := range lines {
+		if planCheckRe.MatchString(line) {
+			boxes = append(boxes, i)
+		}
+	}
+	text := func(i int) string { return planCheckRe.FindStringSubmatch(lines[i])[2] }
+	var missing []string
+	var found []int
+	for _, step := range steps {
+		at := -1
+		if n, err := strconv.Atoi(strings.TrimSpace(step)); err == nil && n >= 1 && n <= len(boxes) {
+			at = boxes[n-1]
+		} else {
+			for _, i := range boxes {
+				if sameStep(text(i), step) {
+					at = i
+					break
+				}
+			}
+		}
+		if at < 0 {
+			missing = append(missing, strings.TrimSpace(step))
+			continue
+		}
+		found = append(found, at)
+	}
+	if len(missing) > 0 {
+		var open []string
+		for _, i := range boxes {
+			if m := planCheckRe.FindStringSubmatch(lines[i]); m[1] == " " {
+				open = append(open, "- "+m[2])
+			}
+		}
+		return "", fmt.Errorf("no step in the plan reads %q. Nothing was ticked. The steps still open:\n%s",
+			strings.Join(missing, `", "`), strings.Join(open, "\n"))
+	}
+	for _, at := range found {
+		lines[at] = strings.Replace(lines[at], "[ ]", "[x]", 1)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// sameStep compares a step's text with a name for it, leaving out case,
+// spacing, markdown marks and a closing full stop.
+func sameStep(a, b string) bool {
+	norm := func(s string) string {
+		s = strings.NewReplacer("`", "", "*", "", "_", "").Replace(strings.ToLower(s))
+		return strings.TrimSuffix(strings.Join(strings.Fields(s), " "), ".")
+	}
+	return norm(a) == norm(b)
+}
+
+// stringArgs reads a list of strings from a tool argument.
+func stringArgs(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = v
+	case string:
+		if strings.TrimSpace(v) != "" {
+			out = []string{v}
+		}
+	}
+	return out
 }

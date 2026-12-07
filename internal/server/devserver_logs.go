@@ -167,6 +167,10 @@ func (s *Server) handlePortsList(w http.ResponseWriter, r *http.Request) {
 		if port, ok := snapshot["port"].(int); ok {
 			claimed[port] = true
 		}
+		// The preview frame's proxy is SpinUI's, not another server.
+		if port, ok := snapshot["framePort"].(int); ok {
+			claimed[port] = true
+		}
 		ports = append(ports, snapshot)
 	}
 	sort.Slice(ports, func(i, j int) bool {

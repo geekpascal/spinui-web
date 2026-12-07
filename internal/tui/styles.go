@@ -30,6 +30,7 @@ var (
 	sAccent  = lipgloss.NewStyle().Foreground(cAccent)
 	sThought = lipgloss.NewStyle().Foreground(cAccent).Faint(true)
 	sInfo    = lipgloss.NewStyle().Foreground(cInfo)
+	sLink    = lipgloss.NewStyle().Foreground(cInfo).Underline(true)
 	sOK      = lipgloss.NewStyle().Foreground(cOK)
 	sWarn    = lipgloss.NewStyle().Foreground(cWarn)
 	sErr     = lipgloss.NewStyle().Foreground(cErr)
@@ -45,13 +46,13 @@ var (
 	sBadgeMod = lipgloss.NewStyle().Foreground(cWarn).Bold(true)
 	sBadgeDel = lipgloss.NewStyle().Foreground(cDel).Bold(true)
 
-	// The user's turn: a violet rail on the left and a faint tint.
-	sUser = lipgloss.NewStyle().
-		Border(lipgloss.ThickBorder(), false, false, false, true).
-		BorderForeground(cAccent).
-		Background(cUserBg).
-		Foreground(cText).
-		PaddingLeft(1).PaddingRight(1)
+	// The user's turn: the chat box's violet ❯ before it and a faint tint
+	// (drawUser).
+	sUserMark = lipgloss.NewStyle().Foreground(cAccent).Background(cUserBg).Bold(true)
+	sUser     = lipgloss.NewStyle().
+			Background(cUserBg).
+			Foreground(cText).
+			PaddingRight(1)
 
 	// Tool output / inline diff preview under a tool line.
 	sOutput = lipgloss.NewStyle().
@@ -61,12 +62,9 @@ var (
 		PaddingLeft(1).
 		MarginLeft(2)
 
-	// Compact files-changed summary box shown at the end of a turn.
-	sFilesBox = lipgloss.NewStyle().
-			Border(lipgloss.NormalBorder(), false, false, false, true).
-			BorderForeground(cAccent2).
-			PaddingLeft(1).
-			MarginLeft(0)
+	// The ● before the files a turn changed (drawFilesSummary), in the
+	// violet the summary has always had.
+	sFilesMark = lipgloss.NewStyle().Foreground(cAccent2)
 
 	sPanel = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

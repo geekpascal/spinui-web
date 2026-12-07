@@ -118,13 +118,68 @@ func TestFailedCommandShowsItsOutput(t *testing.T) {
 	p.click("#messages .command-card .cmd-inline.run")
 	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("The folder isn't there.")`)
 	if p.text(`String(`+failedCommandCardWithOutput+`)`) != "true" {
-		t.Errorf(`the failed command's card isn't "Run touch", Failed, with its output: %s`, p.text(commandCards))
+		t.Errorf(`the failed command's card isn't "Ran touch …", Failed, with its output: %s`, p.text(commandCards))
 	}
 
 	saved := reopenChat(p)
 	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").textContent.includes("The folder isn't there.")`)
 	if p.text(`String(`+failedCommandCardWithOutput+`)`) != "true" {
-		t.Errorf(`in the reopened chat, the failed command's card isn't "Run touch", Failed, with its output: %s`+"\nthe saved events: %s", p.text(commandCards), saved)
+		t.Errorf(`in the reopened chat, the failed command's card isn't "Ran touch …", Failed, with its output: %s`+"\nthe saved events: %s", p.text(commandCards), saved)
+	}
+}
+
+// Switching YOLO mode on in Settings while a command waits for its Run
+// button runs it, and the next command doesn't ask. A run used to read YOLO
+// once, from its message, so it kept asking until the next one.
+func TestYOLOSwitchedOnMidRunAppliesAtOnce(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "yolo", site("YOLO"))
+	e.model.script("yolo", script{
+		steps: []step{
+			{tool: "run_command", args: map[string]any{"command": "touch first.txt"}},
+			{tool: "run_command", args: map[string]any{"command": "touch second.txt"}},
+		},
+		reply: "Both files are made.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:yolo] Make two files")
+	p.waitFor("the first command's Run button", visible(runButton))
+
+	// As the switch on the Settings dialog's Approvals tab does.
+	p.eval(`els.autoApproveInput.checked = true; els.autoApproveInput.dispatchEvent(new Event("change")); true`)
+	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("Both files are made.")`,
+		`"pending cards: " + document.querySelectorAll("#messages .command-card.state-pending").length`)
+	waitForFile(t, filepath.Join(dir, "first.txt"), "")
+	waitForFile(t, filepath.Join(dir, "second.txt"), "")
+	if n := p.text(`String(document.querySelectorAll("#messages .command-card.state-pending").length)`); n != "0" {
+		t.Errorf("%s command cards still wait for a Run click after YOLO was switched on", n)
+	}
+}
+
+// YOLO mode runs every command without asking, as Claude Code's bypass mode
+// does, including one SpinUI's checker can't read (inline PowerShell). It
+// used to ask about that one "even in YOLO mode", which stopped the run. A
+// command the checker blocks still never runs.
+func TestYOLORunsCommandsTheCheckerCantRead(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "yolo", site("YOLO"))
+	e.model.script("yolo-all", script{
+		steps: []step{
+			{tool: "run_command", args: map[string]any{"command": `powershell -NoProfile -Command "Get-Content index.html"`}},
+			{tool: "run_command", args: map[string]any{"command": "touch made.txt"}},
+			{tool: "run_command", args: map[string]any{"command": "sudo touch blocked.txt"}},
+		},
+		reply: "Ran all three.",
+	})
+	p := e.open(t, dir)
+	// As the switch on the Settings dialog's Approvals tab does.
+	p.eval(`els.autoApproveInput.checked = true; els.autoApproveInput.dispatchEvent(new Event("change")); true`)
+	p.send("[smoke:yolo-all] Read the page, then make a file")
+	p.waitFor("the reply, with no command waiting for a Run click", `document.querySelector("#messages").textContent.includes("Ran all three.")`,
+		`"pending cards: " + document.querySelectorAll("#messages .command-card.state-pending").length + ", notes: " + [...document.querySelectorAll("#messages .command-card-note")].map((n) => n.textContent).join(" | ")`)
+	waitForFile(t, filepath.Join(dir, "made.txt"), "")
+	if _, err := os.Stat(filepath.Join(dir, "blocked.txt")); err == nil {
+		t.Error("YOLO ran a command the checker blocks (sudo)")
 	}
 }
 
@@ -149,29 +204,66 @@ func reopenChat(p *page) string {
 }
 
 // cancelledCommandCard is true when the chat has exactly one command card,
-// titled "Run touch", and it says Cancelled. failedCommandCardWithOutput is
-// true when the chat has exactly one command card, titled "Run touch", it
-// says Failed, and its output, shown, has the shell's "No such file or
+// titled "Didn't run touch …", and it says Cancelled.
+// failedCommandCardWithOutput is true when the chat has exactly one command
+// card, titled "Ran touch …", it says Failed, and its output, shown once the
+// turn's folded steps are opened, has the shell's "No such file or
 // directory". A settled card once kept its running title, "Running Touch".
 // commandCards describes the command cards, for a failure.
 const (
 	failedCommandCardWithOutput = `(() => {
+  document.querySelectorAll("#messages .trace-fold:not(.open) > .trace-toggle").forEach((b) => b.click());
   const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
   const panel = cards[0]?.querySelector(".command-output-panel");
   return cards.length === 1 && cards[0].classList.contains("is-error") &&
-    cards[0].querySelector(".command-card-title")?.textContent.trim() === "Run touch" &&
+    /^Ran touch /.test(cards[0].querySelector(".command-card-title")?.textContent.trim()) &&
     cards[0].querySelector(".change-badge")?.textContent.trim() === "Failed" &&
     !!panel && !!panel.offsetParent && panel.textContent.includes("No such file or directory");
 })()`
 	cancelledCommandCard = `(() => {
   const cards = [...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")];
   return cards.length === 1 && cards[0].classList.contains("state-cancelled") &&
-    cards[0].querySelector(".command-card-title")?.textContent.trim() === "Run touch" &&
+    /^Didn't run touch /.test(cards[0].querySelector(".command-card-title")?.textContent.trim()) &&
     cards[0].querySelector(".change-badge")?.textContent.trim() === "Cancelled";
 })()`
 	commandCards = `[...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")]
   .map(c => c.className + ": " + c.textContent.replace(/\s+/g, " ").trim()).join(" | ") || "none"`
 )
+
+// A command that runs without asking (it only reads) gets a card of its own
+// with its result, and the "Waiting for command approval..." row shown while
+// SpinUI decided goes; it used to stay, spinning, after the run. The command
+// before it, which asked and was run, keeps its own card.
+func TestCommandThatDoesNotAskLeavesNoWaitingRow(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "no-ask", site("No Ask"))
+	e.model.script("no-ask", script{
+		steps: []step{
+			{tool: "run_command", args: map[string]any{"command": "touch made.txt"}},
+			{tool: "run_command", args: map[string]any{"command": "cat missing-file.txt"}},
+		},
+		reply: "Made one file; the other isn't there.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:no-ask] Make made.txt, then show missing-file.txt")
+	p.waitFor("the command's Run button", visible("#messages .command-card .cmd-inline.run"))
+	p.click("#messages .command-card .cmd-inline.run")
+	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("Made one file; the other isn't there.")`)
+	waitForFile(t, filepath.Join(dir, "made.txt"), "")
+
+	cards := `[...document.querySelectorAll("#messages .command-card:not(.tool-approval-card)")]`
+	ok := p.text(`String(` + cards + `.length === 2 && ` +
+		cards + `[0].classList.contains("is-success") && ` +
+		cards + `[1].classList.contains("is-error") && ` + cards + `[1].textContent.includes("No such file"))`)
+	if ok != "true" {
+		t.Errorf("want touch's card Done and cat's own card Failed with its output, got: %s", p.text(commandCards))
+	}
+	waiting := `[...document.querySelectorAll("#messages .activity-item.pending")]
+  .filter(el => el.textContent.includes("command approval")).length`
+	if got := p.text(`String(` + waiting + `)`); got != "0" {
+		t.Errorf("%s \"Waiting for command approval\" rows are left after the run", got)
+	}
+}
 
 // Each Settings tab shows its own panel, and Done closes the dialog.
 func TestSettingsTabsShowTheirPanels(t *testing.T) {
@@ -368,8 +460,7 @@ func TestPreviewToolbar(t *testing.T) {
 	p.waitFor("the preview and its toolbar", visible("#previewToolbar")+" && "+previewShown)
 	p.waitFor("the address to show /", `document.querySelector("#previewAddressInput").value === "/"`)
 
-	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
-	p.typeInto("#previewAddressInput", "/about.html")
+	p.retype("#previewAddressInput", "/about.html")
 	p.press("Enter")
 	p.waitFor("the about page", `document.querySelector("#previewFrame").src.endsWith("/about.html")`,
 		`"the address is " + JSON.stringify(document.querySelector("#previewAddressInput").value) +
@@ -383,12 +474,14 @@ func TestPreviewToolbar(t *testing.T) {
 	p.frameText(about, `(document.querySelector("#home").click(), "clicked")`)
 	p.waitFor("the address to follow the page", `document.querySelector("#previewAddressInput").value === "/index.html"`)
 
-	// Reload shows the page's new content, on the same page.
-	p.eval(`document.querySelector("#previewAddressInput").value = ""`)
-	p.typeInto("#previewAddressInput", "/about.html")
+	// Reload shows the page's new content, on the same page. The address is
+	// a path on the preview's own site, extra slashes and all: "//about.html"
+	// once sent the frame to http://about.html/.
+	p.retype("#previewAddressInput", "//about.html")
 	p.press("Enter")
 	if title := waitForFrameTitle(p, about, "About Page"); title != "About Page" {
-		t.Fatalf("back on /about.html, the preview's title is %q", title)
+		t.Fatalf("back on /about.html (typed //about.html), the preview's title is %q; the frame shows %s",
+			title, p.text(`document.querySelector("#previewFrame").src`))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "about.html"), []byte("<!doctype html>\n<title>About Again</title>\n"), 0o644); err != nil {
 		t.Fatal(err)

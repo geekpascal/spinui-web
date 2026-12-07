@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -23,6 +25,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+	"github.com/muesli/termenv"
 	"github.com/rivo/uniseg"
 
 	"spinui/internal/agent"
@@ -31,6 +34,7 @@ import (
 	"spinui/internal/localrun"
 	"spinui/internal/mcp"
 	"spinui/internal/memory"
+	"spinui/internal/planview"
 	"spinui/internal/skills"
 	"spinui/internal/tools"
 )
@@ -38,13 +42,25 @@ import (
 // Options are hooks the command line provides.
 type Options struct {
 	Version string
-	// OpenInBrowser shows the folder in the browser IDE (/open).
-	OpenInBrowser func(dir string) error
+	// OpenInBrowser shows the folder in the browser IDE (/open), starting
+	// the IDE when it isn't running. It returns the IDE's address when it
+	// started it, "" when one was running already.
+	OpenInBrowser func(dir string) (started string, err error)
+	// OpenURL opens a web address in the browser, for a link clicked in the
+	// transcript (the TUI takes the mouse, so the terminal can't).
+	OpenURL func(url string) bool
 	// Restart switches to the spinui now on disk (/restart), handing over the
 	// conversation saved in conversationFile. The TUI quits right after.
 	Restart func(conversationFile string)
 	// Resumed is the conversation carried over from before a restart.
 	Resumed []llm.Message
+	// Motion is whether the terminal takes animation (MotionAllowed): the
+	// welcome's intro plays once, and a band of light crosses the mark now
+	// and then.
+	Motion bool
+	// Hyperlinks is whether to mark the transcript's web addresses as links
+	// (HyperlinksAllowed), so the terminal shows a hand over them.
+	Hyperlinks bool
 }
 
 // ── Messages ────────────────────────────────────────────────────────────────
@@ -63,6 +79,10 @@ type runDoneMsg struct {
 type approvalMsg struct{ req *approvalRequest }
 
 type frameMsg struct{}
+
+// introTickMsg redraws the intro or a glint (intro.go); seq drops a chain
+// that's been replaced.
+type introTickMsg struct{ seq int }
 
 // sender is the slice of *tea.Program the agent goroutine needs; tests swap
 // in a fake.
@@ -94,6 +114,7 @@ type approvalRequest struct {
 	cwd       string
 	note      string // approveCommand: why the checker asks about it
 	plan      string
+	block     *block // approvePlan: the plan's card, redrawn when the plan is edited
 	questions []tools.AskUserQuestion
 	resp      chan approvalResponse
 }
@@ -118,8 +139,11 @@ const (
 type model struct {
 	sess *localrun.Session
 	opts Options
-	out  sender
-	r    *renderer
+
+	lines    []string                // the transcript as the viewport shows it, for clicks on links
+	previews map[string]*previewSite // the pages served for the Preview line, by project
+	out      sender
+	r        *renderer
 
 	width, height int
 	vp            viewport.Model
@@ -140,6 +164,8 @@ type model struct {
 	activity      string
 	thinkingMode  bool      // true while waiting on model between tools/tokens
 	activitySince time.Time // when current thinking phase started
+	retryNotice   *block    // the "reconnecting" line while the provider connection is retried
+	retryAttempts int       // the latest attempt that line reports
 	queue         []string
 	frameDue      bool
 
@@ -161,9 +187,24 @@ type model struct {
 	answers      []tools.AskUserAnswer
 	autoApprove  atomic.Bool
 	approvedPlan atomic.Value // string: the plan the user approved
-	allowedTools sync.Map     // MCP tool name → true: "always" for this session
+
+	// The plan's page in the browser, started the first time a plan is
+	// shown, and the plan waiting for an OK that it reads.
+	planSrv       *planview.Server
+	planSrvFailed bool
+	plans         planShare
+	allowedTools  sync.Map // MCP tool name → true: "always" for this session
 
 	marks map[markSize]string // rendered wordmark per size
+
+	// The intro (intro.go): when it began (zero when it isn't playing),
+	// whether it has had its one chance, when the glints count from, and
+	// the current tick chain. clock stands in for time.Now in tests.
+	introAt    time.Time
+	introTried bool
+	glintFrom  time.Time
+	introSeq   int
+	clock      func() time.Time
 
 	history    []string
 	historyPos int
@@ -176,7 +217,15 @@ type model struct {
 	inputRows     int  // rows the text box shows: its wrapped text, up to inputMaxRows
 	inputOverflow bool // the text outgrew the box, so the textarea scrolled
 
-	notifiedInstalled bool // told the user a newer spinui was installed
+	notifiedInstalled bool   // told the user a newer spinui was installed
+	updateReady       string // the version installed, waiting for /restart
+	opening           bool   // /open is starting or reaching the browser IDE
+
+	// The command menu (commands.go): the chosen row, the text after "/" it
+	// was chosen for, and the text Esc closed it on.
+	menuSel       int
+	menuFor       string
+	menuClosedFor string
 }
 
 func newModel(sess *localrun.Session, opts Options, dark bool) *model {
@@ -230,7 +279,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), watchInstalled(), m.kickFace())
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), autoUpdateTick(m.opts.Version), watchInstalled(), m.kickFace())
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -242,15 +291,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
+		cmd := m.startIntro()
 		m.refresh()
-		return m, nil
+		return m, cmd
 
 	case tea.KeyMsg:
+		// Any key ends the intro, and still does what it does.
+		if m.introPlaying(m.now()) {
+			cmds = append(cmds, m.skipIntro())
+		}
 		if cmd, handled := m.handleKey(msg); handled {
-			return m, cmd
+			return m, tea.Batch(append(cmds, cmd)...)
 		}
 
 	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.opts.OpenURL != nil {
+			if link := m.linkAt(msg.X, msg.Y); link != "" {
+				m.opts.OpenURL(link)
+				return m, nil
+			}
+		}
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
 		return m, cmd
@@ -265,11 +325,22 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		return m, nil
 
+	case openDoneMsg:
+		m.showOpened(msg)
+		m.refresh()
+		return m, nil
+
 	case installedCheckMsg:
 		if m.noticeInstalled() {
 			m.refresh()
 		}
 		return m, watchInstalled()
+
+	case autoUpdateTickMsg:
+		if m.updateReady != "" {
+			return m, nil // installed; nothing more to look for until /restart
+		}
+		return m, tea.Batch(autoUpdate(m.opts.Version), autoUpdateTick(m.opts.Version))
 
 	case spinner.TickMsg:
 		if !m.running {
@@ -283,6 +354,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.frameDue = false
 		m.refresh()
 		return m, nil
+
+	case introTickMsg:
+		if msg.seq != m.introSeq {
+			return m, nil
+		}
+		var repaint tea.Cmd
+		if !m.introAt.IsZero() && !m.introPlaying(m.now()) {
+			m.introAt = time.Time{}
+			repaint = repaintAll()
+		}
+		if len(m.blocks) == 0 {
+			m.refresh()
+		}
+		return m, tea.Batch(m.nextIntroTick(), repaint)
 
 	case quitDisarmMsg:
 		return m, nil // redraw: the "again to quit" hint has expired
@@ -300,6 +385,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case approvalMsg:
 		m.beginApproval(msg.req)
 		m.refresh()
+		return m, nil
+
+	case planDecisionMsg, planRevisedMsg, planEditedMsg:
+		m.handlePlanMsg(msg)
 		return m, nil
 
 	case runDoneMsg:
@@ -393,6 +482,13 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	// Approval choices are single keys while the text box is not in use.
 	if m.pending != nil && m.mode == modePrompt {
 		return m.approvalKey(key), true
+	}
+
+	if handled, run := m.menuKey(key); handled {
+		if run {
+			return m.submit(), true
+		}
+		return nil, true
 	}
 
 	// Images: dropping files on the terminal pastes their paths, and Ctrl+V
@@ -616,6 +712,7 @@ func (m *model) startRun(task string) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.running, m.stopping = true, false
+	m.plans.setBuilding(true)
 	m.runStarted = time.Now()
 	m.step = 0
 	m.turnFiles = nil
@@ -666,11 +763,18 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 		snapshot := append([]touchedFile(nil), m.turnFiles...)
 		m.push(&block{kind: kindFilesSummary, files: snapshot})
 	}
+	if !errors.Is(msg.err, context.Canceled) && touchesPage(m.turnFiles) {
+		if link := m.previewLink(); link != "" {
+			m.push(&block{kind: kindPreview, text: link})
+		}
+	}
 	if m.cancel != nil {
 		m.cancel()
 	}
 	stopped := m.stopping
 	m.running, m.stopping, m.cancel, m.activity, m.thinkingMode = false, false, nil, "", false
+	m.plans.setBuilding(false)
+	m.retryNotice = nil
 
 	// After a stop, queued messages aren't sent: they go back in the box, to
 	// edit or send. Otherwise the next one runs.
@@ -796,7 +900,24 @@ func (m *model) applyEvent(e agent.Event) {
 		}
 		m.push(&block{kind: kindNotice, tone: "warn", text: text})
 	case "retry":
-		m.push(&block{kind: kindNotice, tone: "warn", text: e.Content})
+		// One line per outage, updated on each attempt, and the status line
+		// says what is happening instead of cycling "Reasoning…".
+		if m.retryNotice == nil {
+			m.retryNotice = m.push(&block{kind: kindNotice, tone: "warn"})
+		}
+		m.retryNotice.text = e.Content
+		m.retryNotice.invalidate()
+		m.retryAttempts = e.Step
+		m.thinkingMode = false
+		m.activity = reconnectingActivity(e)
+	case "retry_ok":
+		if m.retryNotice != nil {
+			m.retryNotice.tone = "ok"
+			m.retryNotice.text = reconnectedText(m.retryAttempts)
+			m.retryNotice.invalidate()
+			m.retryNotice = nil
+		}
+		m.setThinkingActivity()
 	case "failover":
 		m.push(&block{kind: kindNotice, tone: "warn", text: fmt.Sprintf("Switched from %s to %s", e.Content, e.Args)})
 	case "budget", "notice":
@@ -808,12 +929,32 @@ func (m *model) applyEvent(e agent.Event) {
 		m.tokens += e.TotalTokens
 		m.cost += e.CostUSD
 	case "error":
+		m.retryNotice = nil
 		m.push(&block{kind: kindError, text: e.Error})
 	case "done":
 		if e.Partial {
 			m.push(&block{kind: kindNotice, tone: "warn", text: "Reached the step limit — send “continue” to keep going."})
 		}
 	}
+}
+
+// reconnectingActivity is the status line while the provider connection is
+// retried: "Reconnecting to anthropic (attempt 3 of 10)…".
+func reconnectingActivity(e agent.Event) string {
+	if _, rest, ok := strings.Cut(e.Content, "reconnecting"); ok {
+		return "Reconnecting" + rest
+	}
+	if e.Step > 0 {
+		return fmt.Sprintf("Reconnecting (attempt %d)…", e.Step)
+	}
+	return "Reconnecting…"
+}
+
+func reconnectedText(attempts int) string {
+	if attempts == 1 {
+		return "Connection issue — reconnected after 1 attempt"
+	}
+	return fmt.Sprintf("Connection issue — reconnected after %d attempts", attempts)
 }
 
 var thinkingVerbs = []string{
@@ -893,12 +1034,13 @@ func (m *model) approvalHandler() agent.ApprovalHandler {
 		var req *approvalRequest
 		switch toolName {
 		case "run_command":
-			// /auto runs commands without asking, except one the checker
-			// can't vouch for: that one always asks.
-			check := m.sess.Registry.CheckRunCommand(args)
-			if m.autoApprove.Load() && check.Verdict != tools.CommandAsks {
+			// /auto runs every command without asking, as YOLO mode does in
+			// the IDE. A command the checker blocks still never runs:
+			// run_command refuses it.
+			if m.autoApprove.Load() {
 				return true, args, nil
 			}
+			check := m.sess.Registry.CheckRunCommand(args)
 			command, cwd := localrun.CommandArgs(args)
 			req = &approvalRequest{kind: approveCommand, command: command, cwd: cwd}
 			if check.Verdict == tools.CommandAsks {
@@ -987,7 +1129,9 @@ func (m *model) beginApproval(req *approvalRequest) {
 		m.activity = "Waiting for you"
 		m.input.Blur()
 	case approvePlan:
-		m.push(&block{kind: kindPlan, text: req.plan})
+		m.plans.set(req.plan)
+		req.block = m.push(&block{kind: kindPlan, text: req.plan, url: m.planPageURL(), waiting: true})
+		m.notifyPlanPage()
 		m.activity = "Waiting for you"
 		m.input.Blur()
 	case approveQuestion:
@@ -1043,6 +1187,14 @@ func (m *model) approvalKey(key string) tea.Cmd {
 		switch key {
 		case "y", "enter":
 			m.resolve(true, localrun.RebuildPlanArgs(req.plan))
+		case "e":
+			return editPlan(req.plan)
+		case "o":
+			if url := m.planPageURL(); url != "" && m.opts.OpenURL != nil && m.opts.OpenURL(url) {
+				m.push(&block{kind: kindNotice, text: "Opened the plan in your browser. Approve it there or here."})
+			} else if url != "" {
+				m.push(&block{kind: kindNotice, text: "Open " + url + " in your browser to see the plan."})
+			}
 		case "n", "c":
 			m.mode = modePlanNotes
 			m.input.Placeholder = "What should change? Enter sends it back to the agent"
@@ -1104,6 +1256,14 @@ func (m *model) resolve(approved bool, args string) {
 	select {
 	case m.pending.resp <- approvalResponse{approved: approved, args: args}:
 	default:
+	}
+	if m.pending.kind == approvePlan {
+		m.plans.clear()
+		if b := m.pending.block; b != nil {
+			b.waiting = false
+			b.invalidate()
+		}
+		m.notifyPlanPage()
 	}
 	m.pending = nil
 	m.mode = modePrompt
@@ -1205,13 +1365,9 @@ func (m *model) command(line string) tea.Cmd {
 			m.push(&block{kind: kindNotice, tone: "ok", text: "Auto-approve off: you will be asked before each command."})
 		}
 	case "/open":
-		if m.opts.OpenInBrowser == nil {
-			m.push(&block{kind: kindError, text: "Opening the browser IDE is not available here."})
-		} else if err := m.opts.OpenInBrowser(m.sess.Dir); err != nil {
-			m.push(&block{kind: kindError, text: err.Error()})
-		} else {
-			m.push(&block{kind: kindNotice, tone: "ok", text: "Opened this folder in the browser IDE."})
-		}
+		cmd := m.openCommand()
+		m.refresh()
+		return cmd
 	case "/brain":
 		m.push(&block{kind: kindAssistant, text: brainSummary(m.sess.Dir)})
 	case "/memory":
@@ -1493,28 +1649,8 @@ func (m *model) modelCommand(args []string) {
 	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("Now using %s · %s", cfg.Provider, cfg.Model)})
 }
 
-const helpText = `**Commands**
-
-| | |
-|---|---|
-| ` + "`/model [provider] [model]`" + ` | show or switch the model |
-| ` + "`/mcp`" + ` | MCP servers and their tools |
-| ` + "`/skills`" + ` | installed skills |
-| ` + "`/brain`" + ` | this project's .spinui/ brain (design, arch, icons, research, deliverables) |
-| ` + "`/memory`" + ` | what SpinUI remembers about this project |
-| ` + "`/remember <text>`" + ` | add a note the agent follows every run |
-| ` + "`/forget <n>`" + ` | remove memory number n from /memory |
-| ` + "`/auto`" + ` | toggle running shell commands without asking |
-| ` + "`/open`" + ` | open this folder in the browser IDE |
-| ` + "`/cost`" + ` | tokens and spend so far |
-| ` + "`/files`" + ` | files created, edited, or deleted this session |
-| ` + "`/update`" + ` | check for a newer SpinUI (` + "`/update install`" + ` installs it) |
-| ` + "`/restart`" + ` | switch to a newly installed SpinUI, keeping this conversation |
-| ` + "`/clear`" + ` | start a fresh conversation |
-| ` + "`/resume`" + ` | restore the last conversation in this folder |
-| ` + "`/quit`" + ` | leave |
-
-**Keys** — Enter send · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
+var helpText = "**Commands**\n\n" + commandTable() + `
+**Keys** — Enter send · / opens the command menu: ↑/↓ choose, Tab fills in, Enter runs, Esc closes · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
 
 Images: drag an image file into the terminal, or copy one and press Ctrl+V; it shows as [Image #1] and goes with the message.
 
@@ -1638,13 +1774,25 @@ func (m *model) layout() {
 	if q := m.queueView(); q != "" {
 		panel += lipgloss.Height(q)
 	}
+	if menu := m.menuView(); menu != "" {
+		panel += lipgloss.Height(menu)
+	}
+	if m.updateLineView() != "" {
+		panel++
+	}
 	inputBox := m.inputRows + 2
 	h := m.height - headerHeight - statusHeight - inputBox - panel
 	if h < 3 {
 		h = 3
 	}
+	// A view at the bottom stays there when it gets shorter, as when the
+	// approval card opens, so the transcript keeps following.
+	atBottom := m.vp.AtBottom() || m.vp.TotalLineCount() <= m.vp.Height
 	m.vp.Width = m.width
 	m.vp.Height = h
+	if atBottom {
+		m.vp.GotoBottom()
+	}
 }
 
 // refresh rebuilds the transcript from the block render caches and keeps the
@@ -1673,10 +1821,95 @@ func (m *model) refresh() {
 		prev = blk
 	}
 	b.WriteString("\n")
-	m.vp.SetContent(b.String())
+	content := b.String()
+	m.lines = strings.Split(content, "\n")
+	if m.opts.Hyperlinks {
+		for i, line := range m.lines {
+			m.lines[i] = markLinks(line)
+		}
+		content = strings.Join(m.lines, "\n")
+	}
+	m.vp.SetContent(content)
 	if atBottom {
 		m.vp.GotoBottom()
 	}
+}
+
+// previewSite is a project's page served for the Preview line.
+type previewSite struct {
+	url  string
+	stop func()
+}
+
+// pageFileExts are the files a page is made of: a turn that changed one gets
+// a Preview line.
+var pageFileExts = map[string]bool{
+	".html": true, ".htm": true, ".css": true, ".scss": true, ".js": true, ".mjs": true,
+	".jsx": true, ".ts": true, ".tsx": true, ".vue": true, ".svelte": true,
+	".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".ico": true,
+}
+
+func touchesPage(files []touchedFile) bool {
+	for _, f := range files {
+		ext := strings.ToLower(path.Ext(f.Path))
+		if f.Change != "deleted" && pageFileExts[ext] {
+			return true
+		}
+	}
+	return false
+}
+
+// previewLink is the address that opens what the agent made: the project's
+// main page, served on a local port for the rest of the session (one server
+// per project, so the address stays the same from turn to turn), or its dev
+// server. It's "" when there's no page to open, such as a bundled app that
+// isn't built yet.
+func (m *model) previewLink() string {
+	project := m.sess.Project
+	if site := m.previews[project]; site != nil {
+		return site.url
+	}
+	link, stop, err := m.sess.Registry.PreviewPage(project)
+	if err != nil || link == "" {
+		return ""
+	}
+	if m.previews == nil {
+		m.previews = map[string]*previewSite{}
+	}
+	m.previews[project] = &previewSite{url: link, stop: stop}
+	return link
+}
+
+// stopPreviews stops the pages served for Preview lines, when the TUI quits.
+func (m *model) stopPreviews() {
+	for _, site := range m.previews {
+		site.stop()
+	}
+	m.previews = nil
+}
+
+var linkRE = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `)\]]+`)
+
+// linkAt is the web address in the transcript under the mouse, at column x
+// and row y of the screen, or "".
+func (m *model) linkAt(x, y int) string {
+	row := y - lipgloss.Height(m.headerView())
+	if row < 0 || row >= m.vp.Height {
+		return ""
+	}
+	i := m.vp.YOffset + row
+	if i < 0 || i >= len(m.lines) {
+		return ""
+	}
+	line := ansi.Strip(m.lines[i])
+	for _, loc := range linkRE.FindAllStringIndex(line, -1) {
+		start := ansi.StringWidth(line[:loc[0]])
+		end := start + ansi.StringWidth(line[loc[0]:loc[1]])
+		if x >= start && x < end {
+			return line[loc[0]:loc[1]]
+		}
+	}
+	return ""
 }
 
 func isCompact(b *block) bool {
@@ -1692,22 +1925,33 @@ func indent(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// Tagline is what SpinUI is, under its name on the welcome and in the help.
+const Tagline = "an agentic harness for spinning up great UI"
+
 // welcomeTallHeight is the transcript height the full welcome needs: mark (4),
 // tagline row, card (5), suggestions (4), hints and the blank rows between.
 const welcomeTallHeight = 19
 
+// welcomeColumn is how wide the welcome's column is in width columns.
+func welcomeColumn(width int) int {
+	return min(width-8, 60)
+}
+
+// welcomeMark is the mark's size on the welcome: the lettering when the
+// transcript is tall enough for the full welcome, one line otherwise.
+func (m *model) welcomeMark(width int) markSize {
+	if m.vp.Height < welcomeTallHeight {
+		return markLine
+	}
+	return pickMarkSize(welcomeColumn(width))
+}
+
 func (m *model) welcome(width int) string {
 	cfg := m.sess.Config()
-	col := width - 8
-	if col > 60 {
-		col = 60
-	}
+	col := welcomeColumn(width)
 	tall := m.vp.Height >= welcomeTallHeight
 
-	size := pickMarkSize(col)
-	if !tall {
-		size = markLine
-	}
+	size := m.welcomeMark(width)
 	if m.marks == nil {
 		m.marks = make(map[markSize]string)
 	}
@@ -1716,8 +1960,16 @@ func (m *model) welcome(width int) string {
 	}
 	mark := m.marks[size]
 
+	now := m.now()
+	playing := size == markFull && m.introPlaying(now)
+	if size == markFull && !playing && m.opts.Motion && !m.glintFrom.IsZero() {
+		if band := glintAt(now.Sub(m.glintFrom), size); !math.IsNaN(band) {
+			mark = renderLitMark(size, lipgloss.ColorProfile() == termenv.TrueColor, markLight{trail: 1, band: band, glow: 0.35})
+		}
+	}
+
 	// Tagline left, version right, justified to the column.
-	tagline := sMuted.Render("an agentic harness for building things")
+	tagline := sMuted.Render(Tagline)
 	if v := m.opts.Version; v != "" && v != "dev" {
 		gap := col - lipgloss.Width(tagline) - lipgloss.Width(v)
 		if gap < 2 {
@@ -1747,26 +1999,134 @@ func (m *model) welcome(width int) string {
 			row("shell", commands),
 		}, "\n"))
 
-	parts := []string{mark, "", tagline, "", card}
-	if tall {
-		try := []string{sFaint.Render("Try")}
-		for _, ex := range []string{"add a dark mode toggle", "why does the build fail?", "write tests for the API"} {
-			try = append(try, sAccent.Render("› ")+sText.Render(ex))
+	layout := func(mark string) string {
+		parts := []string{mark, "", tagline, "", card}
+		if tall {
+			try := []string{sFaint.Render("Try")}
+			for _, ex := range []string{"add a dark mode toggle", "why does the build fail?", "write tests for the API"} {
+				try = append(try, sAccent.Render("› ")+sText.Render(ex))
+			}
+			footer := "/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"
+			if m.sess != nil && m.sess.HasSaved() {
+				footer = "/resume last chat  ·  " + footer
+			}
+			parts = append(parts, "", strings.Join(try, "\n"), "",
+				sFaint.Render(footer))
 		}
-		footer := "/help  ·  /model  ·  /open in browser  ·  ctrl+c twice to quit"
-		if m.sess != nil && m.sess.HasSaved() {
-			footer = "/resume last chat  ·  " + footer
-		}
-		parts = append(parts, "", strings.Join(try, "\n"), "",
-			sFaint.Render(footer))
+		return lipgloss.JoinVertical(lipgloss.Left, parts...)
 	}
-	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	content := layout(mark)
 
 	h := m.vp.Height - 1
 	if h < lipgloss.Height(content) {
 		h = lipgloss.Height(content)
 	}
-	return lipgloss.Place(width, h, lipgloss.Center, lipgloss.Center, content)
+	still := lipgloss.Place(width, h, lipgloss.Center, lipgloss.Center, content)
+	if !playing {
+		return still
+	}
+
+	// The intro plays over the welcome with the mark's place left blank,
+	// and lands where Place puts the mark: the content's top left.
+	markLines := strings.Split(mark, "\n")
+	blank := strings.TrimSuffix(strings.Repeat(strings.Repeat(" ", lipgloss.Width(mark))+"\n", len(markLines)), "\n")
+	cw, ch := lipgloss.Width(content), lipgloss.Height(content)
+	profile := lipgloss.ColorProfile()
+	scene := &introScene{
+		width:      width,
+		height:     h,
+		cols:       cw,
+		backdrop:   strings.Split(lipgloss.Place(width, h, lipgloss.Center, lipgloss.Center, layout(blank)), "\n"),
+		final:      still,
+		markRow:    centred(h, ch),
+		markCol:    centred(width, cw),
+		size:       size,
+		trueColor:  profile == termenv.TrueColor,
+		dark:       m.r != nil && m.r.dark,
+		revealFrom: centred(h, ch),
+		revealTo:   centred(h, ch) + ch,
+		profile:    profile,
+	}
+	if scene.trueColor {
+		scene.lead = trailWidth
+	}
+	return scene.frame(now.Sub(m.introAt))
+}
+
+// centred is where lipgloss.Place puts something size long in room, centred.
+func centred(room, size int) int {
+	gap := room - size
+	if gap <= 0 {
+		return 0
+	}
+	return gap - int(math.Round(float64(gap)*0.5))
+}
+
+// ── The intro ───────────────────────────────────────────────────────────────
+
+func (m *model) now() time.Time {
+	if m.clock != nil {
+		return m.clock()
+	}
+	return time.Now()
+}
+
+func (m *model) introPlaying(now time.Time) bool {
+	return !m.introAt.IsZero() && !now.Before(m.introAt) && now.Sub(m.introAt) < introLength
+}
+
+// startIntro plays the intro the first time the window has a size, when the
+// terminal takes motion and the full welcome, with the lettering, shows; and
+// starts the glints. It gets one chance per launch.
+func (m *model) startIntro() tea.Cmd {
+	if !m.opts.Motion || m.introTried {
+		return nil
+	}
+	m.introTried = true
+	now := m.now()
+	m.glintFrom = now
+	if len(m.blocks) == 0 && m.welcomeMark(m.contentWidth()) == markFull {
+		m.introAt = now
+		m.glintFrom = now.Add(introLength)
+	}
+	m.introSeq++
+	return m.nextIntroTick()
+}
+
+// skipIntro ends the intro at once: the still welcome shows.
+func (m *model) skipIntro() tea.Cmd {
+	m.introAt = time.Time{}
+	m.glintFrom = m.now()
+	m.refresh()
+	return repaintAll()
+}
+
+// repaintAll has every line of the screen drawn afresh once the intro is
+// over. Bubble Tea redraws only the lines that changed, trusting the
+// terminal to have shown every frame; one that fell behind and lost some
+// of the intro's output (a terminal in a web view, say) would keep stray
+// cells. Bubble Tea repaints everything after a window size message, and
+// tea.WindowSize asks for one.
+func repaintAll() tea.Cmd {
+	return tea.WindowSize()
+}
+
+// nextIntroTick schedules the next redraw: every frame while the intro
+// plays or a glint crosses the welcome, otherwise when the next glint is due.
+func (m *model) nextIntroTick() tea.Cmd {
+	now := m.now()
+	wait := introFrame
+	switch {
+	case m.introPlaying(now):
+	case len(m.blocks) > 0:
+		wait = glintEvery // no welcome to draw on; look again later
+	default:
+		if d := untilGlint(now.Sub(m.glintFrom)); d > 0 {
+			wait = d
+		}
+	}
+	seq := m.introSeq
+	return tea.Tick(wait, func(time.Time) tea.Msg { return introTickMsg{seq: seq} })
 }
 
 // shortenPath keeps the end of a long path: …/projects/app.
@@ -1799,6 +2159,12 @@ func (m *model) View() string {
 	}
 	if q := m.queueView(); q != "" {
 		sections = append(sections, q)
+	}
+	if menu := m.menuView(); menu != "" {
+		sections = append(sections, menu)
+	}
+	if line := m.updateLineView(); line != "" {
+		sections = append(sections, line)
 	}
 	sections = append(sections, m.inputView(), m.statusView())
 	return lipgloss.JoinVertical(lipgloss.Left, sections...)
@@ -1842,9 +2208,6 @@ func (m *model) panelView() string {
 		body = title + "  " + sFaint.Render("in "+where) + "\n" + cmd + "\n"
 		if req.note != "" {
 			note := "SpinUI asks because " + req.note
-			if m.autoApprove.Load() {
-				note += " (even with /auto on)"
-			}
 			body += sMuted.Render(ansi.Wordwrap(note, max(20, w-6), " ")) + "\n"
 		}
 		if m.mode == modeEditCmd {
@@ -1891,7 +2254,7 @@ func (m *model) panelView() string {
 		if m.mode == modePlanNotes {
 			body = title + "\n" + keys("enter", "send changes", "esc", "back")
 		} else {
-			body = title + "  " + sFaint.Render("the plan is shown above") + "\n" + keys("y", "approve & build", "n", "request changes", "esc", "reject")
+			body = title + "  " + sFaint.Render("the plan is shown above") + "\n" + keys("y", "approve & build", "e", "edit", "o", "open in browser", "n", "request changes", "esc", "reject")
 		}
 	case approveQuestion:
 		idx := len(m.answers)
@@ -2020,6 +2383,8 @@ func (m *model) statusView() string {
 	}
 	hint := "/help"
 	switch {
+	case len(m.menuItems()) > 0:
+		hint = "↑↓ choose · tab fill in · enter run · esc close"
 	case m.running:
 		hint = "esc stop"
 	case m.input.Value() != "":

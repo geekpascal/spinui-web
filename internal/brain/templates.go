@@ -43,7 +43,7 @@ func ScaffoldGuide(projectAbs, app, kind string) string {
 	case "api", "backend", "cli", "library":
 		order = []string{"context", "research", "arch", "practices", "deliverables", "notes"}
 	default:
-		order = []string{"context", "research", "design", "icons", "arch", "practices", "deliverables", "notes"}
+		order = []string{"context", "research", "design", "assets", "arch", "practices", "deliverables", "notes"}
 	}
 
 	var b strings.Builder
@@ -67,8 +67,8 @@ func ScaffoldGuide(projectAbs, app, kind string) string {
 
 	b.WriteString("\nRecommended UI build rhythm:\n")
 	b.WriteString("1. Check `## Skills` first and load matching installed skills with `use_skill`.\n")
-	b.WriteString("2. Research references (`web_search`/`fetch_url`) + call `design_tool(aspect=\"profile\" / \"tokens\" / \"assets\" / \"icons\")`.\n")
-	b.WriteString("3. Lock `.spinui/context.md`, `.spinui/research.md`, `.spinui/design.md`, `.spinui/icons.md`, `.spinui/arch.md`, `.spinui/practices.md`, and `.spinui/deliverables.md`.\n")
+	b.WriteString("2. Research references (`design_tool(aspect=\"references\")` then `look_at_site` on 1–2, `web_search`/`fetch_url`) + call `design_tool(aspect=\"profile\" / \"tokens\" / \"assets\" / \"icons\")`.\n")
+	b.WriteString("3. Lock `.spinui/context.md`, `.spinui/research.md`, `.spinui/design.md`, `.spinui/assets.md`, `.spinui/arch.md`, `.spinui/practices.md`, and `.spinui/deliverables.md`.\n")
 	b.WriteString("4. Build cleanly, verify with `check_page` / tests, and check off `.spinui/deliverables.md`.\n")
 	return b.String()
 }
@@ -143,7 +143,14 @@ var templates = map[string]string{
 - [Buttons, cards, forms, nav, modals, empty/loading/error states]
 `,
 
-	"icons": `# Icons & Visual Assets — [Project Name]
+	"assets": `# Asset DNA — [Project Name]
+
+Every asset the UI shows, and the rules that keep them consistent. SpinUI keeps the Asset Inventory at the end of this file current from the project's files; write the rules above it.
+
+## Brand Marks
+- **Logo**: [file path(s), light and dark versions, smallest size, clear space around it]
+- **Favicon & app icons**: [favicon.svg / favicon.ico, apple-touch-icon 180×180, manifest icons]
+- **Social preview**: [og:image path, 1200×630]
 
 ## Icon System
 - **Library**: [e.g. Phosphor Icons / Lucide / Tabler / inline custom SVG]
@@ -151,18 +158,27 @@ var templates = map[string]string{
   [Paste exact ` + "`<link>`" + ` or ` + "`<script>`" + ` + init call like ` + "`lucide.createIcons()`" + ` — never mix SVG and CSS font methods]
 - **Sizing & contrast rules**: [16px inline, 20px buttons, 24px nav; always contrast against background; ` + "`aria-hidden=\"true\"`" + ` on decorative icons]
 
-## Verified Icon Inventory
 | Area / Action | Icon Name / Class | Notes |
 |---------------|-------------------|-------|
 | Brand mark | [inline SVG / icon] | [color & size] |
 | Primary nav | [verified names only] | [active vs default state] |
 | Actions / CTAs | [verified names only] | [label + aria-label for icon-only] |
 
-## Verified Images, Avatars & Textures
-- **Hero / feature photos**: [Verified picsum.photos/seed/... or real researched URLs — never source.unsplash.com]
+## Imagery
+- **Style**: [photography or illustration, mood, colour grading, crops, corner radius]
+- **Hero / feature images**: [Verified picsum.photos/seed/... or real researched URLs — never source.unsplash.com]
 - **Avatars**: [One consistent DiceBear / ui-avatars style with per-person seeds]
 - **Background textures / patterns**: [Verified transparenttextures.com or inline SVG data URI]
 - **Fallback rule**: [Explicit width/height or aspect-ratio, ` + "`alt`" + `, ` + "`loading=\"lazy\"`" + `, ` + "`onerror`" + ` fallback]
+
+## Font Files
+- **Families & weights**: [e.g. Inter 400/600 from Google Fonts, or self-hosted .woff2 in /fonts]
+- **Loading**: [preconnect, ` + "`font-display: swap`" + `, subsets]
+
+## Rules
+- [Formats: SVG for marks and icons, WebP/AVIF for photos]
+- [Where files live and how they're named, e.g. /assets/{brand,icons,images,fonts}, kebab-case]
+- [Every asset in the inventory is used; remove the ones that aren't]
 `,
 
 	"arch": `# Architecture — [Project Name]

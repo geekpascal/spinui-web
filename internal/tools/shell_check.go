@@ -16,7 +16,7 @@ import (
 //     project.
 //   - CommandAsks: it can't vouch for it (a program it doesn't know, a path
 //     outside the project, inline code). The command runs once the user
-//     allows it, even with /auto on.
+//     allows it; YOLO mode (/auto, --yes) is that OK given up front.
 //   - CommandBlocked: it never runs (sudo, shutting the computer down,
 //     deleting the whole project or home folder, formatting a disk).
 //

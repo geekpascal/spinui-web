@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 
+	"spinui/internal/config"
 	"spinui/internal/update"
 )
 
@@ -16,6 +17,7 @@ func restartProcess(args []string) error {
 		return err
 	}
 	cmd := exec.Command(exe, args...)
+	cmd.Env = config.Environ() // the new process reads the settings files afresh
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err = cmd.Run()
 	var exit *exec.ExitError

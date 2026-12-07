@@ -1,6 +1,8 @@
 // Package brain manages a project's .spinui/ "Project Brain" — structured
-// markdown documents that capture context, research, design DNA, icon/asset
-// catalogs, architecture, best practices, deliverables, and project notes.
+// markdown documents that capture context, research, design DNA, asset DNA,
+// architecture, best practices, deliverables, and project notes. Every one of
+// them serves SpinUI's purpose: spinning up great UI, and keeping it great as
+// the project grows.
 //
 // All documents live in <project>/.spinui/<file> so they persist across
 // sessions, stay gitignored by default, and work identically across the web
@@ -29,6 +31,7 @@ type DocSpec struct {
 	Priority    int      `json:"priority"`    // lower = higher default priority in digest
 	Keywords    []string `json:"-"`           // task words that boost this doc
 	Aliases     []string `json:"-"`           // accepted alternative keys
+	Legacy      []string `json:"-"`           // filenames the doc had before; moved to Filename on first use
 	UIEssential bool     `json:"uiEssential"` // strongly recommended for UI builds
 }
 
@@ -77,13 +80,14 @@ var docSpecs = []DocSpec{
 		UIEssential: true,
 	},
 	{
-		Key:         "icons",
-		Filename:    "icons.md",
-		Title:       "Icons & Visual Assets",
-		Summary:     "Chosen icon library & CDN/import, verified icon inventory, and verified image/avatar/texture URLs",
+		Key:         "assets",
+		Filename:    "assets.md",
+		Legacy:      []string{"icons.md"},
+		Title:       "Asset DNA",
+		Summary:     "Every asset the UI shows (logo, icons, images, illustrations, fonts): their rules, and an inventory of the asset files SpinUI keeps current",
 		Priority:    2,
-		Keywords:    []string{"icon", "icons", "svg", "image", "images", "avatar", "avatars", "photo", "asset", "assets", "logo", "favicon", "illustration", "wallpaper", "texture", "lucide", "phosphor", "tabler", "heroicons"},
-		Aliases:     []string{"assets", "media", "visuals"},
+		Keywords:    []string{"icon", "icons", "svg", "image", "images", "avatar", "avatars", "photo", "photos", "asset", "assets", "logo", "favicon", "illustration", "illustrations", "wallpaper", "texture", "font", "fonts", "brand", "video", "media", "lucide", "phosphor", "tabler", "heroicons"},
+		Aliases:     []string{"icons", "icon", "asset", "asset-dna", "media", "visuals"},
 		UIEssential: true,
 	},
 	{
@@ -183,6 +187,22 @@ func DocPath(projectAbs string, spec DocSpec) string {
 	return filepath.Join(projectAbs, DirName, spec.Filename)
 }
 
+// docPath is DocPath for reading and writing: a doc still kept under an old
+// name (icons.md before assets.md) moves to its current name first.
+func docPath(projectAbs string, spec DocSpec) string {
+	abs := DocPath(projectAbs, spec)
+	for _, old := range spec.Legacy {
+		if _, err := os.Stat(abs); err == nil {
+			break
+		}
+		oldAbs := filepath.Join(projectAbs, DirName, old)
+		if info, err := os.Stat(oldAbs); err == nil && !info.IsDir() {
+			_ = os.Rename(oldAbs, abs)
+		}
+	}
+	return abs
+}
+
 var (
 	headingRe  = regexp.MustCompile(`(?m)^#{1,3}\s+(.+)$`)
 	checkboxRe = regexp.MustCompile(`(?m)^\s*[-*]\s+\[([ xX])\]\s+`)
@@ -233,7 +253,7 @@ func LoadAll(projectAbs string) []Doc {
 		return out
 	}
 	for _, s := range docSpecs {
-		out = append(out, inspectDoc(s, DocPath(projectAbs, s)))
+		out = append(out, inspectDoc(s, docPath(projectAbs, s)))
 	}
 	return out
 }
@@ -247,7 +267,7 @@ func Read(projectAbs, key string) (Doc, error) {
 	if strings.TrimSpace(projectAbs) == "" {
 		return Doc{Spec: spec}, fmt.Errorf("no active project")
 	}
-	return inspectDoc(spec, DocPath(projectAbs, spec)), nil
+	return inspectDoc(spec, docPath(projectAbs, spec)), nil
 }
 
 // Write atomically writes a Project Brain document inside <project>/.spinui/.
@@ -269,7 +289,7 @@ func Write(projectAbs, key, content string) (Doc, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Doc{}, err
 	}
-	abs := DocPath(projectAbs, spec)
+	abs := docPath(projectAbs, spec)
 	tmp, err := os.CreateTemp(dir, ".brain-tmp-*")
 	if err != nil {
 		return Doc{}, err
@@ -330,7 +350,7 @@ func Delete(projectAbs, key string) error {
 	if strings.TrimSpace(projectAbs) == "" {
 		return fmt.Errorf("no active project")
 	}
-	err := os.Remove(DocPath(projectAbs, spec))
+	err := os.Remove(docPath(projectAbs, spec))
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -342,6 +362,7 @@ func StatusMarkdown(projectAbs string, skillNames []string) string {
 	docs := LoadAll(projectAbs)
 	var b strings.Builder
 	b.WriteString("# Project Brain (.spinui/)\n\n")
+	b.WriteString(purposeLine + "\n\n")
 	filled := 0
 	for _, d := range docs {
 		if d.Exists {
@@ -378,6 +399,9 @@ func StatusMarkdown(projectAbs string, skillNames []string) string {
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
+
+// purposeLine says what the brain is for, wherever it's summarised.
+const purposeLine = "SpinUI is an agentic harness for spinning up great UI, and every doc in `.spinui/` serves that: the context and research say what to build and for whom, the design DNA and asset DNA say how it looks, and the architecture, practices and deliverables keep it working, accessible and fast."
 
 // Digest budget limits keep the system prompt rich yet compact.
 const (
@@ -432,7 +456,7 @@ func Digest(projectAbs, task string) string {
 
 	var b strings.Builder
 	b.WriteString("## Project Brain (.spinui/)\n")
-	b.WriteString("This project's persistent design, architecture, research, icons, best practices, and deliverables live in `.spinui/`. Follow these locked decisions instead of reinventing them, and keep them updated via `project_brain` as the project evolves.\n\n")
+	b.WriteString(purposeLine + " Follow these locked decisions instead of reinventing them, and keep them updated via `project_brain` as the project evolves.\n\n")
 
 	// Always include a compact index so every doc is discoverable even if truncated.
 	b.WriteString("Available docs:\n")

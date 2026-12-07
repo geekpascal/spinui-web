@@ -110,12 +110,16 @@ func (t *truncRecovery) trySoftResume() (prompt string, ok bool) {
 }
 
 func incompleteResumePrompt(openPlan bool) string {
-	msg := "You stopped without finishing. Do not only announce the next action. " +
-		"Resume NOW with a tool call (edit_file, write_file, append_file, manage_plan, lint_code, or run_command)."
 	if openPlan {
-		msg += " The approved plan still has unchecked todos — implement the next one immediately and tick it when done."
+		// Often the work is done and only the boxes aren't: asking to build
+		// "the next one" then had the model redo finished steps, or spend
+		// its rounds until the step limit.
+		return "The plan still has unticked steps. First tick every step you have already finished, " +
+			"with manage_plan action=\"check\" and steps naming them: a finished step left unticked tells the user it isn't done. " +
+			"Then, if a step is really left, do it now with a tool call; if none is, stop with a short summary."
 	}
-	return msg
+	return "You stopped without finishing. Do not only announce the next action. " +
+		"Resume NOW with a tool call (edit_file, write_file, append_file, manage_plan, lint_code, or run_command)."
 }
 
 // looksLikePrematureStop reports a reply that ends by announcing work instead

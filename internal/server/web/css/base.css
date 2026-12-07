@@ -26,71 +26,93 @@ button { cursor: pointer; }
 
 /* ── base.css                                 Reset + base elements (body, buttons, inputs) ── */
 
-.server-offline-banner {
+/* ── icons.css                                Codicon icons ── */
+
+/* ── Connection strip ── One slim line under the title bar, shown only
+   when SpinUI itself stops answering (see checkServerHealth in app.js). */
+.connection-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  min-width: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #e9d48a;
+  background: #3b3215;
+  border-bottom: 1px solid #5c4d1a;
+  font: 12px/16px var(--font-body);
+}
+
+.connection-strip.hidden {
+  display: none;
+}
+
+.connection-strip .codicon {
+  flex-shrink: 0;
+  font-size: 14px !important;
+}
+
+.connection-strip-text {
+  flex-shrink: 0;
+}
+
+.connection-strip-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #cbbd8a;
+}
+
+.connection-strip-detail code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: #e9d48a;
+  background: rgba(233, 212, 138, 0.12);
+  font: 11px/14px var(--font-mono);
+}
+
+.connection-strip-action {
+  flex-shrink: 0;
+  padding: 0;
+  color: #e9d48a;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.connection-strip-action:hover {
+  color: #fff1b8;
+}
+
+.connection-strip-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+body.has-connection-strip .shell {
+  grid-template-rows: 64px 26px minmax(0, 1fr);
+}
+
+body.spinui-app.project-active.has-connection-strip .shell {
+  grid-template-rows: auto 26px minmax(0, 1fr);
+}
+
+/* The start screen hides the shell: there the strip sits at the top. */
+html:not(.project-active) body.spinui-app:not(.project-active) .connection-strip {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 8px 16px;
-  color: #b3261e;
-  background: #fce8e6;
-  border-bottom: 1px solid #fad2cf;
-  box-shadow: 0 2px 8px rgba(179, 38, 30, 0.08);
-}
-
-.server-offline-banner .codicon {
-  flex-shrink: 0;
-  font-size: 18px !important;
-}
-
-.offline-banner-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-  font-size: 12px;
-
-/* ── icons.css                                Codicon icons ── */
-  line-height: 1.35;
-}
-
-.offline-banner-copy strong {
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.offline-banner-copy span {
-
-/* ── offline.css                              Server offline banner ── */
-  color: #5f6368;
-}
-
-.offline-retry-btn {
-  flex-shrink: 0;
-  height: 30px;
-  padding: 0 12px;
-  color: #b3261e;
-  background: #fff;
-  border: 1px solid #fad2cf;
-  border-radius: 999px;
-  font: 600 11px/1 var(--font-display);
-  cursor: pointer;
-}
-
-.offline-retry-btn:hover {
-  background: #fff5f4;
-}
-
-body.has-offline-banner .shell {
-  margin-top: 44px;
-  height: calc(100vh - 44px);
+  z-index: 1001;
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .shell {

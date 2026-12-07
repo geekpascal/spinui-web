@@ -61,6 +61,7 @@ const els = {
   tabBar: document.getElementById("tabBar"),
   editorEmpty: document.getElementById("editorEmpty"),
   planWorkspaceView: document.getElementById("planWorkspaceView"),
+  planPageFrame: document.getElementById("planPageFrame"),
   planWorkspaceStatus: document.getElementById("planWorkspaceStatus"),
   planWorkspaceTitle: document.getElementById("planWorkspaceTitle"),
   planWorkspaceSubtitle: document.getElementById("planWorkspaceSubtitle"),
@@ -139,7 +140,10 @@ const els = {
   agentBody: document.getElementById("agentBody"),
   toggleAgentPanel: document.getElementById("toggleAgentPanel"),
   expandAgentPanel: document.getElementById("expandAgentPanel"),
-  serverOfflineBanner: document.getElementById("serverOfflineBanner"),
+  connectionStrip: document.getElementById("connectionStrip"),
+  connectionStripText: document.getElementById("connectionStripText"),
+  connectionStripDetail: document.getElementById("connectionStripDetail"),
+  connectionStripReconnect: document.getElementById("connectionStripReconnect"),
   updateCard: document.getElementById("updateCard"),
   updateCardText: document.getElementById("updateCardText"),
   updateCardInstall: document.getElementById("updateCardInstall"),
@@ -147,7 +151,6 @@ const els = {
   updateCardDismiss: document.getElementById("updateCardDismiss"),
   updateCheckInput: document.getElementById("updateCheckInput"),
   updateCheckHint: document.getElementById("updateCheckHint"),
-  offlineRetryButton: document.getElementById("offlineRetryButton"),
   previewError: document.getElementById("previewError"),
   previewErrorMessage: document.getElementById("previewErrorMessage"),
   previewLoading: document.getElementById("previewLoading"),
@@ -254,7 +257,7 @@ const NEW_AGENT_ACTION_LABEL = "New agent";
 const AGENT_AVATAR_HTML = `<img class="agent-brand-img ai-gif-avatar" src="/images/ai.gif" alt="" width="20" height="20" decoding="async" />`;
 
 // SVG icon constants  ->  extracted to /js/utils.js
-// BRIEF_ICON_SVG, BUILD_COMPLETE_ICON_SVG, STOP_ICON_SVG, PAUSE_ICON_SVG, CHECK_ICON_SVG, ERROR_ICON_SVG
+// BRIEF_ICON_SVG, STOP_ICON_SVG, CHECK_ICON_SVG, ERROR_ICON_SVG
 
 // renderStatusIcon, setCopyActionIcon  ->  extracted to /js/utils.js
 // renderToastIcon  ->  extracted to /js/toast.js
@@ -353,6 +356,9 @@ let activityItems = new Map();
 
 let pendingWritePaths = [];
 let activePlanExpanded = true;
+// The user opened or closed the plan card's steps. Progress updates keep
+// their choice until a new plan starts.
+let activePlanToggled = false;
 let activePlanAgentId = null; // tracks which agent's plan is currently displayed
 let pendingPlanApproval = null; // { approvalId, content, project, planPath }
 let pendingPlanReviewPath = null;
@@ -448,10 +454,25 @@ function saveConfig(config) {
   if (next.model) {
     next.model = normalizeModelName(next.model);
   }
+  const yoloSwitched = !!next.autoApprove !== !!currentConfig?.autoApprove;
   currentConfig = next;
   localStorage.setItem(storage.config, JSON.stringify(next));
   renderModelLabel();
   updateComposerSendState();
+  if (yoloSwitched) tellRunsAboutYolo(!!next.autoApprove);
+}
+
+// tellRunsAboutYolo switches YOLO mode for the agents already working, so
+// they follow it at their next approval (and answer the ones waiting that it
+// skips) instead of from the next message.
+function tellRunsAboutYolo(on) {
+  fetch("/api/agent/auto-approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: currentSessionId, autoApprove: on }),
+  }).catch(() => {
+    /* the next message carries the setting all the same */
+  });
 }
 
 async function saveProviderKey(providerId, apiKey) {
@@ -594,42 +615,91 @@ window.TaskReview?.bindUI?.();
 
 // getTheme, applyTheme, initTheme  ->  extracted to /js/theme.js
 
+// ── Connection strip ────────────────────────────────────────────────────────
+// A request that gets no answer asks /api/health; only when that fails too
+// does the strip come up under the title bar. An HTTP error from a running
+// SpinUI never shows it. While it is up, health is checked every few seconds,
+// and the strip closes itself when SpinUI answers again.
+const RECONNECT_EVERY_MS = 4000;
+const NOT_RUNNING_AFTER_MS = 30000;
+let serverDownSince = 0;
+let reconnectAt = 0;
+let reconnectTimer = null;
+let reconnectTick = null;
+let healthCheck = null;
+
 function initServerStatus() {
-  window.addEventListener("online", () => checkServerHealth());
-  window.addEventListener("offline", () => setServerOnline(false));
-  els.offlineRetryButton?.addEventListener("click", async () => {
-    const ok = await checkServerHealth();
-    if (ok) {
-      await loadProviders();
-            await loadApps(currentProject);
+  window.addEventListener("online", () => void checkServerHealth());
+  window.addEventListener("offline", () => void checkServerHealth());
+  els.connectionStripReconnect?.addEventListener("click", () => void checkServerHealth());
+}
+
+function checkServerHealth() {
+  // Requests that fail together share one check.
+  if (healthCheck) return healthCheck;
+  healthCheck = (async () => {
+    renderConnectionStrip(true);
+    let ok = false;
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      ok = res.ok;
+    } catch {
+      ok = false;
     }
-  });
+    healthCheck = null;
+    setServerOnline(ok);
+    return ok;
+  })();
+  return healthCheck;
 }
 
 function setServerOnline(online) {
-  els.serverOfflineBanner?.classList.toggle("hidden", online);
-  document.body.classList.toggle("has-offline-banner", !online);
+  if (online) {
+    const wasDown = serverDownSince > 0;
+    serverDownSince = 0;
+    clearTimeout(reconnectTimer);
+    clearInterval(reconnectTick);
+    reconnectTimer = reconnectTick = null;
+    els.connectionStrip?.classList.add("hidden");
+    document.body.classList.remove("has-connection-strip");
+    if (wasDown) void reloadAfterReconnect();
+    return;
+  }
+  if (!serverDownSince) serverDownSince = Date.now();
+  els.connectionStrip?.classList.remove("hidden");
+  document.body.classList.add("has-connection-strip");
+  clearTimeout(reconnectTimer);
+  reconnectAt = Date.now() + RECONNECT_EVERY_MS;
+  reconnectTimer = setTimeout(() => void checkServerHealth(), RECONNECT_EVERY_MS);
+  reconnectTick ||= setInterval(() => renderConnectionStrip(), 1000);
+  renderConnectionStrip();
 }
 
-async function checkServerHealth() {
-  if (!navigator.onLine) {
-    setServerOnline(false);
-    return false;
-  }
+function renderConnectionStrip(checking = !!healthCheck) {
+  if (!serverDownSince || !els.connectionStrip) return;
+  const notRunning = Date.now() - serverDownSince >= NOT_RUNNING_AFTER_MS;
+  const port = location.port && location.port !== "8080" ? ` --port ${location.port}` : "";
+  const secs = Math.max(1, Math.ceil((reconnectAt - Date.now()) / 1000));
+  els.connectionStrip.classList.toggle("not-running", notRunning);
+  els.connectionStripText.textContent = notRunning ? "SpinUI isn't running." : "Lost the connection to SpinUI.";
+  els.connectionStripDetail.innerHTML = notRunning
+    ? `Start it again with <code>spinui web${port}</code>. This page reconnects by itself.`
+    : checking ? "Reconnecting…" : `Reconnecting in ${secs}s…`;
+  els.connectionStripReconnect.disabled = checking;
+}
+
+async function reloadAfterReconnect() {
   try {
-    const res = await fetch("/api/health");
-    if (!res.ok) throw new Error("health check failed");
-    const data = await res.json();
-    setServerOnline(true);
-    return true;
-  } catch {
-    setServerOnline(false);
-    return false;
+    await loadProviders();
+    await loadApps(currentProject);
+  } catch (error) {
+    console.error("Reload after reconnecting failed:", error);
   }
 }
 
+// A request got no answer: show the strip only if SpinUI's health check fails.
 function markServerUnreachable() {
-  setServerOnline(false);
+  void checkServerHealth();
 }
 
 function initAgentPanel() {
@@ -789,12 +859,14 @@ function initConfirmDialog() {
   });
 }
 
-function confirmRevertMessage() {
+function confirmRevertMessage({ replacesDraft = false } = {}) {
   return new Promise((resolve) => {
     if (!els.revertDialog) {
       resolve(window.confirm("Are you sure you want to revert to this message? This will undo all subsequent AI file changes and erase newer messages."));
       return;
     }
+    const draftNote = els.revertDialog.querySelector(".revert-draft-note");
+    if (draftNote) draftNote.hidden = !replacesDraft;
     revertConfirmResolver = resolve;
     els.revertDialog.returnValue = "";
     els.revertDialog.showModal();
@@ -1464,6 +1536,7 @@ function bindEvents() {
   els.expandAgentPanel?.addEventListener("click", () => setAgentPanelOpen(true));
 
   initPromptDialog();
+  initExplorerWatch();
 
   els.explorerFilter.addEventListener("input", () => {
     explorerFilterText = els.explorerFilter.value;
@@ -1589,7 +1662,7 @@ function updateComposerChrome() {
     if (editingQueueId) {
       els.taskInput.placeholder = COMPOSER_PLACEHOLDER_EDITING;
     } else if (pendingPlanApproval) {
-      els.taskInput.placeholder = "Ask for changes, or click Build…";
+      els.taskInput.placeholder = "Ask for changes, or approve the plan…";
     } else {
       els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE;
     }
@@ -1923,6 +1996,7 @@ function resizeTextarea() {
 
 function setRunning(running) {
   isRunning = running;
+  syncRevertButtons();
   // Keep the composer editable while running so follow-ups can be queued.
   els.taskInput.disabled = false;
   updateComposerChrome();
@@ -1930,7 +2004,7 @@ function setRunning(running) {
   if (!running) {
     void refreshGitFileStatus();
   }
-  // Refresh Created Plan status (Building… / Build / Complete) when run state flips.
+  // Refresh the plan card (building, paused, built) when the run state flips.
   if (activePlanContent && !pendingPlanApproval) {
     const items = parsePlanChecklist(activePlanContent);
     const complete = items.length > 0 && items.every((item) => item.done);
@@ -1967,6 +2041,10 @@ async function stopAgent() {
 // The run the page follows: the open agent tab's. Switching tabs leaves it
 // running on the server; the page detaches, and attaches again on return.
 let followedRun = null; // { agentId, controller, detached, stopping }
+// How many times in a row the page has had to find the open tab's run again
+// without seeing one end, so a stream that keeps failing stops trying.
+let runRefollows = 0;
+const MAX_RUN_REFOLLOWS = 5;
 
 /**
  * Stop following the open tab's run without stopping it, before the chat
@@ -1986,13 +2064,61 @@ function detachFromRun() {
   void refreshRunBadges();
 }
 
+/**
+ * Find the open tab's run again after the page lost it, and follow it: its
+ * stream dropped (Chrome drops open requests when the network changes, even
+ * to localhost), or a message was refused because the agent was still at
+ * work. The run went on in SpinUI all along. Once SpinUI answers, the chat is
+ * drawn again as on a reload: the saved turns, then the run from its start,
+ * with any approval it waits for. A message refused meanwhile waits in the
+ * queue and goes once the run is done.
+ */
+async function refollowRun(agentId, { dropped = false, busy = false, message = "" } = {}) {
+  runRefollows++;
+  const giveUp = (text) => {
+    if (!errorShownThisRun) {
+      addActivityItem(text, "error", null, text);
+      errorShownThisRun = true;
+    }
+  };
+  if (runRefollows > MAX_RUN_REFOLLOWS) {
+    giveUp(message || "This agent is already working: wait for it, or stop it first");
+    return;
+  }
+  if (dropped) {
+    showToast("Lost the connection to the agent — reconnecting…", "warning", { duration: 4000 });
+    for (let attempt = 0; ; attempt++) {
+      // Another tab, or a run followed since: switching tabs follows by itself.
+      if (agentId !== currentAgentId || followedRun) return;
+      const ok = await fetch(`/api/agent/runs?session=${encodeURIComponent(currentSessionId)}`)
+        .then((res) => res.ok)
+        .catch(() => {
+          markServerUnreachable(); // no answer at all: SpinUI may have stopped
+          return false;
+        });
+      if (ok) break;
+      if (attempt >= 30) {
+        markServerUnreachable();
+        giveUp(message || "The connection to SpinUI dropped");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(500 * 2 ** attempt, 4000)));
+    }
+  } else if (busy) {
+    showToast("This agent is still working — showing what it's doing. Your message goes when it's done.", "info", { duration: 5000 });
+  }
+  if (agentId !== currentAgentId || followedRun) return;
+  await restoreChatFromAgent(agentId, { adoptProject: false });
+  // The run had ended by then: send what waits.
+  if (!isRunning && !drainingMessageQueue) void drainMessageQueue();
+}
+
 /** Follow an agent tab's run that's going (after a switch or a reload). */
 async function followAgentRun(agentId) {
   if (agentId !== currentAgentId || followedRun) return;
   hideWelcome();
   els.messages.querySelector(".session-loading-spinner")?.remove();
-  const turns = els.messages.querySelectorAll(".chat-turn").length;
-  currentAssistantBody = addMessage("assistant", "", { index: turns });
+  currentAssistantBody = addMessage("assistant", "", { index: chatMessageCount() });
   currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
   await executeChatRun("", [], [], { attach: true });
 }
@@ -2131,22 +2257,30 @@ async function runTask(task, opts = {}) {
   });
   renderSessionBar();
   hideWelcome();
-  const currentTurnCount = els.messages.querySelectorAll(".chat-turn").length;
-  addMessage("user", task, {
+  const currentTurnCount = chatMessageCount();
+  const userBody = addMessage("user", task, {
     images: imagesToSend,
     files: filesToSend,
     selections: selectionsToSend,
     index: currentTurnCount,
   });
+  // The message as written, for Edit and resend: this page keeps it whole,
+  // pictures included; the server keeps it without them.
+  const brief = { text: task || "", images: imagesToSend, files: filesToSend, selections: selectionsToSend };
+  userBody.closest(".chat-turn").spinuiBrief = brief;
 
   currentAssistantBody = addMessage("assistant", "", { index: currentTurnCount + 1 });
   currentActivityFeed = currentAssistantBody.closest(".turn-content")?.querySelector(".activity-feed");
 
-  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, opts);
+  // If the agent turns out to be still at work, the message waits in the
+  // queue as it was written.
+  const queueItem = { id: crypto.randomUUID(), text: task || "", images: imagesToSend, files: filesToSend, selections: selectionsToSend };
+  await executeChatRun(taskPayload, [...imagesToSend, ...elementShots], filesToSend, { ...opts, queueItem, brief: briefToKeep(brief) });
 }
 
 async function executeChatRun(task, images, files = [], opts = {}) {
   activityItems = new Map();
+  resetTrace();
   pendingWritePaths = [];
   errorShownThisRun = false;
   assistantHasContent = false;
@@ -2155,9 +2289,12 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   chatAbortController = new AbortController();
   const run = { agentId: currentAgentId, controller: chatAbortController, detached: false, stopping: false };
   followedRun = run;
-  // Show initial Thinking indicator in the chat bubble
-  showWorkingPlaceholderIfNeeded(currentAssistantBody, "thinking", "");
+  // Set when the page loses the run and should find it again once this
+  // request is cleaned up: { dropped, message } or { busy }.
+  let refollow = null;
+  let sawRunEnd = false;
 
+  planOpenThisRun = false;
   if (opts.preservePlan && activePlanContent) {
     // Build kickoff: keep the approved plan card and flip it to Building…
     planWorkspaceState = "building";
@@ -2176,6 +2313,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       // reappear only if this run emits its own manage_plan / plan.md event.
       activePlanAgentId = null;
       activePlanContent = "";
+      activePlanToggled = false;
       planWorkspaceState = "idle";
       planRevisionMode = false;
       syncViewTabs();
@@ -2206,6 +2344,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         autoApprove: !!currentConfig.autoApprove,
         images: images.map((img) => ({ dataUrl: img.dataUrl, mimeType: img.mimeType })),
         files: files.map((f) => ({ project: f.project || currentProject || "", path: f.path || "", isDir: !!f.isDir })),
+        ...(opts.brief ? { brief: opts.brief } : {}),
       }),
       signal: chatAbortController.signal,
     });
@@ -2221,6 +2360,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       err.status = res.status;
       err.suggestTask = !!data.suggestTask;
       err.busyProject = data.busyProject || "";
+      err.busyAgent = data.busyAgent || "";
       throw err;
     }
     void refreshRunBadges();
@@ -2285,8 +2425,20 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       scheduleRender();
     };
 
+    const takeEvent = (line) => {
+      const event = JSON.parse(line);
+      if (event.type === "run_end") sawRunEnd = true;
+      handleEvent(event, currentAssistantBody, appendToken);
+    };
     while (true) {
-      const { done, value } = await reader.read();
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if (err?.name !== "AbortError") err.streamDropped = true;
+        throw err;
+      }
+      const { done, value } = chunk;
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
@@ -2295,15 +2447,21 @@ async function executeChatRun(task, images, files = [], opts = {}) {
 
       for (const line of lines) {
         if (!line.trim()) continue;
-        handleEvent(JSON.parse(line), currentAssistantBody, appendToken);
+        takeEvent(line);
       }
     }
 
     if (buffer.trim()) {
-      handleEvent(JSON.parse(buffer), currentAssistantBody, appendToken);
+      takeEvent(buffer);
     }
 
     flushRender(true);
+    if (sawRunEnd) {
+      runRefollows = 0;
+    } else if (!run.detached) {
+      // The stream ended before the run did.
+      refollow = { dropped: true, message: "The connection to SpinUI dropped" };
+    }
   } catch (error) {
     if (run.detached) {
       // Left for another tab: the run goes on, and nothing here changes.
@@ -2319,10 +2477,21 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       // The run went (its tab was closed elsewhere): nothing to follow.
       currentAssistantBody?.closest(".chat-turn")?.remove();
       currentAssistantBody = null;
+    } else if (error.status === 409 && error.busyAgent === run.agentId && runRefollows < MAX_RUN_REFOLLOWS) {
+      // This tab's agent is still at work, and the page lost track of it
+      // (its stream dropped): the message waits, and the page follows the run.
+      if (opts.queueItem) {
+        messageQueue.unshift(opts.queueItem);
+        renderMessageQueue();
+      }
+      refollow = { busy: true };
     } else if (error.status === 409) {
       // Another run holds the folder, or this tab is already at work.
       addRunRefusedCard(error.message, { suggestTask: error.suggestTask, project: error.busyProject });
       errorShownThisRun = true;
+    } else if (error.streamDropped) {
+      // The run goes on in SpinUI; the page finds it again below.
+      refollow = { dropped: true, message: error.message };
     } else {
       if (!error.status) markServerUnreachable();
       if (!errorShownThisRun) {
@@ -2341,6 +2510,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       const turnContent = currentAssistantBody.closest(".turn-content");
       if (turnContent) {
         cleanupFinishedTurnPlaceholders(turnContent);
+        closeLiveThought(traceLastAt);
+        removeTraceWorking();
+        // A run the page lost and will find again isn't over: it keeps its chain open.
+        if (!refollow) foldTurnTrace(turnContent, traceLastAt);
       }
       stopAllStreamingIndicators(turnContent);
       currentAssistantBody.classList.remove("streaming");
@@ -2354,6 +2527,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     currentAssistantBody = null;
     currentActivityFeed = null;
     setRunning(false);
+    if (refollow) {
+      await refollowRun(run.agentId, refollow);
+      return;
+    }
     const openPath = currentFilePath;
     const openProject = currentProject;
     projectTreeCache = {};
@@ -2365,14 +2542,48 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     scheduleBrainPanelRefresh();
     scheduleMemoryPanelRefresh();
     scheduleUsagePanelRefresh();
-    els.taskInput.focus();
+    focusChatAfterRun();
     if (!drainingMessageQueue) {
       void drainMessageQueue();
     }
   }
 }
 
+/**
+ * Put the cursor back in the chat box once a run ends, unless the person
+ * has gone on to type somewhere else meanwhile, a commit message or a file
+ * say: taking the cursor from there would send what they type next, and a
+ * Cmd+Enter meant for a commit, to the chat.
+ */
+function focusChatAfterRun() {
+  const active = document.activeElement;
+  const typingElsewhere =
+    !!active &&
+    active !== els.taskInput &&
+    (active.isContentEditable ||
+      active.tagName === "TEXTAREA" ||
+      (active.tagName === "INPUT" && /^(text|search|email|url|tel|password|number)$/.test(active.type)));
+  if (!typingElsewhere) els.taskInput?.focus();
+}
+
+// clearCommandApprovalWait removes the "Waiting for command approval..." row
+// a shell command's tool_call shows. Its approval card replaces it, or, for
+// a command that runs without asking, its result.
+function clearCommandApprovalWait() {
+  getActivityFeed()?.querySelectorAll(".activity-item.pending").forEach((el) => {
+    if (el.textContent?.includes("command approval")) el.remove();
+  });
+}
+
+// Events that only keep the books; they don't end a thought or a wait.
+const QUIET_EVENTS = new Set(["usage", "config", "context", "prefetch", "skills"]);
+
 function handleEvent(event, assistantBody, appendToken) {
+  noteTraceTime(event.at);
+  if (event.type !== "reasoning" && !QUIET_EVENTS.has(event.type)) {
+    closeLiveThought(event.at);
+    removeTraceWorking();
+  }
   switch (event.type) {
     case "agent_title": {
       // Rename untitled agents from the truncated first user message.
@@ -2402,7 +2613,7 @@ function handleEvent(event, assistantBody, appendToken) {
       appendToken(event.content || "");
       break;
     case "reasoning":
-      if (event.content) appendReasoningDelta(assistantBody, event.content);
+      if (event.content) appendReasoningDelta(assistantBody, event.content, event.at);
       break;
     case "route": {
       const provider = String(event.content || "").trim();
@@ -2468,6 +2679,7 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     }
     case "tool_call":
+      if (isTraceTool(event.name)) addTraceToolStep(event);
       showWorkingPlaceholderIfNeeded(assistantBody, event.name, event.args);
       if (isFileTool(event.name)) {
         const path = extractPath(event.args);
@@ -2492,9 +2704,7 @@ function handleEvent(event, assistantBody, appendToken) {
       break;
     case "command_approval":
       if (!event.approvalId) break;
-      getActivityFeed()?.querySelectorAll(".activity-item.pending").forEach((el) => {
-        if (el.textContent?.includes("command approval")) el.remove();
-      });
+      clearCommandApprovalWait();
       {
         // In YOLO mode tool_call already drew a "running" card, but a command
         // the checker can't vouch for still asks: the approval card replaces it.
@@ -2524,6 +2734,7 @@ function handleEvent(event, assistantBody, appendToken) {
       if (!event.approvalId) break;
       activePlanAgentId = currentAgentId;
       activePlanExpanded = true;
+      activePlanToggled = false;
       activePlanContent = event.content || "";
       planWorkspaceState = "review";
       planRevisionMode = false;
@@ -2546,6 +2757,7 @@ function handleEvent(event, assistantBody, appendToken) {
       }
       break;
     case "tool_result":
+      if (isTraceTool(event.name)) resolveTraceToolStep(event);
       if (isFileTool(event.name)) {
         const path = event.path || extractPath(event.args) || pendingWritePaths.shift() || extractPathFromOutput(event.output);
         if (event.error) {
@@ -2576,6 +2788,7 @@ function handleEvent(event, assistantBody, appendToken) {
           }
         }
       } else if (event.name === "run_command") {
+        clearCommandApprovalWait();
         if (event.error) {
           addCommandResultCard(event.error, event.output, true);
         } else {
@@ -2586,8 +2799,10 @@ function handleEvent(event, assistantBody, appendToken) {
       } else if (event.name === "manage_plan") {
         if (!event.error && event.output) {
           activePlanAgentId = currentAgentId;
-          // After an approved set (or append progress), show progress mode.
-          if (!pendingPlanApproval) {
+          // After an approved set (or append progress), show progress mode:
+          // collapsed to the next step, unless the user opened or closed
+          // the steps themselves.
+          if (!pendingPlanApproval && !activePlanToggled) {
             activePlanExpanded = false;
           }
           renderActivePlan(event.output, { mode: pendingPlanApproval ? "review" : "progress" });
@@ -2608,7 +2823,8 @@ function handleEvent(event, assistantBody, appendToken) {
       } else if (event.name === "check_page") {
         addPageCheckCard(event);
       }
-      // Revert to "Thinking of next steps..." placeholder while model decides next action
+      // While the model decides its next step: a "Working" row at the end
+      // of the chain, if the turn has one.
       showWorkingPlaceholderIfNeeded(assistantBody, "thinking_next_steps", "");
       break;
     case "skills": {
@@ -2690,10 +2906,13 @@ function handleEvent(event, assistantBody, appendToken) {
       if (assistantBody) {
         cleanupFinishedTurnPlaceholders(assistantBody.closest(".turn-content"));
       }
+      // A finished run ends with its answer, as in Claude: no card under it,
+      // only a line saying so when it built a plan.
       if (event.partial) {
         addPartialCompleteBanner(event.step);
       } else {
-        addRunCompleteBanner();
+        refreshExplorerAfterRun();
+        if (planOpenThisRun && activePlanContent) addPlanBuiltRecord(getActivityFeed(), activePlanContent);
       }
       break;
     case "error":
@@ -2770,7 +2989,7 @@ function isSpinuiPath(path) {
   return isAgentMemoryPath(path);
 }
 
-/** Stream Kimi / thinking-model reasoning into a collapsible block (not the answer). */
+/** Stream thinking-model reasoning into the turn's thought rows (not the answer). */
 // A reasoning stream is the single highest-volume thing the UI receives: Kimi
 // K3 on high/max thinks for tens of thousands of characters, delivered as
 // thousands of few-character deltas. Writing each one straight to the DOM meant
@@ -2815,14 +3034,16 @@ function flushReasoning() {
   }
   body.dataset.reasoningLen = String(len);
 
-  if (assistantBody) showWorkingPlaceholderIfNeeded(assistantBody, "thinking", "");
+  // A live thought shows its newest lines.
+  if (body.closest(".trace-thought.is-live")) body.scrollTop = body.scrollHeight;
+  scrollChat();
 }
 
-function appendReasoningDelta(assistantBody, delta) {
+function appendReasoningDelta(assistantBody, delta, at) {
   if (!assistantBody || !delta) return;
-  // Fast path for the overwhelming majority of deltas: same turn as the last
-  // one, so skip the DOM walk and just extend the buffer.
-  if (pendingReasoning.body && pendingReasoning.assistantBody === assistantBody) {
+  // Fast path for the overwhelming majority of deltas: same thought as the
+  // last one, so skip the DOM work and just extend the buffer.
+  if (pendingReasoning.body && pendingReasoning.body === liveThought?.body) {
     pendingReasoning.text += delta;
     if (!pendingReasoning.scheduled) {
       pendingReasoning.scheduled = true;
@@ -2830,36 +3051,10 @@ function appendReasoningDelta(assistantBody, delta) {
     }
     return;
   }
-  const turn = assistantBody.closest(".chat-turn") || assistantBody.closest(".turn-content")?.parentElement;
-  const host = turn?.querySelector(".turn-content") || assistantBody.parentElement;
-  if (!host) {
-    showWorkingPlaceholderIfNeeded(assistantBody, "thinking", "");
-    return;
-  }
-
-  let details = host.querySelector(".agent-reasoning");
-  if (!details) {
-    details = document.createElement("details");
-    details.className = "agent-reasoning";
-    details.open = false;
-    const summary = document.createElement("summary");
-    summary.className = "agent-reasoning-summary";
-    const label = document.createElement("span");
-    label.className = "text-shimmer";
-    label.style.setProperty("--spread", `${"Agent thinking traces".length * 2}px`);
-    label.textContent = "Agent thinking traces";
-    summary.append(label);
-    const body = document.createElement("pre");
-    body.className = "agent-reasoning-body";
-    details.append(summary, body);
-    // Place before the current assistant body / first response block.
-    const anchor = host.querySelector(".turn-body.agent-response") || assistantBody;
-    host.insertBefore(details, anchor);
-  }
-
-  const body = details.querySelector(".agent-reasoning-body");
+  // The thought being written, or a new row at the end of the turn's chain.
+  const body = liveThoughtBody(at);
   if (!body) return;
-  // A new turn owns a new <pre>; land whatever is buffered on the old one first.
+  // A new thought owns a new element; land whatever is buffered on the old one first.
   if (pendingReasoning.body && pendingReasoning.body !== body) flushReasoning();
   pendingReasoning.body = body;
   pendingReasoning.assistantBody = assistantBody;
@@ -2877,6 +3072,21 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   // progress indicator underneath the "Plan ready" card.
   if (pendingPlanApproval) return;
   if (activeAskUser && !activeAskUser.resolved && !activeAskUser.historical) return;
+  // Once the turn's chain has rows, they say what is going on: the reply
+  // keeps no "Reading…" placeholder, and a wait for the model's next step
+  // shows as a "Working" row at the end of the chain.
+  if (turnHasTrace(assistantBody)) {
+    assistantBody.closest(".turn-content")?.querySelectorAll(".agent-tool-state-row").forEach((el) => el.remove());
+    if ((toolName === "thinking" || toolName === "thinking_next_steps") && !liveThought) showTraceWorking();
+    return;
+  }
+  // Until then the dots by the agent's name say it is working, and the
+  // reply holds no "Thinking" line: when the model does think, the chain's
+  // own Thinking row shows it. A tool's placeholder left in the reply goes.
+  if (toolName === "thinking" || toolName === "thinking_next_steps") {
+    if (!assistantHasContent) assistantBody.querySelectorAll(".agent-tool-state-row").forEach((el) => el.remove());
+    return;
+  }
 
   let icon = "codicon-gear";
   let text = "Working...";
@@ -2932,6 +3142,14 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "check_page") {
     icon = "codicon-browser";
     text = "Checking the page in a browser...";
+  } else if (toolName === "look_at_site") {
+    icon = "codicon-eye";
+    let site = "";
+    try {
+      const parsed = typeof argsStr === "string" ? JSON.parse(argsStr || "{}") : argsStr;
+      site = String(parsed?.url || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+    } catch {}
+    text = site ? `Looking at ${site}...` : "Looking at a website...";
   } else if (toolName === "run_command") {
     icon = "codicon-terminal";
     const cmd = extractCommand(argsStr);
@@ -2947,14 +3165,6 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "lint_code") {
     icon = "codicon-check";
     text = "Linting code...";
-  } else if (toolName === "thinking") {
-    // No spinner icon for thinking; use animated text dots instead.
-    icon = "";
-    text = "Thinking";
-  } else if (toolName === "thinking_next_steps") {
-    // Keep this lightweight and text-only while the model decides next action.
-    icon = "";
-    text = "Thinking of next steps";
   } else if (toolName === "connection_restored") {
     icon = "codicon-pass-filled";
     text = "Connection restored  -  continuing...";
@@ -3111,16 +3321,17 @@ function setTurnStreaming(body, isStreaming) {
 
 async function handleRevert(turnEl) {
   if (!currentAgentId) return;
-
-  // Retrieve message index from data attribute assigned on load, falling back to DOM queries
-  let turnIndex = parseInt(turnEl.dataset.messageIndex, 10);
-  if (isNaN(turnIndex)) {
-    const turns = Array.from(els.messages.querySelectorAll(".chat-turn"));
-    turnIndex = turns.indexOf(turnEl);
+  // The server refuses while the agent works; say so before the dialog.
+  if (isRunning) {
+    showToast("Stop the agent first, then go back to this message.", "info", { duration: 4000 });
+    return;
   }
-  if (turnIndex === -1) return;
+  // Only the chat's own messages are numbered (plan feedback isn't one).
+  const turnIndex = parseInt(turnEl.dataset.messageIndex, 10);
+  if (Number.isNaN(turnIndex)) return;
 
-  const confirmed = await confirmRevertMessage();
+  const replacesDraft = els.taskInput.value.trim() !== "" || attachedContext.length > 0;
+  const confirmed = await confirmRevertMessage({ replacesDraft });
   if (!confirmed) {
     return;
   }
@@ -3131,18 +3342,31 @@ async function handleRevert(turnEl) {
     const res = await fetch(`/api/agent/revert?session=${encodeURIComponent(currentSessionId)}&agent=${encodeURIComponent(currentAgentId)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ turnIndex })
+      // shown and text let the server refuse a window that missed a change.
+      body: JSON.stringify({
+        turnIndex,
+        shown: chatMessageCount(),
+        text: turnEl.spinuiBrief ? turnEl.spinuiBrief.text : turnEl.spinuiSavedText,
+      })
     });
     
     hideGlobalLoading();
+    const data = await res.json().catch(() => ({}));
     
     if (!res.ok) {
-      const data = await res.json();
+      if (data.stale) {
+        showToast("This chat changed in another window, so it has been reloaded. Try again.", "warning", { duration: 6000 });
+        await restoreChatFromAgent(currentAgentId);
+        return;
+      }
       showToast(data.error || "Failed to revert", "error");
       return;
     }
     
-    const data = await res.json();
+    // This page still has the message as it was sent, pictures included; a
+    // message loaded from the saved chat has what the server kept.
+    const brief = turnEl.spinuiBrief || data.brief || { text: turnEl.querySelector(".user-brief-text")?.textContent || "" };
+    const lostPictures = Array.isArray(brief.images) ? 0 : Number(brief.images) || 0;
     if (data.problems?.length) {
       const shown = data.problems.slice(0, 3).join("; ");
       const more = data.problems.length > 3 ? ` (and ${data.problems.length - 3} more)` : "";
@@ -3155,27 +3379,89 @@ async function handleRevert(turnEl) {
         "warning",
         { duration: 7000 }
       );
+    } else if (lostPictures > 0) {
+      showToast(
+        `Reverted. Attach the ${lostPictures === 1 ? "picture" : "pictures"} again: pictures aren't kept with the chat.`,
+        "info",
+        { duration: 7000 }
+      );
     } else {
       showToast("Reverted successfully", "success");
     }
-    const fallbackText = turnEl.querySelector('.user-brief-text')?.textContent || "";
     
-    // Put the reverted prompt back in the composer so it can be edited and resent.
-    // The server truncated history to this point, so the resend is an ordinary turn.
-    if (data.revertedText || fallbackText) {
-      els.taskInput.value = data.revertedText || fallbackText;
-      resizeTextarea();
-      els.taskInput.focus();
-    }
-    
-    // Reload the agent to refresh UI and state
+    // Reload the agent to refresh UI and state, then put the message back in
+    // the composer, as it was written, to edit and resend. The server cut the
+    // history before it, so the resend is an ordinary turn.
     await restoreChatFromAgent(currentAgentId);
+    putBriefInComposer(brief);
   } catch (err) {
     hideGlobalLoading();
     console.error("Revert error:", err);
     showToast("Network error during revert", "error");
   }
 }
+
+/**
+ * How many of the chat's messages this page shows: the user's and the
+ * agent's replies, numbered as the server numbers them. Plan feedback shows
+ * as a message but isn't one of the chat's.
+ */
+function chatMessageCount() {
+  return els.messages.querySelectorAll(".chat-turn[data-message-index]").length;
+}
+
+/** A saved user message, shown as it was written: its text and its chips. */
+function addBriefMessage(msg, index) {
+  const brief = msg.brief || { text: typeof msg.content === "string" ? msg.content : "" };
+  const body = addMessage("user", brief.text || "", {
+    index,
+    files: brief.files || [],
+    selections: brief.selections || [],
+  });
+  body.closest(".chat-turn").spinuiSavedText = brief.text || "";
+  return body;
+}
+
+/**
+ * The message as the server keeps it: no pictures (only how many), and a
+ * picked element without its picture.
+ */
+function briefToKeep(brief) {
+  return {
+    text: brief.text,
+    files: brief.files.map((f) => ({ type: "file", project: f.project || currentProject || "", path: f.path || "", isDir: !!f.isDir })),
+    selections: brief.selections.map((sel) =>
+      sel.element?.shot
+        ? { ...sel, element: { ...sel.element, shot: { state: "failed", reason: "pictures aren't kept with the chat" } } }
+        : sel
+    ),
+    images: brief.images.length,
+  };
+}
+
+/** Put a message back in the composer to edit and resend: text and chips. */
+function putBriefInComposer(brief) {
+  attachedContext.length = 0;
+  for (const img of Array.isArray(brief.images) ? brief.images : []) attachedContext.push({ ...img });
+  for (const file of brief.files || []) attachedContext.push({ ...file, type: "file" });
+  for (const sel of brief.selections || []) attachedContext.push({ ...sel, type: "selection" });
+  renderImageChips();
+  els.taskInput.value = brief.text || "";
+  resizeTextarea();
+  updateComposerSendState();
+  els.taskInput.focus();
+}
+
+const REVERT_BUTTON_TITLE = "Edit and resend (reverts subsequent changes)";
+
+/** While the agent works the revert buttons are quiet and say why. */
+function syncRevertButtons() {
+  for (const btn of els.messages.querySelectorAll(".revert-btn")) {
+    btn.setAttribute("aria-disabled", String(isRunning));
+    btn.title = isRunning ? "Stop the agent to go back to this message" : REVERT_BUTTON_TITLE;
+  }
+}
+
 
 function beginAssistantResponse(body) {
   if (!body) return;
@@ -3346,6 +3632,8 @@ async function handleCopyBrief(turnEl, button) {
 
 function addMessage(role, content, { images = [], files = [], selections = [], index = null } = {}) {
   hideWelcome();
+  // A newer message answers any paused run's Continue.
+  if (role === "user") settlePartialBanners();
 
   const turn = document.createElement("article");
   turn.className = `chat-turn ${role}`;
@@ -3370,7 +3658,7 @@ function addMessage(role, content, { images = [], files = [], selections = [], i
             <button type="button" class="copy-brief-btn" title="Copy prompt" aria-label="Copy prompt">
               <span class="codicon codicon-copy copy-action-icon" aria-hidden="true"></span>
             </button>
-            <button type="button" class="revert-btn" title="Edit and resend (reverts subsequent changes)" aria-label="Edit message">
+            <button type="button" class="revert-btn" title="${isRunning ? "Stop the agent to go back to this message" : REVERT_BUTTON_TITLE}" aria-disabled="${isRunning}" aria-label="Edit message">
               <span class="svg-icon revert-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg></span>
             </button>
             ${time}
@@ -3839,6 +4127,7 @@ function clearChatUI() {
     els.activePlanContainer.innerHTML = "";
   }
   activePlanExpanded = false;
+  activePlanToggled = false;
   // Reset plan ownership so a new/switched agent doesn't inherit the previous agent's todos
   activePlanAgentId = null;
   pendingPlanApproval = null;
@@ -3920,7 +4209,7 @@ async function restoreChatFromAgent(agentId, { adoptProject = true } = {}) {
     let msgIdx = 0;
     for (const msg of messages) {
       if (msg.role === "user") {
-        addMessage("user", msg.content, { index: msgIdx });
+        addBriefMessage(msg, msgIdx);
       } else if (msg.role === "assistant") {
         const body = addMessage("assistant", msg.content || "", { index: msgIdx });
         enhanceMessageCode(body);
@@ -4122,19 +4411,45 @@ let chatTouchStartY = null;
 
 // escapeHTML  ->  extracted to /js/utils.js
 
-async function refreshGitFileStatus() {
-  if (!currentProject) return;
+// refreshGitFileStatus reads git status for the open project and redraws the
+// explorer's M/U/D badges from it. While the agent writes, calls arrive in
+// bursts: they share one read at a time, and a call made during a read gets
+// one more read after it, so an older answer never lands after a newer one.
+let gitStatusRead = null;
+let gitStatusReadAgain = false;
+
+function refreshGitFileStatus() {
+  if (gitStatusRead) {
+    gitStatusReadAgain = true;
+    return gitStatusRead;
+  }
+  gitStatusRead = (async () => {
+    try {
+      do {
+        gitStatusReadAgain = false;
+        await readGitFileStatus();
+      } while (gitStatusReadAgain);
+    } finally {
+      gitStatusRead = null;
+    }
+  })();
+  return gitStatusRead;
+}
+
+async function readGitFileStatus() {
+  const project = currentProject;
+  if (!project) return;
   try {
-    const statusRes = await fetch(`/api/git/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}`);
+    const statusRes = await fetch(`/api/git/status?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(project)}`);
     if (!statusRes.ok) return;
     const data = await statusRes.json();
     if (!data.status) return;
     Object.keys(fileStates).forEach((k) => {
-      if (k.startsWith(currentProject + "/")) delete fileStates[k];
+      if (k.startsWith(project + "/")) delete fileStates[k];
     });
     Object.keys(data.status).forEach((filePath) => {
       const stateCode = data.status[filePath];
-      if (stateCode) fileStates[`${currentProject}/${filePath}`] = stateCode;
+      if (stateCode) fileStates[`${project}/${filePath}`] = stateCode;
     });
     await renderExplorer({ preserveScroll: true });
     window.SourceControl?.onFilesChanged?.();
@@ -4689,14 +5004,26 @@ function renderPastEvents(feed, events, assistantBody = null) {
   const oldFeed = currentActivityFeed;
   const oldItems = activityItems;
   const oldPending = pendingWritePaths;
+  const oldToolRows = traceToolRows;
   const pendingCommands = [];
+  // The newest event time, for "Worked for 18s".
+  let lastAt = 0;
   
   currentActivityFeed = feed;
   activityItems = new Map();
   pendingWritePaths = [];
+  traceToolRows = new Map();
+  // The turn's plan, for the line that says it was built.
+  let replayPlan = "";
+  let replayPlanOpen = false;
   
   for (const event of events) {
+    if (typeof event.at === "number" && event.at > lastAt) lastAt = event.at;
+    if (event.type !== "reasoning" && !QUIET_EVENTS.has(event.type)) replayCloseThought(feed, event.at);
     switch (event.type) {
+      case "reasoning":
+        if (event.content) replayThoughtDelta(feed, event.content, event.at);
+        break;
       // Internal tuning details — see the note in handleEvent. Not rendered.
       case "context":
       case "prefetch":
@@ -4705,6 +5032,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         addActivityItem(`Loaded skills: ${event.content}`, "done");
         break;
       case "tool_call":
+        if (isTraceTool(event.name)) addTraceToolStep(event, feed);
         if (isFileTool(event.name)) {
           const path = event.path || extractPath(event.args);
           pendingWritePaths.push(path);
@@ -4728,6 +5056,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         // Historical: answers already flowed through as tool_result; skip interactive card.
         break;
       case "tool_result":
+        if (isTraceTool(event.name)) resolveTraceToolStep(event, feed);
         if (event.name === "check_page") {
           addPageCheckCard(event);
         } else if (event.name === "ask_user" && event.output && !event.error) {
@@ -4747,6 +5076,8 @@ function renderPastEvents(feed, events, assistantBody = null) {
               const items = parsePlanChecklist(event.newContent);
               const complete = items.length > 0 && items.every((item) => item.done);
               renderActivePlan(event.newContent, { mode: complete ? "progress" : "paused" });
+              replayPlan = event.newContent;
+              if (!complete) replayPlanOpen = true;
             }
             break;
           }
@@ -4791,6 +5122,8 @@ function renderPastEvents(feed, events, assistantBody = null) {
             const items = parsePlanChecklist(event.output);
             const complete = items.length > 0 && items.every((item) => item.done);
             renderActivePlan(event.output, { mode: complete ? "progress" : "paused" });
+            replayPlan = event.output;
+            if (!complete) replayPlanOpen = true;
           }
         }
         break;
@@ -4839,9 +5172,15 @@ function renderPastEvents(feed, events, assistantBody = null) {
     }
   }
   
+  if (replayPlanOpen && replayPlan) addPlanBuiltRecord(feed, replayPlan);
+  replayCloseThought(feed, lastAt);
+  // A reopened turn folds its chain as it did when it finished.
+  if (assistantBody) foldTurnTrace(assistantBody.closest(".turn-content"), lastAt);
+
   currentActivityFeed = oldFeed;
   activityItems = oldItems;
   pendingWritePaths = oldPending;
+  traceToolRows = oldToolRows;
 }
 
 // Override restoreChatFromAgent to fetch events and render traces on reload!
@@ -4894,7 +5233,7 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
     let msgIdx = 0;
     for (const msg of messages) {
       if (msg.role === "user") {
-        addMessage("user", msg.content, { index: msgIdx });
+        addBriefMessage(msg, msgIdx);
       } else if (msg.role === "assistant") {
         const body = addMessage("assistant", msg.content || "", { index: msgIdx });
         setTurnStreaming(body, false);

@@ -3,9 +3,11 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"spinui/internal/update"
 )
@@ -19,16 +21,62 @@ type updateStatusMsg struct {
 type updateInstalledMsg struct {
 	version string
 	err     error
+	auto    bool // installed by itself, not by /update install
 }
 
-// startupUpdateCheck mentions a newer release once, on start. It uses the
-// saved answer when it is less than a day old, and does nothing for source
-// builds or when SPINUI_NO_UPDATE_CHECK is set.
+// startupUpdateCheck looks for a newer release on start. With auto-update
+// on (the default) it installs one in the background; with
+// SPINUI_NO_AUTO_UPDATE it only says one is available. It uses the saved
+// answer when it is under an hour old, and does nothing for source builds
+// or when SPINUI_NO_UPDATE_CHECK is set.
 func startupUpdateCheck(version string) tea.Cmd {
 	if !update.IsRelease(version) || !update.Enabled() {
 		return nil
 	}
+	if update.AutoEnabled() {
+		return autoUpdate(version)
+	}
 	return checkUpdates(version, false, false)
+}
+
+// autoUpdateEvery is how often a long session looks again. A look asks
+// GitHub when the saved answer is about an hour old, so a session and an
+// IDE running side by side don't both ask.
+const autoUpdateEvery = time.Hour
+
+// autoUpdateTickMsg is the hourly look for a release to install.
+type autoUpdateTickMsg struct{}
+
+func autoUpdateTick(version string) tea.Cmd {
+	if !update.IsRelease(version) || !update.AutoEnabled() {
+		return nil
+	}
+	return tea.Tick(autoUpdateEvery, func(time.Time) tea.Msg { return autoUpdateTickMsg{} })
+}
+
+// autoUpdate installs a newer release without asking. It says nothing when
+// there is none, or when another spinui is installing it (the once-a-minute
+// look at the program on disk notices when that one is done). When the
+// install fails, as in a folder this user can't write, it says a release is
+// available, as before auto-update.
+func autoUpdate(version string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		target, err := update.Target()
+		if err == nil {
+			var installed string
+			installed, err = update.AutoInstall(ctx, version, target)
+			if err == nil {
+				if installed == "" {
+					return nil
+				}
+				return updateInstalledMsg{version: installed, auto: true}
+			}
+		}
+		st, err := update.Check(ctx, version, false)
+		return updateStatusMsg{st: st, err: err}
+	}
 }
 
 func checkUpdates(version string, force, asked bool) tea.Cmd {
@@ -92,7 +140,27 @@ func (m *model) showUpdateInstalled(msg updateInstalledMsg) {
 		return
 	}
 	m.notifiedInstalled = true
-	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("✓ Updated to %s. Type /restart to switch to it now; this conversation comes with you.", msg.version)})
+	m.updateReady = msg.version
+	if !msg.auto {
+		m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("✓ Updated to %s. Type /restart to switch to it now; this conversation comes with you.", msg.version)})
+	}
+	m.layout()
+}
+
+// updateLineView is the line above the text box once a newer spinui is
+// installed, until /restart switches to it: "✔ Update installed · /restart
+// to apply", as Claude Code says it. The command menu takes its place while
+// it is open.
+func (m *model) updateLineView() string {
+	if m.updateReady == "" || len(m.menuItems()) > 0 {
+		return ""
+	}
+	text := "✔ Update installed · /restart to apply"
+	if m.opts.Restart == nil {
+		text = "✔ Update installed · restart spinui to apply"
+	}
+	line := sOK.Render(text)
+	return strings.Repeat(" ", max(m.width-lipgloss.Width(line)-1, 0)) + line
 }
 
 // installedCheckMsg is the once-a-minute look at whether an update (from
@@ -103,8 +171,9 @@ func watchInstalled() tea.Cmd {
 	return tea.Tick(time.Minute, func(time.Time) tea.Msg { return installedCheckMsg{} })
 }
 
-// noticeInstalled says once that a newer spinui is installed than the one
-// running here. It reports whether it added the notice.
+// noticeInstalled shows the update line once a newer spinui is installed
+// than the one running here, by another terminal UI, the IDE or `spinui
+// update`. It reports whether it showed it.
 func (m *model) noticeInstalled() bool {
 	if m.notifiedInstalled || m.opts.Restart == nil {
 		return false
@@ -114,7 +183,8 @@ func (m *model) noticeInstalled() bool {
 		return false
 	}
 	m.notifiedInstalled = true
-	m.push(&block{kind: kindNotice, tone: "ok", text: fmt.Sprintf("spinui %s is installed; this session still runs %s. Type /restart to switch, keeping this conversation.", v, m.opts.Version)})
+	m.updateReady = v
+	m.layout()
 	return true
 }
 

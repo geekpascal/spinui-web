@@ -234,6 +234,45 @@ func TestTranscriptShowsRelativePathsSummariesAndThoughtTime(t *testing.T) {
 	}
 }
 
+func TestStatusLineSaysReconnectingWhileTheProviderIsRetried(t *testing.T) {
+	m := newTestModel(t)
+	m.runID, m.running = 1, true
+
+	event(m, agent.Event{Type: "reasoning", Content: "Plan the change."})
+	for attempt := 1; attempt <= 3; attempt++ {
+		event(m, agent.Event{
+			Type:    "retry",
+			Step:    attempt,
+			Content: "Connection issue — reconnecting to anthropic (attempt " + string(rune('0'+attempt)) + " of 10)…",
+		})
+	}
+	if got := m.currentActivity(); got != "Reconnecting to anthropic (attempt 3 of 10)…" {
+		t.Fatalf("activity while retrying = %q, want the reconnect attempt", got)
+	}
+	v := squash(view(m))
+	if n := strings.Count(v, "reconnecting to anthropic"); n != 1 {
+		t.Fatalf("transcript shows %d reconnecting lines, want one updated line:\n%s", n, v)
+	}
+	if !strings.Contains(v, "attempt 3 of 10") || !strings.Contains(v, "Reconnecting to anthropic (attempt 3 of 10)") {
+		t.Fatalf("transcript or status line lacks the latest attempt:\n%s", v)
+	}
+
+	event(m, agent.Event{Type: "retry_ok"})
+	if got := m.currentActivity(); got != thinkingVerbs[0] {
+		t.Fatalf("activity after reconnecting = %q, want %q", got, thinkingVerbs[0])
+	}
+	v = squash(view(m))
+	if !strings.Contains(v, "reconnected after 3 attempts") || strings.Contains(v, "reconnecting to anthropic") {
+		t.Fatalf("the reconnect line should say it recovered:\n%s", v)
+	}
+
+	// A later outage gets a line of its own.
+	event(m, agent.Event{Type: "retry", Step: 1, Content: "Connection issue — reconnecting to anthropic (attempt 1 of 10)…"})
+	if v := squash(view(m)); !strings.Contains(v, "reconnected after 3 attempts") || !strings.Contains(v, "attempt 1 of 10") {
+		t.Fatalf("a second outage should add a new line:\n%s", v)
+	}
+}
+
 func TestInlineDiffPreviewAndFilesSummaryRenderInTUI(t *testing.T) {
 	m := newTestModel(t)
 	m.runID, m.running = 1, true
@@ -324,6 +363,64 @@ func TestCheckPageStateLine(t *testing.T) {
 	} {
 		if w := DescribeTool("check_page", args, "site"); w.Note != want {
 			t.Errorf("%s: note = %q, want %q", args, w.Note, want)
+		}
+	}
+}
+
+// The user's turn starts with the chat box's ❯, not a rail: its other lines,
+// and the lines its text wraps onto, line up under the text, as wide as the
+// turn always was.
+// The files a turn changed read like the steps above them: a ● heading and
+// the files hung under a ⎿, their counts lined up on the right. A violet
+// rail down the side made it the one block drawn differently.
+func TestFilesSummaryHangsLikeTheSteps(t *testing.T) {
+	const width = 60
+	b := &block{kind: kindFilesSummary, files: []touchedFile{
+		{Path: "styles.css", Change: "modified", Added: 8},
+		{Path: "index.html", Change: "created", Added: 1},
+		{Path: "app.js", Change: "modified", Added: 10, Removed: 2},
+	}}
+	lines := strings.Split(ansi.Strip(b.draw(nil, width)), "\n")
+	want := []string{"● Files changed (3)  +19 −2", "  ⎿ M styles.css", "    A index.html", "    M app.js"}
+	if len(lines) != len(want) {
+		t.Fatalf("the summary is %q, want %d lines", lines, len(want))
+	}
+	for i, line := range lines {
+		if !strings.HasPrefix(line, want[i]) {
+			t.Errorf("line %d is %q, want it to start with %q", i, line, want[i])
+		}
+		if strings.ContainsAny(line, "┃│▍") {
+			t.Errorf("line %d still has a rail: %q", i, line)
+		}
+		if w := ansi.StringWidth(line); w > width-1 {
+			t.Errorf("line %d is %d wide, past %d", i, w, width-1)
+		}
+	}
+	// Each file's count ends in the same column.
+	end := ansi.StringWidth(lines[1])
+	for i, line := range lines[2:] {
+		if w := ansi.StringWidth(line); w != end {
+			t.Errorf("file row %d ends at %d, the first at %d: %q", i+2, w, end, line)
+		}
+	}
+}
+
+func TestUserTurnStartsWithAnArrow(t *testing.T) {
+	const width = 32
+	out := (&block{kind: kindUser, text: "  hi\nmake the navbar sticky and add a footer with the address  "}).draw(nil, width)
+	lines := strings.Split(ansi.Strip(out), "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "❯ hi") {
+		t.Fatalf("the turn is %q, want it to start with ❯ hi and wrap", lines)
+	}
+	for i, line := range lines {
+		if i > 0 && (!strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ")) {
+			t.Errorf("line %d is %q, want it lined up under the text", i, line)
+		}
+		if strings.ContainsAny(line, "┃│▍") {
+			t.Errorf("line %d still has a rail: %q", i, line)
+		}
+		if w := ansi.StringWidth(line); w != width-1 {
+			t.Errorf("line %d is %d wide, want %d", i, w, width-1)
 		}
 	}
 }

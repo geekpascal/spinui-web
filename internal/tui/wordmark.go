@@ -12,19 +12,19 @@ import (
 // The SpinUI wordmark.
 //
 // Terminals draw text in the user's own font, so the name is lettered by hand
-// on the terminal grid, the way the most polished CLIs do it (Charm's Crush,
-// opencode): half-block pixels — one column wide, half a row tall, so square —
-// with one-pixel strokes. Stems are a column of █, bars are ▀/▄, so both carry
-// the same weight, and corners are rounded with a diagonal step (▄▀▀).
-// Only block elements are used: every modern terminal draws them itself and
-// SF Mono / Menlo carry them, unlike sextants or octants.
+// on the terminal grid: square pixels, one column wide and half a row tall,
+// with one-pixel strokes and corners rounded with a diagonal step. Each pixel
+// is drawn as a 2×2 patch of braille dots (a cell holds 2×4), so the
+// lettering reads as a dot-matrix sign: ⣿ for a full cell, ⠛ and ⣤ for its
+// top or bottom half. The intro (intro.go) draws the turning lettering in
+// the same dots, so it lands on the mark dot for dot.
 //
 // Colour is a horizontal CIELAB blend from violet to cyan, one colour per
 // column so every row lines up; perceptual blending keeps the middle clean.
 // Without true colour the blend would band, so it falls back to two solid
 // tones. SpinUI's signature: the S's three strokes run out to the left as
-// solid, staggered speed lines that fade into the background, and the dot of
-// the i is a single bright pixel.
+// staggered speed lines that fade into the background, and the dot of the i
+// is a single bright pixel.
 
 // glyphs are 8 pixel rows: caps on rows 0–6, x-height 2–6, descender row 7.
 var glyphs = map[rune][8]string{
@@ -122,6 +122,22 @@ func Wordmark(width int) string {
 }
 
 func renderMark(size markSize, trueColor bool) string {
+	return renderLitMark(size, trueColor, markAtRest)
+}
+
+// markLight is how the mark is lit while it moves (intro.go): how much of
+// its speed lines show, growing out of the S, and where a band of light
+// crossing it is. Both need true colour.
+type markLight struct {
+	trail float64 // 0–1 of the speed lines drawn
+	band  float64 // the band's centre, in pixel columns from the mark's left; NaN for none
+	glow  float64 // how much the band whitens, 0–1
+}
+
+// markAtRest is the mark as it stays.
+var markAtRest = markLight{trail: 1, band: math.NaN()}
+
+func renderLitMark(size markSize, trueColor bool, light markLight) string {
 	rows, tittle, ui := letterPixels()
 	width := len(rows[0])
 
@@ -170,8 +186,12 @@ func renderMark(size markSize, trueColor bool) string {
 		px[0][lead+tittle] = markTittle
 	}
 	if lead > 0 {
+		from := float64(trailWidth) * (1 - light.trail)
 		for y, span := range trailSpans {
 			for x := span[0]; x < span[1]; x++ {
+				if float64(x) < from {
+					continue // not grown this far yet
+				}
 				a := 0.08 + 0.92*math.Pow(float64(x)/float64(trailWidth-1), 2.2)
 				px[y][x] = lipgloss.AdaptiveColor{
 					Light: blendRGB(fadeInto.Light, markFrom.Light, a),
@@ -181,30 +201,65 @@ func renderMark(size markSize, trueColor bool) string {
 		}
 	}
 
+	// The band of light: a soft diagonal stripe that whitens what it
+	// crosses.
+	if trueColor && !math.IsNaN(light.band) && light.glow > 0 {
+		for y := range px {
+			for x, c := range px[y] {
+				ac, ok := c.(lipgloss.AdaptiveColor)
+				if !ok {
+					continue
+				}
+				d := (float64(x) + 0.5*float64(y) - light.band) / 2.2
+				g := light.glow * math.Exp(-d*d)
+				if g < 0.02 {
+					continue
+				}
+				px[y][x] = lipgloss.AdaptiveColor{
+					Light: blendRGB(ac.Light, "#FFFFFF", g*0.55),
+					Dark:  blendRGB(ac.Dark, "#FFFFFF", g),
+				}
+			}
+		}
+	}
+
 	lines := make([]string, 0, markPixels/2)
 	for y := 0; y < markPixels; y += 2 {
 		var b strings.Builder
 		for x := range px[y] {
-			b.WriteString(halfCell(px[y][x], px[y+1][x]))
+			b.WriteString(dotCell(px[y][x], px[y+1][x]))
 		}
 		lines = append(lines, b.String())
 	}
 	return strings.Join(lines, "\n")
 }
 
-// halfCell draws two stacked pixels in one cell.
-func halfCell(top, bottom lipgloss.TerminalColor) string {
+// dotCell draws two stacked pixels in one cell of braille: each pixel is the
+// cell's top or bottom 2×2 dots. A cell has one colour, so two pixels of
+// different colours (where the band of light crosses) share their mix.
+func dotCell(top, bottom lipgloss.TerminalColor) string {
 	switch {
-	case top != nil && bottom != nil && top == bottom:
-		return lipgloss.NewStyle().Foreground(top).Render("█")
 	case top != nil && bottom != nil:
-		return lipgloss.NewStyle().Foreground(top).Background(bottom).Render("▀")
+		return lipgloss.NewStyle().Foreground(mixColor(top, bottom)).Render("⣿")
 	case top != nil:
-		return lipgloss.NewStyle().Foreground(top).Render("▀")
+		return lipgloss.NewStyle().Foreground(top).Render("⠛")
 	case bottom != nil:
-		return lipgloss.NewStyle().Foreground(bottom).Render("▄")
+		return lipgloss.NewStyle().Foreground(bottom).Render("⣤")
 	}
 	return " "
+}
+
+// mixColor is halfway between two of the mark's colours.
+func mixColor(a, b lipgloss.TerminalColor) lipgloss.TerminalColor {
+	ac, okA := a.(lipgloss.AdaptiveColor)
+	bc, okB := b.(lipgloss.AdaptiveColor)
+	if a == b || !okA || !okB {
+		return a
+	}
+	return lipgloss.AdaptiveColor{
+		Light: blendRGB(ac.Light, bc.Light, 0.5),
+		Dark:  blendRGB(ac.Dark, bc.Dark, 0.5),
+	}
 }
 
 // blendLab mixes two hex colours in CIELAB, which keeps a gradient's middle

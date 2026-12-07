@@ -26,6 +26,7 @@ const (
 	kindError
 	kindPlan
 	kindFilesSummary
+	kindPreview // text is the address to open what the turn made
 )
 
 type toolStatus int
@@ -68,6 +69,10 @@ type block struct {
 
 	// files-changed summary block
 	files []touchedFile
+
+	// plan blocks: the plan's page, and whether it waits for an OK
+	url     string
+	waiting bool
 
 	// reasoning blocks: started and duration time the thought
 	done bool
@@ -124,10 +129,24 @@ func (b *block) render(r *renderer, width int) string {
 	return b.cache
 }
 
+// drawUser is the user's turn: the chat box's violet ❯ before its first
+// line, the lines after it lined up under the text, all on a faint tint.
+func drawUser(text string, width int) string {
+	lines := strings.Split(sUser.Width(width-3).Render(strings.TrimSpace(text)), "\n")
+	for i, line := range lines {
+		mark := "  "
+		if i == 0 {
+			mark = "❯ "
+		}
+		lines[i] = sUserMark.Render(mark) + line
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (b *block) draw(r *renderer, width int) string {
 	switch b.kind {
 	case kindUser:
-		return sUser.Width(width - 2).Render(strings.TrimSpace(b.text))
+		return drawUser(b.text, width)
 	case kindAssistant:
 		return r.markdown(b.text, width)
 	case kindReasoning:
@@ -136,10 +155,14 @@ func (b *block) draw(r *renderer, width int) string {
 		return drawTool(b, width)
 	case kindFilesSummary:
 		return drawFilesSummary(b, width)
+	case kindPreview:
+		return sAccent.Render("↗") + " " + sBold.Render("Preview") + "  " + sLink.Render(b.text) + sFaint.Render("  click to open")
 	case kindPlan:
-		title := sBrand.Render("Proposed plan")
-		body := r.markdown(b.text, width-6)
-		return sPlanBox.Width(width - 2).Render(title + "\n" + body)
+		card := r.drawPlan(b.text, width, b.waiting)
+		if link := planLink(b.url, width); link != "" {
+			card += "\n" + link
+		}
+		return card
 	case kindError:
 		return sErr.Render("✗ ") + wrap(sErr.Render(strings.TrimSpace(b.text)), width-2)
 	default: // notice
@@ -271,6 +294,12 @@ func drawTool(b *block, width int) string {
 	return line + "\n" + hung
 }
 
+// drawFilesSummary renders the files a turn changed the way drawTool renders
+// a step, the files hung under the heading, their counts on the right:
+//
+//	● Files changed (2)  +9 −1
+//	  ⎿ M styles.css          +8
+//	    A index.html     +1 −1
 func drawFilesSummary(b *block, width int) string {
 	if len(b.files) == 0 {
 		return ""
@@ -289,18 +318,24 @@ func drawFilesSummary(b *block, width int) string {
 	if totalDel > 0 {
 		totalParts = append(totalParts, sDel.Render(fmt.Sprintf("−%d", totalDel)))
 	}
-	header := title
+	header := sFilesMark.Render("●") + " " + title
 	if len(totalParts) > 0 {
 		header += "  " + strings.Join(totalParts, " ")
 	}
 
-	innerWidth := width - 6
+	// The rows end four columns short of the edge, where the counts sat
+	// when a rail ran down the side.
+	innerWidth := width - callIndent - 4
 	if innerWidth < 24 {
 		innerWidth = 24
 	}
 	rows := make([]string, 0, len(b.files)+1)
 	rows = append(rows, header)
-	for _, f := range b.files {
+	for i, f := range b.files {
+		hang := strings.Repeat(" ", callIndent)
+		if i == 0 {
+			hang = sFaint.Render("  ⎿ ")
+		}
 		var badge string
 		switch f.Change {
 		case "created":
@@ -331,9 +366,9 @@ func drawFilesSummary(b *block, width int) string {
 			}
 			row += strings.Repeat(" ", gap) + statStr
 		}
-		rows = append(rows, row)
+		rows = append(rows, hang+row)
 	}
-	return sFilesBox.Render(strings.Join(rows, "\n"))
+	return strings.Join(rows, "\n")
 }
 
 func isFileMutationToolName(name string) bool {
@@ -487,7 +522,7 @@ func diffStats(added, removed int) string {
 // (MCP tools included). The terminal UI and `spinui run` share it.
 func ToolKind(name string) string {
 	switch name {
-	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs", "check_page":
+	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs", "check_page", "look_at_site":
 		return "read"
 	case "write_file", "append_file", "import_file":
 		return "write"
@@ -569,6 +604,7 @@ var toolVerbs = map[string][3]string{
 	"list_images":        {"List images", "Listing images", "Listed images"},
 	"read_dev_logs":      {"Read dev logs", "Reading dev logs", "Read dev logs"},
 	"check_page":         {"Check", "Checking", "Checked"},
+	"look_at_site":       {"Look at", "Looking at", "Looked at"},
 	"rename_project":     {"Rename", "Renaming", "Renamed"},
 	"ask_user":           {"Ask", "Asking", "Asked"},
 	"remember":           {"Save to memory", "Saving to memory", "Saved to memory"},
@@ -671,6 +707,13 @@ func DescribeTool(name, args, project string) ToolWords {
 		w.Target = quote(get("query"))
 	case "fetch_url":
 		w.Target = shortURL(get("url"))
+	case "look_at_site":
+		w.Target = shortURL(get("url"))
+		if t := get("text"); t != "" {
+			w.Note = quote(t)
+		} else if s := get("selector"); s != "" {
+			w.Note = s
+		}
 	case "git_history":
 		if p := get("path"); p != "" {
 			w.Target = RelPath(p, project)
@@ -683,6 +726,13 @@ func DescribeTool(name, args, project string) ToolWords {
 			w = verbs(name, [3]string{"Check plan", "Checking plan", "Checked plan"})
 		case "clear":
 			w = verbs(name, [3]string{"Clear plan", "Clearing plan", "Cleared plan"})
+		case "snapshot":
+			w = verbs(name, [3]string{"Snapshot for plan", "Taking a snapshot for the plan", "Took a snapshot for the plan"})
+			w.Target = get("url")
+			if w.Target == "" {
+				w.Target = get("page")
+			}
+			w.Note = get("caption")
 		}
 	case "use_skill":
 		w.Target, w.Note = get("name"), get("file")

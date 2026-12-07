@@ -76,6 +76,12 @@ func launchIDE() (*ide, error) {
 			return nil, err
 		}
 	}
+	// A git identity, as on a machine set up to commit. Without one, macOS
+	// makes one up but Linux doesn't, so there SpinUI's own commits quietly
+	// didn't happen. A repo's own identity still comes first.
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = SpinUI Smoke\n\temail = smoke@spinui.invalid\n"), 0o644); err != nil {
+		return nil, err
+	}
 
 	model := newFakeModel()
 	cleanups = append(cleanups, model.Close)
@@ -364,13 +370,22 @@ func (p *page) problem(s string) {
 // test.
 func (p *page) eval(js string) json.RawMessage {
 	p.t.Helper()
+	v, err := p.tryEval(js)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+// tryEval runs js in the IDE and returns its value, or why it has none.
+func (p *page) tryEval(js string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	raw, err := p.p.Call(ctx, "Runtime.evaluate", map[string]any{
 		"expression": js, "awaitPromise": true, "returnByValue": true,
 	})
 	if err != nil {
-		p.t.Fatalf("evaluating %s: %v", firstLine(js), err)
+		return nil, fmt.Errorf("evaluating %s: %v", firstLine(js), err)
 	}
 	var res struct {
 		Result struct {
@@ -385,9 +400,20 @@ func (p *page) eval(js string) json.RawMessage {
 	}
 	_ = json.Unmarshal(raw, &res)
 	if res.ExceptionDetails != nil {
-		p.t.Fatalf("evaluating %s: %s", firstLine(js), firstLine(res.ExceptionDetails.Exception.Description+" "+res.ExceptionDetails.Text))
+		return nil, fmt.Errorf("evaluating %s: %s", firstLine(js), firstLine(res.ExceptionDetails.Exception.Description+" "+res.ExceptionDetails.Text))
 	}
-	return res.Result.Value
+	return res.Result.Value, nil
+}
+
+// cutOffByNavigation is whether err is an evaluation the page dropped as it
+// went to a new document, as on a reload: the wait goes on with the new one.
+func cutOffByNavigation(err error) bool {
+	for _, s := range []string{"Inspected target navigated or closed", "Execution context was destroyed", "Cannot find context with specified id"} {
+		if strings.Contains(err.Error(), s) {
+			return true
+		}
+	}
+	return false
 }
 
 // text returns js's value as a string.
@@ -398,15 +424,19 @@ func (p *page) text(js string) string {
 	return s
 }
 
-// waitFor waits until js is true, up to 20 seconds. If it isn't, it says
-// what has focus, the IDE's toasts and the end of the chat, and what
-// explain, a JS string expression, gives if there is one.
+// waitFor waits until js is true, up to 20 seconds, through reloads of the
+// page. If it isn't, it says what has focus, the IDE's toasts and the end of
+// the chat, and what explain, a JS string expression, gives if there is one.
 func (p *page) waitFor(what, js string, explain ...string) {
 	p.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		var ok bool
-		_ = json.Unmarshal(p.eval("!!("+js+")"), &ok)
+		v, err := p.tryEval("!!(" + js + ")")
+		if err != nil && !cutOffByNavigation(err) {
+			p.t.Fatal(err)
+		}
+		_ = json.Unmarshal(v, &ok)
 		if ok {
 			return
 		}
@@ -447,6 +477,24 @@ func (p *page) click(sel string) {
 // row, 200ms apart, so a step the IDE finishes late can't take the keys.
 func (p *page) typeInto(sel, text string) {
 	p.t.Helper()
+	p.focusOn(sel)
+	p.insertText(text)
+}
+
+// retype replaces what the field sel holds with text, as a person does:
+// focus it, select it all, type. Clearing it before it has focus races the
+// page, which may fill it again meanwhile (the preview's address did, on a
+// slow machine, and the typing went after its "/").
+func (p *page) retype(sel, text string) {
+	p.t.Helper()
+	p.focusOn(sel)
+	p.eval(fmt.Sprintf(`document.querySelector(%q).select(), true`, sel))
+	p.insertText(text)
+}
+
+// focusOn gives sel the focus and waits until it keeps it.
+func (p *page) focusOn(sel string) {
+	p.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	held, took := 0, ""
 	for {
@@ -472,11 +520,6 @@ func (p *page) typeInto(sel, text string) {
 			p.t.Fatalf("%s didn't keep focus for 5s: %s took it", sel, took)
 		}
 		time.Sleep(200 * time.Millisecond)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if _, err := p.p.Call(ctx, "Input.insertText", map[string]any{"text": text}); err != nil {
-		p.t.Fatal(err)
 	}
 }
 

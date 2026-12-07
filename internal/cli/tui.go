@@ -60,25 +60,16 @@ func cmdTUI(args []string) int {
 	}
 	err = tui.Run(sess, tui.Options{
 		Version: Version,
+		OpenURL: OpenBrowser,
 		Resumed: resumed,
+		Motion:  tui.MotionAllowed(os.Stdout),
+		// A hand over the transcript's links, where the terminal shows one.
+		Hyperlinks: tui.HyperlinksAllowed(os.Stdout),
 		Restart: func(conversationFile string) {
 			os.Setenv(resumeEnv, conversationFile)
 			requestRestart(os.Args[1:])
 		},
-		OpenInBrowser: func(folder string) error {
-			base, ok := findIDE(envPort(), lastPort())
-			if !ok {
-				return fmt.Errorf("the browser IDE is not running — start it in another terminal with `spinui open %s`", tildePath(folder))
-			}
-			url, err := requestLaunch(base, folder)
-			if err != nil {
-				return err
-			}
-			if !OpenBrowser(url) {
-				return fmt.Errorf("open %s in your browser", url)
-			}
-			return nil
-		},
+		OpenInBrowser: openInIDE,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s %v\n", errStyle.Render("✗"), err)

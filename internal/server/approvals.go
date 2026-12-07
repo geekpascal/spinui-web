@@ -115,6 +115,16 @@ func (b *approvalBroker) resolve(id string, result commandApprovalResult) bool {
 	return true
 }
 
+// forget drops an approval without answering it. It reports false when the
+// approval was answered first.
+func (b *approvalBroker) forget(id string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.chans[id]
+	delete(b.chans, id)
+	return ok
+}
+
 func (b *approvalBroker) cancel(id string) {
 	b.mu.Lock()
 	ch, ok := b.chans[id]
@@ -255,6 +265,30 @@ func (s *Server) waitForCommandApproval(ctx context.Context, approvalID, command
 	case <-ctx.Done():
 		s.approvals.cancel(approvalID)
 		return commandApprovalResult{Approved: false}, ctx.Err()
+	}
+}
+
+// waitForSkippableApproval waits for an approval that YOLO mode skips: the
+// user's answer, or YOLO mode being turned on for the run, which approves it
+// as asked (command is what runs).
+func (s *Server) waitForSkippableApproval(ctx context.Context, run *agentRun, approvalID, command string) (commandApprovalResult, error) {
+	ch := s.approvals.register(approvalID)
+	for {
+		on, turnedOn := run.yolo()
+		if on {
+			if !s.approvals.forget(approvalID) {
+				return <-ch, nil // answered just before
+			}
+			return commandApprovalResult{Approved: true, Command: command}, nil
+		}
+		select {
+		case res := <-ch:
+			return res, nil
+		case <-ctx.Done():
+			s.approvals.cancel(approvalID)
+			return commandApprovalResult{Approved: false}, ctx.Err()
+		case <-turnedOn:
+		}
 	}
 }
 

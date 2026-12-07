@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"spinui/internal/agent"
+	"spinui/internal/config"
 	"spinui/internal/llm"
 	"spinui/internal/manage"
+	"spinui/internal/planview"
 	"spinui/internal/store"
 	"spinui/internal/tools"
 	"spinui/internal/util"
@@ -56,6 +58,8 @@ func (sess *Session) undoFor(agentID string, base *tools.Registry) *tools.UndoSe
 
 // Server hosts the web UI and chat API.
 type Server struct {
+	stopAutoUpdate context.CancelFunc // ends the hourly look for updates
+
 	port          string
 	otherPorts    []string // tried in order when port is taken or reserved
 	sessions      map[string]*Session
@@ -86,6 +90,10 @@ type Server struct {
 	// runs holds each agent tab's latest run, by session and agent (runs.go).
 	runs   map[string]*agentRun
 	runsMu sync.Mutex
+	// planPages serves each agent's plan page under /p/ (planpage.go), and
+	// plans holds the plans waiting for an OK that those pages show.
+	planPages *planview.Pages
+	plans     planBook
 }
 
 // New creates a server.
@@ -104,6 +112,7 @@ func New(port string) *Server {
 		ptys:                  newPTYRegistry(),
 		launches:              newLaunchRegistry(),
 		runs:                  make(map[string]*agentRun),
+		planPages:             planview.NewPages(),
 	}
 }
 
@@ -190,6 +199,7 @@ func (s *Server) ListenAndServe() error {
 		return fmt.Errorf("database init failed: %w", err)
 	}
 	go pruneOldSessions()
+	s.startAutoUpdate()
 
 	mux := http.NewServeMux()
 
@@ -199,6 +209,12 @@ func (s *Server) ListenAndServe() error {
 	}
 	mux.HandleFunc("/vendors/errors.css", serveErrorsCSS)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// An agent's plan page (planpage.go). Only a live token's path is
+		// one, so a previewed app's own /p/ routes still reach it below.
+		if s.planPages.Serves(r.URL.Path) {
+			s.planPages.ServeHTTP(w, r)
+			return
+		}
 		// Root-relative URLs from inside a preview ("/styles.css", "/board")
 		// arrive here. Route them back into the project that asked for them
 		// before Studio claims the path as its own.
@@ -240,6 +256,7 @@ func (s *Server) ListenAndServe() error {
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/command/approve", s.handleCommandApprove)
 	mux.HandleFunc("/api/plan/approve", s.handlePlanApprove)
+	mux.HandleFunc("/api/plan/page", s.handlePlanPage)
 	mux.HandleFunc("/api/ask/answer", s.handleAskUserAnswer)
 	mux.HandleFunc("/api/agents", s.handleAgents)
 	mux.HandleFunc("/api/agent/revert", s.handleAgentRevert)
@@ -341,9 +358,14 @@ func (s *Server) OnReady(fn func(url string)) {
 // Terminal shells and dev servers outlive a request by design, so they have
 // to be stopped explicitly or they survive the app that spawned them.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.stopAutoUpdate != nil {
+		s.stopAutoUpdate()
+	}
 	s.stopAllRuns(5 * time.Second)
 	s.ptys.stopAll()
 	s.devServers.stopAll()
+	// Ends the plan pages' event streams, which would hold the shutdown open.
+	s.planPages.Close()
 	if s.httpServer != nil {
 		return s.httpServer.Shutdown(ctx)
 	}
@@ -367,6 +389,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // configuredProviderNames returns a list of provider names that have a valid API key set.
 func configuredProviderNames() []string {
+	config.Refresh()
 	providers := llm.Providers()
 	var out []string
 	for _, p := range providers {
@@ -386,6 +409,7 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w)
 		return
 	}
+	config.Refresh() // keys saved by spinui setup since the IDE started
 	providers := llm.Providers()
 	for i := range providers {
 		if providers[i].ID == llm.LocalProviderID {
@@ -419,6 +443,9 @@ type chatRequest struct {
 	Config        llm.Config `json:"config"`
 	Images        []imageRef `json:"images,omitempty"`
 	Files         []fileRef  `json:"files,omitempty"`
+	// Brief is the message as the user wrote it, kept with the turn (see
+	// userBrief); Task is what the agent reads.
+	Brief *userBrief `json:"brief,omitempty"`
 }
 
 // imageRef describes an uploaded image for vision model support.
@@ -458,6 +485,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		task = "Please analyze the attached image(s)."
 	}
 
+	// A key saved by spinui setup in a terminal since the IDE started is in
+	// the settings file, not yet in this process.
+	config.Refresh()
 	cfg, err := llm.ResolveConfig(req.Config)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -514,6 +544,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		s.refuseRun(w, sessionID, agentID, busy)
 		return
 	}
+	run.setAutoApprove(cfg.AutoApprove)
 
 	// The run goes on by itself; this request only follows it, like a page
 	// that attaches later.
@@ -641,6 +672,8 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			}
 			approvalID := newApprovalID()
 			run.setWaiting(1)
+			s.waitingPlan(sessionID, active, agentID, approvalID, content)
+			defer s.answeredPlan(sessionID, active, agentID, approvalID)
 			if err := enc.Encode(agent.Event{
 				Type:       "plan_approval",
 				ApprovalID: approvalID,
@@ -709,7 +742,7 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		// MCP tools from servers the user has not marked trusted wait for a
 		// yes, like shell commands (YOLO mode skips both).
 		if tools.ExternalNeedsApproval(toolName) {
-			if cfg.AutoApprove {
+			if yolo, _ := run.yolo(); yolo {
 				return true, args, nil
 			}
 			allowKey := sessionID + "|" + agentID + "|" + toolName
@@ -729,7 +762,7 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			}); err != nil {
 				return false, args, err
 			}
-			res, err := s.waitForCommandApproval(ctx, approvalID, server+"/"+tool)
+			res, err := s.waitForSkippableApproval(ctx, run, approvalID, server+"/"+tool)
 			settle(approvalID, err, res.Approved)
 			if err != nil {
 				return false, args, err
@@ -748,19 +781,17 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		command := runArgs.Command
 		cwd := runArgs.Cwd
 
-		// YOLO mode runs commands immediately (the UI shows the running state
-		// from tool_call/tool_result), except one the checker can't vouch
-		// for: that one always asks, with the reason on the card.
-		check := registry.CheckRunCommand(args)
-		if cfg.AutoApprove && check.Verdict != tools.CommandAsks {
+		// YOLO mode runs every command at once, as Claude Code's bypass mode
+		// does (the UI shows the running state from tool_call/tool_result),
+		// including one the checker can't vouch for. A command the checker
+		// blocks still never runs: run_command refuses it.
+		if yolo, _ := run.yolo(); yolo {
 			return true, args, nil
 		}
+		check := registry.CheckRunCommand(args)
 		note := ""
 		if check.Verdict == tools.CommandAsks {
 			note = "SpinUI asks because " + check.Reason
-			if cfg.AutoApprove {
-				note += " (even in YOLO mode)"
-			}
 		}
 
 		approvalID := newApprovalID()
@@ -776,7 +807,8 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			return false, args, err
 		}
 
-		res, err := s.waitForCommandApproval(ctx, approvalID, command)
+		// Switching YOLO mode on while this waits answers it.
+		res, err := s.waitForSkippableApproval(ctx, run, approvalID, command)
 		settle(approvalID, err, res.Approved)
 		if err != nil {
 			return false, args, err
@@ -908,9 +940,15 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 	})
 
 	var turnEvents []agent.Event
+	if e, ok := briefEvent(req.Brief); ok {
+		turnEvents = append(turnEvents, e)
+	}
 	var partialAnswer strings.Builder
 
+	runStart := time.Now()
 	finalAnswer, err := ag.RunWithMessages(ctx, agentMessages, func(e agent.Event) bool {
+		// At 1ms or later, so a stamp is never left out as zero.
+		e.At = max(1, time.Since(runStart).Milliseconds())
 		if err := enc.Encode(e); err != nil {
 			return false
 		}

@@ -25,15 +25,21 @@ type fakeModel struct {
 }
 
 type script struct {
-	steps []step
-	reply string        // the closing message, once every step has run
-	pause time.Duration // how long the model thinks before the reply
+	steps    []step
+	think    string        // thinking streamed before the reply, if any
+	thinkFor time.Duration // how long the model stops after that thinking
+	reply    string        // the closing message, once every step has run
+	pause    time.Duration // how long the model thinks before the reply
+	// hold, if set, keeps the reply back until the test closes it, for a
+	// check that needs the run still going however slow the machine is.
+	hold <-chan struct{}
 }
 
 type step struct {
-	text string         // said before the tool call, if anything
-	tool string         // the tool to call
-	args map[string]any // its arguments
+	think string         // thinking streamed before anything else, if any
+	text  string         // said before the tool call, if anything
+	tool  string         // the tool to call
+	args  map[string]any // its arguments
 }
 
 const fakeModelName = "smoke-model"
@@ -142,8 +148,18 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 			text = text[n:]
 		}
 	}
+	think := func(text string) { // reasoning_content, as DeepSeek and Kimi send it
+		for len(text) > 0 {
+			n := min(len(text), 24)
+			delta(map[string]any{"reasoning_content": text[:n]})
+			text = text[n:]
+		}
+	}
 	finish := "stop"
 	var pause time.Duration
+	var hold <-chan struct{}
+	// The model stops after the chunk at this index for thinkFor.
+	thinkEnd, thinkFor := -1, time.Duration(0)
 
 	if len(req.Tools) == 0 {
 		say("Smoke test") // a title, a commit message, a summary
@@ -180,6 +196,7 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 			say("There's no script for this message.")
 		case done < len(s.steps):
 			st := s.steps[done]
+			think(st.think)
 			if st.text != "" {
 				say(st.text)
 			}
@@ -190,7 +207,9 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 			}}})
 			finish = "tool_calls"
 		default:
-			pause = s.pause
+			pause, hold = s.pause, s.hold
+			think(s.think)
+			thinkEnd, thinkFor = len(chunks)-1, s.thinkFor
 			say(s.reply)
 		}
 	}
@@ -204,15 +223,29 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	flusher, _ := w.(http.Flusher)
-	for _, c := range chunks {
+	for i, c := range chunks {
 		b, _ := json.Marshal(c)
 		fmt.Fprintf(w, "data: %s\n\n", b)
 		if flusher != nil {
 			flusher.Flush()
 		}
 		time.Sleep(5 * time.Millisecond)
+		if i == thinkEnd && thinkFor > 0 {
+			select {
+			case <-time.After(thinkFor):
+			case <-r.Context().Done():
+				return
+			}
+		}
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
