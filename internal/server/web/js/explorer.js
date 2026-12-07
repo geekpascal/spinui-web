@@ -266,7 +266,23 @@ async function syncProjectListCounts() {
   }
 }
 
+// The name boxes as last drawn, to tell a redraw that opens or closes one
+// from a redraw that would only take it away.
+let nameBoxDrawn = { create: null, rename: null };
+
+// While a new file's name, or a file's new name, is typed in the tree, a
+// redraw from elsewhere (a git status read, the agent writing a file, a run
+// ending) would take the box away with what was typed: when it went, its
+// blur made a file of the half-typed name. That redraw is skipped; the draw
+// that closes the box shows all that changed meanwhile.
+function nameBeingTyped() {
+  if (!inlineCreateState && !inlineRenameState) return false;
+  if (nameBoxDrawn.create !== inlineCreateState || nameBoxDrawn.rename !== inlineRenameState) return false;
+  return !!els.explorerTree?.querySelector(".inline-create-input, .inline-rename-input");
+}
+
 async function renderExplorer({ preserveScroll = false } = {}) {
+  if (nameBeingTyped()) return;
   const renderId = ++explorerRenderId;
   recomputeDirtyFolders();
   projects = deduplicateProjects(projects);
@@ -319,6 +335,7 @@ async function renderExplorer({ preserveScroll = false } = {}) {
   if (renderId !== explorerRenderId) {
     return;
   }
+  nameBoxDrawn = { create: inlineCreateState, rename: inlineRenameState };
 
   for (const project of visibleProjects) {
     const isActive = project.name === currentProject;
