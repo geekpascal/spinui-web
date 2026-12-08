@@ -1,6 +1,9 @@
 package idetest
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // A colour theme picked in Settings → Appearance colours the editor, the
 // terminal and the chat at once, and is still on after a reload. The
@@ -34,10 +37,17 @@ func TestColorThemeAppliesAndStays(t *testing.T) {
 	p.waitFor("the page to reload", `!window.smokeBeforeReload && document.readyState === "complete"`)
 	p.waitFor("Night Owl after the reload", `document.documentElement.dataset.colorTheme === "night-owl" &&
 		getComputedStyle(document.documentElement).getPropertyValue("--editor-bg").trim() === "#011627"`)
+	// Start-up ends by putting the cursor in the chat box; open the list after
+	// that, or the chat box takes the keys meant for the list.
+	p.waitFor("the IDE to start again", `typeof getActiveTerminal === "function" &&
+		!!document.querySelector("#explorerTree [data-path='index.html']") &&
+		document.activeElement?.id === "taskInput"`)
+	p.quiet(500 * time.Millisecond)
 
 	p.eval(`pickColorTheme(), true`)
 	p.waitFor("the Color Theme list on Night Owl", `!document.querySelector("#commandPaletteOverlay").classList.contains("hidden") &&
-		document.querySelector(".palette-item.active")?.textContent.includes("Night Owl")`)
+		document.querySelector(".palette-item.active")?.textContent.includes("Night Owl") &&
+		document.activeElement?.id === "commandPaletteInput"`)
 	p.eval(`document.querySelector("#commandPaletteInput").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })), true`)
 	p.waitFor("the next theme shown but not kept", `document.documentElement.dataset.colorTheme === "one-dark-pro" && getColorTheme() === "night-owl"`)
 	p.press("Escape")
