@@ -368,6 +368,8 @@ let planRevisionMode = false;
 let planWorkspaceState = "idle";
 let errorShownThisRun = false;
 const RECONNECT_ACTIVITY_KEY = "llm-reconnect";
+// What the server saves as the reply of a run that failed before answering.
+const FAILED_RUN_REPLY = "*(Agent run was interrupted or failed)*";
 let assistantHasContent = false;
 let projectOpenToken = 0;
 let agentThreads = loadAgentThreadsForSession(currentSessionId);
@@ -2919,7 +2921,11 @@ function handleEvent(event, assistantBody, appendToken) {
       // Stop cancels the run, and what it was doing says so: that's the
       // stop, said once by run_end, not something that went wrong.
       if (followedRun?.stopping || /\bcontext canceled\b/.test(event.error || "")) break;
-      resolveActivityItem(RECONNECT_ACTIVITY_KEY, "Connection failed", "error", "reconnect-failed");
+      // A "Reconnecting…" row the run was showing ends as failed. With none,
+      // resolving would add a second, detail-less card above the real one.
+      if (activityItems.has(RECONNECT_ACTIVITY_KEY)) {
+        resolveActivityItem(RECONNECT_ACTIVITY_KEY, "Connection failed", "error", "reconnect-failed");
+      }
       if (!errorShownThisRun) {
         addActivityItem(event.error || "Unknown error", "error", null, event.error);
         errorShownThisRun = true;
@@ -5167,7 +5173,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
         addActivityItem("Connection restored  -  continuing...", "done", null, null, "reconnect-ok");
         break;
       case "error":
-        addActivityItem(event.error, "error");
+        addActivityItem(event.error, "error", null, event.error);
         break;
     }
   }
@@ -5235,7 +5241,11 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
       if (msg.role === "user") {
         addBriefMessage(msg, msgIdx);
       } else if (msg.role === "assistant") {
-        const body = addMessage("assistant", msg.content || "", { index: msgIdx });
+        // A failed run is saved with a stand-in reply, so the model knows on
+        // the next turn. Its error box already says so; don't say it twice.
+        const turnEvents = data.events?.[assistantTurnIndex];
+        const failed = msg.content === FAILED_RUN_REPLY && turnEvents?.some((event) => event.type === "error");
+        const body = addMessage("assistant", failed ? "" : msg.content || "", { index: msgIdx });
         setTurnStreaming(body, false);
         enhanceMessageCode(body);
         

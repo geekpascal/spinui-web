@@ -56,18 +56,6 @@
   line-height: 1.35;
 }
 
-.error-card {
-  border-color: #fad2cf;
-  background: #fef7f6;
-}
-
-.error-card-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
-}
-
 .error-icon-wrap {
   display: flex;
   align-items: center;
@@ -96,71 +84,6 @@
 .error-icon-wrap svg:not(.error-icon-multicolor),
 .error-icon svg:not(.error-icon-multicolor) {
   fill: currentColor;
-}
-
-.error-card-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  flex: 1;
-}
-
-.error-card-title {
-  color: #b3261e;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.error-card-hint {
-  color: #5f6368;
-  font-size: 10px;
-  line-height: 1.45;
-}
-
-.error-card-foot {
-  padding: 0 10px 8px;
-}
-
-.error-details-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  color: #b3261e;
-  background: #fff;
-  border: 1px solid #fad2cf;
-  border-radius: 6px;
-  font: 500 10px/1 var(--font-body);
-  cursor: pointer;
-}
-
-.error-details-toggle:hover {
-  background: #fff5f4;
-}
-
-.error-details {
-  display: none;
-  overflow-x: auto;
-  overflow-y: auto;
-  max-width: 100%;
-  max-height: 96px;
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  color: #5f6368;
-  background: #fff;
-  border: 1px solid #fad2cf;
-  border-radius: 6px;
-  font: 500 10px/1.45 var(--font-mono);
-  white-space: pre;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-
-.error-details.open {
-  display: block;
 }
 
 .activity-item .activity-path {

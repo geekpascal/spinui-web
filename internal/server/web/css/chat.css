@@ -867,8 +867,7 @@ li > .code-block {
 
 .file-change-card,
 .command-card,
-.agent-stopped-banner,
-.error-card {
+.agent-stopped-banner {
   overflow: hidden;
   background: #fff;
   border: 1px solid #e8eaed;
@@ -1363,6 +1362,77 @@ li > .code-block {
   font: 400 11px/1.3 var(--font-body);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A failed run, as VS Code's chat shows one (.chat-notification-widget in
+   its chat.css): 1px border, small radius, 8px 12px padding, 6px gap, the
+   error codicon, then the message at the reply's own size. */
+.error-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 1px solid var(--outline, #3c3c3c);
+  border-radius: var(--radius-md, 4px);
+  box-shadow: none;
+}
+
+.error-card-icon {
+  flex-shrink: 0;
+  margin-top: 4px;
+  color: var(--red, #f14c4c);
+}
+
+.error-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.error-card-message {
+  margin: 0;
+  color: var(--text-secondary, #969696);
+  font: 400 13.5px/1.68 var(--font-body);
+  overflow-wrap: anywhere;
+}
+
+.error-details-toggle {
+  margin-top: 2px;
+  padding: 0;
+  color: var(--accent-text, #4fc1ff);
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  font: 400 12px/1.5 var(--font-body);
+  cursor: pointer;
+}
+
+.error-details-toggle:hover {
+  text-decoration: underline;
+}
+
+.error-details-toggle:focus-visible {
+  outline: 1px solid var(--accent, #007acc);
+  outline-offset: 1px;
+}
+
+.error-details {
+  display: none;
+  max-height: 160px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  overflow: auto;
+  color: var(--muted, #858585);
+  background: var(--surface-2, #2d2d2d);
+  border-radius: 3px;
+  font: 400 10.5px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.error-details.open {
+  display: block;
 }
 
 /* Legacy selectors kept as no-ops if old markup is cached */

@@ -1509,31 +1509,32 @@ function addStoppedBanner() {
   scrollChat();
 }
 
+// buildErrorCard says a run failed the way VS Code's chat does
+// (.chat-notification-widget): a bordered box with the error icon and one
+// sentence on what went wrong and what to do, and Show details for the
+// provider's own words when there are any.
 function buildErrorCard(detail, text) {
   const friendly = friendlyError(detail || text);
   const technical = detail ? formatErrorDetail(detail) : "";
+  const title = friendly.title.trim();
+  const message = `${title}${/[.!?]$/.test(title) ? "" : "."} ${friendly.hint}`;
   const card = document.createElement("div");
   card.className = "error-card";
+  card.setAttribute("role", "alert");
   card.innerHTML = `
-    <div class="error-card-head">
-      <span class="error-icon-wrap">${ERROR_ICON_SVG}</span>
-      <div class="error-card-meta">
-        <span class="error-card-title">${escapeHTML(friendly.title)}</span>
-        <span class="error-card-hint">${escapeHTML(friendly.hint)}</span>
-      </div>
-      <span class="change-badge badge-error">Failed</span>
+    <span class="codicon codicon-error error-card-icon" aria-hidden="true"></span>
+    <div class="error-card-body">
+      <p class="error-card-message">${escapeHTML(message)}</p>
+      ${technical ? `<button class="error-details-toggle" type="button" aria-expanded="false">Show details</button>
+      <pre class="error-details">${escapeHTML(technical)}</pre>` : ""}
     </div>
-    ${technical ? `<div class="error-card-foot">
-      <button class="error-details-toggle" type="button">Technical details</button>
-      <pre class="error-details">${escapeHTML(technical)}</pre>
-    </div>` : ""}
   `;
   if (technical) {
     card.querySelector(".error-details-toggle").addEventListener("click", (event) => {
       const btn = event.currentTarget;
-      const details = card.querySelector(".error-details");
-      const open = details.classList.toggle("open");
-      btn.textContent = open ? "Hide details" : "Technical details";
+      const open = card.querySelector(".error-details").classList.toggle("open");
+      btn.textContent = open ? "Hide details" : "Show details";
+      btn.setAttribute("aria-expanded", String(open));
     });
   }
   return card;

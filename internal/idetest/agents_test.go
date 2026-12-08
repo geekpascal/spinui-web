@@ -2,6 +2,7 @@ package idetest
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,6 +210,40 @@ const cutChatStream = `(() => {
 })()`
 
 const somethingWentWrong = `"errors: " + [...document.querySelectorAll("#messages .error-card, #messages .activity-item.error, #messages .run-refused-card")].map((el) => el.textContent.trim()).join(" | ")`
+
+// A failed run shows one error box, with the provider's own words under Show
+// details. After a reload it is still one box, without the stand-in reply the
+// server saves for the model ("(Agent run was interrupted or failed)").
+func TestAFailedRunShowsOneErrorBox(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "fails", site("Fails"))
+	e.model.script("fails", script{fail: http.StatusNotFound})
+	p := e.open(t, dir)
+	p.send("[smoke:fails] Make a page")
+
+	const boxes = `String(document.querySelectorAll("#messages .error-card").length)`
+	p.waitFor("the error box", `!isRunning && !!document.querySelector("#messages .error-card")`, somethingWentWrong)
+	p.quiet(time.Second)
+	if n := p.text(boxes); n != "1" {
+		t.Fatalf("the failed run shows %s error boxes; want 1 (%s)", n, p.text(somethingWentWrong))
+	}
+	if got := p.text(`document.querySelector("#messages .error-details")?.textContent || ""`); !strings.Contains(got, "does not exist") {
+		t.Errorf("Show details holds %q; want the provider's message", got)
+	}
+	p.click("#messages .error-details-toggle")
+	p.waitFor("the details open", `document.querySelector("#messages .error-details").classList.contains("open")`+
+		` && document.querySelector("#messages .error-details-toggle").textContent === "Hide details"`)
+
+	p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
+	p.waitFor("the failed turn after a reload", `!window.smokeBeforeReload && document.readyState === "complete"`+
+		` && !!document.querySelector("#messages .error-card .error-details")`, somethingWentWrong)
+	if n := p.text(boxes); n != "1" {
+		t.Errorf("after a reload the failed run shows %s error boxes; want 1 (%s)", n, p.text(somethingWentWrong))
+	}
+	if chat := p.text(`document.querySelector("#messages").textContent`); strings.Contains(chat, "interrupted or failed") {
+		t.Error("after a reload the failed turn repeats the server's stand-in reply under its error box")
+	}
+}
 
 // When the page loses an agent's stream mid-run, it finds the run again and
 // shows it from the start, still waiting for its Run click, instead of
