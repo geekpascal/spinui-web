@@ -900,15 +900,10 @@
   align-items: flex-start;
   gap: 10px;
   padding: 7px 12px;
-  border-left: 2px solid transparent;
 }
 
 .memory-row:hover {
   background: var(--hover-overlay);
-}
-
-.memory-row.pinned {
-  border-left-color: var(--accent);
 }
 
 .memory-main {
