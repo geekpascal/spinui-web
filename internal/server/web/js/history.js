@@ -17,6 +17,8 @@ const FileHistory = {
   active: false,
   /** Project this pane is currently showing history for. */
   project: "",
+  /** What the list on screen was drawn from, so a quiet read that finds nothing new leaves it be. */
+  shown: "",
   requestId: 0,
   _bound: false,
 
@@ -51,8 +53,10 @@ const FileHistory = {
   },
 
   /**
-   * Called when a project receives a new commit (agent auto-commit, etc.).
-   * Quietly refreshes the open history pane for that project.
+   * Called when a project's git state may have moved: a commit (SpinUI's
+   * own, or Source Control's), a command the agent ran (it can run
+   * `git commit` itself), or an agent's run ending. Quietly reads the open
+   * history pane again for that project.
    */
   onCommit(projectName) {
     if (!this.active) return;
@@ -69,6 +73,7 @@ const FileHistory = {
     this.remote = null;
     this.dirty = false;
     this.project = "";
+    this.shown = "";
     this.requestId += 1;
   },
 
@@ -109,6 +114,7 @@ const FileHistory = {
   },
 
   renderLoading(project) {
+    this.shown = "";
     this.setProjectLabel(project);
     this.renderStatus(null);
     const body = document.getElementById("historyBody");
@@ -156,6 +162,11 @@ const FileHistory = {
         throw new Error("History response did not match the open project");
       }
 
+      // Quiet reads come after every command the agent runs: drawing the
+      // same list again would close a message the user opened.
+      const shown = JSON.stringify([project, data.commits || [], data.head || "", Boolean(data.dirty), data.remote || null]);
+      if (quiet && shown === this.shown) return;
+
       this.commits = data.commits || [];
       this.head = data.head || "";
       this.dirty = Boolean(data.dirty);
@@ -163,6 +174,7 @@ const FileHistory = {
       this.setProjectLabel(project);
       this.renderStatus(this.remote);
       this.render(this.dirty);
+      this.shown = shown;
     } catch (err) {
       if (requestId !== this.requestId) return;
       if (quiet && this.commits.length > 0) return;
@@ -246,6 +258,7 @@ const FileHistory = {
   },
 
   renderMessage(text) {
+    this.shown = "";
     const body = document.getElementById("historyBody");
     if (!body) return;
     body.replaceChildren();

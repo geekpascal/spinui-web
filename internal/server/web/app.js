@@ -2007,6 +2007,8 @@ function setRunning(running) {
   syncComposerSendButton();
   if (!running) {
     void refreshGitFileStatus();
+    // A run's git tools (undo, rollback) move the project too.
+    window.FileHistory?.onCommit?.(currentProject);
   }
   // Refresh the plan card (building, paused, built) when the run state flips.
   if (activePlanContent && !pendingPlanApproval) {
@@ -2793,6 +2795,9 @@ function handleEvent(event, assistantBody, appendToken) {
         }
       } else if (event.name === "run_command") {
         clearCommandApprovalWait();
+        // The command may have been `git commit` or a checkout: an open Git
+        // History shows it now, not on its Refresh button.
+        window.FileHistory?.onCommit?.(currentProject);
         if (event.error) {
           addCommandResultCard(event.error, event.output, true);
         } else {
