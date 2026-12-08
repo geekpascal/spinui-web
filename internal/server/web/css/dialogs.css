@@ -1484,6 +1484,12 @@
   color: #9aa0a6;
 }
 
+/* An API key: a text field shown as dots, so Chrome doesn't take it for a
+   password and offer to save it (see maskSecretInputs). */
+.secret-input {
+  -webkit-text-security: disc;
+}
+
 .settings-field input:focus,
 .settings-field select:focus {
   border-color: var(--accent);

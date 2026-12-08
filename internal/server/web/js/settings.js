@@ -999,6 +999,17 @@ function setSettingsTab(name, { focus = false } = {}) {
   document.querySelector(".settings-panels")?.scrollTo({ top: 0 });
 }
 
+// API keys go in text fields shown as dots (.secret-input), not password
+// fields: Chrome offers to save a password field to its password manager
+// when Settings closes, and ignores autocomplete="off" on one. A browser that
+// can't show a text field as dots gets a password field back.
+function maskSecretInputs() {
+  if (globalThis.CSS?.supports?.("-webkit-text-security", "disc")) return;
+  document.querySelectorAll("input.secret-input").forEach((input) => {
+    input.type = "password";
+  });
+}
+
 function initSettingsTabs() {
   const nav = document.querySelector(".settings-nav");
   if (!nav) return;
