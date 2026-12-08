@@ -14,7 +14,7 @@ python3 -I convert.py /tmp/spinui-themes ../../internal/server/web/js/themes.js
 ```
 
 `fetch.sh` downloads each theme file: from its repository, or from the
-published extension for themes that a build generates (GitHub, Ayu, Gruvbox,
+published extension for themes that a build generates (GitHub, Ayu,
 Catppuccin). It needs `curl`, `gh` (signed in), `python3`, and `ruby` for
 Dracula's YAML. It only downloads and unzips. Nothing fetched is run.
 

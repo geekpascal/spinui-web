@@ -39,7 +39,7 @@ func TestColorThemeAppliesAndStays(t *testing.T) {
 	p.waitFor("the Color Theme list on Night Owl", `!document.querySelector("#commandPaletteOverlay").classList.contains("hidden") &&
 		document.querySelector(".palette-item.active")?.textContent.includes("Night Owl")`)
 	p.eval(`document.querySelector("#commandPaletteInput").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })), true`)
-	p.waitFor("the next theme shown but not kept", `document.documentElement.dataset.colorTheme === "nord" && getColorTheme() === "night-owl"`)
+	p.waitFor("the next theme shown but not kept", `document.documentElement.dataset.colorTheme === "one-dark-pro" && getColorTheme() === "night-owl"`)
 	p.press("Escape")
 	p.waitFor("Night Owl back after Escape", `document.documentElement.dataset.colorTheme === "night-owl" &&
 		document.querySelector("#commandPaletteOverlay").classList.contains("hidden")`)

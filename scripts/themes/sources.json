@@ -80,17 +80,6 @@
       "sha256": "997307d31e0ad6907a221f897d4ae692550b4b36648d78c2845dcef568e32778"
     },
     {
-      "id": "gruvbox-dark",
-      "name": "Gruvbox Dark",
-      "author": "jdinhlife",
-      "license": "MIT",
-      "copyright": "Copyright © 2017 JD",
-      "url": "https://github.com/jdinhify/vscode-theme-gruvbox",
-      "from": "themes/gruvbox-dark-medium.json in jdinhlife.gruvbox 1.29.2 (Open VSX)",
-      "file": "gruvbox-dark.json",
-      "sha256": "78d882c0da5adc3ace8c65f29b7653fb44feb0618dc189ac52556afabe8b7bfe"
-    },
-    {
       "id": "monokai",
       "name": "Monokai",
       "author": "Microsoft",
@@ -113,17 +102,6 @@
       "sha256": "5f7a6aebcb28e803f30b54dc4d401a8c5f9ca42d83a31d1fadcb2494fe1dc78b"
     },
     {
-      "id": "nord",
-      "name": "Nord",
-      "author": "Sven Greb",
-      "license": "MIT",
-      "copyright": "Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)",
-      "url": "https://github.com/nordtheme/visual-studio-code",
-      "from": "themes/nord-color-theme.json",
-      "file": "nord.json",
-      "sha256": "cd15e5a0c2edb2e373196ed2ab0f0d90c0eccc61f82c37131a4efc3be2ca8061"
-    },
-    {
       "id": "one-dark-pro",
       "name": "One Dark Pro",
       "author": "Binaryify",
@@ -135,17 +113,6 @@
       "sha256": "b62f0b6e57ab494d32e5acfadb157418e0602f270214159ad6df8612f158778e"
     },
     {
-      "id": "palenight",
-      "name": "Palenight",
-      "author": "Olaolu Olawuyi",
-      "license": "MIT",
-      "copyright": "Copyright (c) 2017-present Olaolu Olawuyi",
-      "url": "https://github.com/whizkydee/vscode-material-palenight-theme",
-      "from": "themes/palenight.json",
-      "file": "palenight.json",
-      "sha256": "1a9b1c2718b360b004c93e4c39e0eeea143aedc00841988a01a7dcb846c5de0c"
-    },
-    {
       "id": "rose-pine",
       "name": "Rosé Pine",
       "author": "Rosé Pine",
@@ -155,17 +122,6 @@
       "from": "themes/rose-pine-color-theme.json",
       "file": "rose-pine.json",
       "sha256": "2c9270ee0a307739257d6331b6314f4b862c5f5bac32b798211ba9ffc50d6b02"
-    },
-    {
-      "id": "synthwave-84",
-      "name": "SynthWave '84",
-      "author": "Robb Owen",
-      "license": "MIT",
-      "copyright": "Copyright (c) 2019 Robb Owen",
-      "url": "https://github.com/robb0wen/synthwave-vscode",
-      "from": "themes/synthwave-color-theme.json",
-      "file": "synthwave-84.json",
-      "sha256": "cc2361fa174b34f5c8b17ecc6b7a3d64040677c50936bff2f955000ae84e999b"
     },
     {
       "id": "tokyo-night",

@@ -22,10 +22,7 @@ get() {
 get Binaryify/OneDark-Pro themes/OneDark-Pro.json master one-dark-pro.json
 get sdras/night-owl-vscode-theme "themes/Night%20Owl-color-theme.json" main night-owl.json
 get tokyo-night/tokyo-night-vscode-theme themes/tokyo-night-color-theme.json master tokyo-night.json
-get whizkydee/vscode-material-palenight-theme themes/palenight.json master palenight.json
-get robb0wen/synthwave-vscode themes/synthwave-color-theme.json master synthwave-84.json
 get wesbos/cobalt2-vscode theme/cobalt2.json master cobalt2.json
-get nordtheme/visual-studio-code themes/nord-color-theme.json develop nord.json
 get rose-pine/vscode themes/rose-pine-color-theme.json main rose-pine.json
 get microsoft/vscode extensions/theme-monokai/themes/monokai-color-theme.json main monokai.json
 
@@ -38,7 +35,6 @@ rm "$dir/dracula.yml"
 # from the published packages.
 curl -sSfL --max-time 120 -o "$pkg/github.vsix" https://open-vsx.org/api/GitHub/github-vscode-theme/6.5.0/file/GitHub.github-vscode-theme-6.5.0.vsix
 curl -sSfL --max-time 120 -o "$pkg/ayu.vsix" https://open-vsx.org/api/teabyii/ayu/1.6.0/file/teabyii.ayu-1.6.0.vsix
-curl -sSfL --max-time 120 -o "$pkg/gruvbox.vsix" https://open-vsx.org/api/jdinhlife/gruvbox/1.29.2/file/jdinhlife.gruvbox-1.29.2.vsix
 gh release download catppuccin-vsc-v3.19.0 -R catppuccin/vscode -p 'catppuccin-vsc-3.19.0.vsix' -O "$pkg/catppuccin.vsix"
 
 python3 -I - "$pkg" "$dir" <<'EOF'
@@ -48,7 +44,6 @@ for name, inner, file in [
     ("github", "extension/themes/dark-default.json", "github-dark.json"),
     ("github", "extension/themes/dark-dimmed.json", "github-dark-dimmed.json"),
     ("ayu", "extension/ayu-mirage.json", "ayu-mirage.json"),
-    ("gruvbox", "extension/themes/gruvbox-dark-medium.json", "gruvbox-dark.json"),
     ("catppuccin", "extension/themes/mocha.json", "catppuccin-mocha.json"),
 ]:
     with zipfile.ZipFile(f"{pkg}/{name}.vsix") as z, open(f"{out}/{file}", "wb") as f:
