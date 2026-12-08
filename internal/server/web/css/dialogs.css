@@ -232,8 +232,13 @@
   height: 16px;
 }
 
+/* Nothing to send yet: a plain grey button, as in ChatGPT's composer. The
+   accent faded to 40% turned muddy in themes with a light accent (Ayu
+   Mirage's yellow), and took its arrow with it. */
 .composer-send:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  color: var(--muted);
+  background: var(--surface-3);
   cursor: default;
   box-shadow: none;
 }
@@ -1271,8 +1276,10 @@
   background: var(--blue-container);
 }
 
+/* Text on an accent fill takes the theme's button text colour: white is
+   unreadable on a light accent (Ayu Mirage's yellow, Rosé Pine's pink). */
 .material-button.filled {
-  color: #fff;
+  color: var(--accent-foreground);
   background: var(--blue);
 }
 
@@ -1281,8 +1288,7 @@
   background: transparent;
 }
 
-.material-button:disabled,
-.composer-send:disabled {
+.material-button:disabled {
   opacity: .45;
   cursor: default;
 }
@@ -1426,7 +1432,7 @@
 .settings-note .codicon {
   flex-shrink: 0;
   margin-top: 1px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 18px;
 }
 
@@ -1819,6 +1825,7 @@
 }
 
 .material-button.filled.danger {
+  color: #fff;
   background: #d93025;
 }
 
@@ -2732,15 +2739,18 @@ input.settings-switch:focus-visible,
   background: var(--hover-overlay);
 }
 
+/* The ring, not the fill, marks the choice: --accent is a button's fill and
+   is a dark grey in some themes, so rings use --focus-ring (3:1 or more in
+   every theme), and the fill stays light enough for --text to read on it. */
 .provider-card[aria-checked="true"] {
   color: var(--text);
-  background: var(--hover-overlay-strong);
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--hover-overlay);
+  border-color: var(--focus-ring);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 
 .provider-card:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -2841,6 +2851,12 @@ input.settings-switch:focus-visible,
   font: 400 11px/1.2 var(--font-body);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* --muted is too faint on the hover and selected fills in some themes. */
+.theme-card:hover .theme-card-author,
+.theme-card[aria-checked="true"] .theme-card-author {
+  color: var(--text);
 }
 
 .settings-footer-note:empty {

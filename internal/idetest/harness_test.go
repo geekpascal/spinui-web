@@ -325,9 +325,11 @@ func (e *ide) open(t *testing.T, dir string) *page {
 	})
 	// Each test gets a chat session of its own, as one browser tab would;
 	// tabs share localStorage, which is where the IDE keeps its session.
-	preload := fmt.Sprintf(`if (location.origin === %q) {
+	// A tab with idetest.ownStorage in its sessionStorage keeps what it has
+	// over a reload, to start the IDE as a browser that was here before.
+	preload := fmt.Sprintf(`if (location.origin === %q && !sessionStorage.getItem("idetest.ownStorage")) {
   localStorage.setItem("spinui.modelConfig", %q);
-  localStorage.setItem("spinui.approvalDefault.v2", "1");
+  localStorage.setItem("spinui.approvalDefault.v3", "1");
   localStorage.setItem("spinui.sessionId", %q);
 }`, e.url, string(config), fmt.Sprintf("idetest-%d-%s", time.Now().UnixNano(), strings.ReplaceAll(t.Name(), "/", "-")))
 	if _, err := bp.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": preload}); err != nil {

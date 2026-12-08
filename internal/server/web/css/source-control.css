@@ -25,7 +25,7 @@
   box-sizing: border-box;
   border-radius: 7px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-foreground);
   font: 700 9px/14px var(--font-display);
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -688,7 +688,7 @@
 
 .branch-menu-item.is-active {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-foreground);
 }
 
 .branch-menu-item .codicon {
