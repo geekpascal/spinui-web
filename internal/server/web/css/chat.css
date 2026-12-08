@@ -115,7 +115,7 @@
 }
 
 .chat-turn.user .turn-kicker {
-  color: #78716c;
+  color: var(--muted);
 }
 
 .turn-kicker {
@@ -975,7 +975,7 @@ li > .code-block {
 
 .file-diff-panel {
   border-top: 1px solid var(--outline);
-  background: #1e1e1e;
+  background: var(--editor-bg);
 }
 
 .file-change-error-panel {
@@ -1020,7 +1020,7 @@ li > .code-block {
   word-break: break-word;
 }
 
-.diff-line.same { color: #9aa0a6; background: #252526; }
+.diff-line.same { color: var(--text-secondary); background: var(--surface); }
 .diff-line.add { color: #b5cea8; background: rgba(155, 185, 85, 0.15); }
 .diff-line.del { color: #f48771; background: rgba(244, 71, 71, 0.12); }
 
@@ -1163,7 +1163,7 @@ li > .code-block {
 
 .command-terminal {
   overflow: hidden;
-  background: #1e1e1e;
+  background: var(--terminal-bg);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -1178,11 +1178,11 @@ li > .code-block {
   margin: 0;
   overflow: auto;
   max-height: 168px;
-  background: #1e1e1e;
+  background: var(--terminal-bg);
   border: 0;
   border-radius: 0;
   scrollbar-width: thin;
-  scrollbar-color: #555 #1e1e1e;
+  scrollbar-color: #555 var(--terminal-bg);
 }
 
 .command-terminal .command-body,
@@ -1210,7 +1210,7 @@ li > .code-block {
   height: auto;
   margin: 0;
   padding: 6px 10px;
-  color: #d4d4d4;
+  color: var(--terminal-fg);
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -1269,7 +1269,7 @@ li > .code-block {
   max-height: 120px;
   margin: 0;
   padding: 4px 10px 8px;
-  color: #d4d4d4;
+  color: var(--terminal-fg);
   background: transparent;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
   font: 400 11px/1.4 var(--font-mono);
@@ -1858,7 +1858,7 @@ button.page-check-item-head:focus-visible,
 
 .page-check-steps code {
   padding: 0 4px;
-  color: #d4d4d4;
+  color: var(--editor-fg);
   background: rgba(255, 255, 255, 0.06);
   border-radius: 3px;
   font: 10.5px/1.55 var(--font-mono);

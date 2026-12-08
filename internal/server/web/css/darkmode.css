@@ -198,7 +198,7 @@
 }
 
 [data-theme="dark"] .turn-body pre {
-  background: #1e1e1e;
+  background: var(--editor-bg);
   border-color: var(--outline);
 }
 
@@ -209,7 +209,7 @@
 }
 
 [data-theme="dark"] .code-block .code-block-body {
-  color: #d4d4d4;
+  color: var(--editor-fg);
   background: transparent;
 }
 
@@ -229,16 +229,16 @@
 }
 
 [data-theme="dark"] .agent-thought-slider {
-  background: #1e1e1e;
+  background: var(--editor-bg);
   border-color: var(--outline);
 }
 
 [data-theme="dark"] .agent-thought-slider summary {
-  color: #9ca3af;
+  color: var(--text-secondary);
 }
 
 [data-theme="dark"] .agent-thought-slider .thought-content {
-  color: #9ca3af;
+  color: var(--text-secondary);
   border-top-color: var(--outline);
 }
 
@@ -951,12 +951,12 @@
 
 [data-theme="dark"] .toast-icon.success {
   color: var(--green);
-  background: rgba(78, 201, 176, 0.14);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
 }
 
 [data-theme="dark"] .toast-icon.error {
   color: var(--red);
-  background: rgba(244, 135, 113, 0.14);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
 }
 
 [data-theme="dark"] .toast-icon.info {
@@ -994,8 +994,8 @@
 }
 
 [data-theme="dark"] .git-commit-mini-hash {
-  color: #858585;
-  background: #2d2d2d;
+  color: var(--muted);
+  background: var(--surface-2);
 }
 
 /* The SVG mark already carries its own blue gradient — no inversion (which
