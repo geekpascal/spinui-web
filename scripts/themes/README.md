@@ -30,6 +30,14 @@ from the background, and marks the low ones.
   colours are flattened onto what they sit on.
 - **Text**: if the theme's UI text is dim (Ayu, Tokyo Night), the editor's
   text is used. SpinUI's `--text` is also what you read in the chat.
+- **Muted text**: `--muted` starts from the theme's inactive tab text, which
+  VS Code keeps dim. SpinUI uses it for labels people read, so it is brought
+  up to 4.5:1 on the editor, sidebar and dialog backgrounds.
+- **Accent**: `--accent` is the theme's button fill, which can be a dark grey
+  (Dracula, One Dark Pro). Text in the accent colour uses `--accent-text`
+  (the link colour, at 4.5:1 or more), and focus outlines and selection rings
+  use `--focus-ring` (the theme's `focusBorder`, at 3:1 or more). Don't use
+  `--accent` for either.
 - **Borders**: SpinUI draws every card, input and pane edge with `--outline`.
   VS Code uses a theme's border colour for only a few lines. A border keeps
   the theme's hue but stands out no more than SpinUI Dark's. A border that is

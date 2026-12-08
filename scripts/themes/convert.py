@@ -100,6 +100,22 @@ def soften(c, base, target):
     return mix(c, base, lo)
 
 
+def lift(c, toward, target, *bases):
+    """c moved toward `toward` until it reaches target contrast on every base,
+    keeping as much of its hue as it can. Colours that already reach it come
+    back as they are; if even `toward` falls short, `toward` is returned."""
+    if min(contrast(c, b) for b in bases) >= target:
+        return c
+    lo, hi = 0.0, 1.0
+    for _ in range(30):
+        t = (lo + hi) / 2
+        if min(contrast(mix(toward, c, t), b) for b in bases) >= target:
+            hi = t
+        else:
+            lo = t
+    return mix(toward, c, hi)
+
+
 def with_alpha(c, alpha):
     return c[:3] + (alpha,)
 
@@ -260,6 +276,10 @@ def convert(theme):
     muted = solid(get("tab.inactiveForeground"), tab_inactive) if get("tab.inactiveForeground") else None
     if not muted or contrast(muted, editor_bg) < 3.2:
         muted = mix(fg, editor_bg, 0.6)
+    # VS Code dims inactive tabs, which are never read for long; SpinUI uses
+    # --muted for labels and notes people do read, on the sidebar and in
+    # dialogs as well as the editor, so it is brought up to 4.5:1 on each.
+    muted = lift(muted, fg, 4.5, editor_bg, sidebar, widget)
     if contrast(text_secondary, sidebar) < 4.5:
         text_secondary = mix(fg, sidebar, 0.78)
 
@@ -273,6 +293,13 @@ def convert(theme):
     accent_text = solid(link, editor_bg) if link else accent
     if contrast(accent_text, editor_bg) < 4.5:
         accent_text = mix(accent_text, fg, 0.6) if contrast(mix(accent_text, fg, 0.6), editor_bg) >= 4.5 else fg
+    # --accent is a button's fill, which is often a dark grey (Dracula, One
+    # Dark Pro), so focus outlines and selection rings get a colour of their
+    # own: the theme's focusBorder, at 3:1 or more where rings are drawn.
+    focus = get("focusBorder")
+    focus_ring = solid(focus, sidebar) if focus else accent
+    focus_ring = lift(focus_ring, accent_text, 3, sidebar, widget, editor_bg)
+    focus_ring = lift(focus_ring, fg, 3, sidebar, widget, editor_bg)
 
     ansi = {}
     for name, default in ANSI_DEFAULTS.items():
@@ -352,6 +379,7 @@ def convert(theme):
         put(name, accent_hover)
     put("--accent-foreground", accent_fg)
     put("--accent-text", accent_text)
+    put("--focus-ring", focus_ring)
     put("--blue-container", with_alpha(accent, 0.2))
     put("--glow", with_alpha(accent, 0.28))
     put("--green", green)
@@ -397,7 +425,11 @@ def convert(theme):
         "text/sidebar": contrast(fg, sidebar),
         "secondary/sidebar": contrast(text_secondary, sidebar),
         "muted/editor": contrast(muted, editor_bg),
+        "muted/sidebar": contrast(muted, sidebar),
         "link/editor": contrast(accent_text, editor_bg),
+        "focus/dialog": contrast(focus_ring, widget),
+        # a hovered or selected card in Settings: --text on a 10% white fill
+        "text/selected": contrast(fg, over((1.0, 1.0, 1.0, 0.1), widget)),
         "button text": contrast(accent_fg, accent),
         "comment/editor": contrast(parse(v["--syn-comment"]), editor_bg),
     }
@@ -420,7 +452,7 @@ def main():
             sys.exit(f"{s['file']} has changed upstream (sha256 {digest}): check it, then update sources.json")
         theme = load_theme(path)
         variables, swatch, checks = convert(theme)
-        weak = {k: round(c, 2) for k, c in checks.items() if c < {"muted/editor": 3, "button text": 3, "comment/editor": 2.5}.get(k, 4.5)}
+        weak = {k: round(c, 2) for k, c in checks.items() if c < {"focus/dialog": 3, "button text": 3, "comment/editor": 2.5}.get(k, 4.5)}
         print(f"{s['name']:20} " + "  ".join(f"{k} {c:.1f}" for k, c in checks.items()) + (f"   LOW {weak}" if weak else ""))
         entries.append({"id": s["id"], "name": s["name"], "author": s["author"], "swatch": swatch, "vars": variables})
         notices.append(f" * {s['name']}: {s['copyright']}, {s['license']} License. {s['url']}")

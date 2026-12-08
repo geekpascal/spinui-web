@@ -1095,7 +1095,7 @@
 }
 
 .brain-skill-chip.is-project {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
@@ -1339,7 +1339,7 @@
 }
 
 .brain-skill-scope-badge.is-project {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 

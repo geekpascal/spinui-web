@@ -31,6 +31,9 @@
   --blue-container: rgba(0, 122, 204, 0.2);
   --accent: #007acc;
   --accent-text: #4fc1ff;
+  /* Focus outlines and selection rings: never --accent, which a theme may
+     make a dark grey. VS Code's focusBorder, 3.6:1 on --surface. */
+  --focus-ring: #007fd4;
   --accent-hover: #1177bb;
   --accent-foreground: #ffffff;
 
@@ -71,8 +74,9 @@
 
   --text: #cccccc;
   --text-secondary: #969696;
-  --muted: #858585;
-  --placeholder: #858585;
+  /* 4.5:1 on --surface (#858585 was 4.2:1) */
+  --muted: #8c8c8c;
+  --placeholder: #8c8c8c;
   --line-number: #858585;
   --line-number-bg: #1e1e1e;
 
