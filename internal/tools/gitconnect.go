@@ -419,6 +419,9 @@ var gitignoreDefaults = []string{
 	"*.pem",
 	"__pycache__/",
 	"*.pyc",
+	".venv/",
+	"venv/",
+	"*.log",
 }
 
 // spinUIGitignore is what ensureGitignore writes into a repository SpinUI
@@ -428,6 +431,11 @@ var spinUIGitignore = "# SpinUI defaults\n" + strings.Join(gitignoreDefaults, "\
 // legacySpinUIGitignore is what SpinUI wrote before the credential entries were
 // added. Projects created then are still recognised as untouched scaffolding.
 const legacySpinUIGitignore = ".spinui\nnode_modules\n.DS_Store\n"
+
+// earlierSpinUIGitignore is what SpinUI wrote before the virtualenv and log
+// entries were added (v0.4.10 and earlier), recognised the same way.
+const earlierSpinUIGitignore = "# SpinUI defaults\n.spinui\nnode_modules\n.DS_Store\n.env\n.env.*\n" +
+	"!.env.example\n!.env.sample\n*.pem\n__pycache__/\n*.pyc\n"
 
 // isSpinUIGitignore reports whether a .gitignore is one SpinUI wrote and the
 // user never edited — which is what lets ProjectHasFiles treat a project
@@ -439,6 +447,7 @@ func isSpinUIGitignore(path string) bool {
 	}
 	got := strings.TrimSpace(string(data))
 	return got == strings.TrimSpace(spinUIGitignore) ||
+		got == strings.TrimSpace(earlierSpinUIGitignore) ||
 		got == strings.TrimSpace(legacySpinUIGitignore)
 }
 
