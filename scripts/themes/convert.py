@@ -109,11 +109,18 @@ def lift(c, toward, target, *bases):
     lo, hi = 0.0, 1.0
     for _ in range(30):
         t = (lo + hi) / 2
-        if min(contrast(mix(toward, c, t), b) for b in bases) >= target:
+        # Measured as written to themes.js: rounding to whole hex channels
+        # can drop a colour stopped right at the target just under it.
+        if min(contrast(snap(mix(toward, c, t)), b) for b in bases) >= target:
             hi = t
         else:
             lo = t
-    return mix(toward, c, hi)
+    return snap(mix(toward, c, hi))
+
+
+def snap(c):
+    """c with its channels rounded to whole hex digits, as to_hex writes it."""
+    return tuple(round(v * 255) / 255 for v in c[:3]) + c[3:]
 
 
 def with_alpha(c, alpha):
@@ -323,6 +330,12 @@ def convert(theme):
         badge_fg = fg if contrast(fg, badge_bg) > contrast(editor_bg, badge_bg) else editor_bg
     line_no = solid(get("editorLineNumber.foreground")) or mix(fg, editor_bg, 0.45)
     line_no_active = solid(get("editorLineNumber.activeForeground")) or fg
+    # Many themes dim line numbers to near the background (Tokyo Night 1.6:1,
+    # One Dark Pro 1.8:1, Ayu Mirage 1.9:1). They are lifted to SpinUI Dark's
+    # 4.5:1 on the editor, and the current line's to 7:1, toward the text
+    # colour so each keeps its hue.
+    line_no = lift(line_no, fg, 4.5, editor_bg)
+    line_no_active = lift(line_no_active, fg, 7, editor_bg)
     caret = solid(get("editorCursor.foreground")) or fg
     line_highlight = get("editor.lineHighlightBackground") or with_alpha(fg, 0.04)
     if line_highlight[3] >= 0.999 and contrast(line_highlight, editor_bg) > 1.6:
@@ -427,6 +440,7 @@ def convert(theme):
         "muted/editor": contrast(muted, editor_bg),
         "muted/sidebar": contrast(muted, sidebar),
         "link/editor": contrast(accent_text, editor_bg),
+        "line#/editor": contrast(line_no, editor_bg),
         "focus/dialog": contrast(focus_ring, widget),
         # a hovered or selected card in Settings: --text on a 10% white fill
         "text/selected": contrast(fg, over((1.0, 1.0, 1.0, 0.1), widget)),

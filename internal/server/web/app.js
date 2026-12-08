@@ -205,9 +205,10 @@ const storage = {
   theme: "spinui.theme",
   activeProject: "spinui.activeProject",
   preferStart: "spinui.preferStart",
-  // Set once the saved config has been moved onto "ask before running
-  // commands". Older builds saved autoApprove: true without anyone choosing it.
-  approvalDefaultMigrated: "spinui.approvalDefault.v2",
+  // Set once the saved config has been moved onto the IDE's default, YOLO
+  // mode on. v2 had moved every browser onto "ask before running commands",
+  // so v3 turns those back on once; a later choice in Settings sticks.
+  approvalDefaultMigrated: "spinui.approvalDefault.v3",
   // An API key an older build kept in the browser, held here until the server
   // has it (or already has a newer one), so a failed save never loses it.
   pendingKeyMigration: "spinui.pendingKeyMigration",
@@ -432,10 +433,11 @@ function loadConfig() {
       config.model = config.model.includes("pro") ? "gemini-4-neon" : "gemini-4-hydrogen";
     }
     if (config.autoApprove === undefined || localStorage.getItem(storage.approvalDefaultMigrated) !== "1") {
-      // Shell commands wait for approval unless the user turns it off in
-      // Settings. Runs once per browser, so a later explicit choice sticks.
+      // The IDE starts in YOLO mode: commands and MCP tools run without
+      // asking (the command checker still refuses the dangerous ones). Runs
+      // once per browser, so turning it off in Settings sticks.
       const hadSavedConfig = Object.keys(config).length > 0;
-      config.autoApprove = false;
+      config.autoApprove = true;
       if (hadSavedConfig) localStorage.setItem(storage.config, JSON.stringify(config));
       localStorage.setItem(storage.approvalDefaultMigrated, "1");
     }
@@ -444,7 +446,7 @@ function loadConfig() {
     }
     return config;
   } catch {
-    return { autoApprove: false, reasoningEffort: "low" };
+    return { autoApprove: true, reasoningEffort: "low" };
   }
 }
 
@@ -742,7 +744,8 @@ async function loadProviders() {
         baseUrl: fallbackProvider?.baseUrl || serverDefaultConfig?.baseUrl || "https://api.deepseek.com",
         model: normalizeModelName(fallbackProvider?.defaultModel || serverDefaultConfig?.model || "deepseek-flash"),
         apiKey: "",
-        autoApprove: serverDefaultConfig?.autoApprove === true,
+        // A new provider doesn't change YOLO mode: on unless turned off.
+        autoApprove: currentConfig?.autoApprove !== false,
       };
       configChanged = true;
     } else if (currentConfig.model) {

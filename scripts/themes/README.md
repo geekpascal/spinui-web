@@ -37,7 +37,12 @@ from the background, and marks the low ones.
   (Dracula, One Dark Pro). Text in the accent colour uses `--accent-text`
   (the link colour, at 4.5:1 or more), and focus outlines and selection rings
   use `--focus-ring` (the theme's `focusBorder`, at 3:1 or more). Don't use
-  `--accent` for either.
+  `--accent` for either. Text on an accent fill (buttons, badges, the
+  selected item in a menu) uses `--accent-foreground`, the theme's button
+  text, never white: some accents are light (Ayu Mirage, Rosé Pine).
+- **Line numbers**: many themes keep them close to the background (Tokyo
+  Night, One Dark Pro). They are lifted to 4.5:1 on the editor, as in SpinUI
+  Dark, and the current line's to 7:1, keeping each theme's hue.
 - **Borders**: SpinUI draws every card, input and pane edge with `--outline`.
   VS Code uses a theme's border colour for only a few lines. A border keeps
   the theme's hue but stands out no more than SpinUI Dark's. A border that is

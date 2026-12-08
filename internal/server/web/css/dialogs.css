@@ -232,8 +232,13 @@
   height: 16px;
 }
 
+/* Nothing to send yet: a plain grey button, as in ChatGPT's composer. The
+   accent faded to 40% turned muddy in themes with a light accent (Ayu
+   Mirage's yellow), and took its arrow with it. */
 .composer-send:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  color: var(--muted);
+  background: var(--surface-3);
   cursor: default;
   box-shadow: none;
 }
@@ -1271,8 +1276,10 @@
   background: var(--blue-container);
 }
 
+/* Text on an accent fill takes the theme's button text colour: white is
+   unreadable on a light accent (Ayu Mirage's yellow, Rosé Pine's pink). */
 .material-button.filled {
-  color: #fff;
+  color: var(--accent-foreground);
   background: var(--blue);
 }
 
@@ -1281,8 +1288,7 @@
   background: transparent;
 }
 
-.material-button:disabled,
-.composer-send:disabled {
+.material-button:disabled {
   opacity: .45;
   cursor: default;
 }
@@ -1819,6 +1825,7 @@
 }
 
 .material-button.filled.danger {
+  color: #fff;
   background: #d93025;
 }
 
