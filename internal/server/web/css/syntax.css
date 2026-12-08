@@ -1,0 +1,125 @@
+/* syntax.css — code in chat replies (highlight.js) in the colour theme's
+ * syntax colours, the --syn-* variables the editor uses too.
+ *
+ * SpinUI Dark keeps the vs2015 highlight.js theme it has always had, so
+ * these rules apply only while another theme is on.
+ */
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-function,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-formula,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-subst {
+  color: var(--editor-fg);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-keyword,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-meta .hljs-keyword,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-template-tag,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-bullet {
+  color: var(--syn-keyword);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-literal,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-symbol,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-variable.constant_ {
+  color: var(--syn-constant);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-number {
+  color: var(--syn-number);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-string,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-meta .hljs-string {
+  color: var(--syn-string);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-regexp {
+  color: var(--syn-regexp);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-char.escape_ {
+  color: var(--syn-escape);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-comment,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-quote {
+  color: var(--syn-comment);
+  font-style: var(--syn-comment-style);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-doctag {
+  color: var(--syn-doc-comment);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-title,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-title.function_ {
+  color: var(--syn-function);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-type,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-built_in,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-class,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-title.class_,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-title.class_.inherited__ {
+  color: var(--syn-type);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-variable,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-template-variable,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-params {
+  color: var(--syn-variable);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-variable.language_ {
+  color: var(--syn-special);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-attr,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-property {
+  color: var(--syn-property);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-attribute,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-selector-class,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-selector-id,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-selector-attr,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-selector-pseudo {
+  color: var(--syn-attribute);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-name,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-selector-tag {
+  color: var(--syn-tag);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-tag {
+  color: var(--syn-bracket);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-operator,
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-punctuation {
+  color: var(--syn-operator);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-meta {
+  color: var(--syn-meta);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-section {
+  color: var(--syn-heading);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-link {
+  color: var(--syn-link);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-addition {
+  color: var(--syn-inserted);
+  background-color: color-mix(in srgb, var(--syn-inserted) 14%, transparent);
+}
+
+[data-color-theme]:not([data-color-theme="spinui-dark"]) .hljs-deletion {
+  color: var(--syn-deleted);
+  background-color: color-mix(in srgb, var(--syn-deleted) 14%, transparent);
+}

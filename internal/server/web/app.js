@@ -1516,6 +1516,7 @@ function bindEvents() {
       { label: "Open Git History", icon: "codicon-history", run: () => document.getElementById("historyButton")?.click() },
       { label: "Toggle Agent Panel", icon: "codicon-comment-discussion", run: () => toggleAgentPanel() },
       { label: "Open Settings", icon: "codicon-settings-gear", run: () => els.settingsButton?.click() },
+      { label: "Preferences: Color Theme", icon: "codicon-symbol-color", keywords: "theme appearance colors colours", run: () => pickColorTheme() },
     ],
   });
 
@@ -1551,6 +1552,7 @@ function bindEvents() {
     void loadIntegrations();
   });
   initSettingsTabs();
+  renderThemeGrid();
 
   els.providerSelect.addEventListener("change", () => {
     if (syncingSettings) return;

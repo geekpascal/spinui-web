@@ -38,6 +38,7 @@
   <link rel="stylesheet" href="/css/task-review.css" />
   <link rel="stylesheet" href="/css/runs.css" />
   <link rel="stylesheet" href="/css/trace.css" />
+  <link rel="stylesheet" href="/css/syntax.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -55,6 +56,9 @@
       } catch (e) {}
     })();
   </script>
+  <!-- The saved colour theme goes on before the page is drawn. -->
+  <script src="/js/themes.js"></script>
+  <script src="/js/theme.js"></script>
 </head>
 <body class="spinui-app">
   <script>
@@ -913,6 +917,10 @@
             <span class="settings-tab-label">General</span>
             <span class="settings-tab-badge warn" id="settingsBadge-general" hidden>YOLO</span>
           </button>
+          <button class="settings-tab" type="button" role="tab" id="settingsTab-appearance" data-tab="appearance" aria-controls="settingsPanel-appearance">
+            <span class="codicon codicon-symbol-color" aria-hidden="true"></span>
+            <span class="settings-tab-label">Appearance</span>
+          </button>
           <button class="settings-tab" type="button" role="tab" id="settingsTab-websearch" data-tab="websearch" aria-controls="settingsPanel-websearch">
             <span class="codicon codicon-globe" aria-hidden="true"></span>
             <span class="settings-tab-label">Web search</span>
@@ -978,6 +986,17 @@
                 </span>
                 <input id="updateCheckInput" class="settings-switch" type="checkbox" role="switch" />
               </label>
+            </div>
+          </section>
+
+          <section class="settings-panel" role="tabpanel" id="settingsPanel-appearance" data-panel="appearance" aria-labelledby="settingsTab-appearance" hidden>
+            <header class="settings-panel-head"><h3>Appearance</h3></header>
+            <div class="settings-fields">
+              <div class="settings-field">
+                <span class="settings-label" id="colorThemeLabel">Color theme</span>
+                <div class="provider-grid theme-grid" id="colorThemeGrid" role="radiogroup" aria-labelledby="colorThemeLabel"></div>
+                <p class="settings-provider-info">Colours the editor, terminal and chat. The preview shows your app in its own colours. Also in the command palette: Preferences: Color Theme.</p>
+              </div>
             </div>
           </section>
 
@@ -1318,7 +1337,6 @@
   <!-- JS modules — loaded before app.js so their globals are available -->
   <script src="/js/utils.js"></script>
   <script src="/js/shell-highlight.js"></script>
-  <script src="/js/theme.js"></script>
   <script src="/js/toast.js"></script>
   <script src="/js/sessions.js"></script>
   <script src="/js/start.js"></script>

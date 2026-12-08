@@ -1,0 +1,182 @@
+{
+  "default": {
+    "id": "spinui-dark",
+    "name": "SpinUI Dark",
+    "author": "SpinUI",
+    "swatch": [
+      "#1e1e1e",
+      "#252526",
+      "#007acc",
+      "#569cd6",
+      "#d69d85",
+      "#dcdcaa"
+    ]
+  },
+  "themes": [
+    {
+      "id": "ayu-mirage",
+      "name": "Ayu Mirage",
+      "author": "Ike Kurghinyan",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2016 Ike Kurghinyan",
+      "url": "https://github.com/ayu-theme/vscode-ayu",
+      "from": "ayu-mirage.json in teabyii.ayu 1.6.0 (Open VSX)",
+      "file": "ayu-mirage.json",
+      "sha256": "1f56fb4cbeca587f7f8f1e5779ab41558f6ed52ee0d6529caaccbda13833a1f8"
+    },
+    {
+      "id": "catppuccin-mocha",
+      "name": "Catppuccin Mocha",
+      "author": "Catppuccin",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Catppuccin",
+      "url": "https://github.com/catppuccin/vscode",
+      "from": "themes/mocha.json in catppuccin-vsc-3.19.0.vsix (GitHub release)",
+      "file": "catppuccin-mocha.json",
+      "sha256": "ae9a2cd5944a185e5f45c8ff1408342b3ae5ebc317c8238db6fe5fb0402e3e48"
+    },
+    {
+      "id": "cobalt2",
+      "name": "Cobalt2",
+      "author": "Wes Bos",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018 Wes Bos, Roberto Achar",
+      "url": "https://github.com/wesbos/cobalt2-vscode",
+      "from": "theme/cobalt2.json",
+      "file": "cobalt2.json",
+      "sha256": "9f5862db4e9424f65f5b7a3a36b70c2e66374fd8fbfd67b42c18480f7231a71e"
+    },
+    {
+      "id": "dracula",
+      "name": "Dracula",
+      "author": "Dracula Theme",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2016 Dracula Theme",
+      "url": "https://github.com/dracula/visual-studio-code",
+      "from": "src/dracula.yml, with !alpha [hex, aa] written as hex+aa as its build does",
+      "file": "dracula.json",
+      "sha256": "d6c9ca018ad6d465b0754a9a0ae7ff1455b97c628419083c07c4fdfe97c4944a"
+    },
+    {
+      "id": "github-dark",
+      "name": "GitHub Dark",
+      "author": "GitHub",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Primer",
+      "url": "https://github.com/primer/github-vscode-theme",
+      "from": "themes/dark-default.json in GitHub.github-vscode-theme 6.5.0 (Open VSX)",
+      "file": "github-dark.json",
+      "sha256": "3996622933e22d898f23ca91381c1677f971186bef97c926d7bf559a6d1cca49"
+    },
+    {
+      "id": "github-dark-dimmed",
+      "name": "GitHub Dark Dimmed",
+      "author": "GitHub",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Primer",
+      "url": "https://github.com/primer/github-vscode-theme",
+      "from": "themes/dark-dimmed.json in GitHub.github-vscode-theme 6.5.0 (Open VSX)",
+      "file": "github-dark-dimmed.json",
+      "sha256": "997307d31e0ad6907a221f897d4ae692550b4b36648d78c2845dcef568e32778"
+    },
+    {
+      "id": "gruvbox-dark",
+      "name": "Gruvbox Dark",
+      "author": "jdinhlife",
+      "license": "MIT",
+      "copyright": "Copyright © 2017 JD",
+      "url": "https://github.com/jdinhify/vscode-theme-gruvbox",
+      "from": "themes/gruvbox-dark-medium.json in jdinhlife.gruvbox 1.29.2 (Open VSX)",
+      "file": "gruvbox-dark.json",
+      "sha256": "78d882c0da5adc3ace8c65f29b7653fb44feb0618dc189ac52556afabe8b7bfe"
+    },
+    {
+      "id": "monokai",
+      "name": "Monokai",
+      "author": "Microsoft",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 - present Microsoft Corporation",
+      "url": "https://github.com/microsoft/vscode",
+      "from": "extensions/theme-monokai/themes/monokai-color-theme.json",
+      "file": "monokai.json",
+      "sha256": "5681bcdc2e8f2994a41233bfdd1b02c2cfd90da5c6a4f5ebd4c8f42ef90d1b5f"
+    },
+    {
+      "id": "night-owl",
+      "name": "Night Owl",
+      "author": "Sarah Drasner",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018 Sarah Drasner",
+      "url": "https://github.com/sdras/night-owl-vscode-theme",
+      "from": "themes/Night Owl-color-theme.json",
+      "file": "night-owl.json",
+      "sha256": "5f7a6aebcb28e803f30b54dc4d401a8c5f9ca42d83a31d1fadcb2494fe1dc78b"
+    },
+    {
+      "id": "nord",
+      "name": "Nord",
+      "author": "Sven Greb",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)",
+      "url": "https://github.com/nordtheme/visual-studio-code",
+      "from": "themes/nord-color-theme.json",
+      "file": "nord.json",
+      "sha256": "cd15e5a0c2edb2e373196ed2ab0f0d90c0eccc61f82c37131a4efc3be2ca8061"
+    },
+    {
+      "id": "one-dark-pro",
+      "name": "One Dark Pro",
+      "author": "Binaryify",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2013-2022 Binaryify",
+      "url": "https://github.com/Binaryify/OneDark-Pro",
+      "from": "themes/OneDark-Pro.json",
+      "file": "one-dark-pro.json",
+      "sha256": "b62f0b6e57ab494d32e5acfadb157418e0602f270214159ad6df8612f158778e"
+    },
+    {
+      "id": "palenight",
+      "name": "Palenight",
+      "author": "Olaolu Olawuyi",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017-present Olaolu Olawuyi",
+      "url": "https://github.com/whizkydee/vscode-material-palenight-theme",
+      "from": "themes/palenight.json",
+      "file": "palenight.json",
+      "sha256": "1a9b1c2718b360b004c93e4c39e0eeea143aedc00841988a01a7dcb846c5de0c"
+    },
+    {
+      "id": "rose-pine",
+      "name": "Rosé Pine",
+      "author": "Rosé Pine",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Rosé Pine",
+      "url": "https://github.com/rose-pine/vscode",
+      "from": "themes/rose-pine-color-theme.json",
+      "file": "rose-pine.json",
+      "sha256": "2c9270ee0a307739257d6331b6314f4b862c5f5bac32b798211ba9ffc50d6b02"
+    },
+    {
+      "id": "synthwave-84",
+      "name": "SynthWave '84",
+      "author": "Robb Owen",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2019 Robb Owen",
+      "url": "https://github.com/robb0wen/synthwave-vscode",
+      "from": "themes/synthwave-color-theme.json",
+      "file": "synthwave-84.json",
+      "sha256": "cc2361fa174b34f5c8b17ecc6b7a3d64040677c50936bff2f955000ae84e999b"
+    },
+    {
+      "id": "tokyo-night",
+      "name": "Tokyo Night",
+      "author": "Enkia",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Enkia",
+      "url": "https://github.com/tokyo-night/tokyo-night-vscode-theme",
+      "from": "themes/tokyo-night-color-theme.json",
+      "file": "tokyo-night.json",
+      "sha256": "e08d77c898ead9ed129dc18ff4f841e2353477e69ccd6fa7d0610561c31da4d8"
+    }
+  ]
+}
