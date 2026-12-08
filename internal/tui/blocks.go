@@ -92,6 +92,12 @@ type renderer struct {
 	md    *glamour.TermRenderer
 }
 
+// setDark switches the markdown style; the next render builds it anew.
+func (r *renderer) setDark(dark bool) {
+	r.dark = dark
+	r.md = nil
+}
+
 func (r *renderer) markdown(text string, width int) string {
 	if width < 20 {
 		width = 20
