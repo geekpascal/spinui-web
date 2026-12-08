@@ -1553,6 +1553,7 @@ function bindEvents() {
     document.querySelector('.settings-tab[aria-selected="true"]')?.focus();
     void loadIntegrations();
   });
+  maskSecretInputs();
   initSettingsTabs();
   renderThemeGrid();
 
