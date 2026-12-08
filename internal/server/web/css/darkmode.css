@@ -248,8 +248,7 @@
 
 [data-theme="dark"] .file-change-card,
 [data-theme="dark"] .command-card,
-[data-theme="dark"] .agent-stopped-banner,
-[data-theme="dark"] .error-card {
+[data-theme="dark"] .agent-stopped-banner {
   background: var(--surface-2);
   border-color: var(--outline);
   box-shadow: none;
@@ -342,30 +341,9 @@
   border-color: rgba(78, 201, 176, 0.25);
 }
 
-[data-theme="dark"] .error-card {
-  border-color: rgba(244, 135, 113, 0.45);
-  background: rgba(244, 135, 113, 0.08);
-}
-
 [data-theme="dark"] .error-icon-wrap {
   color: var(--red);
   background: transparent;
-}
-
-[data-theme="dark"] .error-card-title {
-  color: var(--red);
-}
-
-[data-theme="dark"] .error-details-toggle {
-  color: var(--red);
-  background: var(--surface-3);
-  border-color: rgba(244, 135, 113, 0.35);
-}
-
-[data-theme="dark"] .error-details {
-  color: var(--muted);
-  background: var(--surface-3);
-  border-color: var(--outline);
 }
 
 [data-theme="dark"] .agent-composer-wrap {
