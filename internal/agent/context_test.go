@@ -152,3 +152,27 @@ func TestBuildSystemPromptDiscouragesConsoleEmoji(t *testing.T) {
 		t.Fatalf("expected console/print guidance in prompt, got len=%d", len(prompt))
 	}
 }
+
+// A model that writes a long file in one call runs out of its reply's
+// output limit partway, leaving a half-written file to recover. Every
+// profile says up front to write it in parts, one per reply, and none says
+// the server takes care of large writes: it can't, the cut is in the reply.
+func TestPromptsSayToWriteLongFilesInParts(t *testing.T) {
+	prompts := map[string]string{
+		"full":     systemPrompt,
+		"minimal":  minimalProfile.systemPrompt,
+		"moderate": moderateProfile.systemPrompt,
+		"kimi":     kimiOperatingChecklist,
+		"suicode":  suicodeOperatingChecklist,
+	}
+	for name, prompt := range prompts {
+		for _, want := range []string{"under 6000 characters", "append_file", "one part per reply"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("%s prompt doesn't say %q", name, want)
+			}
+		}
+		if strings.Contains(prompt, "auto-chunk") {
+			t.Errorf("%s prompt still says the server chunks large writes", name)
+		}
+	}
+}
