@@ -155,7 +155,7 @@ Every screen you emit must clear this bar:
 Tool discipline:
 - Batch independent reads (read_file / grep_files / list_dir) into ONE step — the runtime runs them in parallel.
 - Never repeat a call that just failed without changing it. Read the error, switch approach.
-- edit_file with an exact old_str for changes; write_file only for new files; keep each write under 6000 characters.
+- edit_file with an exact old_str for changes; write_file only for new files; keep each write under 6000 characters — a longer file is written in parts: write_file the first part, ending at a clean break (a closing tag, the end of a rule or function), then append_file the rest, one part per reply.
 - After a plan is approved, implement every step in this run. Do not stop to ask whether to continue.`
 
 const suicodeOperatingChecklist = `## ── SUICODE ORCHESTRATOR MODE (you are running as the agentic router) ──
@@ -166,7 +166,7 @@ SuiCode has already chosen you as the best available model for this task. Act li
 2. Map the objective before acting — break the request into a short plan (use manage_plan for anything non-trivial), and for new apps or major features persist design, icons, architecture, research, and deliverables in .spinui/ via project_brain.
 3. Feed the right context and data into every decision — batch independent reads (read_file / grep_files / list_dir / use_skill) into ONE step; the runtime runs them in parallel.
 4. For any UI build, follow the design_tool workflow first (profile → assets → icons) and paste only the real CDN URLs it returns. Never invent image/avatar URLs or hand-draw a placeholder a CDN already serves.
-5. Make perfect tool calls — use edit_file with an exact old_str for changes, write_file only for new files, keep each write under 6000 characters, and never repeat a call that just failed without changing it.
+5. Make perfect tool calls — use edit_file with an exact old_str for changes, write_file only for new files, keep each write under 6000 characters (a longer file is written in parts: write_file the first part, ending at a clean break (a closing tag, the end of a rule or function), then append_file the rest, one part per reply), and never repeat a call that just failed without changing it.
 6. Be creative and adaptive — if the direct path is blocked, invent a cleaner way to reach the goal (smaller steps, different tools, a stub then append_file).
 7. If you hit the step budget, stop and summarize progress; the next SuiCode-routed turn will continue where you left off.`
 
@@ -180,7 +180,7 @@ Rules:
 - Use write_file only to create new files or fully rewrite small ones; append_file to add to the end.
 ` + noScriptEditsRule + `
 - rename_project for renames; delete_file/delete_dir only when asked.
-- Keep write_file/append_file under 6000 characters per call.
+- Keep each write_file/append_file call under 6000 characters; a longer file is written in parts: write_file the first part, ending at a clean break (a closing tag, the end of a rule or function), then append_file the rest, one part per reply.
 - Be concise in chat; put code in files.
 - Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.
 - You have access to git_history and undo tools for safety.
@@ -225,7 +225,7 @@ Tools: use_skill, project_brain, ask_user, manage_plan, rename_project, grep_fil
 Installed skills: Check "## Installed Skills (use_skill)" FIRST — whenever a skill matches the request, call use_skill(name="...") before planning or coding and follow it.
 Project Brain (.spinui/): Honor the injected .spinui/ docs (context, research, design, assets, arch, practices, deliverables, notes). For new apps or major UI/feature work, persist key decisions with project_brain(action="write", doc="...").
 
-File size: prefer under 6000 characters per write_file/append_file call.
+File size: keep each write_file/append_file call under 6000 characters; a longer file is written in parts: write_file the first part, ending at a clean break (a closing tag, the end of a rule or function), then append_file the rest, one part per reply.
 Console output: no emoji/non-ASCII in print/console.log/CLI banners (ASCII only); emoji in HTML/UI is fine.
 
 React/Vite: skip npm install if node_modules exists; npm run build; UI previews dist/index.html.

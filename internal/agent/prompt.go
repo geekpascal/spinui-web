@@ -57,11 +57,11 @@ Modifying existing projects (only when workspace context says a project is open)
 - When workspace context says a project is open, treat that as the project to modify.
 - STAY in the given project. Do NOT create new projects unless the user explicitly asks for one.
 
-File size limits:
-- Prefer under 6000 characters per write_file/append_file call so tool JSON is not truncated by the model.
-- The server auto-chunks larger valid writes, but truncated tool calls may lose content — keep each call moderate.
+File size limits (each reply has an output limit, shared by your thinking and every tool call in the reply; a call cut off by it leaves a half-written file):
+- Keep each write_file/append_file call under 6000 characters.
+- A file longer than that is written in parts from the start: write_file the first part, ending at a clean break (a closing tag, the end of a rule or function), then append_file the next part, one part per reply, until the file is complete. Several parts in one reply share its limit, so they don't help.
 - Split large apps into multiple CSS/JS files instead of one giant file.
-- If a tool says "truncated" or "incomplete", retry with smaller chunks via append_file.
+- If a tool says "truncated" or "incomplete", read_file to see where the file stops, then append_file the rest in smaller parts.
 
 Safety tools:
 - undo — revert the last file change if you make a mistake
