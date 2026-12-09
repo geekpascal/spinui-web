@@ -305,10 +305,31 @@ async function maybeRefreshPreview(project, filePath) {
   // Live preview servers (Vite/Next/Express) already hot-reload; just nudge
   // the iframe, on the page it is showing.
   if (devPreviewUrl) {
+    // A static site that has become an app with a server of its own (npm
+    // install made it a Vite app, say) starts as that app instead: its
+    // static preview would only say the app needs a live server.
+    if (!devPreviewLive && (await previewNeedsLiveServer())) {
+      if (currentProject === project) await startDevPreview({ auto: true, source: "auto" });
+      return;
+    }
     loadPreviewFrame(previewUrlForRoute(previewRoute));
     return;
   }
   await refreshPreview({ source: "auto" });
+}
+
+/** Whether the project runs as an app with a server of its own now. */
+async function previewNeedsLiveServer() {
+  try {
+    const res = await fetch(getPreviewUrl(currentSessionId, currentProject, "index.html"), {
+      headers: { Accept: "application/json" },
+    });
+    if (!(res.headers.get("content-type") || "").includes("application/json")) return false;
+    const data = await res.json().catch(() => ({}));
+    return Boolean(data.canDevPreview) && data.mode !== "static" && data.mode !== "static-build";
+  } catch {
+    return false;
+  }
 }
 
 function updatePreviewAvailability() {
