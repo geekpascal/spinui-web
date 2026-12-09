@@ -165,7 +165,9 @@ func (s *Server) attachPreviewLogs(sessionID string, r *tools.Registry) {
 			return tools.PreviewLogsSnapshot{State: "stopped"}
 		}
 		entry := s.devServers.get(sessionID, project)
-		if entry == nil {
+		// A static preview the project has outgrown only says the app
+		// needs a live server: the app isn't running.
+		if entry == nil || entry.outgrown() {
 			return tools.PreviewLogsSnapshot{State: "stopped"}
 		}
 		lines, next := entry.logsSince(since)

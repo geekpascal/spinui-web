@@ -68,6 +68,25 @@ type devServerEntry struct {
 	// the headers that stop it being framed (preview_proxy.go).
 	frameProxy *http.Server
 	framePort  int
+
+	// static marks a static preview origin: SpinUI serving the project's
+	// files on a port of its own, not a server the project runs.
+	static bool
+}
+
+// outgrown reports whether e is a static preview origin for a project that
+// is no longer a static site: an app that needs a server of its own, such as
+// a Vite app once npm install has added Vite. Its pages only say the app
+// needs a live server, so it isn't the project's preview any more.
+func (e *devServerEntry) outgrown() bool {
+	if !e.static {
+		return false
+	}
+	switch detectPreviewMode(e.sessionID, e.project).Mode {
+	case PreviewModeStatic, PreviewModeStaticBuild:
+		return false
+	}
+	return true
 }
 
 type devServerBroker struct {
@@ -250,10 +269,15 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if existing := s.devServers.get(sessionID, project); existing != nil {
-		existing.touch()
-		existing.setStudioOrigin(studioOriginOf(r))
-		writeJSON(w, http.StatusOK, existing.snapshot())
-		return
+		if !existing.outgrown() {
+			existing.touch()
+			existing.setStudioOrigin(studioOriginOf(r))
+			writeJSON(w, http.StatusOK, existing.snapshot())
+			return
+		}
+		// The project was a static site when its preview started, and is an
+		// app with a server of its own now: start that instead.
+		s.devServers.stop(sessionID, project)
 	}
 
 	root, err := projectRoot(sessionID, project)
