@@ -413,10 +413,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.setDark(msg.dark)
 
 	case themeTickMsg:
-		if m.term == nil || m.schemeUpdates || m.quitting || !m.term.askBackground() {
+		if m.term == nil || m.schemeUpdates || m.quitting {
 			return m, nil
 		}
-		return m, nextThemeTick()
+		m.term.askBackground()
+		return m, nextThemeTick(m.term.askEvery())
+
+	case tea.FocusMsg:
+		// Back in the terminal, perhaps after hours in a hidden panel that
+		// answered nothing: ask now, not at the next tick, which may be
+		// quietEvery away. The ticks already running go on as they are.
+		if m.term != nil && !m.schemeUpdates && !m.quitting {
+			m.term.askBackground()
+		}
+		return m, nil
 
 	case clipboardMsg:
 		if msg.err != nil {

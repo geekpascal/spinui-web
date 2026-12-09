@@ -22,7 +22,9 @@ func Run(sess *localrun.Session, opts Options) error {
 	popts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion()}
 	m.term = newTerminal(os.Stdin, os.Stdout)
 	if m.term != nil {
-		popts = append(popts, tea.WithInput(m.term.in), tea.WithOutput(m.term.out))
+		// Focus reports say when the terminal is back in use, a good moment
+		// to ask for its background again (termtheme.go).
+		popts = append(popts, tea.WithInput(m.term.in), tea.WithOutput(m.term.out), tea.WithReportFocus())
 	}
 	p := tea.NewProgram(m, popts...)
 	m.out = p
