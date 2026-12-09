@@ -367,6 +367,33 @@ func TestMockupsRunSandboxed(t *testing.T) {
 	}
 }
 
+// A mockup names the product's logo as the page does, from the project's
+// root, and the plan shows it; still the project's images and nothing else.
+func TestMockupsShowTheProjectsImages(t *testing.T) {
+	s, h := newTestServer(t, true)
+	for rel, data := range map[string]string{"images/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>", ".env": "SECRET=1"} {
+		p := filepath.Join(h.dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := do(s, "GET", s.at("mockup/images/logo.svg"), "")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("the logo got %d %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
+		t.Fatalf("an SVG is served without its sandbox: %q", csp)
+	}
+	for _, p := range []string{"mockup/.env", "mockup/images/missing.png", "mockup/x"} {
+		if w := do(s, "GET", s.at(p), ""); w.Code != http.StatusNotFound {
+			t.Errorf("%s got %d, want 404", p, w.Code)
+		}
+	}
+}
+
 func TestServesOnThisComputerAndTellsPagesOfChanges(t *testing.T) {
 	_, h := newTestServer(t, true)
 	s, err := Start(h.host())

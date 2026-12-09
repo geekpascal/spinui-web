@@ -20,7 +20,7 @@ func (r *Registry) DesignTool() Tool {
 			"properties": map[string]any{
 				"aspect": map[string]any{
 					"type":        "string",
-					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers — use instead of guessing image links), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates), 'references' (real, well-designed sites for one kind of screen; use with the 'kind' param). Use 'tailwind' only if explicitly requested.",
+					"description": "Design aspect to get guidance on. Options: 'tokens' (three-tier token architecture: Primitive→Semantic→Component, motion, elevation, OKLCH — call first for new projects), 'profile' (domain-aware unique design identity; use with the 'app' param), 'full' (complete design system), 'colors' (brand palette presets), 'typography' (font pairings & type scale), 'components' (buttons, cards, inputs, badges), 'layout' (page structures, grid, sidebar), 'animations' (transitions & micro-animations), 'darkmode' (dark/light mode toggle), 'icons' (Phosphor/Lucide CDN), 'assets' (verified image/avatar/texture CDN URLs for photos, placeholders, chat wallpapers, and real logos such as Google, GitHub or Visa — use instead of guessing image links or drawing a logo), 'responsive' (mobile-first breakpoints), 'bestpractices' (a11y & modern CSS), 'patterns' (copy-paste HTML+CSS page templates), 'references' (real, well-designed sites for one kind of screen; use with the 'kind' param). Use 'tailwind' only if explicitly requested.",
 				},
 				"stack": map[string]any{
 					"type":        "string",
@@ -1396,7 +1396,7 @@ func designAssets() string {
 	return `## Images, Avatars & Textures (verified CDN patterns — copy these exactly)
 
 NEVER invent an image URL. NEVER leave <img> pointing at a file you did not create.
-NEVER hand-draw an avatar or a wallpaper in CSS when one of these serves the real thing.
+NEVER hand-draw an avatar, a wallpaper or a logo when one of these serves the real thing.
 Use these hosts directly — they need no API key and no search.
 
 ### Photos / thumbnails / hero images
@@ -1444,15 +1444,59 @@ For a pure-CSS fallback use a repeating inline SVG data URI — but prefer a rea
 <img src="https://placehold.co/800x450/1f2c34/25D366/png?text=Preview" alt="">
 ` + "```" + `
 
-### Logos & brand marks
-Favicon of any real site: https://www.google.com/s2/favicons?domain=<site>&sz=128
-For an original product, draw an inline SVG mark — do not link a logo you did not verify.
+` + designLogos() + `
 
 ### Rules
 - Every <img> needs alt, explicit width/height (or aspect-ratio) to stop layout shift, and loading="lazy" below the fold.
 - Add an onerror fallback on user-supplied images: onerror="this.src='https://placehold.co/80x80/png'".
 - Pick sizes that match the render box — do not download 1200px for a 40px avatar.
 - If the user named a real product, still use these hosts for the *content* photos; only the layout, palette, and copy get cloned.
+`
+}
+
+// brandLogos are other companies' marks the agent shows as they are: each
+// name is an icon in Iconify's "logos" set (full colour), checked to serve an
+// SVG from api.iconify.design (TestBrandLogosLoad).
+var brandLogos = []struct{ Brand, Name string }{
+	{"Google", "google-icon"}, {"Apple", "apple"}, {"Microsoft", "microsoft-icon"},
+	{"GitHub", "github-icon"}, {"GitLab", "gitlab-icon"}, {"X", "x"},
+	{"Facebook", "facebook"}, {"Instagram", "instagram-icon"}, {"LinkedIn", "linkedin-icon"},
+	{"YouTube", "youtube-icon"}, {"TikTok", "tiktok-icon"}, {"Reddit", "reddit-icon"},
+	{"Discord", "discord-icon"}, {"Slack", "slack-icon"}, {"WhatsApp", "whatsapp-icon"},
+	{"Telegram", "telegram"}, {"Notion", "notion-icon"}, {"Figma", "figma"},
+	{"Zoom", "zoom-icon"}, {"Spotify", "spotify-icon"}, {"Dropbox", "dropbox"},
+	{"Google Drive", "google-drive"}, {"Shopify", "shopify"}, {"Stripe", "stripe"},
+	{"PayPal", "paypal"}, {"Visa", "visa"}, {"Mastercard", "mastercard"},
+	{"American Express", "amex"}, {"Apple Pay", "apple-pay"}, {"Google Pay", "google-pay"},
+}
+
+// designLogos says where real logos come from: another company's mark from
+// Iconify, the product's own from its files. A drawn stand-in (a coloured
+// ring for Google's G) reads as fake at once, so it's never the answer.
+func designLogos() string {
+	names := make([]string, len(brandLogos))
+	for i, b := range brandLogos {
+		names[i] = b.Brand + " " + b.Name
+	}
+	return `### Logos & brand marks
+Use real logos. Never draw another company's logo, and never stand in for one with a coloured ring, a letter in a circle or an emoji: it reads as fake at once.
+
+**Another company's logo** (Sign in with Google, Apple or GitHub; payment methods; "works with" rows; social links): the real mark, an SVG from Iconify.
+` + "```html" + `
+<!-- Full colour: https://api.iconify.design/logos/<name>.svg -->
+<img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18">
+<!-- One colour, to match text or sit on a dark button: simple-icons/<name>.svg?color=<hex, # as %23> -->
+<img src="https://api.iconify.design/simple-icons/github.svg?color=%23ffffff" alt="GitHub" width="20" height="20">
+` + "```" + `
+Full-colour names: ` + strings.Join(names, " · ") + `.
+Another brand: its name in lowercase, words joined by "-": logos/<name>-icon.svg for the mark alone, logos/<name>.svg for the full logo, simple-icons/<name>.svg in one colour. A wrong name answers 404, and check_page reports the image didn't load: try the other form.
+Keep to the brand's own rules: "Sign in with Google" or "Continue with Google" shows the full-colour G on a white button (#131314 in dark mode), and Apple's mark is solid black or white. Give the logo alt="" when the button's words already name the brand.
+
+**The product's own logo**: the file the project has. .spinui/assets.md lists the project's asset files (kind "logo"); otherwise look for logo.svg or logo.png. When the user points at a logo outside the project, copy it in with import_file and use the copy. Draw a mark only for a new product with no logo: a simple inline SVG, with the product's name beside it.
+
+**Interface icons** (menus, actions, the theme switch): from the project's one icon set (aspect='icons'), never hand-drawn SVG paths or emoji.
+
+**In the plan**: mockups show the same logos as the code: the same Iconify URLs, and the product's logo by its path from the project root (src="images/logo.svg"), which the plan page serves. So the plan shows the real marks the page will.
 `
 }
 
@@ -1491,6 +1535,9 @@ Usage: <i class="ti ti-home"></i>
 
 Accessibility: Always add aria-hidden="true" on decorative icons.
 Touch target sizes: 16px inline, 20px buttons, 24px nav, 32–48px features.
+
+Use one set per project, and take every interface icon from it: never hand-draw an SVG path a set already has, and never use an emoji as an interface icon.
+Another company's logo (Google, GitHub, Visa…) isn't in these sets: show the real mark from aspect='assets', never a drawn one.
 `
 }
 
