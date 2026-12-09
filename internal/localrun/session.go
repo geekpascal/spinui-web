@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"spinui/internal/agent"
 	"spinui/internal/config"
@@ -27,11 +29,56 @@ import (
 
 const terminalAgentID = "terminal"
 
-// savedChatID is the store ID for this folder's terminal conversation. Agent
-// IDs are unique across the whole database, so each folder needs its own: a
-// shared "terminal" ID let one folder's chat overwrite another's.
-func (s *Session) savedChatID() string {
+// Saved terminal chats.
+//
+// Each terminal session saves its conversation after every turn as a chat of
+// its own, "terminal-<folder session>-<launch>". Two sessions open on one
+// folder (two terminal tabs, say) then never overwrite each other's: with one
+// chat per folder, whichever finished a turn last replaced the other's.
+// --resume carries on in the folder's most recently saved chat, and /restart
+// hands its chat on to the new process. Chats saved when there was one per
+// folder are "terminal-<folder session>" and resume the same way.
+
+// folderChatID is the ID every terminal chat for this folder starts with, and
+// the whole ID of the one chat a folder had before chats were per session.
+// Agent IDs are unique across the whole database, so it includes the folder's
+// session: a shared "terminal" ID let one folder's chat overwrite another's.
+func (s *Session) folderChatID() string {
 	return terminalAgentID + "-" + s.sessionID
+}
+
+// isFolderChat reports whether id is one of this folder's terminal chats.
+func (s *Session) isFolderChat(id string) bool {
+	base := s.folderChatID()
+	return id == base || strings.HasPrefix(id, base+"-")
+}
+
+// newChatID names a chat for a session starting now on the folder whose
+// session is sessionID.
+func newChatID(sessionID string) string {
+	return terminalAgentID + "-" + sessionID + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+// savedChatID is the store ID this session saves its conversation under.
+func (s *Session) savedChatID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.chatID
+}
+
+// latestChat is the ID of the folder's most recently saved terminal chat, or
+// "" when it has none.
+func (s *Session) latestChat() string {
+	agents, err := store.ListAgents(s.sessionID) // most recently updated first
+	if err != nil {
+		return ""
+	}
+	for _, a := range agents {
+		if s.isFolderChat(a.ID) {
+			return a.ID
+		}
+	}
+	return ""
 }
 
 // Session is one folder opened in the terminal: its tool registry, model
@@ -45,6 +92,7 @@ type Session struct {
 	mu      sync.Mutex
 	client  *llm.Client
 	history []llm.Message
+	chatID  string // the saved chat this session's turns go to
 }
 
 // Open mounts dir and prepares a model client from the environment.
@@ -85,7 +133,7 @@ func Open(dir string) (*Session, error) {
 	reg.SetActiveAgent(terminalAgentID)
 	manage.Register(reg)
 
-	s := &Session{Dir: abs, Project: name, Registry: reg, sessionID: sessionID}
+	s := &Session{Dir: abs, Project: name, Registry: reg, sessionID: sessionID, chatID: newChatID(sessionID)}
 	cfg, err := DefaultConfig()
 	if err != nil {
 		return nil, err
@@ -171,8 +219,8 @@ func (s *Session) SetModel(provider, model string) error {
 	return nil
 }
 
-// Reset forgets the conversation (files on disk are untouched) and clears
-// any persisted terminal chat history for this folder.
+// Reset forgets the conversation (files on disk are untouched) and deletes
+// this session's saved chat. Other sessions' chats for the folder stay.
 func (s *Session) Reset() {
 	s.mu.Lock()
 	s.history = nil
@@ -182,18 +230,24 @@ func (s *Session) Reset() {
 	}
 }
 
-// HasSaved reports whether a previous terminal conversation is saved in SQLite
-// for this folder.
+// HasSaved reports whether a terminal conversation is saved in SQLite for
+// this folder, by this session or another.
 func (s *Session) HasSaved() bool {
 	if s.sessionID == "" || store.EnsureOpen() != nil {
 		return false
 	}
-	_, msgs, _, err := store.LoadAgent(s.sessionID, s.savedChatID())
+	id := s.latestChat()
+	if id == "" {
+		return false
+	}
+	_, msgs, _, err := store.LoadAgent(s.sessionID, id)
 	return err == nil && len(msgs) > 0
 }
 
-// LoadSaved restores the last saved terminal conversation for this folder from
-// SQLite into memory and returns its turns.
+// LoadSaved restores the folder's most recently saved terminal conversation
+// from SQLite into memory and returns its turns. Later turns go to that same
+// chat, so it carries on rather than starting a copy; a session still open on
+// it elsewhere would then share it.
 func (s *Session) LoadSaved() ([]llm.Message, error) {
 	if s.sessionID == "" {
 		return nil, nil
@@ -201,7 +255,11 @@ func (s *Session) LoadSaved() ([]llm.Message, error) {
 	if err := store.EnsureOpen(); err != nil {
 		return nil, err
 	}
-	_, loaded, _, err := store.LoadAgent(s.sessionID, s.savedChatID())
+	id := s.latestChat()
+	if id == "" {
+		return nil, nil
+	}
+	_, loaded, _, err := store.LoadAgent(s.sessionID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +271,7 @@ func (s *Session) LoadSaved() ([]llm.Message, error) {
 	}
 	s.mu.Lock()
 	s.history = msgs
+	s.chatID = id
 	s.mu.Unlock()
 	return msgs, nil
 }

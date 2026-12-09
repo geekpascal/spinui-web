@@ -363,40 +363,47 @@ function mountTerminal(term, container) {
   connectTerminal(term);
 }
 
+// terminalTheme is xterm's palette from the colour theme. xterm draws on a
+// canvas, so it reads the variables here rather than from CSS; the same
+// --ansi-* colours draw the Output panel's escapes.
+const ANSI_NAMES = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
+];
+
+function terminalTheme() {
+  const styles = getComputedStyle(document.documentElement);
+  const css = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+  const theme = {
+    background: css("--terminal-bg", "#1e1e1e"),
+    foreground: css("--terminal-fg", "#cccccc"),
+    cursor: css("--terminal-fg", "#cccccc"),
+    selectionBackground: css("--terminal-selection", "rgba(0, 122, 204, 0.45)"),
+  };
+  for (const name of ANSI_NAMES) {
+    const value = css(`--ansi-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, "");
+    if (value) theme[name] = value;
+  }
+  return theme;
+}
+
+window.addEventListener("spinui:color-theme", () => {
+  const theme = terminalTheme();
+  for (const project of Object.values(terminals)) {
+    for (const term of project.list) if (term.xterm) term.xterm.options.theme = theme;
+  }
+});
+
 function createTerminalView(term) {
   const host = document.createElement("div");
   host.className = "terminal-instance";
-  const styles = getComputedStyle(document.documentElement);
-  const css = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
   const xterm = new Terminal({
     cursorBlink: true,
-    fontFamily: css("--font-mono", "monospace"),
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace",
     fontSize: 13,
     lineHeight: 1.2,
     scrollback: 5000,
-    theme: {
-      background: css("--terminal-bg", "#1e1e1e"),
-      foreground: css("--text", "#e8eaed"),
-      cursor: css("--text", "#e8eaed"),
-      selectionBackground: "rgba(0, 122, 204, 0.45)",
-      // The colours the Output panel uses for the same escapes.
-      black: "#666666",
-      red: "#f14c4c",
-      green: "#23d18b",
-      yellow: "#f5f543",
-      blue: "#3b8eea",
-      magenta: "#d670d6",
-      cyan: "#29b8db",
-      white: "#e5e5e5",
-      brightBlack: "#8b8f98",
-      brightRed: "#f88070",
-      brightGreen: "#4ee6a3",
-      brightYellow: "#f9f97e",
-      brightBlue: "#6bb2f2",
-      brightMagenta: "#e694e6",
-      brightCyan: "#5ed2ec",
-      brightWhite: "#ffffff",
-    },
+    theme: terminalTheme(),
   });
   const fit = new FitAddon.FitAddon();
   xterm.loadAddon(fit);

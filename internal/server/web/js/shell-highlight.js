@@ -309,13 +309,13 @@
     106: "ansi-bg-bright-cyan", 107: "ansi-bg-bright-white",
   };
 
-  /** The 16 palette slots, as hex, for 38;5;N indices 0–15. */
+  /** The 16 palette slots for 38;5;N indices 0–15: the colour theme's. */
   const ANSI_256_BASE = [
-    "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#e5e5e5",
-    "#8b8f98", "#f88070", "#4ee6a3", "#f9f97e", "#6bb2f2", "#e694e6", "#5ed2ec", "#ffffff",
-  ];
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    "bright-black", "bright-red", "bright-green", "bright-yellow", "bright-blue", "bright-magenta", "bright-cyan", "bright-white",
+  ].map((name) => `var(--ansi-${name})`);
 
-  /** Resolve an xterm-256 index to a hex colour (cube + grayscale ramp). */
+  /** Resolve an xterm-256 index to a CSS colour (cube + grayscale ramp). */
   function xterm256(index) {
     const n = Number(index);
     if (!Number.isInteger(n) || n < 0 || n > 255) return null;

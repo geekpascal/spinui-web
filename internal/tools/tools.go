@@ -473,7 +473,7 @@ func (r *Registry) readFileTool() Tool {
 func (r *Registry) writeFileTool() Tool {
 	return Tool{
 		Name:        "write_file",
-		Description: "Create or update a file in a generated app project. Always use a project folder, e.g. my-app/index.html. Large content is auto-chunked server-side; prefer under 6000 chars per call so the tool JSON is not truncated by the model.",
+		Description: "Create or update a file in a generated app project. Always use a project folder, e.g. my-app/index.html. Keep content under 6000 characters: your reply has an output limit, and a call cut off by it leaves the file half-written. For a longer file, write the first part here, ending at a clean break, then add the rest with append_file, one part per reply.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -500,7 +500,7 @@ func (r *Registry) writeFileTool() Tool {
 func (r *Registry) appendFileTool() Tool {
 	return Tool{
 		Name:        "append_file",
-		Description: "Append content to an existing file, or create it if missing. Large content is auto-chunked server-side; prefer under 6000 chars per call so the tool JSON is not truncated.",
+		Description: "Append content to an existing file, or create it if missing. Use it to write a long file in parts after write_file, one part per reply. Keep content under 6000 characters: your reply has an output limit, and a call cut off by it leaves the file half-written.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

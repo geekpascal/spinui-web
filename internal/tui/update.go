@@ -206,5 +206,5 @@ func (m *model) restartCommand() tea.Cmd {
 	}
 	m.opts.Restart(file)
 	m.quitting = true
-	return tea.Quit
+	return m.quit()
 }

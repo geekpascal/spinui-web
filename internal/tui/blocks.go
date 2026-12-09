@@ -92,6 +92,12 @@ type renderer struct {
 	md    *glamour.TermRenderer
 }
 
+// setDark switches the markdown style; the next render builds it anew.
+func (r *renderer) setDark(dark bool) {
+	r.dark = dark
+	r.md = nil
+}
+
 func (r *renderer) markdown(text string, width int) string {
 	if width < 20 {
 		width = 20
@@ -129,10 +135,24 @@ func (b *block) render(r *renderer, width int) string {
 	return b.cache
 }
 
+// drawUser is the user's turn: the chat box's violet ❯ before its first
+// line, the lines after it lined up under the text, all on a faint tint.
+func drawUser(text string, width int) string {
+	lines := strings.Split(sUser.Width(width-3).Render(strings.TrimSpace(text)), "\n")
+	for i, line := range lines {
+		mark := "  "
+		if i == 0 {
+			mark = "❯ "
+		}
+		lines[i] = sUserMark.Render(mark) + line
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (b *block) draw(r *renderer, width int) string {
 	switch b.kind {
 	case kindUser:
-		return sUser.Width(width - 2).Render(strings.TrimSpace(b.text))
+		return drawUser(b.text, width)
 	case kindAssistant:
 		return r.markdown(b.text, width)
 	case kindReasoning:
@@ -280,6 +300,12 @@ func drawTool(b *block, width int) string {
 	return line + "\n" + hung
 }
 
+// drawFilesSummary renders the files a turn changed the way drawTool renders
+// a step, the files hung under the heading, their counts on the right:
+//
+//	● Files changed (2)  +9 −1
+//	  ⎿ M styles.css          +8
+//	    A index.html     +1 −1
 func drawFilesSummary(b *block, width int) string {
 	if len(b.files) == 0 {
 		return ""
@@ -298,18 +324,24 @@ func drawFilesSummary(b *block, width int) string {
 	if totalDel > 0 {
 		totalParts = append(totalParts, sDel.Render(fmt.Sprintf("−%d", totalDel)))
 	}
-	header := title
+	header := sFilesMark.Render("●") + " " + title
 	if len(totalParts) > 0 {
 		header += "  " + strings.Join(totalParts, " ")
 	}
 
-	innerWidth := width - 6
+	// The rows end four columns short of the edge, where the counts sat
+	// when a rail ran down the side.
+	innerWidth := width - callIndent - 4
 	if innerWidth < 24 {
 		innerWidth = 24
 	}
 	rows := make([]string, 0, len(b.files)+1)
 	rows = append(rows, header)
-	for _, f := range b.files {
+	for i, f := range b.files {
+		hang := strings.Repeat(" ", callIndent)
+		if i == 0 {
+			hang = sFaint.Render("  ⎿ ")
+		}
 		var badge string
 		switch f.Change {
 		case "created":
@@ -340,9 +372,9 @@ func drawFilesSummary(b *block, width int) string {
 			}
 			row += strings.Repeat(" ", gap) + statStr
 		}
-		rows = append(rows, row)
+		rows = append(rows, hang+row)
 	}
-	return sFilesBox.Render(strings.Join(rows, "\n"))
+	return strings.Join(rows, "\n")
 }
 
 func isFileMutationToolName(name string) bool {

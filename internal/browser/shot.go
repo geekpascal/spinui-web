@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -28,21 +30,78 @@ type ElementMissingError struct{ Reason string }
 
 func (e *ElementMissingError) Error() string { return e.Reason }
 
-// ElementShot loads pageURL at vp's size in a private headless browser and
-// returns a picture of the element selector picks, with a small margin, at
-// scale (1 to 2; 2 is sharp on a high-density screen), and its MIME type: a
-// PNG, or a JPEG when a PNG would be heavy. An element that isn't on the
-// page, or isn't shown at that size, is an *ElementMissingError.
-func ElementShot(ctx context.Context, pageURL string, vp Viewport, selector string, scale float64) ([]byte, string, error) {
+// PageLook is what a page chose its look from where the user saw it, so a
+// fresh load looks the same: the colour scheme it was offered ("light" or
+// "dark"; "" keeps the browser's own), what it had saved in its storage (a
+// theme toggle's choice, say), and the cookies it was sent, as a Cookie
+// header (a sign-in, say), which go to the page's own address only.
+type PageLook struct {
+	ColorScheme    string
+	LocalStorage   map[string]string
+	SessionStorage map[string]string
+	Cookies        string
+}
+
+// ElementShot loads pageURL at vp's size in a private headless browser, as
+// look says the user saw it, and returns a picture of the element selector
+// picks, with a small margin, at scale (1 to 2; 2 is sharp on a high-density
+// screen), and its MIME type: a PNG, or a JPEG when a PNG would be heavy. An
+// element that isn't on the page, or isn't shown at that size, is an
+// *ElementMissingError.
+func ElementShot(ctx context.Context, pageURL string, vp Viewport, selector string, scale float64, look PageLook) ([]byte, string, error) {
 	b, err := launchForCheck(ctx)
 	if err != nil {
 		return nil, "", err
 	}
 	defer b.Close()
-	return elementShot(ctx, b, pageURL, vp, selector, scale)
+	return elementShot(ctx, b, pageURL, vp, selector, scale, look)
 }
 
-func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport, selector string, scale float64) ([]byte, string, error) {
+// lookLikeTheUsers sets up p, before it loads pageURL, to load it as look
+// says: offered the same colour scheme, with the same cookies, and with the
+// same storage in place before the page's own scripts run, for pageURL's
+// origin only.
+func lookLikeTheUsers(ctx context.Context, p *Page, pageURL string, look PageLook) error {
+	u, err := url.Parse(pageURL)
+	if err != nil {
+		return err
+	}
+	for _, pair := range strings.Split(look.Cookies, ";") {
+		name, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if !ok || name == "" {
+			continue
+		}
+		// One at a time, so a cookie the browser won't take (a __Host-
+		// one over http, say) leaves the rest set.
+		_, _ = p.Call(ctx, "Network.setCookies", map[string]any{"cookies": []map[string]any{{
+			"name": name, "value": value, "url": u.Scheme + "://" + u.Host + "/", "path": "/",
+		}}})
+	}
+	if look.ColorScheme != "" {
+		if _, err := p.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
+			"features": []map[string]string{{"name": "prefers-color-scheme", "value": look.ColorScheme}},
+		}); err != nil {
+			return err
+		}
+	}
+	if len(look.LocalStorage)+len(look.SessionStorage) == 0 {
+		return nil
+	}
+	origin, _ := json.Marshal(u.Scheme + "://" + u.Host)
+	local, _ := json.Marshal(look.LocalStorage)
+	session, _ := json.Marshal(look.SessionStorage)
+	_, err = p.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": fmt.Sprintf(`(() => {
+		if (window !== top || location.origin !== %s) return;
+		const put = (storage, items) => {
+			try { const s = storage(); for (const k of Object.keys(items)) s.setItem(k, items[k]); } catch (e) {}
+		};
+		put(() => localStorage, %s);
+		put(() => sessionStorage, %s);
+	})()`, origin, local, session)})
+	return err
+}
+
+func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport, selector string, scale float64, look PageLook) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	p, err := b.NewPage(ctx)
@@ -72,6 +131,9 @@ func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport
 	if vp.Mobile {
 		_, _ = p.Call(ctx, "Emulation.setUserAgentOverride", map[string]any{"userAgent": phoneUA})
 		_, _ = p.Call(ctx, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
+	}
+	if err := lookLikeTheUsers(ctx, p, pageURL, look); err != nil {
+		return nil, "", err
 	}
 
 	res, err := p.Call(ctx, "Page.navigate", map[string]any{"url": pageURL})

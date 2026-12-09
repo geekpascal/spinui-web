@@ -141,7 +141,7 @@ func (r *Registry) managePlanTool() Tool {
 			"Look before you plan: read what the task touches (and research a new UI or an unfamiliar library) in one parallel step, then write. For a new screen or a redesign, get design_tool(aspect=\"references\") for that kind of screen and open 1–2 with look_at_site, so the plan's research and mockups use real measured values. " +
 			"Write it like a developer's design doc for THIS task, shaped by its kind (a bug fix, a feature, a new site, a redesign, a refactor), " +
 			"not a fixed template: # Title, a short summary, then only the sections the task needs, such as context, goals, the approach and the alternatives turned down, " +
-			"## Design direction (mood, palette as hex codes with names, type), a ```mermaid diagram, ```html mockups of key screens, " +
+			"## Design direction (mood, palette as hex codes with names, type), a ```mermaid diagram, ```html mockups of key screens (with the real logos and icons the code will use, from design_tool(aspect=\"assets\"), never drawn ones), " +
 			"a table of the files that change, ## Steps with ### phases of - [ ] checkboxes, risks, open questions, and how it'll be verified (plain bullets). " +
 			"action='set' pauses for the user's OK the first time in a turn; later sets and appends update progress without asking. " +
 			"As you finish steps, tick them with action='check' and steps naming them, instead of resending the whole plan. " +

@@ -197,6 +197,11 @@ type model struct {
 
 	marks map[markSize]string // rendered wordmark per size
 
+	// The terminal, for following its background (termtheme.go): nil when
+	// SpinUI can't ask it, and whether it says by itself when it changes.
+	term          *terminal
+	schemeUpdates bool
+
 	// The intro (intro.go): when it began (zero when it isn't playing),
 	// whether it has had its one chance, when the glints count from, and
 	// the current tick chain. clock stands in for time.Now in tests.
@@ -279,7 +284,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), autoUpdateTick(m.opts.Version), watchInstalled(), m.kickFace())
+	return tea.Batch(textarea.Blink, startupUpdateCheck(m.opts.Version), autoUpdateTick(m.opts.Version), watchInstalled(), m.kickFace(), m.watchTheme())
 }
 
 // ── Update ──────────────────────────────────────────────────────────────────
@@ -401,6 +406,28 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.newline()
 		return m, nil
 
+	case themeMsg:
+		if msg.scheme {
+			m.schemeUpdates = true
+		}
+		return m, m.setDark(msg.dark)
+
+	case themeTickMsg:
+		if m.term == nil || m.schemeUpdates || m.quitting {
+			return m, nil
+		}
+		m.term.askBackground()
+		return m, nextThemeTick(m.term.askEvery())
+
+	case tea.FocusMsg:
+		// Back in the terminal, perhaps after hours in a hidden panel that
+		// answered nothing: ask now, not at the next tick, which may be
+		// quietEvery away. The ticks already running go on as they are.
+		if m.term != nil && !m.schemeUpdates && !m.quitting {
+			m.term.askBackground()
+		}
+		return m, nil
+
 	case clipboardMsg:
 		if msg.err != nil {
 			m.push(&block{kind: kindNotice, tone: "warn", text: "Ctrl+V: " + msg.err.Error() + "."})
@@ -413,10 +440,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// A modified key the terminal reported in its extended form (keys.go).
+	// A modified key the terminal reported in its extended form (keys.go),
+	// or the terminal saying it turned dark or light (termtheme.go).
 	if seq := unknownSequence(msg); seq != nil {
 		if key, ok := modifiedKey(seq); ok {
 			return m.Update(key)
+		}
+		if dark, ok := schemeReport(seq); ok {
+			return m.Update(themeMsg{dark: dark, scheme: true})
 		}
 		return m, nil
 	}
@@ -462,14 +493,14 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		// Twice to quit, so a stray Ctrl+C doesn't end the session.
 		if time.Since(m.quitArmed) < quitWindow {
 			m.quitting = true
-			return tea.Quit, true
+			return m.quit(), true
 		}
 		m.quitArmed = time.Now()
 		return tea.Tick(quitWindow, func(time.Time) tea.Msg { return quitDisarmMsg{} }), true
 	case "ctrl+d":
 		if !m.running && m.input.Value() == "" {
 			m.quitting = true
-			return tea.Quit, true
+			return m.quit(), true
 		}
 	case "pgup":
 		m.vp.HalfPageUp()
@@ -1188,7 +1219,7 @@ func (m *model) approvalKey(key string) tea.Cmd {
 		case "y", "enter":
 			m.resolve(true, localrun.RebuildPlanArgs(req.plan))
 		case "e":
-			return editPlan(req.plan)
+			return m.handOver(editPlan(req.plan))
 		case "o":
 			if url := m.planPageURL(); url != "" && m.opts.OpenURL != nil && m.opts.OpenURL(url) {
 				m.push(&block{kind: kindNotice, text: "Opened the plan in your browser. Approve it there or here."})
@@ -1395,7 +1426,7 @@ func (m *model) command(line string) tea.Cmd {
 		if m.cancel != nil {
 			m.cancel()
 		}
-		return tea.Quit
+		return m.quit()
 	default:
 		m.push(&block{kind: kindError, text: fmt.Sprintf("Unknown command %s — /help lists them.", name)})
 	}

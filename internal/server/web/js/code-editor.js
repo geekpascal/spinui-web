@@ -13,40 +13,50 @@ const SpinEditor = (() => {
   const handlers = {};
   const emit = (name) => listeners[name].forEach((fn) => fn());
 
-  // VS Code's dark colours, as the vs2015 highlight.js theme the editor used.
+  // The colour theme's syntax colours (tokens.css, themes.js). SpinUI Dark's
+  // are VS Code's dark colours, as the vs2015 highlight.js theme.
   const highlightStyle = () =>
     CM.HighlightStyle.define([
-      { tag: [CM.tags.keyword, CM.tags.atom, CM.tags.bool, CM.tags.null, CM.tags.self], color: "#569cd6" },
-      { tag: [CM.tags.tagName, CM.tags.link, CM.tags.url], color: "#569cd6" },
-      { tag: [CM.tags.link, CM.tags.url], textDecoration: "underline" },
-      { tag: CM.tags.angleBracket, color: "#808080" },
-      { tag: [CM.tags.attributeName, CM.tags.propertyName], color: "#9cdcfe" },
-      { tag: [CM.tags.string, CM.tags.character, CM.tags.attributeValue], color: "#d69d85" },
-      { tag: [CM.tags.number, CM.tags.integer, CM.tags.float, CM.tags.unit], color: "#b8d7a3" },
-      { tag: CM.tags.regexp, color: "#d16969" },
-      { tag: [CM.tags.escape, CM.tags.special(CM.tags.string)], color: "#d7ba7d" },
-      { tag: [CM.tags.comment, CM.tags.lineComment, CM.tags.blockComment], color: "#57a64a", fontStyle: "italic" },
-      { tag: CM.tags.docComment, color: "#608b4e", fontStyle: "italic" },
-      { tag: [CM.tags.typeName, CM.tags.className, CM.tags.namespace], color: "#4ec9b0" },
+      { tag: [CM.tags.keyword, CM.tags.self], color: "var(--syn-keyword)" },
+      { tag: [CM.tags.definitionKeyword, CM.tags.modifier], color: "var(--syn-storage)" },
+      { tag: [CM.tags.atom, CM.tags.bool, CM.tags.null], color: "var(--syn-constant)" },
+      { tag: CM.tags.operator, color: "var(--syn-operator)" },
+      { tag: CM.tags.tagName, color: "var(--syn-tag)" },
+      { tag: [CM.tags.link, CM.tags.url], color: "var(--syn-link)", textDecoration: "underline" },
+      { tag: CM.tags.angleBracket, color: "var(--syn-bracket)" },
+      { tag: CM.tags.attributeName, color: "var(--syn-attribute)" },
+      { tag: CM.tags.propertyName, color: "var(--syn-property)" },
+      { tag: [CM.tags.string, CM.tags.character, CM.tags.attributeValue], color: "var(--syn-string)" },
+      { tag: [CM.tags.number, CM.tags.integer, CM.tags.float, CM.tags.unit], color: "var(--syn-number)" },
+      { tag: CM.tags.regexp, color: "var(--syn-regexp)" },
+      { tag: [CM.tags.escape, CM.tags.special(CM.tags.string)], color: "var(--syn-escape)" },
+      {
+        tag: [CM.tags.comment, CM.tags.lineComment, CM.tags.blockComment],
+        color: "var(--syn-comment)",
+        fontStyle: "var(--syn-comment-style)",
+      },
+      { tag: CM.tags.docComment, color: "var(--syn-doc-comment)", fontStyle: "var(--syn-comment-style)" },
+      { tag: [CM.tags.typeName, CM.tags.className, CM.tags.namespace], color: "var(--syn-type)" },
       {
         tag: [CM.tags.function(CM.tags.variableName), CM.tags.function(CM.tags.propertyName)],
-        color: "#dcdcaa",
+        color: "var(--syn-function)",
       },
-      { tag: CM.tags.special(CM.tags.variableName), color: "#bd63c5" },
-      { tag: [CM.tags.meta, CM.tags.processingInstruction, CM.tags.macroName], color: "#9b9b9b" },
-      { tag: CM.tags.heading, color: "#ffd700", fontWeight: "bold" },
+      { tag: CM.tags.variableName, color: "var(--syn-variable)" },
+      { tag: CM.tags.special(CM.tags.variableName), color: "var(--syn-special)" },
+      { tag: [CM.tags.meta, CM.tags.processingInstruction, CM.tags.macroName], color: "var(--syn-meta)" },
+      { tag: CM.tags.heading, color: "var(--syn-heading)", fontWeight: "bold" },
       { tag: CM.tags.emphasis, fontStyle: "italic" },
       { tag: CM.tags.strong, fontWeight: "bold" },
       { tag: CM.tags.strikethrough, textDecoration: "line-through" },
-      { tag: CM.tags.inserted, color: "#6a9955" },
-      { tag: CM.tags.deleted, color: "#f44747" },
-      { tag: CM.tags.invalid, color: "#f44747" },
+      { tag: CM.tags.inserted, color: "var(--syn-inserted)" },
+      { tag: CM.tags.deleted, color: "var(--syn-deleted)" },
+      { tag: CM.tags.invalid, color: "var(--syn-invalid)" },
     ]);
 
   const theme = () =>
     CM.EditorView.theme(
       {
-        "&": { height: "100%", color: "#dcdcdc", backgroundColor: "var(--editor-bg)", fontSize: "13px" },
+        "&": { height: "100%", color: "var(--editor-fg)", backgroundColor: "var(--editor-bg)", fontSize: "13px" },
         "&.cm-focused": { outline: "none" },
         ".cm-scroller": {
           fontFamily: "var(--font-mono)",
@@ -64,12 +74,12 @@ const SpinEditor = (() => {
           border: "none",
         },
         ".cm-gutter.cm-lineNumbers .cm-gutterElement": { padding: "0 2px 0 10px", minWidth: "30px" },
-        ".cm-activeLineGutter": { color: "#c6c6c6", backgroundColor: "transparent" },
-        ".cm-activeLine": { backgroundColor: "rgba(255, 255, 255, 0.04)" },
+        ".cm-activeLineGutter": { color: "var(--line-number-active)", backgroundColor: "transparent" },
+        ".cm-activeLine": { backgroundColor: "var(--editor-line-highlight)" },
         ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--caret)" },
         "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
-          { backgroundColor: "#264f78" },
-        ".cm-selectionMatch": { backgroundColor: "rgba(173, 214, 255, 0.15)" },
+          { backgroundColor: "var(--editor-selection)" },
+        ".cm-selectionMatch": { backgroundColor: "var(--editor-selection-match)" },
         "&.cm-focused .cm-matchingBracket": { backgroundColor: "rgba(255, 255, 255, 0.1)", outline: "1px solid #888" },
         "&.cm-focused .cm-nonmatchingBracket": { outline: "1px solid var(--red)" },
         ".cm-foldPlaceholder": {
@@ -87,8 +97,8 @@ const SpinEditor = (() => {
         ".cm-gutter-lint .cm-gutterElement": { padding: "0 1px" },
         // CodeMirror's own theme gives every gutter display: flex !important.
         ".cm-gutter-lint:not(:has(.cm-lint-marker))": { display: "none !important" },
-        ".cm-spin-match": { backgroundColor: "rgba(234, 92, 0, 0.33)" },
-        ".cm-spin-match-active": { backgroundColor: "rgba(81, 92, 106, 0.9)", outline: "1px solid #f8c26b" },
+        ".cm-spin-match": { backgroundColor: "var(--editor-find-match)" },
+        ".cm-spin-match-active": { backgroundColor: "var(--editor-find-match-active)", outline: "1px solid #f8c26b" },
         ".cm-tooltip": {
           color: "var(--text)",
           backgroundColor: "var(--surface-2)",

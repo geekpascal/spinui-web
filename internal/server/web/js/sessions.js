@@ -254,7 +254,11 @@ async function refreshRunBadges() {
     (run) => !runIsLive(run) && runIsLive(before.get(run.agentId)) && run.agentId !== currentAgentId,
   );
   paintRunBadges();
-  if (endedElsewhere) void refreshAgents();
+  if (endedElsewhere) {
+    void refreshAgents();
+    // That agent may have committed in this project.
+    window.FileHistory?.onCommit?.(currentProject);
+  }
   if (runs.some(runIsLive)) {
     runPollTimer = setTimeout(() => void refreshRunBadges(), RUN_POLL_MS);
   }

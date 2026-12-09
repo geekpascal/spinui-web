@@ -1,6 +1,8 @@
 /* SpinUI — design tokens.
-   Single dark theme inspired by Cursor’s Agents Window chrome:
-   deep charcoal surfaces, cool gray text, muted periwinkle accent.
+   These are SpinUI Dark, the default colour theme. Every other theme in
+   js/themes.js gives its own values for these variables (theme.js writes
+   them on :root[data-color-theme]), so stylesheets colour things with these
+   variables, never with fixed colours.
    Light mode is removed — <html data-theme="dark"> is hardcoded so every
    [data-theme="dark"] override in component stylesheets always applies. */
 
@@ -29,6 +31,9 @@
   --blue-container: rgba(0, 122, 204, 0.2);
   --accent: #007acc;
   --accent-text: #4fc1ff;
+  /* Focus outlines and selection rings: never --accent, which a theme may
+     make a dark grey. VS Code's focusBorder, 3.6:1 on --surface. */
+  --focus-ring: #007fd4;
   --accent-hover: #1177bb;
   --accent-foreground: #ffffff;
 
@@ -69,8 +74,9 @@
 
   --text: #cccccc;
   --text-secondary: #969696;
-  --muted: #858585;
-  --placeholder: #858585;
+  /* 4.5:1 on --surface (#858585 was 4.2:1) */
+  --muted: #8c8c8c;
+  --placeholder: #8c8c8c;
   --line-number: #858585;
   --line-number-bg: #1e1e1e;
 
@@ -78,6 +84,64 @@
   --hover-overlay-strong: rgba(255, 255, 255, 0.2);
   --caret: #aeafad;
   --selection-bg: rgba(255, 255, 255, 0.14);
+
+  /* The code editor's own colours, beyond the workbench's. */
+  --editor-fg: #dcdcdc;
+  --line-number-active: #c6c6c6;
+  --editor-line-highlight: rgba(255, 255, 255, 0.04);
+  --editor-selection: #264f78;
+  --editor-selection-match: rgba(173, 214, 255, 0.15);
+  --editor-find-match: rgba(234, 92, 0, 0.33);
+  --editor-find-match-active: rgba(81, 92, 106, 0.9);
+
+  /* Syntax colours, for the editor and code in chat (VS Code's dark, as the
+     vs2015 highlight.js theme the editor first used). */
+  --syn-keyword: #569cd6;
+  --syn-storage: #569cd6;
+  --syn-operator: #dcdcdc;
+  --syn-constant: #569cd6;
+  --syn-number: #b8d7a3;
+  --syn-string: #d69d85;
+  --syn-regexp: #d16969;
+  --syn-escape: #d7ba7d;
+  --syn-comment: #57a64a;
+  --syn-comment-style: italic;
+  --syn-doc-comment: #608b4e;
+  --syn-function: #dcdcaa;
+  --syn-type: #4ec9b0;
+  --syn-variable: #dcdcdc;
+  --syn-property: #9cdcfe;
+  --syn-special: #bd63c5;
+  --syn-tag: #569cd6;
+  --syn-attribute: #9cdcfe;
+  --syn-bracket: #808080;
+  --syn-meta: #9b9b9b;
+  --syn-heading: #ffd700;
+  --syn-link: #569cd6;
+  --syn-inserted: #6a9955;
+  --syn-deleted: #f44747;
+  --syn-invalid: #f44747;
+
+  /* The terminal: its text and the 16 colours programs print in, which the
+     Output panel uses for the same escapes. */
+  --terminal-fg: #cccccc;
+  --terminal-selection: rgba(0, 122, 204, 0.45);
+  --ansi-black: #666666;
+  --ansi-red: #f14c4c;
+  --ansi-green: #23d18b;
+  --ansi-yellow: #f5f543;
+  --ansi-blue: #3b8eea;
+  --ansi-magenta: #d670d6;
+  --ansi-cyan: #29b8db;
+  --ansi-white: #e5e5e5;
+  --ansi-bright-black: #8b8f98;
+  --ansi-bright-red: #f88070;
+  --ansi-bright-green: #4ee6a3;
+  --ansi-bright-yellow: #f9f97e;
+  --ansi-bright-blue: #6bb2f2;
+  --ansi-bright-magenta: #e694e6;
+  --ansi-bright-cyan: #5ed2ec;
+  --ansi-bright-white: #ffffff;
 
   --tree-indent: 16px;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);

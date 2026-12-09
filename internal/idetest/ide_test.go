@@ -271,7 +271,7 @@ func TestSettingsTabsShowTheirPanels(t *testing.T) {
 	p := e.open(t, e.project(t, "settings", site("Settings")))
 	p.click("#settingsButton")
 	p.waitFor("the Settings dialog", `document.querySelector("#settingsDialog").open`)
-	tabs := []string{"model", "general", "websearch", "mcp", "skills"}
+	tabs := []string{"model", "general", "appearance", "websearch", "mcp", "skills"}
 	for _, tab := range tabs {
 		p.click("#settingsTab-" + tab)
 		p.waitFor("the "+tab+" panel", visible("#settingsPanel-"+tab))

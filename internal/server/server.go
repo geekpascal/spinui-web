@@ -165,7 +165,9 @@ func (s *Server) attachPreviewLogs(sessionID string, r *tools.Registry) {
 			return tools.PreviewLogsSnapshot{State: "stopped"}
 		}
 		entry := s.devServers.get(sessionID, project)
-		if entry == nil {
+		// A static preview the project has outgrown only says the app
+		// needs a live server: the app isn't running.
+		if entry == nil || entry.outgrown() {
 			return tools.PreviewLogsSnapshot{State: "stopped"}
 		}
 		lines, next := entry.logsSince(since)
@@ -443,6 +445,9 @@ type chatRequest struct {
 	Config        llm.Config `json:"config"`
 	Images        []imageRef `json:"images,omitempty"`
 	Files         []fileRef  `json:"files,omitempty"`
+	// Brief is the message as the user wrote it, kept with the turn (see
+	// userBrief); Task is what the agent reads.
+	Brief *userBrief `json:"brief,omitempty"`
 }
 
 // imageRef describes an uploaded image for vision model support.
@@ -700,10 +705,12 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			if !res.Approved {
 				// Return conversational feedback with the draft so the agent can
 				// revise the plan without exposing or manually editing plan.md.
-				if feedback := strings.TrimSpace(res.Feedback); feedback != "" {
+				feedback := strings.TrimSpace(res.Feedback)
+				if feedback != "" {
 					approvedContent += "\n\n## User-requested changes\n" + feedback
 				}
-				return false, rebuildManagePlanArgs("set", approvedContent), nil
+				raw, _ := json.Marshal(managePlanArgs{Action: "set", Content: approvedContent, Feedback: feedback})
+				return false, string(raw), nil
 			}
 			return true, rebuildManagePlanArgs("set", approvedContent), nil
 		}
@@ -937,6 +944,9 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 	})
 
 	var turnEvents []agent.Event
+	if e, ok := briefEvent(req.Brief); ok {
+		turnEvents = append(turnEvents, e)
+	}
 	var partialAnswer strings.Builder
 
 	runStart := time.Now()

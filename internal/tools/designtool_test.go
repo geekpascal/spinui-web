@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -244,5 +246,62 @@ func TestCutAtLineNeverSplitsACharacter(t *testing.T) {
 	}
 	if got, cut := cutAtLine("short", 51); got != "short" || cut {
 		t.Fatalf("a short string should come back whole, got %q, %v", got, cut)
+	}
+}
+
+// A "Sign up with Google" button got a drawn ring for Google's G, in the
+// plan's mockup and on the page, because the guidance said to draw a mark.
+// It has to name where real logos come from, for other companies and for the
+// product itself, and say the plan's mockups use the same ones.
+func TestDesignAssetsGivesRealLogos(t *testing.T) {
+	guidance := designGuidance("assets", "", "", "")
+	for _, want := range []string{
+		"https://api.iconify.design/logos/google-icon.svg",
+		"https://api.iconify.design/simple-icons/github.svg?color=%23ffffff",
+		"Never draw another company's logo",
+		".spinui/assets.md",
+		"import_file",
+		"mockups show the same logos as the code",
+	} {
+		if !strings.Contains(guidance, want) {
+			t.Errorf("assets guidance is missing %q", want)
+		}
+	}
+	for _, b := range brandLogos {
+		if !strings.Contains(guidance, b.Brand+" "+b.Name) {
+			t.Errorf("assets guidance doesn't name %s's logo (%s)", b.Brand, b.Name)
+		}
+	}
+	if strings.Contains(guidance, "draw an inline SVG mark — do not link") {
+		t.Error("assets guidance still says to draw a mark instead of using a real logo")
+	}
+	icons := designGuidance("icons", "", "", "")
+	if !strings.Contains(icons, "never use an emoji as an interface icon") || !strings.Contains(icons, "aspect='assets'") {
+		t.Error("icons guidance should keep icons to one set and send logos to aspect='assets'")
+	}
+}
+
+// Each logo the guidance names answers with an SVG, and a wrong name doesn't
+// (so check_page reports it). It needs the network: SPINUI_LIVE_URLS=1.
+func TestBrandLogosLoad(t *testing.T) {
+	if os.Getenv("SPINUI_LIVE_URLS") != "1" {
+		t.Skip("set SPINUI_LIVE_URLS=1 to check the logo URLs against api.iconify.design")
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	status := func(name string) (int, string) {
+		res, err := client.Head("https://api.iconify.design/logos/" + name + ".svg")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		res.Body.Close()
+		return res.StatusCode, res.Header.Get("Content-Type")
+	}
+	for _, b := range brandLogos {
+		if code, ct := status(b.Name); code != http.StatusOK || !strings.HasPrefix(ct, "image/svg+xml") {
+			t.Errorf("%s (%s): %d %s", b.Brand, b.Name, code, ct)
+		}
+	}
+	if code, _ := status("not-a-brand-spinui"); code != http.StatusNotFound {
+		t.Errorf("an unknown logo answered %d, not 404", code)
 	}
 }

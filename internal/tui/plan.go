@@ -173,6 +173,7 @@ func (m *model) handlePlanMsg(msg tea.Msg) bool {
 		}
 		m.resolve(false, localrun.RebuildPlanArgs(md))
 	case planEditedMsg:
+		m.takeBack()
 		switch {
 		case msg.err != nil:
 			m.push(&block{kind: kindError, text: "Couldn't edit the plan: " + msg.err.Error()})

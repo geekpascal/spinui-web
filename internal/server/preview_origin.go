@@ -33,6 +33,7 @@ func (s *Server) startStaticPreviewOrigin(w http.ResponseWriter, sessionID, proj
 		cancel:    cancel,
 		lastUsed:  time.Now(),
 		startedAt: time.Now(),
+		static:    true,
 	}
 	entry.setStudioOrigin(studioOrigin)
 

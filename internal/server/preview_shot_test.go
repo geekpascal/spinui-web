@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -72,6 +73,18 @@ func TestPreviewElementShotRefusesBadRequests(t *testing.T) {
 		"a relative route":    {func(b map[string]any) { b["route"] = "about.html" }, http.StatusBadRequest},
 		"another session":     {func(b map[string]any) { b["sessionId"] = "someone-else" }, http.StatusConflict},
 		"a project not shown": {func(b map[string]any) { b["project"] = "other-project" }, http.StatusConflict},
+		"another scheme":      {func(b map[string]any) { b["colorScheme"] = "sepia" }, http.StatusBadRequest},
+		"too many items": {func(b map[string]any) {
+			items := map[string]string{}
+			for i := 0; i <= maxShotStorageItems; i++ {
+				items[fmt.Sprint(i)] = "x"
+			}
+			b["localStorage"] = items
+		}, http.StatusBadRequest},
+		"too much stored": {func(b map[string]any) {
+			b["sessionStorage"] = map[string]string{"big": strings.Repeat("x", maxShotStorageBytes)}
+		}, http.StatusBadRequest},
+		"a body too big": {func(b map[string]any) { b["selector"] = strings.Repeat("a", maxShotRequestBytes) }, http.StatusBadRequest},
 	} {
 		body := ok()
 		c.change(body)
@@ -119,8 +132,24 @@ func TestPreviewElementShot(t *testing.T) {
 		}
 	}
 
-	// #about is on the other page, so it isn't on this one.
+	// The most of the page's storage that may come with a pick is taken.
+	full := func() map[string]string {
+		items := map[string]string{}
+		for i := 0; i < maxShotStorageItems; i++ {
+			items[fmt.Sprintf("k%03d", i)] = strings.Repeat("v", maxShotStorageBytes/maxShotStorageItems-4)
+		}
+		return items
+	}
 	code, out := postElementShot(t, s, map[string]any{
+		"sessionId": sessionID, "project": project, "route": "/", "selector": "#title", "width": 800, "height": 600,
+		"colorScheme": "dark", "localStorage": full(), "sessionStorage": full(),
+	})
+	if code != http.StatusOK {
+		t.Errorf("a pick with all the storage it may have answered %d %v, want 200", code, out)
+	}
+
+	// #about is on the other page, so it isn't on this one.
+	code, out = postElementShot(t, s, map[string]any{
 		"sessionId": sessionID, "project": project, "route": "/", "selector": "#about", "width": 800, "height": 600,
 	})
 	if code != http.StatusUnprocessableEntity || out["missing"] != true || !strings.Contains(out["error"].(string), "nothing on the page matches #about") {

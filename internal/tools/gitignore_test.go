@@ -15,7 +15,7 @@ func TestEnsureGitignoreWritesCredentialDefaults(t *testing.T) {
 	ensureGitignore(dir)
 
 	content := readGitignore(t, dir)
-	for _, pattern := range []string{".spinui", ".env", ".env.*", "!.env.example", "*.pem"} {
+	for _, pattern := range []string{".spinui", ".env", ".env.*", "!.env.example", "*.pem", ".venv/", "venv/", "*.log"} {
 		if !gitignoreHasPattern(content, pattern) {
 			t.Errorf("fresh .gitignore missing %q\ngot:\n%s", pattern, content)
 		}
@@ -91,6 +91,7 @@ func TestGitignoreHasPatternMatchesWholeLines(t *testing.T) {
 func TestIsSpinUIGitignoreAcceptsCurrentAndLegacy(t *testing.T) {
 	for name, body := range map[string]string{
 		"current": spinUIGitignore,
+		"earlier": earlierSpinUIGitignore,
 		"legacy":  legacySpinUIGitignore,
 	} {
 		dir := t.TempDir()
