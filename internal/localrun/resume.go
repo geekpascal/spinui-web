@@ -13,6 +13,7 @@ import (
 // UI restarts onto an updated version.
 type savedConversation struct {
 	Dir   string      `json:"dir"`
+	Chat  string      `json:"chat,omitempty"` // the saved chat, so the next process carries on in it
 	Turns []savedTurn `json:"turns"`
 }
 
@@ -25,7 +26,7 @@ type savedTurn struct {
 // returns its path.
 func (s *Session) SaveConversation() (string, error) {
 	s.mu.Lock()
-	conv := savedConversation{Dir: s.Dir}
+	conv := savedConversation{Dir: s.Dir, Chat: s.chatID}
 	for _, m := range s.history {
 		conv.Turns = append(conv.Turns, savedTurn{Role: m.Role, Content: llm.MessageString(m)})
 	}
@@ -70,6 +71,9 @@ func (s *Session) RestoreConversation(path string) ([]llm.Message, error) {
 	}
 	s.mu.Lock()
 	s.history = msgs
+	if conv.Chat != "" && s.isFolderChat(conv.Chat) {
+		s.chatID = conv.Chat
+	}
 	s.mu.Unlock()
 	return msgs, nil
 }

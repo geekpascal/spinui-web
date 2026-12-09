@@ -621,6 +621,67 @@ function syncProviderGrid(id) {
   }
 }
 
+// The theme picker in Settings → Appearance: a card per theme, each with a
+// small editor drawn in the theme's own colours, as GitHub's Appearance
+// settings show theirs. A choice applies at once, like the rest of the tab.
+function themeSwatchHTML(theme) {
+  const [bg, side, accent, keyword, string, fn] = theme.swatch || [];
+  const css = (value) => escapeHTML(String(value || "transparent"));
+  return `<span class="theme-swatch" aria-hidden="true" style="background:${css(bg)}">
+    <span class="theme-swatch-side" style="background:${css(side)}"><i style="background:${css(accent)}"></i></span>
+    <span class="theme-swatch-code">
+      <i style="background:${css(keyword)};width:30%"></i><i style="background:${css(fn)};width:44%"></i>
+      <i style="background:${css(string)};width:58%"></i>
+      <i style="background:${css(keyword)};width:20%"></i><i style="background:${css(string)};width:34%"></i>
+    </span>
+  </span>`;
+}
+
+function renderThemeGrid() {
+  const grid = document.getElementById("colorThemeGrid");
+  if (!grid || typeof colorThemes !== "function") return;
+  grid.innerHTML = colorThemes()
+    .map(
+      (theme) => `<button class="provider-card theme-card" type="button" role="radio" aria-checked="false" data-theme-id="${escapeHTML(theme.id)}">
+        ${themeSwatchHTML(theme)}
+        <span class="theme-card-text">
+          <span class="provider-card-name">${escapeHTML(theme.name)}</span>
+          <span class="theme-card-author">${escapeHTML(theme.author || "")}</span>
+        </span>
+      </button>`,
+    )
+    .join("");
+  if (!grid.dataset.bound) {
+    grid.dataset.bound = "1";
+    grid.addEventListener("click", (event) => {
+      const card = event.target.closest(".theme-card");
+      if (card) setColorTheme(card.dataset.themeId);
+    });
+    // Arrow keys move the choice, as in any radio group.
+    grid.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const ids = colorThemes().map((theme) => theme.id);
+      const next = ids[(ids.indexOf(getColorTheme()) + step + ids.length) % ids.length];
+      setColorTheme(next);
+      grid.querySelector(`[data-theme-id="${CSS.escape(next)}"]`)?.focus();
+    });
+    // The palette's picker changes the theme too.
+    window.addEventListener("spinui:color-theme", () => syncThemeGrid());
+  }
+  syncThemeGrid();
+}
+
+function syncThemeGrid() {
+  const id = getColorTheme();
+  for (const card of document.querySelectorAll("#colorThemeGrid .theme-card")) {
+    const selected = card.dataset.themeId === id;
+    card.setAttribute("aria-checked", String(selected));
+    card.tabIndex = selected ? 0 : -1;
+  }
+}
+
 function syncSettingsForm() {
   const provider = providerByID(currentConfig.provider) || providers[0];
   if (!provider) return;
@@ -911,7 +972,7 @@ function renderComposerModelMenu() {
 // One section at a time. The Model tab's changes wait for Save; every other
 // tab applies a change the moment it is made, so it shows Done instead.
 
-const SETTINGS_TABS = ["model", "general", "websearch", "mcp", "skills"];
+const SETTINGS_TABS = ["model", "general", "appearance", "websearch", "mcp", "skills"];
 let settingsTab = SETTINGS_TABS.includes(sessionStorage.getItem("spinui.settingsTab"))
   ? sessionStorage.getItem("spinui.settingsTab")
   : "model";
@@ -936,6 +997,17 @@ function setSettingsTab(name, { focus = false } = {}) {
   const note = document.getElementById("settingsFooterNote");
   if (note) note.textContent = "";
   document.querySelector(".settings-panels")?.scrollTo({ top: 0 });
+}
+
+// API keys go in text fields shown as dots (.secret-input), not password
+// fields: Chrome offers to save a password field to its password manager
+// when Settings closes, and ignores autocomplete="off" on one. A browser that
+// can't show a text field as dots gets a password field back.
+function maskSecretInputs() {
+  if (globalThis.CSS?.supports?.("-webkit-text-security", "disc")) return;
+  document.querySelectorAll("input.secret-input").forEach((input) => {
+    input.type = "password";
+  });
 }
 
 function initSettingsTabs() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -26,6 +27,22 @@ var fanOutReadOnly = map[string]bool{
 	"read_dev_logs": true,
 }
 
+// readOnlyToolNames is fanOutReadOnly as a sorted list, for the tool
+// descriptions, the name enum and the note on a call that was not run.
+func readOnlyToolNames() []string {
+	names := make([]string, 0, len(fanOutReadOnly))
+	for name := range fanOutReadOnly {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// callAlone tells the model what to do with a tool fan_out/explore won't run.
+func callAlone() string {
+	return "call it on its own. Read-only tools that can run here: " + strings.Join(readOnlyToolNames(), ", ")
+}
+
 const (
 	// maxFanOutCalls bounds how many sub-calls a single fan_out/explore may run.
 	maxFanOutCalls = 12
@@ -46,6 +63,8 @@ type LLMSynthesizer interface {
 type subCall struct {
 	Name string `json:"name"`
 	Args any    `json:"args"`
+	// refused says why the call is not run, when its tool is not read-only.
+	refused string
 }
 
 // argsJSON normalizes a sub-call's args into a JSON string for Registry.Run.
@@ -92,11 +111,20 @@ func parseSubCalls(raw any, field string) ([]subCall, error) {
 			return nil, fmt.Errorf("%s[%d] is missing a tool name", field, i)
 		}
 		if !fanOutReadOnly[name] {
-			return nil, fmt.Errorf("%s[%d] uses %q which is not a read-only tool", field, i, name)
+			// The other calls still run; this one comes back as an error in
+			// its place, so one wrong guess doesn't cost the whole batch.
+			out = append(out, subCall{Name: name, Args: m["args"],
+				refused: fmt.Sprintf("not run: %q is not a read-only tool, so it can't run alongside other calls; %s", name, callAlone())})
+			continue
 		}
 		out = append(out, subCall{Name: name, Args: m["args"]})
 	}
-	return out, nil
+	for _, c := range out {
+		if c.refused == "" {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("%s[0] uses %q which is not a read-only tool; %s", field, out[0].Name, callAlone())
 }
 
 // runSubCalls executes read-only sub-calls concurrently and returns their
@@ -106,6 +134,10 @@ func (r *Registry) runSubCalls(calls []subCall) []Result {
 	sem := make(chan struct{}, fanOutWorkers)
 	var wg sync.WaitGroup
 	for i, c := range calls {
+		if c.refused != "" {
+			results[i] = Result{Error: c.refused}
+			continue
+		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(idx int, call subCall) {
@@ -136,8 +168,10 @@ func (r *Registry) llmClient() LLMSynthesizer {
 // their labeled outputs into a single deterministic result. No extra LLM call.
 func (r *Registry) fanOutTool() Tool {
 	return Tool{
-		Name:        "fan_out",
-		Description: "Run several independent READ-ONLY tool calls concurrently (read_file, list_dir, grep_files, git_history, etc.) and return their labeled results in order. Use to explore/audit a codebase in one step. Never pass mutation or command tools here.",
+		Name: "fan_out",
+		Description: "Run several independent READ-ONLY tool calls concurrently and return their labeled results in order. Use to explore/audit a codebase in one step. " +
+			"Only these tools can run here: " + strings.Join(readOnlyToolNames(), ", ") + ". " +
+			"Anything else (writes, commands, project_brain, plans) must be called on its own; a call to one is not run and is reported, and the rest still run.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -146,7 +180,7 @@ func (r *Registry) fanOutTool() Tool {
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"name": map[string]any{"type": "string", "description": "Read-only tool name"},
+							"name": map[string]any{"type": "string", "enum": readOnlyToolNames(), "description": "Read-only tool name"},
 							"args": map[string]any{"type": "object", "description": "Tool arguments"},
 						},
 						"required": []string{"name"},
@@ -162,8 +196,18 @@ func (r *Registry) fanOutTool() Tool {
 				return Result{Error: err.Error()}
 			}
 			results := r.runSubCalls(calls)
+			ran := 0
+			for _, c := range calls {
+				if c.refused == "" {
+					ran++
+				}
+			}
 			var b strings.Builder
-			fmt.Fprintf(&b, "fan_out ran %d sub-calls:\n", len(calls))
+			if ran == len(calls) {
+				fmt.Fprintf(&b, "fan_out ran %d sub-calls:\n", len(calls))
+			} else {
+				fmt.Fprintf(&b, "fan_out ran %d of %d sub-calls; the others are not read-only:\n", ran, len(calls))
+			}
 			for i, c := range calls {
 				fmt.Fprintf(&b, "\n[%d] %s %s\n", i+1, c.Name, c.argsJSON())
 				res := results[i]
@@ -185,7 +229,7 @@ func (r *Registry) fanOutTool() Tool {
 func (r *Registry) exploreTool() Tool {
 	return Tool{
 		Name:        "explore",
-		Description: "Run a bounded parallel read-only investigation of the codebase and synthesize one audit report. Provide a goal and up to 4 read-only tool calls. Falls back to fan_out (no synthesis) if no LLM client is wired.",
+		Description: "Run a bounded parallel read-only investigation of the codebase and synthesize one audit report. Provide a goal and up to 4 read-only tool calls (" + strings.Join(readOnlyToolNames(), ", ") + "). Falls back to fan_out (no synthesis) if no LLM client is wired.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -198,7 +242,7 @@ func (r *Registry) exploreTool() Tool {
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"name": map[string]any{"type": "string", "description": "Read-only tool name"},
+							"name": map[string]any{"type": "string", "enum": readOnlyToolNames(), "description": "Read-only tool name"},
 							"args": map[string]any{"type": "object", "description": "Tool arguments"},
 						},
 						"required": []string{"name"},

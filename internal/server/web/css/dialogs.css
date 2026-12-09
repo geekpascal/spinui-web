@@ -232,8 +232,13 @@
   height: 16px;
 }
 
+/* Nothing to send yet: a plain grey button, as in ChatGPT's composer. The
+   accent faded to 40% turned muddy in themes with a light accent (Ayu
+   Mirage's yellow), and took its arrow with it. */
 .composer-send:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  color: var(--muted);
+  background: var(--surface-3);
   cursor: default;
   box-shadow: none;
 }
@@ -599,6 +604,9 @@
   box-shadow: 0 1px 2px rgba(60, 64, 67, 0.1);
 }
 
+/* The page in the frame sees the system's light or dark mode, as in a
+   browser tab, not SpinUI's own dark theme, and sits on the same backdrop a
+   tab would give it: white, or the dark one under dark mode. */
 .preview-frame {
   position: absolute;
   inset: 0;
@@ -606,7 +614,8 @@
   width: 100%;
   height: 100%;
   border: 0;
-  background: #fff;
+  color-scheme: light dark;
+  background: Canvas;
 }
 
 /* The preview's toolbar: reload and pick, the address, width, zoom, open in
@@ -1175,6 +1184,9 @@
   margin: 0 0 8px;
   font-size: 14px;
   line-height: 1.5;
+  /* A dev server's error comes in lines (preview.js). */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .preview-error-actions {
@@ -1267,8 +1279,10 @@
   background: var(--blue-container);
 }
 
+/* Text on an accent fill takes the theme's button text colour: white is
+   unreadable on a light accent (Ayu Mirage's yellow, Rosé Pine's pink). */
 .material-button.filled {
-  color: #fff;
+  color: var(--accent-foreground);
   background: var(--blue);
 }
 
@@ -1277,8 +1291,7 @@
   background: transparent;
 }
 
-.material-button:disabled,
-.composer-send:disabled {
+.material-button:disabled {
   opacity: .45;
   cursor: default;
 }
@@ -1422,7 +1435,7 @@
 .settings-note .codicon {
   flex-shrink: 0;
   margin-top: 1px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 18px;
 }
 
@@ -1472,6 +1485,12 @@
 
 .settings-field input::placeholder {
   color: #9aa0a6;
+}
+
+/* An API key: a text field shown as dots, so Chrome doesn't take it for a
+   password and offer to save it (see maskSecretInputs). */
+.secret-input {
+  -webkit-text-security: disc;
 }
 
 .settings-field input:focus,
@@ -1815,6 +1834,7 @@
 }
 
 .material-button.filled.danger {
+  color: #fff;
   background: #d93025;
 }
 
@@ -2728,15 +2748,18 @@ input.settings-switch:focus-visible,
   background: var(--hover-overlay);
 }
 
+/* The ring, not the fill, marks the choice: --accent is a button's fill and
+   is a dark grey in some themes, so rings use --focus-ring (3:1 or more in
+   every theme), and the fill stays light enough for --text to read on it. */
 .provider-card[aria-checked="true"] {
   color: var(--text);
-  background: var(--hover-overlay-strong);
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--hover-overlay);
+  border-color: var(--focus-ring);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 
 .provider-card:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -2770,6 +2793,79 @@ input.settings-switch:focus-visible,
   height: 6px;
   border-radius: 50%;
   background: var(--green, #3fb950);
+}
+
+/* The theme picker: the provider card, taller, with the theme's own small
+   editor above its name. */
+.theme-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  height: auto;
+  padding: 6px 6px 9px;
+}
+
+.theme-swatch {
+  display: flex;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.theme-swatch-side {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 16%;
+  padding-top: 8px;
+}
+
+.theme-swatch-side i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.theme-swatch-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px 5px;
+  flex: 1;
+  padding: 9px 10px;
+}
+
+.theme-swatch-code i {
+  height: 5px;
+  border-radius: 3px;
+}
+
+.theme-swatch-code i:nth-child(2),
+.theme-swatch-code i:nth-child(3) {
+  margin-right: 30%;
+}
+
+.theme-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.theme-card-author {
+  overflow: hidden;
+  color: var(--muted);
+  font: 400 11px/1.2 var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --muted is too faint on the hover and selected fills in some themes. */
+.theme-card:hover .theme-card-author,
+.theme-card[aria-checked="true"] .theme-card-author {
+  color: var(--text);
 }
 
 .settings-footer-note:empty {

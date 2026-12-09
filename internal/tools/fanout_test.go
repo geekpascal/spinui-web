@@ -118,3 +118,90 @@ func TestExploreGuardNoLLMClient(t *testing.T) {
 		t.Fatalf("expected raw evidence in fallback output, got:\n%s", res.Output)
 	}
 }
+
+// A Scan batch with one call to a tool that can change things still runs the
+// reads, and only that call comes back as not run.
+func TestFanOutRunsTheRestWhenOneCallIsNotReadOnly(t *testing.T) {
+	r, dir := newFanOutTestRegistry(t)
+	seedFile(t, dir, "app/a.txt", "AAA")
+	brainRan := false
+	r.register(Tool{Name: "project_brain", Execute: func(map[string]any) Result {
+		brainRan = true
+		return Result{Output: "brain"}
+	}})
+
+	payload, err := json.Marshal(map[string]any{"calls": []any{
+		map[string]any{"name": "read_file", "args": map[string]any{"path": "app/a.txt"}},
+		map[string]any{"name": "list_dir", "args": map[string]any{"path": "app"}},
+		map[string]any{"name": "project_brain", "args": map[string]any{"action": "read"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := r.Run("fan_out", string(payload))
+	if res.Error != "" {
+		t.Fatalf("one call that isn't read-only failed the whole batch: %s", res.Error)
+	}
+	if brainRan {
+		t.Fatal("project_brain ran inside fan_out")
+	}
+	for _, want := range []string{
+		"ran 2 of 3 sub-calls",
+		"AAA",
+		"[file] a.txt",
+		"[3] project_brain",
+		`"project_brain" is not a read-only tool`,
+		"call it on its own",
+		"grep_files",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Errorf("output lacks %q:\n%s", want, res.Output)
+		}
+	}
+}
+
+func TestExploreRunsTheRestWhenOneCallIsNotReadOnly(t *testing.T) {
+	r, dir := newFanOutTestRegistry(t)
+	seedFile(t, dir, "app/x.txt", "hello")
+
+	payload, err := json.Marshal(map[string]any{"query": "audit x", "investigations": []any{
+		map[string]any{"name": "read_file", "args": map[string]any{"path": "app/x.txt"}},
+		map[string]any{"name": "write_file", "args": map[string]any{"path": "app/y.txt", "content": "y"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := r.Run("explore", string(payload))
+	if res.Error != "" {
+		t.Fatalf("one call that isn't read-only failed the whole investigation: %s", res.Error)
+	}
+	if !strings.Contains(res.Output, "hello") || !strings.Contains(res.Output, `"write_file" is not a read-only tool`) {
+		t.Fatalf("expected the read and the refused write in the evidence:\n%s", res.Output)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app", "y.txt")); err == nil {
+		t.Fatal("write_file ran inside explore")
+	}
+}
+
+// The model is told exactly which tools fan_out and explore run, so it
+// doesn't have to guess from a few examples and an "etc.".
+func TestFanOutNamesEveryToolItCanRun(t *testing.T) {
+	r, _ := newFanOutTestRegistry(t)
+	for name, field := range map[string]string{"fan_out": "calls", "explore": "investigations"} {
+		tool := r.tools[name]
+		if strings.Contains(tool.Description, "etc.") {
+			t.Errorf("%s still lists its tools with \"etc.\"", name)
+		}
+		for ro := range fanOutReadOnly {
+			if !strings.Contains(tool.Description, ro) {
+				t.Errorf("%s's description doesn't name %s", name, ro)
+			}
+		}
+		props := tool.Parameters["properties"].(map[string]any)
+		items := props[field].(map[string]any)["items"].(map[string]any)
+		enum, _ := items["properties"].(map[string]any)["name"].(map[string]any)["enum"].([]string)
+		if len(enum) != len(fanOutReadOnly) {
+			t.Errorf("%s's name enum has %d tools, want %d: %v", name, len(enum), len(fanOutReadOnly), enum)
+		}
+	}
+}

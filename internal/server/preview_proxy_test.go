@@ -81,7 +81,7 @@ func TestFrameProxyPassesTheAppThrough(t *testing.T) {
 	var port int
 	fmt.Sscan(appPort, &port)
 
-	proxy := httptest.NewServer(newFrameProxy(func() int { return port }))
+	proxy := httptest.NewServer(newFrameProxy(frameProxyApp{port: func() int { return port }}))
 	defer proxy.Close()
 	proxyHost := strings.TrimPrefix(proxy.URL, "http://")
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}

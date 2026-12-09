@@ -38,6 +38,7 @@
   <link rel="stylesheet" href="/css/task-review.css" />
   <link rel="stylesheet" href="/css/runs.css" />
   <link rel="stylesheet" href="/css/trace.css" />
+  <link rel="stylesheet" href="/css/syntax.css" />
   <script>
     (function () {
       document.documentElement.setAttribute("data-theme", "dark");
@@ -55,6 +56,9 @@
       } catch (e) {}
     })();
   </script>
+  <!-- The saved colour theme goes on before the page is drawn. -->
+  <script src="/js/themes.js"></script>
+  <script src="/js/theme.js"></script>
 </head>
 <body class="spinui-app">
   <script>
@@ -913,6 +917,10 @@
             <span class="settings-tab-label">General</span>
             <span class="settings-tab-badge warn" id="settingsBadge-general" hidden>YOLO</span>
           </button>
+          <button class="settings-tab" type="button" role="tab" id="settingsTab-appearance" data-tab="appearance" aria-controls="settingsPanel-appearance">
+            <span class="codicon codicon-symbol-color" aria-hidden="true"></span>
+            <span class="settings-tab-label">Appearance</span>
+          </button>
           <button class="settings-tab" type="button" role="tab" id="settingsTab-websearch" data-tab="websearch" aria-controls="settingsPanel-websearch">
             <span class="codicon codicon-globe" aria-hidden="true"></span>
             <span class="settings-tab-label">Web search</span>
@@ -956,7 +964,7 @@
 
               <label class="settings-field" id="apiKeyField">
                 <span class="settings-label">API key</span>
-                <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key" />
+                <input id="apiKeyInput" class="secret-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="Paste your API key" />
               </label>
             </div>
           </section>
@@ -981,6 +989,16 @@
             </div>
           </section>
 
+          <section class="settings-panel" role="tabpanel" id="settingsPanel-appearance" data-panel="appearance" aria-labelledby="settingsTab-appearance" hidden>
+            <header class="settings-panel-head"><h3>Appearance</h3></header>
+            <div class="settings-fields">
+              <div class="settings-field">
+                <span class="settings-label" id="colorThemeLabel">Color theme</span>
+                <div class="provider-grid theme-grid" id="colorThemeGrid" role="radiogroup" aria-labelledby="colorThemeLabel"></div>
+              </div>
+            </div>
+          </section>
+
           <section class="settings-panel" role="tabpanel" id="settingsPanel-websearch" data-panel="websearch" aria-labelledby="settingsTab-websearch" hidden>
             <header class="settings-panel-head settings-panel-head-row">
               <h3 class="settings-brand-head"><img class="settings-brand-logo" src="/images/brands/tavily.svg" alt="" width="26" height="26" />Web search <span class="settings-head-brand">Tavily</span></h3>
@@ -992,7 +1010,7 @@
             <div class="settings-fields">
               <div class="settings-field">
                 <div class="settings-inline-row">
-                  <input id="tavilyKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Tavily API key (tvly-…)" aria-label="Tavily API key" />
+                  <input id="tavilyKeyInput" class="secret-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="Tavily API key (tvly-…)" aria-label="Tavily API key" />
                   <button class="material-button tonal" id="tavilySaveButton" type="button">Save key</button>
                   <button class="material-button text" id="tavilyRemoveButton" type="button" hidden>Remove</button>
                 </div>
@@ -1151,6 +1169,7 @@
       <div class="confirm-body">
         <p>Are you sure you want to revert to this message?</p>
         <p class="rollback-warning" style="margin-top: 12px; font-weight: 500;">This will undo all subsequent AI file changes and erase newer messages. You cannot undo this.</p>
+        <p class="revert-draft-note" style="margin-top: 12px;" hidden>The message you haven't sent yet will be replaced by this one.</p>
       </div>
       <div class="settings-footer">
         <button class="material-button text" value="cancel" type="submit">Cancel</button>
@@ -1317,7 +1336,6 @@
   <!-- JS modules — loaded before app.js so their globals are available -->
   <script src="/js/utils.js"></script>
   <script src="/js/shell-highlight.js"></script>
-  <script src="/js/theme.js"></script>
   <script src="/js/toast.js"></script>
   <script src="/js/sessions.js"></script>
   <script src="/js/start.js"></script>

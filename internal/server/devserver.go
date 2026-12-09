@@ -54,14 +54,39 @@ type devServerEntry struct {
 	logSeq     int64
 	mu         sync.Mutex
 
-	// studioOrigin is the SpinUI origin a static preview origin's pages
-	// report their errors and routes to (see preview_bridge.go).
+	// studioOrigin is the SpinUI origin a static preview origin's pages,
+	// and a dev server's pages in the frame, report their errors and routes
+	// to (see preview_bridge.go).
 	studioOrigin string
+
+	// frameCookies is the Cookie header the preview frame last sent the
+	// app through the frame proxy, so a picture of one of its pages is taken
+	// signed in as the frame is (preview_shot.go). Kept in memory only.
+	frameCookies string
 
 	// frameProxy serves a dev server's app to the preview frame, without
 	// the headers that stop it being framed (preview_proxy.go).
 	frameProxy *http.Server
 	framePort  int
+
+	// static marks a static preview origin: SpinUI serving the project's
+	// files on a port of its own, not a server the project runs.
+	static bool
+}
+
+// outgrown reports whether e is a static preview origin for a project that
+// is no longer a static site: an app that needs a server of its own, such as
+// a Vite app once npm install has added Vite. Its pages only say the app
+// needs a live server, so it isn't the project's preview any more.
+func (e *devServerEntry) outgrown() bool {
+	if !e.static {
+		return false
+	}
+	switch detectPreviewMode(e.sessionID, e.project).Mode {
+	case PreviewModeStatic, PreviewModeStaticBuild:
+		return false
+	}
+	return true
 }
 
 type devServerBroker struct {
@@ -244,10 +269,16 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if existing := s.devServers.get(sessionID, project); existing != nil {
-		existing.touch()
-		existing.setStudioOrigin(studioOriginOf(r))
-		writeJSON(w, http.StatusOK, existing.snapshot())
-		return
+		if !existing.outgrown() && !existing.hasFailed() {
+			existing.touch()
+			existing.setStudioOrigin(studioOriginOf(r))
+			writeJSON(w, http.StatusOK, existing.snapshot())
+			return
+		}
+		// Start it again: a server that failed is retried, and a project
+		// that was a static site when its preview started, and is an app
+		// with a server of its own now, starts that instead.
+		s.devServers.stop(sessionID, project)
 	}
 
 	root, err := projectRoot(sessionID, project)
@@ -275,13 +306,14 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		entry := &devServerEntry{
-			sessionID: sessionID,
-			project:   project,
-			root:      root,
-			port:      port,
-			state:     devServerStarting,
-			cancel:    cancel,
-			lastUsed:  time.Now(),
+			sessionID:    sessionID,
+			project:      project,
+			root:         root,
+			port:         port,
+			state:        devServerStarting,
+			cancel:       cancel,
+			lastUsed:     time.Now(),
+			studioOrigin: studioOriginOf(r),
 		}
 		key := devServerKey(sessionID, project)
 		s.devServers.mu.Lock()
@@ -325,13 +357,14 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	entry := &devServerEntry{
-		sessionID: sessionID,
-		project:   project,
-		root:      root,
-		port:      port,
-		state:     devServerStarting,
-		cancel:    cancel,
-		lastUsed:  time.Now(),
+		sessionID:    sessionID,
+		project:      project,
+		root:         root,
+		port:         port,
+		state:        devServerStarting,
+		cancel:       cancel,
+		lastUsed:     time.Now(),
+		studioOrigin: studioOriginOf(r),
 	}
 
 	key := devServerKey(sessionID, project)
@@ -491,10 +524,8 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 	entry.mu.Unlock()
 
 	if err := cmd.Start(); err != nil {
-		entry.setFailed(err.Error())
-		s.devServers.mu.Lock()
-		delete(s.devServers.entries, devServerKey(entry.sessionID, entry.project))
-		s.devServers.mu.Unlock()
+		// Kept, failed, so the Preview and the agent see why.
+		entry.setFailed("The dev server didn't start: " + err.Error())
 		return
 	}
 
@@ -504,8 +535,17 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 	entry.appendLog("system", "$ "+command)
 
 	readyCh := make(chan struct{}, 1)
-	go watchDevServerOutput(stdout, entry, "stdout", readyCh)
-	go watchDevServerOutput(stderr, entry, "stderr", readyCh)
+	// The exit is read once both streams are read to the end (Wait closes
+	// them), so a server's last lines, which say why it stopped, are logged.
+	var streams sync.WaitGroup
+	streams.Add(2)
+	go func() { defer streams.Done(); watchDevServerOutput(stdout, entry, "stdout", readyCh) }()
+	go func() { defer streams.Done(); watchDevServerOutput(stderr, entry, "stderr", readyCh) }()
+	exited := make(chan error, 1)
+	go func() {
+		streams.Wait()
+		exited <- cmd.Wait()
+	}()
 	go probeDevServerUntilReady(ctx, entry, readyCh)
 
 	select {
@@ -515,17 +555,34 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 			// the iframe load will surface a real failure if the port is wrong.
 			entry.setReady()
 		}
+	case err := <-exited:
+		if ctx.Err() != nil {
+			return
+		}
+		// A command that only starts the server, and ends, leaves it
+		// answering.
+		if entry.tryMarkReadyByProbe() {
+			return
+		}
+		// It stopped before it was ready: a crash on start, such as a
+		// config error. It's kept, failed, with its output, so the Preview
+		// and the agent see why, and starting the preview again retries it.
+		entry.setFailed(startFailure(entry, exitDescription(err)))
+		entry.cancel()
+		return
 	case <-time.After(devServerStartTimeout):
 		if entry.tryMarkReadyByProbe() {
 			return
 		}
-		entry.setFailed("dev server did not become ready in time")
-		s.devServers.stop(entry.sessionID, entry.project)
+		port := entry.livePort()
+		entry.shutdown()
+		entry.setFailed(startFailure(entry, fmt.Sprintf("nothing answered on port %d within %s", port, devServerStartTimeout)))
+		return
 	case <-ctx.Done():
 		return
 	}
 
-	waitErr := cmd.Wait()
+	waitErr := <-exited
 	if ctx.Err() != nil {
 		return
 	}
@@ -613,6 +670,68 @@ func (e *devServerEntry) setReady() {
 	e.state = devServerReady
 	e.lastUsed = time.Now()
 	e.mu.Unlock()
+}
+
+// hasFailed reports whether the server failed: it crashed, or never started.
+func (e *devServerEntry) hasFailed() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.state == devServerFailed
+}
+
+func exitDescription(err error) string {
+	if err == nil {
+		return "it exited"
+	}
+	return err.Error()
+}
+
+// ansiEscape matches the terminal colour codes dev servers print.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+// startFailure says why a dev server stopped before it was ready: how it
+// ended, then what it printed from its first error on (Vite's "error when
+// starting dev server:" and the reason), without stack frames or npm's own
+// lines. The whole output stays in its log.
+func startFailure(e *devServerEntry, ended string) string {
+	lines, _ := e.logsSince(0)
+	var out []string
+	for _, line := range lines {
+		if line.Stream == "system" {
+			continue
+		}
+		text := strings.TrimSpace(ansiEscape.ReplaceAllString(line.Text, ""))
+		switch {
+		case text == "", text == "{", text == "}", text == "^",
+			strings.HasPrefix(text, "at "),
+			strings.HasPrefix(text, "> "),
+			strings.HasPrefix(text, "npm error"),
+			strings.HasPrefix(text, "npm ERR!"):
+			continue
+		}
+		out = append(out, text)
+	}
+	// From the first line that mentions an error, else the last lines.
+	first := -1
+	for i, text := range out {
+		if strings.Contains(strings.ToLower(text), "error") {
+			first = i
+			break
+		}
+	}
+	if first >= 0 {
+		out = out[first:]
+	} else if len(out) > 5 {
+		out = out[len(out)-5:]
+	}
+	if len(out) > 5 {
+		out = out[:5]
+	}
+	msg := "The dev server stopped before it was ready (" + ended + ")."
+	if len(out) > 0 {
+		msg += "\n" + strings.Join(out, "\n")
+	}
+	return msg
 }
 
 func (e *devServerEntry) setFailed(msg string) {

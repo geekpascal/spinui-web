@@ -198,7 +198,7 @@
 }
 
 [data-theme="dark"] .turn-body pre {
-  background: #1e1e1e;
+  background: var(--editor-bg);
   border-color: var(--outline);
 }
 
@@ -209,7 +209,7 @@
 }
 
 [data-theme="dark"] .code-block .code-block-body {
-  color: #d4d4d4;
+  color: var(--editor-fg);
   background: transparent;
 }
 
@@ -229,16 +229,16 @@
 }
 
 [data-theme="dark"] .agent-thought-slider {
-  background: #1e1e1e;
+  background: var(--editor-bg);
   border-color: var(--outline);
 }
 
 [data-theme="dark"] .agent-thought-slider summary {
-  color: #9ca3af;
+  color: var(--text-secondary);
 }
 
 [data-theme="dark"] .agent-thought-slider .thought-content {
-  color: #9ca3af;
+  color: var(--text-secondary);
   border-top-color: var(--outline);
 }
 
@@ -248,8 +248,7 @@
 
 [data-theme="dark"] .file-change-card,
 [data-theme="dark"] .command-card,
-[data-theme="dark"] .agent-stopped-banner,
-[data-theme="dark"] .error-card {
+[data-theme="dark"] .agent-stopped-banner {
   background: var(--surface-2);
   border-color: var(--outline);
   box-shadow: none;
@@ -342,30 +341,9 @@
   border-color: rgba(78, 201, 176, 0.25);
 }
 
-[data-theme="dark"] .error-card {
-  border-color: rgba(244, 135, 113, 0.45);
-  background: rgba(244, 135, 113, 0.08);
-}
-
 [data-theme="dark"] .error-icon-wrap {
   color: var(--red);
   background: transparent;
-}
-
-[data-theme="dark"] .error-card-title {
-  color: var(--red);
-}
-
-[data-theme="dark"] .error-details-toggle {
-  color: var(--red);
-  background: var(--surface-3);
-  border-color: rgba(244, 135, 113, 0.35);
-}
-
-[data-theme="dark"] .error-details {
-  color: var(--muted);
-  background: var(--surface-3);
-  border-color: var(--outline);
 }
 
 [data-theme="dark"] .agent-composer-wrap {
@@ -407,6 +385,11 @@
   background: var(--accent);
   color: var(--accent-foreground);
   box-shadow: none;
+}
+
+[data-theme="dark"] .composer-send:disabled {
+  background: var(--surface-3);
+  color: var(--muted);
 }
 
 [data-theme="dark"] .composer-send.is-stop {
@@ -973,12 +956,12 @@
 
 [data-theme="dark"] .toast-icon.success {
   color: var(--green);
-  background: rgba(78, 201, 176, 0.14);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
 }
 
 [data-theme="dark"] .toast-icon.error {
   color: var(--red);
-  background: rgba(244, 135, 113, 0.14);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
 }
 
 [data-theme="dark"] .toast-icon.info {
@@ -1016,8 +999,8 @@
 }
 
 [data-theme="dark"] .git-commit-mini-hash {
-  color: #858585;
-  background: #2d2d2d;
+  color: var(--muted);
+  background: var(--surface-2);
 }
 
 /* The SVG mark already carries its own blue gradient — no inversion (which

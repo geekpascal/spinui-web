@@ -35,11 +35,10 @@ function showExplorerLoading(message = "Opening project...") {
   `;
 }
 
-function fileIconSrc(name, isDir = false, isOpen = false, isRoot = false) {
+// Icon files are named in strings built at runtime, so a plain search for
+// "file_type_go.svg" finds nothing; check this map before removing an icon.
+function fileIconSrc(name, isDir = false, isOpen = false) {
   if (isDir) {
-    if (isRoot) {
-      return `${ICON_BASE}/${isOpen ? "root_folder_opened" : "root_folder"}.svg`;
-    }
     return `${ICON_BASE}/${isOpen ? "folder_type_open" : "default_folder"}.svg`;
   }
   const ext = name.split(".").pop()?.toLowerCase() || "";
@@ -423,7 +422,7 @@ function appendProjectRow(container, project, isActive, isExpanded) {
     <button class="tree-twistie" type="button" aria-label="Toggle project">
       <span class="codicon codicon-chevron-${isExpanded ? "down" : "right"}"></span>
     </button>
-    <img class="tree-icon-img" src="${fileIconSrc(project.name, true, isExpanded, true)}" alt="" width="16" height="16" decoding="async" onerror="this.onerror=null;this.src='${ICON_BASE}/default_folder.svg'" />
+    <img class="tree-icon-img" src="${fileIconSrc(project.name, true, isExpanded)}" alt="" width="16" height="16" decoding="async" onerror="this.onerror=null;this.src='${ICON_BASE}/default_folder.svg'" />
     <span class="tree-name">${escapeHTML(project.name)}</span>
     ${project.external ? `<span class="tree-local-badge" title="${escapeHTML(project.localPath || "Opened from your computer")}">local</span>` : ""}
     <span class="tree-badge">${project.fileCount}</span>
@@ -852,7 +851,7 @@ async function loadProjectTree(projectName) {
     await renderExplorer();
 
     const files = tree.filter((node) => !node.isDir && node.path !== "." && !isAgentMemoryPath(node.path));
-    const preferred = files.find((f) => f.path.endsWith("index.html")) || files[0];
+    const preferred = firstFileToOpen(files);
     if (preferred && !currentFilePath) {
       void openFile(preferred.path, true);
     }
@@ -861,6 +860,38 @@ async function loadProjectTree(projectName) {
     markServerUnreachable();
     renderExplorerError(error.message || "Could not load project files", () => loadProjectTree(projectName));
   }
+}
+
+// The app's own page in frameworks without an index.html: Next.js, Nuxt,
+// SvelteKit, Astro, Remix, and a Vite or CRA app's root component.
+const FIRST_FILE_PAGES = [
+  /^(src\/)?app\/page\.[jt]sx?$/,
+  /^(src\/)?pages\/index\.(astro|[jt]sx?|vue|md)$/,
+  /^(app\/)?app\.vue$/,
+  /^src\/routes\/\+page\.svelte$/,
+  /^app\/(root|routes\/_index)\.[jt]sx?$/,
+  /^src\/App\.([jt]sx?|vue|svelte)$/,
+];
+
+/**
+ * The file opening a folder shows: its index.html, else the app's own page,
+ * its README, a main file, or package.json. Never a file in a hidden folder
+ * or a hidden file, such as a framework's generated .svelte-kit or a .env
+ * with keys in it, unless there is nothing else.
+ */
+function firstFileToOpen(files) {
+  const shown = files.filter((f) => !f.path.split("/").some((part) => part.startsWith(".")));
+  const named = (re) => shown.find((f) => re.test(f.path));
+  return (
+    shown.find((f) => f.path === "index.html") ||
+    named(/(^|\/)index\.html$/) ||
+    FIRST_FILE_PAGES.map(named).find(Boolean) ||
+    named(/^readme\.md$/i) ||
+    named(/^(main\.(go|py|rs)|app\.py|server\.[jt]s|index\.[jt]s)$/) ||
+    named(/^package\.json$/) ||
+    shown[0] ||
+    files[0]
+  );
 }
 
 function buildPathTree(paths) {

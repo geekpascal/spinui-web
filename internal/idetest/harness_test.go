@@ -76,6 +76,12 @@ func launchIDE() (*ide, error) {
 			return nil, err
 		}
 	}
+	// A git identity, as on a machine set up to commit. Without one, macOS
+	// makes one up but Linux doesn't, so there SpinUI's own commits quietly
+	// didn't happen. A repo's own identity still comes first.
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = SpinUI Smoke\n\temail = smoke@spinui.invalid\n"), 0o644); err != nil {
+		return nil, err
+	}
 
 	model := newFakeModel()
 	cleanups = append(cleanups, model.Close)
@@ -178,6 +184,20 @@ type page struct {
 // waits until it has finished starting. When the test ends it fails on any
 // script error or IDE file that didn't load.
 func (e *ide) open(t *testing.T, dir string) *page {
+	t.Helper()
+	// Ready once start-up has opened index.html and loaded the model list;
+	// a click or a message before then can lose to start-up. Where focus
+	// ends up isn't part of it: on the macOS CI runner the chat box never
+	// has it. Key presses get their own focus check (pressShortcut).
+	return e.openWhen(t, dir, `!!document.querySelector("#explorerTree [data-path='index.html']") &&
+		document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
+		document.querySelector("#composerModelLabel").textContent.trim() !== "" &&
+		!document.querySelector("#taskInput").disabled`)
+}
+
+// openWhen is open for a project without an index.html: started is
+// JavaScript that's true once the IDE has finished starting on it.
+func (e *ide) openWhen(t *testing.T, dir, started string) *page {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"path": dir})
 	resp, err := http.Post(e.url+"/api/launch", "application/json", bytes.NewReader(body))
@@ -319,9 +339,11 @@ func (e *ide) open(t *testing.T, dir string) *page {
 	})
 	// Each test gets a chat session of its own, as one browser tab would;
 	// tabs share localStorage, which is where the IDE keeps its session.
-	preload := fmt.Sprintf(`if (location.origin === %q) {
+	// A tab with idetest.ownStorage in its sessionStorage keeps what it has
+	// over a reload, to start the IDE as a browser that was here before.
+	preload := fmt.Sprintf(`if (location.origin === %q && !sessionStorage.getItem("idetest.ownStorage")) {
   localStorage.setItem("spinui.modelConfig", %q);
-  localStorage.setItem("spinui.approvalDefault.v2", "1");
+  localStorage.setItem("spinui.approvalDefault.v3", "1");
   localStorage.setItem("spinui.sessionId", %q);
 }`, e.url, string(config), fmt.Sprintf("idetest-%d-%s", time.Now().UnixNano(), strings.ReplaceAll(t.Name(), "/", "-")))
 	if _, err := bp.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": preload}); err != nil {
@@ -330,14 +352,7 @@ func (e *ide) open(t *testing.T, dir string) *page {
 	if _, err := bp.Call(ctx, "Page.navigate", map[string]any{"url": launch.URL}); err != nil {
 		t.Fatal(err)
 	}
-	// Ready once start-up has opened index.html and loaded the model list;
-	// a click or a message before then can lose to start-up. Where focus
-	// ends up isn't part of it: on the macOS CI runner the chat box never
-	// has it. Key presses get their own focus check (pressShortcut).
-	p.waitFor("the IDE to finish starting", `!!document.querySelector("#explorerTree [data-path='index.html']") &&
-		document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
-		document.querySelector("#composerModelLabel").textContent.trim() !== "" &&
-		!document.querySelector("#taskInput").disabled`)
+	p.waitFor("the IDE to finish starting", started)
 	// Opening a folder chains requests the IDE doesn't all wait for, so
 	// it's settled once its API calls have gone quiet.
 	p.quiet(500 * time.Millisecond)
@@ -364,13 +379,22 @@ func (p *page) problem(s string) {
 // test.
 func (p *page) eval(js string) json.RawMessage {
 	p.t.Helper()
+	v, err := p.tryEval(js)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+// tryEval runs js in the IDE and returns its value, or why it has none.
+func (p *page) tryEval(js string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	raw, err := p.p.Call(ctx, "Runtime.evaluate", map[string]any{
 		"expression": js, "awaitPromise": true, "returnByValue": true,
 	})
 	if err != nil {
-		p.t.Fatalf("evaluating %s: %v", firstLine(js), err)
+		return nil, fmt.Errorf("evaluating %s: %v", firstLine(js), err)
 	}
 	var res struct {
 		Result struct {
@@ -385,9 +409,20 @@ func (p *page) eval(js string) json.RawMessage {
 	}
 	_ = json.Unmarshal(raw, &res)
 	if res.ExceptionDetails != nil {
-		p.t.Fatalf("evaluating %s: %s", firstLine(js), firstLine(res.ExceptionDetails.Exception.Description+" "+res.ExceptionDetails.Text))
+		return nil, fmt.Errorf("evaluating %s: %s", firstLine(js), firstLine(res.ExceptionDetails.Exception.Description+" "+res.ExceptionDetails.Text))
 	}
-	return res.Result.Value
+	return res.Result.Value, nil
+}
+
+// cutOffByNavigation is whether err is an evaluation the page dropped as it
+// went to a new document, as on a reload: the wait goes on with the new one.
+func cutOffByNavigation(err error) bool {
+	for _, s := range []string{"Inspected target navigated or closed", "Execution context was destroyed", "Cannot find context with specified id"} {
+		if strings.Contains(err.Error(), s) {
+			return true
+		}
+	}
+	return false
 }
 
 // text returns js's value as a string.
@@ -398,15 +433,19 @@ func (p *page) text(js string) string {
 	return s
 }
 
-// waitFor waits until js is true, up to 20 seconds. If it isn't, it says
-// what has focus, the IDE's toasts and the end of the chat, and what
-// explain, a JS string expression, gives if there is one.
+// waitFor waits until js is true, up to 20 seconds, through reloads of the
+// page. If it isn't, it says what has focus, the IDE's toasts and the end of
+// the chat, and what explain, a JS string expression, gives if there is one.
 func (p *page) waitFor(what, js string, explain ...string) {
 	p.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		var ok bool
-		_ = json.Unmarshal(p.eval("!!("+js+")"), &ok)
+		v, err := p.tryEval("!!(" + js + ")")
+		if err != nil && !cutOffByNavigation(err) {
+			p.t.Fatal(err)
+		}
+		_ = json.Unmarshal(v, &ok)
 		if ok {
 			return
 		}

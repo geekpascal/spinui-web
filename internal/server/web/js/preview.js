@@ -143,6 +143,7 @@ async function stopDevPreview(sessionId = currentSessionId, project = currentPro
   if (project === currentProject) {
     devPreviewUrl = null;
     devPreviewOwnUrl = null;
+    devPreviewLive = false;
   }
   const params = new URLSearchParams({ session: sessionId, project });
   try {
@@ -157,6 +158,9 @@ let devPreviewUrl = null;
 // may show it through SpinUI's frame proxy instead (preview_proxy.go), which
 // lets an app that refuses to be framed show in the preview.
 let devPreviewOwnUrl = null;
+// Whether the frame shows a dev server's app rather than pages SpinUI serves
+// itself, so a picked element's route isn't one of the project's files.
+let devPreviewLive = false;
 
 /**
  * Serve a static project from its own loopback origin. Returns the origin's
@@ -213,6 +217,9 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         // the preview is still valid in the new tab.
         devPreviewUrl = sameSitePreviewUrl(status.frameUrl || status.url);
         devPreviewOwnUrl = sameSitePreviewUrl(status.url);
+        // Only an app SpinUI runs is framed through its proxy; a static
+        // project's origin is SpinUI's own, its pages the project's files.
+        devPreviewLive = Boolean(status.frameUrl);
         hidePreviewLoading();
         hidePreviewError();
         loadPreviewFrame(devPreviewUrl);
@@ -223,6 +230,13 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         const message = status.error || "Preview server failed to start";
         showPreviewError(message, { canDevPreview: true });
         addProblem({ severity: "error", message, source: "Dev Server" });
+        void refreshPorts();
+        return false;
+      }
+      // Stopped while starting: from the Ports panel, say. There's nothing
+      // left to wait for.
+      if (status.state === "stopped") {
+        showPreviewError("The preview server stopped before it was ready.", { canDevPreview: true });
         void refreshPorts();
         return false;
       }
@@ -298,10 +312,31 @@ async function maybeRefreshPreview(project, filePath) {
   // Live preview servers (Vite/Next/Express) already hot-reload; just nudge
   // the iframe, on the page it is showing.
   if (devPreviewUrl) {
+    // A static site that has become an app with a server of its own (npm
+    // install made it a Vite app, say) starts as that app instead: its
+    // static preview would only say the app needs a live server.
+    if (!devPreviewLive && (await previewNeedsLiveServer())) {
+      if (currentProject === project) await startDevPreview({ auto: true, source: "auto" });
+      return;
+    }
     loadPreviewFrame(previewUrlForRoute(previewRoute));
     return;
   }
   await refreshPreview({ source: "auto" });
+}
+
+/** Whether the project runs as an app with a server of its own now. */
+async function previewNeedsLiveServer() {
+  try {
+    const res = await fetch(getPreviewUrl(currentSessionId, currentProject, "index.html"), {
+      headers: { Accept: "application/json" },
+    });
+    if (!(res.headers.get("content-type") || "").includes("application/json")) return false;
+    const data = await res.json().catch(() => ({}));
+    return Boolean(data.canDevPreview) && data.mode !== "static" && data.mode !== "static-build";
+  } catch {
+    return false;
+  }
 }
 
 function updatePreviewAvailability() {
@@ -329,6 +364,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
   hidePreviewLoading();
   devPreviewUrl = null;
   devPreviewOwnUrl = null;
+  devPreviewLive = false;
 
   try {
     const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -336,16 +372,12 @@ async function refreshPreview({ source = "candidate" } = {}) {
     if (!res.ok || contentType.includes("application/json")) {
       const data = await res.json().catch(() => ({}));
       if (data.canDevPreview) {
-        const started = await startDevPreview({
+        // When it fails it says why (the error the server printed, say).
+        await startDevPreview({
           auto: true,
           source,
           reason: data.reason || data.error || "Starting live preview server...",
         });
-        if (!started) {
-          showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
-            canDevPreview: true,
-          });
-        }
         return;
       }
       showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
@@ -360,6 +392,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
     if (origin) {
       devPreviewUrl = origin.base;
       devPreviewOwnUrl = origin.base;
+      devPreviewLive = false;
       loadPreviewFrame(origin.page);
       return;
     }
@@ -637,7 +670,7 @@ function onPreviewMessage(event) {
     const asked = previewPicking;
     previewPicking = false;
     renderPreviewPickButton();
-    if (data.type === "picked" && asked) void addPickedElementToChat(data.element);
+    if (data.type === "picked" && asked) void addPickedElementToChat(data.element, data.look);
   }
 }
 
@@ -649,7 +682,7 @@ function renderPreviewPickButton() {
   button.disabled = !previewBridgeOrigin;
   button.setAttribute("aria-pressed", String(previewPicking));
   button.title = !previewBridgeOrigin
-    ? "Pick an element: works on pages SpinUI serves itself, once they've loaded, not on a live dev server yet"
+    ? "Pick an element: works once the page has loaded, not on a server started outside SpinUI"
     : previewPicking
       ? "Click an element in the preview to add it to the chat (Esc to stop)"
       : "Pick an element to add to the chat";
@@ -735,8 +768,30 @@ async function findPickedElementLine(file, html) {
   }
 }
 
+/**
+ * How the page chose its look in the preview, as it sent it with a pick, for
+ * the element's picture: the colour scheme and its storage. The page is the
+ * project's, so only strings within the server's limits go.
+ */
+function pickedPageLook(look) {
+  const storage = (items) => {
+    const out = {};
+    let size = 0;
+    for (const [k, v] of Object.entries(items && typeof items === "object" ? items : {}).slice(0, 200)) {
+      if (typeof v !== "string" || (size += k.length + v.length) > 65536) break;
+      out[k] = v;
+    }
+    return out;
+  };
+  return {
+    colorScheme: look?.colorScheme === "dark" || look?.colorScheme === "light" ? look.colorScheme : "",
+    localStorage: storage(look?.localStorage),
+    sessionStorage: storage(look?.sessionStorage),
+  };
+}
+
 /** Put an element the page sent back on the chat as a chip. The page is the project's, so nothing in it is trusted. */
-async function addPickedElementToChat(picked) {
+async function addPickedElementToChat(picked, look) {
   if (!picked || typeof picked !== "object" || !currentProject) return;
   const clip = (value, max) => String(value ?? "").slice(0, max);
   const element = {
@@ -756,8 +811,9 @@ async function addPickedElementToChat(picked) {
   const html = clip(picked.html, 2000);
   if (!html.trim()) return;
   // The chip shows at once; its picture follows when it's taken.
-  void loadPickedElementShot(element);
-  const file = previewFileForRoute(previewRoute);
+  void loadPickedElementShot(element, pickedPageLook(look));
+  // An app's page is made by its code, so the chip names its route.
+  const file = devPreviewLive ? "" : previewFileForRoute(previewRoute);
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
     path: file || previewRoute,
@@ -772,12 +828,14 @@ async function addPickedElementToChat(picked) {
 
 /**
  * Ask SpinUI for a picture of a picked element (preview_shot.go), taken
- * afresh at the frame's size, and put it on the element's chip when it comes.
+ * afresh at the frame's size and as the page looked in the preview (look:
+ * its colour scheme and storage), and put it on the element's chip when it
+ * comes.
  * element.shot is {state: "loading"}, then "ready" with a dataUrl, or
  * "failed" with the reason (the element only shows after the page is used,
  * say).
  */
-async function loadPickedElementShot(element) {
+async function loadPickedElementShot(element, look = {}) {
   const frame = els.previewFrame;
   element.shot = { state: "loading" };
   let shot;
@@ -792,6 +850,7 @@ async function loadPickedElementShot(element) {
         selector: element.selector,
         width: Math.round(frame?.clientWidth || 0),
         height: Math.round(frame?.clientHeight || 0),
+        ...look,
       }),
     });
     const data = await res.json().catch(() => ({}));

@@ -33,6 +33,9 @@ type script struct {
 	// hold, if set, keeps the reply back until the test closes it, for a
 	// check that needs the run still going however slow the machine is.
 	hold <-chan struct{}
+	// fail, if set, answers every request with this HTTP status and an
+	// OpenAI-style error, as a provider does for a model it doesn't have.
+	fail int
 }
 
 type step struct {
@@ -190,6 +193,12 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 					done += len(msg.ToolCalls)
 				}
 			}
+		}
+		if ok && s.fail != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(s.fail)
+			fmt.Fprintf(w, `{"error":{"message":"The model %s does not exist","type":"invalid_request_error","code":"model_not_found"}}`, fakeModelName)
+			return
 		}
 		switch {
 		case !ok:
