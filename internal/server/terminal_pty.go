@@ -163,6 +163,12 @@ type ptySession struct {
 	cmd         *gopty.Cmd
 	done        chan struct{} // closed once the shell has ended
 
+	// ptyMu guards ptyClosed: the terminal is closed once, and not resized
+	// after. Not mu, since closing a Windows pseudo console can wait for the
+	// output that pump sends under mu.
+	ptyMu     sync.Mutex
+	ptyClosed bool
+
 	mu         sync.Mutex
 	replay     []byte
 	client     *ptyClient
@@ -189,6 +195,10 @@ func ptyMessage(v any) ptyFrame {
 	return ptyFrame{text: string(b)}
 }
 
+// newPTY opens a pseudo terminal. Tests wrap it to see what SpinUI does
+// with the terminal.
+var newPTY = gopty.New
+
 func startPTYSession(project, root string, cols, rows int, onEnd func(id string)) (*ptySession, error) {
 	id, err := newPTYID()
 	if err != nil {
@@ -201,7 +211,7 @@ func startPTYSession(project, root string, cols, rows int, onEnd func(id string)
 	// start with root.
 	env = append(env, "PWD="+root)
 
-	pt, err := gopty.New()
+	pt, err := newPTY()
 	if err != nil {
 		return nil, fmt.Errorf("couldn't open a terminal: %w", err)
 	}
@@ -335,7 +345,7 @@ func (p *ptySession) wait(pumped <-chan struct{}, onEnd func(id string)) {
 	case <-pumped:
 	case <-time.After(time.Second):
 	}
-	_ = p.pty.Close()
+	p.closePTY()
 
 	p.mu.Lock()
 	p.exited = true
@@ -403,9 +413,29 @@ func (p *ptySession) write(data []byte) {
 }
 
 func (p *ptySession) resize(cols, rows int) {
-	if cols > 0 && rows > 0 {
+	if cols <= 0 || rows <= 0 {
+		return
+	}
+	p.ptyMu.Lock()
+	defer p.ptyMu.Unlock()
+	if !p.ptyClosed {
 		_ = p.pty.Resize(clampPTYSize(cols, 80), clampPTYSize(rows, 24))
 	}
+}
+
+// closePTY closes the terminal, once. On Windows each close of go-pty's
+// pseudo console frees it, so a second one frees it again and SpinUI
+// crashes: closing a tab did that, since the hang-up closes the console and
+// the shell's end closed it again. A resize after the close uses the freed
+// console too.
+func (p *ptySession) closePTY() {
+	p.ptyMu.Lock()
+	defer p.ptyMu.Unlock()
+	if p.ptyClosed {
+		return
+	}
+	p.ptyClosed = true
+	_ = p.pty.Close()
 }
 
 // close hangs the shell up, as closing a terminal window does, and kills its
@@ -425,14 +455,14 @@ func (p *ptySession) close(grace time.Duration) {
 	p.mu.Unlock()
 
 	pid := p.cmd.Process.Pid
-	hangUpPTY(p.pty, pid)
+	hangUpPTY(p, pid)
 	select {
 	case <-p.done:
 		return
 	case <-time.After(grace):
 	}
 	_ = tools.KillProcessTreeByPID(pid)
-	_ = p.pty.Close()
+	p.closePTY()
 	select {
 	case <-p.done:
 	case <-time.After(2 * time.Second):
