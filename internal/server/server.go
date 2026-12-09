@@ -703,10 +703,12 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 			if !res.Approved {
 				// Return conversational feedback with the draft so the agent can
 				// revise the plan without exposing or manually editing plan.md.
-				if feedback := strings.TrimSpace(res.Feedback); feedback != "" {
+				feedback := strings.TrimSpace(res.Feedback)
+				if feedback != "" {
 					approvedContent += "\n\n## User-requested changes\n" + feedback
 				}
-				return false, rebuildManagePlanArgs("set", approvedContent), nil
+				raw, _ := json.Marshal(managePlanArgs{Action: "set", Content: approvedContent, Feedback: feedback})
+				return false, string(raw), nil
 			}
 			return true, rebuildManagePlanArgs("set", approvedContent), nil
 		}

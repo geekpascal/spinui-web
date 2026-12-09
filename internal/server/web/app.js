@@ -1329,8 +1329,13 @@ function bindEvents() {
       }
       els.taskInput.value = "";
       resizeTextarea();
-      addPlanFeedbackMessage(task);
-      void resolvePlanApproval(false, { feedback: task });
+      // The chat shows it when the run says the plan went back with it
+      // (plan_feedback). Not taken: the words go back in the composer.
+      void resolvePlanApproval(false, { feedback: task }).then((ok) => {
+        if (ok || els.taskInput.value.trim()) return;
+        els.taskInput.value = task;
+        resizeTextarea();
+      });
       return;
     }
     if (editingQueueId) {
@@ -2946,6 +2951,9 @@ function handleEvent(event, assistantBody, appendToken) {
       // An approval or question was answered (here, in another page, or
       // before this page attached): what it asked isn't asked any more.
       settleApprovalFromRun(event.approvalId, event.content);
+      break;
+    case "plan_feedback":
+      showPlanFeedback(event.content);
       break;
     case "run_end":
       // Stopped from another page, or before this one attached.
@@ -5200,6 +5208,35 @@ function renderPastEvents(feed, events, assistantBody = null) {
   traceToolRows = oldToolRows;
 }
 
+/** A reopened turn's work, from its saved events, above its reply. */
+function restoreTurnTrace(body, events) {
+  let feed = body.closest(".turn-content")?.querySelector(".activity-feed");
+  if (!feed) {
+    feed = document.createElement("div");
+    feed.className = "activity-feed";
+    body.insertAdjacentElement("beforebegin", feed);
+  }
+  renderPastEvents(feed, events, body);
+}
+
+/**
+ * A turn's saved events, cut where the user sent the plan back: each part
+ * but the last ends with the feedback that came after it.
+ */
+function splitAtPlanFeedback(events) {
+  const parts = [{ events: [], feedback: "" }];
+  for (const event of events || []) {
+    const notes = event.type === "plan_feedback" ? String(event.content || "").trim() : "";
+    if (notes) {
+      parts[parts.length - 1].feedback = notes;
+      parts.push({ events: [], feedback: "" });
+    } else if (event.type !== "plan_feedback") {
+      parts[parts.length - 1].events.push(event);
+    }
+  }
+  return parts;
+}
+
 // Override restoreChatFromAgent to fetch events and render traces on reload!
 restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
   // Whatever the chat showed is replaced: stop following its run (it goes on).
@@ -5256,22 +5293,21 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
         // the next turn. Its error box already says so; don't say it twice.
         const turnEvents = data.events?.[assistantTurnIndex];
         const failed = msg.content === FAILED_RUN_REPLY && turnEvents?.some((event) => event.type === "error");
+        // Plan feedback cuts the turn as it did live: the agent's work up to
+        // it, the feedback, then the rest of the turn under it.
+        const parts = splitAtPlanFeedback(turnEvents);
+        for (const part of parts.slice(0, -1)) {
+          const earlier = addMessage("assistant", "");
+          setTurnStreaming(earlier, false);
+          restoreTurnTrace(earlier, part.events);
+          addPlanFeedbackMessage(part.feedback);
+        }
         const body = addMessage("assistant", failed ? "" : msg.content || "", { index: msgIdx });
         setTurnStreaming(body, false);
         enhanceMessageCode(body);
         
         // Restore agent traces
-        if (data.events && data.events[assistantTurnIndex]) {
-          let feed = body.closest(".turn-content")?.querySelector(".activity-feed");
-          if (!feed) {
-            feed = document.createElement("div");
-            feed.className = "activity-feed";
-            body.insertAdjacentElement("beforebegin", feed);
-          }
-          if (feed) {
-            renderPastEvents(feed, data.events[assistantTurnIndex], body);
-          }
-        }
+        if (turnEvents) restoreTurnTrace(body, parts[parts.length - 1].events);
         assistantTurnIndex++;
       }
       msgIdx++;

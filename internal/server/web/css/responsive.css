@@ -1100,12 +1100,8 @@ body.plan-review-pending #composer {
 }
 .plan-built-record .codicon { position: relative; top: 2px; color: #89d185; } /* charts.green */
 .plan-built-open {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
   color: #4daafc; /* textLink.foreground */
-  font: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 .plan-built-open:hover { text-decoration: underline; }

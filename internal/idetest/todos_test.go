@@ -62,3 +62,39 @@ func TestBuiltPlanLeavesThePane(t *testing.T) {
 		t.Fatalf("after a reload the pane shows: %s", got)
 	}
 }
+
+// A long plan title wraps with the rest of the "Plan built" sentence, as a
+// link in the text: not a box of its own with the "." on a line after it.
+func TestBuiltPlanLineWrapsAsText(t *testing.T) {
+	e := start(t)
+	title := "Tally: a one-page product landing site with sign-up, pricing, testimonials and a theme switch (Grammarly style)"
+	files := site("Longtitle")
+	files[".spinui/plan.md"] = "# " + title + "\n\n## Steps\n- [ ] Write hello.txt\n"
+	dir := e.project(t, "longtitle", files)
+	e.model.script("longtitle", script{
+		steps: []step{
+			{tool: "manage_plan", args: map[string]any{"action": "view"}},
+			{tool: "write_file", args: map[string]any{"path": "longtitle/hello.txt", "content": "hello\n"}},
+			{tool: "manage_plan", args: map[string]any{"action": "check", "steps": []any{"Write hello.txt"}}},
+		},
+		reply: "Done.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:longtitle] Build the plan")
+	record := `#messages .plan-built-record`
+	p.waitFor("the built line", visible(record))
+	got := p.text(`(() => {
+		const link = document.querySelector("` + record + ` .plan-built-open");
+		const lines = link.getClientRects();
+		if (lines.length < 2) return "the title is one box of " + lines.length + " line, not wrapped text";
+		const dot = document.createRange();
+		dot.setStart(link.nextSibling, 0);
+		dot.setEnd(link.nextSibling, 1);
+		const at = dot.getBoundingClientRect(), last = lines[lines.length - 1];
+		if (Math.abs(at.top - last.top) > 3 || at.left < last.right - 1) return "the \".\" isn't right after the title";
+		return "ok";
+	})()`)
+	if got != "ok" {
+		t.Error(got)
+	}
+}

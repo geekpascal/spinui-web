@@ -530,6 +530,13 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 						rejectMsg = "The user dismissed the follow-up questions. Continue with reasonable defaults, " +
 							"or ask again only if a decision is truly blocking."
 					} else if toolName == "manage_plan" {
+						// What the user asked to change goes in the chat as their
+						// message, kept with the turn for a reload.
+						if feedback := extractManagePlanFeedback(modifiedArgs); feedback != "" {
+							if !emit(Event{Type: "plan_feedback", Step: step, Content: feedback}) {
+								return "", ctx.Err()
+							}
+						}
 						revised := extractManagePlanContent(modifiedArgs)
 						if revised != "" {
 							rejectMsg = "The user revised your plan and did not approve execution yet. Their current plan draft is:\n\n" +
@@ -935,6 +942,18 @@ func extractManagePlanContent(args string) string {
 	}
 	if json.Unmarshal([]byte(args), &partial) == nil {
 		return strings.TrimSpace(partial.Content)
+	}
+	return ""
+}
+
+// extractManagePlanFeedback is what the user asked to change, when the
+// approval handler sends a plan back with it.
+func extractManagePlanFeedback(args string) string {
+	var partial struct {
+		Feedback string `json:"feedback"`
+	}
+	if json.Unmarshal([]byte(args), &partial) == nil {
+		return strings.TrimSpace(partial.Feedback)
 	}
 	return ""
 }
