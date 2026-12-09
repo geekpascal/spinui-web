@@ -185,6 +185,20 @@ type page struct {
 // script error or IDE file that didn't load.
 func (e *ide) open(t *testing.T, dir string) *page {
 	t.Helper()
+	// Ready once start-up has opened index.html and loaded the model list;
+	// a click or a message before then can lose to start-up. Where focus
+	// ends up isn't part of it: on the macOS CI runner the chat box never
+	// has it. Key presses get their own focus check (pressShortcut).
+	return e.openWhen(t, dir, `!!document.querySelector("#explorerTree [data-path='index.html']") &&
+		document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
+		document.querySelector("#composerModelLabel").textContent.trim() !== "" &&
+		!document.querySelector("#taskInput").disabled`)
+}
+
+// openWhen is open for a project without an index.html: started is
+// JavaScript that's true once the IDE has finished starting on it.
+func (e *ide) openWhen(t *testing.T, dir, started string) *page {
+	t.Helper()
 	body, _ := json.Marshal(map[string]string{"path": dir})
 	resp, err := http.Post(e.url+"/api/launch", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -338,14 +352,7 @@ func (e *ide) open(t *testing.T, dir string) *page {
 	if _, err := bp.Call(ctx, "Page.navigate", map[string]any{"url": launch.URL}); err != nil {
 		t.Fatal(err)
 	}
-	// Ready once start-up has opened index.html and loaded the model list;
-	// a click or a message before then can lose to start-up. Where focus
-	// ends up isn't part of it: on the macOS CI runner the chat box never
-	// has it. Key presses get their own focus check (pressShortcut).
-	p.waitFor("the IDE to finish starting", `!!document.querySelector("#explorerTree [data-path='index.html']") &&
-		document.querySelector("#openFileLabel").textContent.trim() === "index.html" &&
-		document.querySelector("#composerModelLabel").textContent.trim() !== "" &&
-		!document.querySelector("#taskInput").disabled`)
+	p.waitFor("the IDE to finish starting", started)
 	// Opening a folder chains requests the IDE doesn't all wait for, so
 	// it's settled once its API calls have gone quiet.
 	p.quiet(500 * time.Millisecond)
