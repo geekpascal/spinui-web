@@ -1184,6 +1184,9 @@
   margin: 0 0 8px;
   font-size: 14px;
   line-height: 1.5;
+  /* A dev server's error comes in lines (preview.js). */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .preview-error-actions {

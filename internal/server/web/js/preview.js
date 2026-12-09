@@ -233,6 +233,13 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         void refreshPorts();
         return false;
       }
+      // Stopped while starting: from the Ports panel, say. There's nothing
+      // left to wait for.
+      if (status.state === "stopped") {
+        showPreviewError("The preview server stopped before it was ready.", { canDevPreview: true });
+        void refreshPorts();
+        return false;
+      }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
 
@@ -365,16 +372,12 @@ async function refreshPreview({ source = "candidate" } = {}) {
     if (!res.ok || contentType.includes("application/json")) {
       const data = await res.json().catch(() => ({}));
       if (data.canDevPreview) {
-        const started = await startDevPreview({
+        // When it fails it says why (the error the server printed, say).
+        await startDevPreview({
           auto: true,
           source,
           reason: data.reason || data.error || "Starting live preview server...",
         });
-        if (!started) {
-          showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
-            canDevPreview: true,
-          });
-        }
         return;
       }
       showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
