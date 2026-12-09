@@ -86,5 +86,6 @@ jobs:
           git config --global user.name "SpinUI CI"
           git config --global user.email "ci@spinui.invalid"
           SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test ./internal/cli/... ./internal/update/... ./internal/winres/...
-          # How the IDE's listener handles a port Windows reserved or another program holds.
-          SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test -run '^TestListen' ./internal/server/
+          # How the IDE's listener handles a port Windows reserved or another program holds,
+          # and that closing a terminal closes its pseudo console once (a second close crashes).
+          SPINUI_DATA_DIR="$RUNNER_TEMP/spinui-data" go test -v -run '^(TestListen|TestTerminalClosesItsConsoleOnce)' ./internal/server/
