@@ -10,8 +10,8 @@ import (
 // hangUpPTY does what closing a terminal window does: the job in the
 // foreground (a dev server, say) and the shell get SIGHUP, and the shell
 // passes it on to its other jobs.
-func hangUpPTY(pt gopty.Pty, pid int) {
-	if u, ok := pt.(gopty.UnixPty); ok {
+func hangUpPTY(p *ptySession, pid int) {
+	if u, ok := p.pty.(gopty.UnixPty); ok {
 		_ = u.Control(func(fd uintptr) {
 			if pgrp, err := unix.IoctlGetInt(int(fd), unix.TIOCGPGRP); err == nil && pgrp > 0 {
 				_ = unix.Kill(-pgrp, unix.SIGHUP)
