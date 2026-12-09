@@ -35,6 +35,13 @@ import (
 //     BEL or ESC \, and would type it into the chat box, so termInput takes
 //     answers out of the input before Bubble Tea reads it.
 //
+// A terminal can leave questions unanswered for a while: the Claude app's
+// Terminal panel answers only while it's on screen, so a session left open
+// overnight in a hidden panel gets no answers until the panel is shown
+// again. SpinUI never stops asking. After unansweredLimit questions in a row
+// go unanswered it asks every quietEvery instead of every backgroundEvery,
+// and it asks at once when the terminal gets focus back (mode 1004).
+//
 // Windows keeps the launch check only: its console input doesn't pass these
 // sequences on as bytes.
 const (
@@ -44,9 +51,10 @@ const (
 	askBackground       = "\x1b]11;?\x07"
 
 	backgroundEvery = 2 * time.Second
-	// unansweredLimit: a terminal that leaves this many questions in a row
-	// unanswered doesn't answer them, so SpinUI stops asking.
+	// unansweredLimit: once a terminal leaves this many questions in a row
+	// unanswered, SpinUI asks only every quietEvery, until it answers again.
 	unansweredLimit = 3
+	quietEvery      = 10 * time.Second
 )
 
 // themeMsg says the terminal's background is dark or light. scheme marks a
@@ -97,16 +105,21 @@ func isTerminal(f *os.File) bool {
 // write sends seq to the terminal between Bubble Tea's frames.
 func (t *terminal) write(seq string) { _, _ = t.out.WriteString(seq) }
 
-// askBackground asks for the background colour, unless the terminal left
-// the last unansweredLimit questions unanswered. It reports whether it asked.
-func (t *terminal) askBackground() bool {
-	if t.unanswered.Load() >= unansweredLimit {
-		return false
-	}
+// askBackground asks the terminal for its background colour.
+func (t *terminal) askBackground() {
 	t.unanswered.Add(1)
 	t.asked.Store(time.Now().UnixNano())
 	t.write(askBackground)
-	return true
+}
+
+// askEvery is how long to wait before the next question: backgroundEvery
+// while the terminal answers, quietEvery once it has left the last
+// unansweredLimit questions unanswered.
+func (t *terminal) askEvery() time.Duration {
+	if t.unanswered.Load() >= unansweredLimit {
+		return quietEvery
+	}
+	return backgroundEvery
 }
 
 // onAnswer sets what happens with each background answer; call it before
@@ -118,9 +131,9 @@ func (t *terminal) onAnswer(report func(dark bool)) {
 	}
 }
 
-// nextThemeTick schedules the next background question.
-func nextThemeTick() tea.Cmd {
-	return tea.Tick(backgroundEvery, func(time.Time) tea.Msg { return themeTickMsg{} })
+// nextThemeTick schedules the next background question, after d.
+func nextThemeTick(d time.Duration) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return themeTickMsg{} })
 }
 
 // answerWait is how long an answer gets to arrive before SpinUI quits.
@@ -149,7 +162,7 @@ func (m *model) watchTheme() tea.Cmd {
 	return tea.Batch(func() tea.Msg {
 		t.write(enableSchemeUpdates + askScheme)
 		return nil
-	}, nextThemeTick())
+	}, nextThemeTick(backgroundEvery))
 }
 
 // setDark redraws everything for a dark or light background: lipgloss's

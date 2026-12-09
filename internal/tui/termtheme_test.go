@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 )
@@ -162,32 +163,56 @@ func readOut(t *testing.T, r *os.File) string {
 	return string(buf[:n])
 }
 
-// The model asks for the background on each tick, stops after
-// unansweredLimit questions go unanswered, and starts again after an
-// answer.
-func TestThemeTicksAskUntilTheTerminalStopsAnswering(t *testing.T) {
+// The model asks for the background on each tick. After unansweredLimit
+// questions go unanswered it keeps asking, every quietEvery: a terminal may
+// answer nothing while it's hidden (the Claude app's Terminal panel) and
+// answer again once it's back. An answer brings back backgroundEvery.
+func TestThemeTicksKeepAskingWhenUnanswered(t *testing.T) {
 	m := newTestModel(t)
 	term, out := pipeTerminal(t)
 	m.term = term
 	reported := 0
 	term.onAnswer(func(bool) { reported++ })
-	for i := 0; i < unansweredLimit; i++ {
+	for i := 1; i <= unansweredLimit+2; i++ {
 		if _, cmd := m.Update(themeTickMsg{}); cmd == nil {
-			t.Fatalf("tick %d scheduled no next tick", i+1)
+			t.Fatalf("tick %d scheduled no next tick", i)
 		}
 		if s := readOut(t, out); s != askBackground {
-			t.Fatalf("tick %d wrote %q, want the background question", i+1, s)
+			t.Fatalf("tick %d wrote %q, want the background question", i, s)
 		}
-	}
-	if _, cmd := m.Update(themeTickMsg{}); cmd != nil {
-		t.Fatal("still asking after the terminal left the last questions unanswered")
+		want := backgroundEvery
+		if i >= unansweredLimit {
+			want = quietEvery
+		}
+		if got := term.askEvery(); got != want {
+			t.Fatalf("after %d unanswered questions the next is in %v, want %v", i, got, want)
+		}
 	}
 	term.in.filter([]byte("\x1b]11;rgb:ffff/ffff/ffff\x07"))
 	if reported != 1 || term.unanswered.Load() != 0 {
 		t.Fatalf("answer: reported %d, unanswered %d; want 1, 0", reported, term.unanswered.Load())
 	}
-	if _, cmd := m.Update(themeTickMsg{}); cmd == nil {
-		t.Fatal("didn't ask again after an answer")
+	if got := term.askEvery(); got != backgroundEvery {
+		t.Fatalf("after an answer the next question is in %v, want %v", got, backgroundEvery)
+	}
+}
+
+// Getting focus back asks at once, and starts no second run of ticks. With
+// scheme reports there's nothing to ask.
+func TestFocusAsksForTheBackground(t *testing.T) {
+	m := newTestModel(t)
+	term, out := pipeTerminal(t)
+	m.term = term
+	if _, cmd := m.Update(tea.FocusMsg{}); cmd != nil {
+		t.Fatal("focus scheduled a tick; the ticks already running go on")
+	}
+	if s := readOut(t, out); s != askBackground {
+		t.Fatalf("focus wrote %q, want the background question", s)
+	}
+	m.Update(themeMsg{dark: true, scheme: true})
+	m.Update(tea.FocusMsg{})
+	if n := term.unanswered.Load(); n != 1 {
+		t.Fatalf("%d questions out after a scheme report and focus, want 1 (the first)", n)
 	}
 }
 
