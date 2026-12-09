@@ -502,7 +502,12 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 // file serves an image a plan shows: a snapshot in .spinui/plan/, or any
 // image in the project.
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
-	abs, ok := s.resolve(r.URL.Query().Get("path"))
+	s.image(w, r, r.URL.Query().Get("path"))
+}
+
+// image serves the project's image at p (see resolve), and nothing else.
+func (s *Server) image(w http.ResponseWriter, r *http.Request, p string) {
+	abs, ok := s.resolve(p)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -566,9 +571,16 @@ func (s *Server) resolve(p string) (string, bool) {
 	return "", false
 }
 
-// mockup serves the plan's nth mockup as its own sandboxed document.
+// mockup serves the plan's nth mockup as its own sandboxed document. Any
+// other path under mockup/ is an image a mockup names the way the page does,
+// from the project's root (src="images/logo.svg"), so a mockup shows the
+// product's own logo and pictures.
 func (s *Server) mockup(w http.ResponseWriter, r *http.Request, n string) {
 	i, err := strconv.Atoi(n)
+	if err != nil && strings.Contains(n, ".") {
+		s.image(w, r, n)
+		return
+	}
 	md, _ := s.current()
 	if v := r.URL.Query().Get("draft"); v != "" {
 		// The editor's live view: the edit isn't saved yet.
