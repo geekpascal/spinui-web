@@ -65,9 +65,16 @@ function renderUpdates() {
 async function installSpinUIUpdate() {
   const s = updateState;
   if (!s?.latest) return;
-  const ok = window.confirm(
-    `Download SpinUI ${s.latest} from GitHub, check it against its published checksum, and replace the spinui program on this computer?\n\nYou'll restart SpinUI afterwards to use it.`
-  );
+  // SpinUI's own dialog: the browser's confirm() shows as "localhost:8080 says".
+  const ok = await showConfirmDialog({
+    title: `Update to SpinUI ${s.latest}?`,
+    subtitle: s.current ? `You have ${s.current}` : "",
+    lines: [
+      "SpinUI downloads it from GitHub, checks it against its published checksum, and replaces the spinui program on this computer.",
+      "Restart SpinUI afterwards to use it.",
+    ],
+    confirmLabel: "Update",
+  });
   if (!ok) return;
   const button = els.updateCardInstall;
   if (button) {
