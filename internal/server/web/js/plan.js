@@ -547,14 +547,13 @@ function planPageSaved(markdown) {
 
 /**
  * Approved or sent back from the page, which answered the agent already.
- * The run's approval_done may settle it here first; the feedback still goes
- * in the chat.
+ * The run's approval_done may settle it here first. The feedback reaches the
+ * chat as the run's plan_feedback event, as it does from the composer.
  */
 function planPageDecided(msg) {
   const approved = Boolean(msg.approve);
   const notes = String(msg.notes || "").trim();
   const markdown = String(msg.markdown || "");
-  if (!approved && notes) addPlanFeedbackMessage(notes);
   if (pendingPlanApproval) {
     settlePlanApproval(approved, { content: markdown || pendingPlanApproval.content, feedback: notes });
   }
@@ -573,12 +572,40 @@ function beginPlanRevision() {
   showToast("Describe your changes in chat, then send.", "info", { duration: 2600 });
 }
 
+/**
+ * The user's feedback on a plan, as a message of theirs. It isn't one of the
+ * chat's own messages (it answered the plan's gate), so it has no Edit.
+ */
 function addPlanFeedbackMessage(content) {
   const body = addMessage("user", content);
   const turn = body?.closest(".chat-turn");
   const kicker = turn?.querySelector(".turn-kicker");
   if (kicker) kicker.textContent = "Plan feedback";
   turn?.querySelector(".revert-btn")?.remove();
+}
+
+/**
+ * The run's plan_feedback event: the plan went back with the user's notes,
+ * from the composer, the plan's page or another tab. The notes go in the
+ * chat, and what the agent does next (the revised plan, then the build) is
+ * its answer to them, so it goes under them in a turn of its own.
+ */
+function showPlanFeedback(content) {
+  const notes = String(content || "").trim();
+  if (!notes) return;
+  const earlier = currentAssistantBody?.isConnected ? currentAssistantBody : null;
+  addPlanFeedbackMessage(notes);
+  if (!isRunning || !earlier) return;
+  const turnContent = earlier.closest(".turn-content");
+  stopAllStreamingIndicators(turnContent);
+  setTurnStreaming(earlier, false);
+  cleanupFinishedTurnPlaceholders(turnContent);
+  foldTurnTrace(turnContent, traceLastAt);
+  currentAssistantBody = addMessage("assistant", "");
+  currentActivityFeed = null;
+  currentContentBlock = "";
+  lastBlockType = "text";
+  assistantHasContent = false;
 }
 
 function setPlanReviewLock(locked) {
@@ -620,10 +647,11 @@ async function resolvePlanApproval(approved, opts = {}) {
   } catch (err) {
     console.error("plan approve failed", err);
     showToast(err.message || "Could not update plan review", "error");
-    return;
+    return false;
   }
 
   settlePlanApproval(approved, { content, feedback });
+  return true;
 }
 
 /**
@@ -683,8 +711,13 @@ function addPlanBuiltRecord(feed, content) {
   const row = document.createElement("div");
   row.className = "plan-built-record";
   row.innerHTML = `<span class="codicon codicon-pass" aria-hidden="true"></span>` +
-    `<span>Plan built: <button type="button" class="plan-built-open" title="Open the plan">${escapeHTML(title)}</button>. ${steps}</span>`;
-  row.querySelector(".plan-built-open").addEventListener("click", () => setEditorView("plan"));
+    `<span>Plan built: <a href="#" class="plan-built-open" title="Open the plan">${escapeHTML(title)}</a>. ${steps}</span>`;
+  // A link, not a button: a long title wraps with the sentence, where a
+  // button stays a box of its own with the "." on a line after it.
+  row.querySelector(".plan-built-open").addEventListener("click", (event) => {
+    event.preventDefault();
+    setEditorView("plan");
+  });
   feed.appendChild(row);
 }
 

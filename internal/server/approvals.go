@@ -219,6 +219,10 @@ type runCommandArgs struct {
 type managePlanArgs struct {
 	Action  string `json:"action"`
 	Content string `json:"content"`
+	// Feedback is what the user asked to change when they sent a plan back.
+	// It rides with a declined plan only, so the agent can show it in the
+	// chat (a plan_feedback event, kept with the turn).
+	Feedback string `json:"feedback,omitempty"`
 }
 
 func extractRunCommandArgs(args string) runCommandArgs {

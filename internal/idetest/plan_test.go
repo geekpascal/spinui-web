@@ -217,4 +217,52 @@ func TestPlanPageRequestChanges(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".spinui", "plan.approved.md")); err == nil {
 		t.Errorf("a plan sent back for changes was recorded as approved")
 	}
+	feedbackInOrder(t, p, "Make it darker.", "I'll revise the plan.")
+}
+
+// Feedback typed in the chat while the plan waits goes back with the plan,
+// and shows as the user's message with the agent's answer under it.
+func TestPlanFeedbackFromTheChat(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "rechat", site("Rechat"))
+	plan := "# Plan: Rechat page\n\n## Steps\n- [ ] Write the hero\n"
+	e.model.script("plan-chat", script{
+		steps: []step{{tool: "manage_plan", args: map[string]any{"action": "set", "content": plan}}},
+		reply: "I'll make it darker.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:plan-chat] Plan a page")
+	p.waitFor("the plan to wait for an OK", `document.body.classList.contains("plan-review-pending")`)
+	p.send("Make the hero darker.")
+	p.waitFor("the agent to go on", `document.querySelector("#messages").innerText.includes("I'll make it darker.")`)
+	feedbackInOrder(t, p, "Make the hero darker.", "I'll make it darker.")
+}
+
+// feedbackInOrder checks the chat shows the plan feedback once, as the
+// user's message without Edit, with the agent's reply in a turn under it;
+// and the same after a reload, from the saved turn.
+func feedbackInOrder(t *testing.T, p *page, feedback, reply string) {
+	t.Helper()
+	order := `(() => {
+		const turns = [...document.querySelectorAll("#messages .chat-turn")];
+		const notes = turns.filter((turn) => turn.querySelector(".turn-kicker")?.textContent === "Plan feedback");
+		if (notes.length !== 1) return "the feedback shows " + notes.length + " times";
+		if (!notes[0].innerText.includes(` + jsString(feedback) + `)) return "the feedback reads " + JSON.stringify(notes[0].innerText);
+		if (notes[0].querySelector(".revert-btn")) return "the feedback has an Edit button";
+		const at = turns.indexOf(notes[0]);
+		const answer = turns.findIndex((turn) => turn.classList.contains("assistant") && turn.innerText.includes(` + jsString(reply) + `));
+		if (answer < 0) return "no reply";
+		if (answer < at) return "the reply is above the feedback";
+		if (!turns.slice(0, at).some((turn) => turn.classList.contains("assistant"))) return "no agent turn above the feedback";
+		return "ok";
+	})()`
+	if got := p.text(order); got != "ok" {
+		t.Errorf("live: %s", got)
+	}
+	p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
+	p.waitFor("the IDE to start again", `!window.smokeBeforeReload && document.readyState === "complete"`)
+	p.waitFor("the reopened chat's reply", `document.querySelector("#messages").innerText.includes(`+jsString(reply)+`)`)
+	if got := p.text(order); got != "ok" {
+		t.Errorf("after a reload: %s", got)
+	}
 }
