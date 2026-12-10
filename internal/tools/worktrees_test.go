@@ -259,3 +259,34 @@ func TestBranchCheckedOutInAnotherWorktree(t *testing.T) {
 		t.Error("the task's folder could switch to main, which the main checkout has")
 	}
 }
+
+// A main checkout and its task worktrees are one repository to RepoOf; a
+// separate repository, a folder inside one, and a folder in none aren't.
+func TestRepoOf(t *testing.T) {
+	withDataDir(t)
+	dir := newPanelRepo(t)
+	w, err := NewGitService(t.TempDir()).AddWorktree(dir, "Second look", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := RepoOf(dir)
+	if repo == "" {
+		t.Fatalf("RepoOf(%s) is empty for a main checkout", dir)
+	}
+	if got := RepoOf(w.Path); got != repo {
+		t.Errorf("the task worktree's repository is %q, want the main checkout's %q", got, repo)
+	}
+	if other := RepoOf(newPanelRepo(t)); other == "" || other == repo {
+		t.Errorf("another repository's RepoOf is %q; want its own, not %q", other, repo)
+	}
+	sub := filepath.Join(dir, "docs")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := RepoOf(sub); got != "" {
+		t.Errorf("a folder inside the repository got %q, want none", got)
+	}
+	if got := RepoOf(t.TempDir()); got != "" {
+		t.Errorf("a folder in no repository got %q, want none", got)
+	}
+}

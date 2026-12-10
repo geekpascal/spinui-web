@@ -157,6 +157,27 @@ func (g *GitService) FindWorktree(projectPath, path string) (Worktree, error) {
 // SameFolder reports whether a and b are the same folder, following links.
 func SameFolder(a, b string) bool { return sameFolder(a, b) }
 
+// RepoOf is the repository a project's folder is a checkout of, as where its
+// .git is: a main checkout and its task worktrees share it. It's "" for a
+// folder that isn't the top of a checkout (not in a repository, or a folder
+// inside one), so projects that merely sit inside some repository, such as
+// a home folder kept in git, aren't counted as one.
+func RepoOf(projectPath string) string {
+	if projectPath == "" || needGit() != nil {
+		return ""
+	}
+	out := gitQuiet(projectPath, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	lines := strings.Split(out, "\n")
+	if len(lines) != 2 {
+		return ""
+	}
+	top, common := strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+	if top == "" || common == "" || !sameFolder(filepath.FromSlash(top), projectPath) {
+		return ""
+	}
+	return realFolder(filepath.FromSlash(common))
+}
+
 // sameFolder compares two folders by where they really are (macOS's /var is
 // /private/var, say).
 func sameFolder(a, b string) bool {
