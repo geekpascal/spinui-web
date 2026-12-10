@@ -254,8 +254,16 @@ func feedbackInOrder(t *testing.T, p *page, plan, feedback, reply string) {
 		if (who !== "You") return "the feedback's heading reads " + JSON.stringify(who);
 		const ref = notes[0].querySelector(".plan-reply-ref")?.innerText.trim();
 		if (ref !== "Replying to the plan " + ` + jsString(plan) + `) return "the reply line reads " + JSON.stringify(ref);
-		const bubble = getComputedStyle(notes[0].querySelector(".turn-body")).backgroundColor;
-		if (bubble !== "rgba(0, 0, 0, 0)") return "the notes have a bubble: " + bubble;
+		const body = notes[0].querySelector(".turn-body");
+		const bubble = getComputedStyle(body).backgroundColor;
+		if (bubble !== "rgba(0, 0, 0, 0)") {
+			const rules = [...document.styleSheets].flatMap((sheet) => {
+				try { return [...sheet.cssRules].map((rule) => rule.selectorText || "").filter((sel) => sel.includes("plan-feedback")); } catch { return []; }
+			});
+			return "the notes have a bubble: " + bubble + "; turn " + JSON.stringify(notes[0].className) +
+				", body " + JSON.stringify(body.className) + ", theme " + document.documentElement.dataset.theme +
+				", plan-feedback rules " + JSON.stringify(rules) + ", sheets " + document.styleSheets.length;
+		}
 		const at = turns.indexOf(notes[0]);
 		const answer = turns.findIndex((turn) => turn.classList.contains("assistant") && turn.innerText.includes(` + jsString(reply) + `));
 		if (answer < 0) return "no reply";
