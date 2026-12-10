@@ -257,12 +257,24 @@ func feedbackInOrder(t *testing.T, p *page, plan, feedback, reply string) {
 		const body = notes[0].querySelector(".turn-body");
 		const bubble = getComputedStyle(body).backgroundColor;
 		if (bubble !== "rgba(0, 0, 0, 0)") {
-			const rules = [...document.styleSheets].flatMap((sheet) => {
-				try { return [...sheet.cssRules].map((rule) => rule.selectorText || "").filter((sel) => sel.includes("plan-feedback")); } catch { return []; }
-			});
+			const painters = [];
+			const walk = (rules, where) => {
+				for (const rule of rules) {
+					if (rule.cssRules) walk(rule.cssRules, where + (rule.conditionText ? " @" + rule.conditionText : ""));
+					if (!rule.selectorText || !rule.style) continue;
+					const paint = rule.style.getPropertyValue("background-color") || rule.style.getPropertyValue("background");
+					let hit = false;
+					try { hit = body.matches(rule.selectorText); } catch {}
+					if (hit && paint) painters.push(where + " " + rule.selectorText + " => " + paint + (rule.style.getPropertyPriority("background-color") ? " !important" : ""));
+				}
+			};
+			for (const sheet of document.styleSheets) {
+				try { walk(sheet.cssRules, (sheet.href || "inline").split("/").pop()); } catch {}
+			}
 			return "the notes have a bubble: " + bubble + "; turn " + JSON.stringify(notes[0].className) +
-				", body " + JSON.stringify(body.className) + ", theme " + document.documentElement.dataset.theme +
-				", plan-feedback rules " + JSON.stringify(rules) + ", sheets " + document.styleSheets.length;
+				", body " + JSON.stringify(body.className) + ", style " + JSON.stringify(body.getAttribute("style")) +
+				", animations " + body.getAnimations().length + ", theme " + document.documentElement.dataset.theme +
+				", painters " + JSON.stringify(painters) + ", " + navigator.userAgent;
 		}
 		const at = turns.indexOf(notes[0]);
 		const answer = turns.findIndex((turn) => turn.classList.contains("assistant") && turn.innerText.includes(` + jsString(reply) + `));
