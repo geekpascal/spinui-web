@@ -3668,13 +3668,16 @@ async function handleCopyBrief(turnEl, button) {
   }, 1600);
 }
 
-function addMessage(role, content, { images = [], files = [], selections = [], index = null } = {}) {
+function addMessage(role, content, { images = [], files = [], selections = [], index = null, kind = "" } = {}) {
   hideWelcome();
   // A newer message answers any paused run's Continue.
   if (role === "user") settlePartialBanners();
 
   const turn = document.createElement("article");
-  turn.className = `chat-turn ${role}`;
+  // kind (such as plan-feedback) is set before the turn is drawn: added
+  // after, it restyles a drawn turn, and with reduced motion every property
+  // of it transitions from the old look.
+  turn.className = `chat-turn ${role}${kind ? ` ${kind}` : ""}`;
   if (index !== null) {
     turn.dataset.messageIndex = index;
   }

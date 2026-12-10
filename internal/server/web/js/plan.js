@@ -605,10 +605,9 @@ function planRepliedTo(events) {
  * answered the plan's gate), so it has no Edit.
  */
 function addPlanFeedbackMessage(content, planContent = "") {
-  const body = addMessage("user", content);
+  const body = addMessage("user", content, { kind: "plan-feedback" });
   const turn = body?.closest(".chat-turn");
   if (!turn) return;
-  turn.classList.add("plan-feedback");
   const node = turn.querySelector(".rail-node.user-node");
   if (node) node.innerHTML = PLAN_FEEDBACK_ICON_SVG;
   const kicker = turn.querySelector(".turn-kicker");

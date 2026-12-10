@@ -1,10 +1,12 @@
 package idetest
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The Plan tab shows the plan's own page: the agent proposes a plan, the
@@ -194,6 +196,7 @@ func TestPlanPageRequestChanges(t *testing.T) {
 	})
 
 	p := e.open(t, dir)
+	stillMotion(t, p)
 	p.send("[smoke:plan-changes] Plan a page")
 	p.waitFor("the Plan tab to show the plan's page", visible("#planPageFrame"))
 	frame := e.url + "/p/"
@@ -231,11 +234,34 @@ func TestPlanFeedbackFromTheChat(t *testing.T) {
 		reply: "I'll make it darker.",
 	})
 	p := e.open(t, dir)
+	stillMotion(t, p)
 	p.send("[smoke:plan-chat] Plan a page")
 	p.waitFor("the plan to wait for an OK", `document.body.classList.contains("plan-review-pending")`)
 	p.send("Make the hero darker.")
 	p.waitFor("the agent to go on", `document.querySelector("#messages").innerText.includes("I'll make it darker.")`)
 	feedbackInOrder(t, p, "Plan: Rechat page", "Make the hero darker.", "I'll make it darker.")
+}
+
+// stillMotion puts the page in the state macOS CI's browser was in: the
+// system asks for reduced motion, so darkmode.css gives every property a
+// 0.01ms transition, and no transition ever moves on. A turn restyled after
+// it was drawn then stays as it was drawn.
+func stillMotion(t *testing.T, p *page) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, call := range []struct {
+		method string
+		params map[string]any
+	}{
+		{"Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-reduced-motion", "value": "reduce"}}}},
+		{"Animation.enable", nil},
+		{"Animation.setPlaybackRate", map[string]any{"playbackRate": 0}},
+	} {
+		if _, err := p.p.Call(ctx, call.method, call.params); err != nil {
+			t.Fatalf("%s: %v", call.method, err)
+		}
+	}
 }
 
 // feedbackInOrder checks the chat shows the plan feedback once, as the
@@ -257,24 +283,7 @@ func feedbackInOrder(t *testing.T, p *page, plan, feedback, reply string) {
 		const body = notes[0].querySelector(".turn-body");
 		const bubble = getComputedStyle(body).backgroundColor;
 		if (bubble !== "rgba(0, 0, 0, 0)") {
-			const painters = [];
-			const walk = (rules, where) => {
-				for (const rule of rules) {
-					if (rule.cssRules) walk(rule.cssRules, where + (rule.conditionText ? " @" + rule.conditionText : ""));
-					if (!rule.selectorText || !rule.style) continue;
-					const paint = rule.style.getPropertyValue("background-color") || rule.style.getPropertyValue("background");
-					let hit = false;
-					try { hit = body.matches(rule.selectorText); } catch {}
-					if (hit && paint) painters.push(where + " " + rule.selectorText + " => " + paint + (rule.style.getPropertyPriority("background-color") ? " !important" : ""));
-				}
-			};
-			for (const sheet of document.styleSheets) {
-				try { walk(sheet.cssRules, (sheet.href || "inline").split("/").pop()); } catch {}
-			}
-			return "the notes have a bubble: " + bubble + "; turn " + JSON.stringify(notes[0].className) +
-				", body " + JSON.stringify(body.className) + ", style " + JSON.stringify(body.getAttribute("style")) +
-				", animations " + body.getAnimations().length + ", theme " + document.documentElement.dataset.theme +
-				", painters " + JSON.stringify(painters) + ", " + navigator.userAgent;
+			return "the notes have a bubble: " + bubble + " (" + body.getAnimations().length + " transitions running)";
 		}
 		const at = turns.indexOf(notes[0]);
 		const answer = turns.findIndex((turn) => turn.classList.contains("assistant") && turn.innerText.includes(` + jsString(reply) + `));
