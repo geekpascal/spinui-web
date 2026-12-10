@@ -170,6 +170,20 @@
   background: linear-gradient(to bottom, transparent, var(--surface-2) 78%);
 }
 
+[data-theme="dark"] .chat-turn.plan-feedback .turn-kicker {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+[data-theme="dark"] .chat-turn.user.plan-feedback .turn-body.user-brief {
+  color: var(--text);
+  background: transparent;
+}
+
+/* No bubble behind plan feedback: a long one fades into the chat itself. */
+[data-theme="dark"] .chat-turn.plan-feedback .user-brief-clip.is-collapsed::after {
+  background: linear-gradient(to bottom, transparent, var(--editor-bg) 78%);
+}
+
 [data-theme="dark"] .chat-turn.assistant .turn-body.agent-response {
   color: var(--text-secondary);
 }

@@ -211,13 +211,13 @@ func TestPlanPageRequestChanges(t *testing.T) {
 		t.Fatalf("couldn't request changes on the page: %s", got)
 	}
 	p.waitFor("the notes in the chat", `[...document.querySelectorAll("#messages .chat-turn")].some((turn) =>
-		turn.querySelector(".turn-kicker")?.textContent === "Plan feedback" && turn.innerText.includes("Make it darker."))`)
+		turn.classList.contains("plan-feedback") && turn.innerText.includes("Make it darker."))`)
 	p.waitFor("the agent to go on", `document.querySelector("#messages").innerText.includes("I'll revise the plan.")`)
 	p.waitFor("the gate card to go", `!document.querySelector("#activePlanContainer .plan-ready-notice")`)
 	if _, err := os.Stat(filepath.Join(dir, ".spinui", "plan.approved.md")); err == nil {
 		t.Errorf("a plan sent back for changes was recorded as approved")
 	}
-	feedbackInOrder(t, p, "Make it darker.", "I'll revise the plan.")
+	feedbackInOrder(t, p, "Plan: Replanner page", "Make it darker.", "I'll revise the plan.")
 }
 
 // Feedback typed in the chat while the plan waits goes back with the plan,
@@ -235,20 +235,27 @@ func TestPlanFeedbackFromTheChat(t *testing.T) {
 	p.waitFor("the plan to wait for an OK", `document.body.classList.contains("plan-review-pending")`)
 	p.send("Make the hero darker.")
 	p.waitFor("the agent to go on", `document.querySelector("#messages").innerText.includes("I'll make it darker.")`)
-	feedbackInOrder(t, p, "Make the hero darker.", "I'll make it darker.")
+	feedbackInOrder(t, p, "Plan: Rechat page", "Make the hero darker.", "I'll make it darker.")
 }
 
 // feedbackInOrder checks the chat shows the plan feedback once, as the
-// user's message without Edit, with the agent's reply in a turn under it;
-// and the same after a reload, from the saved turn.
-func feedbackInOrder(t *testing.T, p *page, feedback, reply string) {
+// user's reply to the plan (titled plan) without Edit or a bubble, with the
+// agent's reply in a turn under it; and the same after a reload, from the
+// saved turn. Then the reply's link opens the plan.
+func feedbackInOrder(t *testing.T, p *page, plan, feedback, reply string) {
 	t.Helper()
 	order := `(() => {
 		const turns = [...document.querySelectorAll("#messages .chat-turn")];
-		const notes = turns.filter((turn) => turn.querySelector(".turn-kicker")?.textContent === "Plan feedback");
+		const notes = turns.filter((turn) => turn.classList.contains("plan-feedback"));
 		if (notes.length !== 1) return "the feedback shows " + notes.length + " times";
 		if (!notes[0].innerText.includes(` + jsString(feedback) + `)) return "the feedback reads " + JSON.stringify(notes[0].innerText);
 		if (notes[0].querySelector(".revert-btn")) return "the feedback has an Edit button";
+		const who = notes[0].querySelector(".turn-kicker")?.textContent;
+		if (who !== "You") return "the feedback's heading reads " + JSON.stringify(who);
+		const ref = notes[0].querySelector(".plan-reply-ref")?.innerText.trim();
+		if (ref !== "Replying to the plan " + ` + jsString(plan) + `) return "the reply line reads " + JSON.stringify(ref);
+		const bubble = getComputedStyle(notes[0].querySelector(".turn-body")).backgroundColor;
+		if (bubble !== "rgba(0, 0, 0, 0)") return "the notes have a bubble: " + bubble;
 		const at = turns.indexOf(notes[0]);
 		const answer = turns.findIndex((turn) => turn.classList.contains("assistant") && turn.innerText.includes(` + jsString(reply) + `));
 		if (answer < 0) return "no reply";
@@ -265,4 +272,7 @@ func feedbackInOrder(t *testing.T, p *page, feedback, reply string) {
 	if got := p.text(order); got != "ok" {
 		t.Errorf("after a reload: %s", got)
 	}
+	p.eval(`setEditorView("editor"), true`)
+	p.click(`#messages .chat-turn.plan-feedback .plan-reply-open`)
+	p.waitFor("the reply's link to open the plan", `editorView === "plan"`)
 }

@@ -572,16 +572,63 @@ function beginPlanRevision() {
   showToast("Describe your changes in chat, then send.", "info", { duration: 2600 });
 }
 
+/** Tabler's arrow-back-up: the plan went back to the agent. */
+const PLAN_FEEDBACK_ICON_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-4-4 4-4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>`;
+
+/** Tabler's corner-left-up: a reply to what's above. */
+const PLAN_REPLY_ICON_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 18h-6a3 3 0 0 1-3-3V5l-4 4m8 0L9 5"/></svg>`;
+
 /**
- * The user's feedback on a plan, as a message of theirs. It isn't one of the
- * chat's own messages (it answered the plan's gate), so it has no Edit.
+ * The plan a turn's saved events last proposed, for the plan feedback after
+ * them: the plan's review, or the manage_plan call that set it.
  */
-function addPlanFeedbackMessage(content) {
+function planRepliedTo(events) {
+  let content = "";
+  for (const event of events || []) {
+    if (event.type === "plan_approval" && event.content) {
+      content = event.content;
+    } else if (event.type === "tool_call" && event.name === "manage_plan" && event.args) {
+      try {
+        const args = JSON.parse(event.args);
+        if (args?.action === "set" && args.content) content = String(args.content);
+      } catch {
+        /* not the plan's arguments */
+      }
+    }
+  }
+  return content;
+}
+
+/**
+ * The user's feedback on a plan, as a message of theirs: a reply to the plan,
+ * as in Slack or Discord. It isn't one of the chat's own messages (it
+ * answered the plan's gate), so it has no Edit.
+ */
+function addPlanFeedbackMessage(content, planContent = "") {
   const body = addMessage("user", content);
   const turn = body?.closest(".chat-turn");
-  const kicker = turn?.querySelector(".turn-kicker");
-  if (kicker) kicker.textContent = "Plan feedback";
-  turn?.querySelector(".revert-btn")?.remove();
+  if (!turn) return;
+  turn.classList.add("plan-feedback");
+  const node = turn.querySelector(".rail-node.user-node");
+  if (node) node.innerHTML = PLAN_FEEDBACK_ICON_SVG;
+  const kicker = turn.querySelector(".turn-kicker");
+  if (kicker) kicker.textContent = "You";
+  const copy = turn.querySelector(".copy-brief-btn");
+  copy?.setAttribute("title", "Copy feedback");
+  copy?.setAttribute("aria-label", "Copy feedback");
+  turn.querySelector(".revert-btn")?.remove();
+
+  const title = planContent ? planDocumentParts(planContent).title : "";
+  const ref = document.createElement("div");
+  ref.className = "plan-reply-ref";
+  ref.innerHTML = title
+    ? `${PLAN_REPLY_ICON_SVG}<span>Replying to the plan <a href="#" class="plan-reply-open" title="Open the plan">${escapeHTML(title)}</a></span>`
+    : `${PLAN_REPLY_ICON_SVG}<span>Replying to <a href="#" class="plan-reply-open" title="Open the plan">the plan</a></span>`;
+  ref.querySelector(".plan-reply-open").addEventListener("click", (event) => {
+    event.preventDefault();
+    setEditorView("plan");
+  });
+  turn.querySelector(".turn-body.user-brief")?.insertAdjacentElement("beforebegin", ref);
 }
 
 /**
@@ -594,7 +641,7 @@ function showPlanFeedback(content) {
   const notes = String(content || "").trim();
   if (!notes) return;
   const earlier = currentAssistantBody?.isConnected ? currentAssistantBody : null;
-  addPlanFeedbackMessage(notes);
+  addPlanFeedbackMessage(notes, getPlanReviewContent());
   if (!isRunning || !earlier) return;
   const turnContent = earlier.closest(".turn-content");
   stopAllStreamingIndicators(turnContent);

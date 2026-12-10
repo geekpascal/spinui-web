@@ -5313,7 +5313,7 @@ restoreChatFromAgent = async function(agentId, { adoptProject = true } = {}) {
           const earlier = addMessage("assistant", "");
           setTurnStreaming(earlier, false);
           restoreTurnTrace(earlier, part.events);
-          addPlanFeedbackMessage(part.feedback);
+          addPlanFeedbackMessage(part.feedback, planRepliedTo(part.events));
         }
         const body = addMessage("assistant", failed ? "" : msg.content || "", { index: msgIdx });
         setTurnStreaming(body, false);

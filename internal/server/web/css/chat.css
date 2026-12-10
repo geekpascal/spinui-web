@@ -348,6 +348,57 @@
   letter-spacing: -0.01em;
 }
 
+/* Plan feedback: the user's reply to the plan, as in Slack or Discord. "You"
+   reads as the agent's name does, a line says what it replies to, and the
+   notes are plain text, without the brief's bubble. */
+.chat-turn.plan-feedback .turn-kicker {
+  color: var(--text);
+  font-size: 11px;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+.plan-reply-ref {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 4px 2px;
+  color: var(--muted);
+  font: 400 11px/1.4 var(--font-body);
+}
+
+.plan-reply-ref svg {
+  flex-shrink: 0;
+}
+
+.plan-reply-ref span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plan-reply-open {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.plan-reply-open:hover {
+  text-decoration: underline;
+}
+
+.plan-reply-open:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.chat-turn.user.plan-feedback .turn-body.user-brief {
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border-radius: 0;
+}
+
 .user-brief-clip {
   position: relative;
 }
