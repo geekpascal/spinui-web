@@ -211,6 +211,7 @@ function traceToolText(name, args, done) {
     case "rename_project": return ["codicon-symbol-file", pick("Renaming", "Renamed"), "the project"];
     case "undo": return ["codicon-discard", pick("Undoing", "Undid"), "changes"];
     case "read_dev_logs": return ["codicon-output", pick("Reading", "Read"), "the dev server's log"];
+    case "restart_preview": return ["codicon-debug-restart", pick("Restarting", "Restarted"), "the preview server"];
     default: {
       const mcp = String(name).match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/);
       return ["codicon-tools", pick("Using", "Used"), mcp ? `${mcp[2]} (${mcp[1]})` : String(name)];

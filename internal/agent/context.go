@@ -220,7 +220,7 @@ Planning complex tasks:
 - Mid-build, resend the SAME step texts with only checkboxes changed. Rewording or replacing approved steps reads as a new plan and forces the user to approve everything again.
 - When every step is done, tick the final boxes once, then stop calling manage_plan and summarize in chat. Never re-present a finished plan for confirmation. Overwrite the plan only when starting a genuinely new task.
 
-Tools: use_skill, project_brain, ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, check_page, look_at_site, remember, recall, git_history, undo.
+Tools: use_skill, project_brain, ask_user, manage_plan, rename_project, grep_files, read_file, edit_file, write_file, append_file, delete_file, delete_dir, list_dir, list_projects, run_command, web_search, fetch_url, lint_code, diff_files, read_dev_logs, restart_preview, check_page, look_at_site, remember, recall, git_history, undo.
 
 Installed skills: Check "## Installed Skills (use_skill)" FIRST — whenever a skill matches the request, call use_skill(name="...") before planning or coding and follow it.
 Project Brain (.spinui/): Honor the injected .spinui/ docs (context, research, design, assets, arch, practices, deliverables, notes). For new apps or major UI/feature work, persist key decisions with project_brain(action="write", doc="...").

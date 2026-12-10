@@ -267,13 +267,20 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
 		return
 	}
+	status, body := s.startPreview(sessionID, project, studioOriginOf(r), r.URL.Query().Get("static") == "1")
+	writeJSON(w, status, body)
+}
 
+// startPreview starts a project's preview, as the Preview's request does: a
+// static preview origin for a static site, otherwise its app's dev server,
+// unless staticOnly. A preview that's running is kept. It returns the
+// status and body of the Preview's request.
+func (s *Server) startPreview(sessionID, project, studioOrigin string, staticOnly bool) (int, any) {
 	if existing := s.devServers.get(sessionID, project); existing != nil {
 		if !existing.outgrown() && !existing.hasFailed() {
 			existing.touch()
-			existing.setStudioOrigin(studioOriginOf(r))
-			writeJSON(w, http.StatusOK, existing.snapshot())
-			return
+			existing.setStudioOrigin(studioOrigin)
+			return http.StatusOK, existing.snapshot()
 		}
 		// Start it again: a server that failed is retried, and a project
 		// that was a static site when its preview started, and is an app
@@ -283,26 +290,22 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 
 	root, err := projectRoot(sessionID, project)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
+		return http.StatusBadRequest, map[string]string{"error": err.Error()}
 	}
 
 	plan := detectPreviewModeAtRoot(sessionID, project, root)
 	if plan.Mode == PreviewModeStatic || plan.Mode == PreviewModeStaticBuild {
-		s.startStaticPreviewOrigin(w, sessionID, project, plan, studioOriginOf(r))
-		return
+		return s.startStaticPreviewOrigin(sessionID, project, plan, studioOrigin)
 	}
-	if r.URL.Query().Get("static") == "1" {
+	if staticOnly {
 		// The caller only wants an isolated static origin; never fall through
 		// to installing dependencies and starting a dev server.
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "not a static project"})
-		return
+		return http.StatusConflict, map[string]string{"error": "not a static project"}
 	}
 	if plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
 		port, err := allocateLocalPort()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
+			return http.StatusInternalServerError, map[string]string{"error": err.Error()}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		entry := &devServerEntry{
@@ -313,7 +316,7 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 			state:        devServerStarting,
 			cancel:       cancel,
 			lastUsed:     time.Now(),
-			studioOrigin: studioOriginOf(r),
+			studioOrigin: studioOrigin,
 		}
 		key := devServerKey(sessionID, project)
 		s.devServers.mu.Lock()
@@ -328,15 +331,13 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 			entry.adoptsPort = !pythonCommandPinsPort(plan.Framework)
 		}
 		go s.runDevServerCommand(ctx, entry, command, plan.Framework)
-		writeJSON(w, http.StatusAccepted, entry.snapshot())
-		return
+		return http.StatusAccepted, entry.snapshot()
 	}
 
 	if _, err := os.Stat(filepath.Join(root, "node_modules")); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
+		return http.StatusBadRequest, map[string]string{
 			"error": "node_modules is missing — run npm install in this project first",
-		})
-		return
+		}
 	}
 
 	devScript := plan.DevScript
@@ -344,15 +345,13 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		var scriptErr error
 		devScript, scriptErr = projectDevScript(root)
 		if scriptErr != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": scriptErr.Error()})
-			return
+			return http.StatusBadRequest, map[string]string{"error": scriptErr.Error()}
 		}
 	}
 
 	port, err := allocateLocalPort()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
+		return http.StatusInternalServerError, map[string]string{"error": err.Error()}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -364,7 +363,7 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 		state:        devServerStarting,
 		cancel:       cancel,
 		lastUsed:     time.Now(),
-		studioOrigin: studioOriginOf(r),
+		studioOrigin: studioOrigin,
 	}
 
 	key := devServerKey(sessionID, project)
@@ -375,7 +374,7 @@ func (s *Server) handleDevServerStart(w http.ResponseWriter, r *http.Request) {
 	command := buildNPMDevCommand(devScript, plan.Framework, port)
 	go s.runDevServerCommand(ctx, entry, command, plan.Framework)
 
-	writeJSON(w, http.StatusAccepted, entry.snapshot())
+	return http.StatusAccepted, entry.snapshot()
 }
 
 func (s *Server) handleDevServerStatus(w http.ResponseWriter, r *http.Request) {

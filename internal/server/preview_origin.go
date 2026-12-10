@@ -14,12 +14,12 @@ import (
 // own loopback origin, the same way a real browser tab would: "/" is the app
 // root, so /login, /api/logout and cookies stay inside the preview instead of
 // hitting Studio. Its pages report their errors and routes to studioOrigin
-// when SpinUI's preview frame loads them (preview_bridge.go).
-func (s *Server) startStaticPreviewOrigin(w http.ResponseWriter, sessionID, project string, plan PreviewPlan, studioOrigin string) {
+// when SpinUI's preview frame loads them (preview_bridge.go). It returns the
+// status and body of the Preview's request.
+func (s *Server) startStaticPreviewOrigin(sessionID, project string, plan PreviewPlan, studioOrigin string) (int, any) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
+		return http.StatusInternalServerError, map[string]string{"error": err.Error()}
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	prefix := staticOriginPrefix(plan)
@@ -62,7 +62,7 @@ func (s *Server) startStaticPreviewOrigin(w http.ResponseWriter, sessionID, proj
 
 	entry.appendLog("system", fmt.Sprintf("static preview origin http://127.0.0.1:%d/", port))
 	entry.setReady()
-	writeJSON(w, http.StatusAccepted, entry.snapshot())
+	return http.StatusAccepted, entry.snapshot()
 }
 
 // staticOriginPrefix is the project-relative directory that should appear as

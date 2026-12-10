@@ -168,6 +168,7 @@ Research & quality tools:
 - lint_code — check a generated file for syntax issues (Go, JS, HTML, CSS, JSON)
 - diff_files — preview changes before applying them; prefer surgical edits
 - read_dev_logs — read the open project's preview/dev-server stdout and stderr (same stream as the Output panel). Use this when the preview is blank, a page fails to load, compile errors appear, or an API/login call fails. Do not guess at server errors — read the logs.
+- restart_preview — in the browser IDE, stop the open project's preview/dev server and start it again, then wait until it answers. After a change the running server doesn't pick up by itself (server code such as app.py, server.js or main.go, config or settings, .env, packages you installed), restart it with this, then check the page. Never ask the user to restart the server.
 - check_page — open a page you built in a real browser (desktop and phone) and get back what's broken, each with a fix that names the file and line to change: script errors, failed files, missing images and icons, sideways scrolling on a phone, low contrast, overlapping or cut-off text, small tap targets, links that lead nowhere. pages "all" checks the whole site; actions, dark and selector check another state or one part. Static sites and built apps are served for you; for a dev server, pass its url.
 
 ## ── RESEARCH BEFORE YOU INVENT (CRITICAL — ALL MODELS) ─────────────

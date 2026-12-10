@@ -2840,6 +2840,10 @@ function handleEvent(event, assistantBody, appendToken) {
         }
       } else if (event.name === "check_page") {
         addPageCheckCard(event);
+      } else if (event.name === "restart_preview") {
+        // The server is a new one, on a new port: the Preview loads it
+        // there. A Preview not showing asks for it when it next opens.
+        if (!event.error && currentProject && editorView === "preview") void refreshPreview({ source: "auto" });
       }
       // While the model decides its next step: a "Working" row at the end
       // of the chain, if the turn has one.
