@@ -18,6 +18,30 @@ function initSessionNav() {
   els.sessionTabAdd?.addEventListener("click", () => void createNewAgent(true));
 }
 
+/**
+ * The repository the open project's folder is a checkout of (tools.RepoOf on
+ * the server), or "". Its other folders' agents, a task's worktree or the
+ * main checkout, share the tab bar with the project's own.
+ */
+let openProjectRepo = "";
+
+/**
+ * The agents the tab bar shows: the open project's, and those of the other
+ * folders of its repository, so an agent waiting in the main checkout stays
+ * in view from a task's folder. Other projects' agents show when their
+ * project is open. With no project open, the agents that have none. The
+ * open tab always shows.
+ */
+function agentsForOpenProject() {
+  const open = currentProject || "";
+  return agentThreads.filter(
+    (agent) =>
+      agent.id === currentAgentId ||
+      (agent.project || "") === open ||
+      Boolean(open && openProjectRepo && agent.repo === openProjectRepo),
+  );
+}
+
 function loadAgentOrder() {
   try {
     return JSON.parse(localStorage.getItem(`${storage.agentOrder}.${currentSessionId}`)) || [];
@@ -59,6 +83,7 @@ function mergeAgentLists(serverAgents) {
       id: agent.id,
       title: resolvedTitle,
       project: agent.project || "",
+      repo: agent.repo || "",
       updatedAt: agent.updatedAt || "",
     });
   }
@@ -81,6 +106,7 @@ function mergeAgentLists(serverAgents) {
       id: currentAgentId,
       title: existingLocal?.title || DEFAULT_SESSION_TITLE,
       project: existingLocal?.project || currentProject || "",
+      repo: existingLocal?.repo || "",
       updatedAt: existingLocal?.updatedAt || "",
     });
   }
@@ -106,6 +132,7 @@ function mergeAgentLists(serverAgents) {
       id: currentAgentId,
       title: existingLocal?.title || DEFAULT_SESSION_TITLE,
       project: existingLocal?.project || currentProject || "",
+      repo: existingLocal?.repo || "",
       updatedAt: existingLocal?.updatedAt || "",
     });
   }
@@ -113,9 +140,13 @@ function mergeAgentLists(serverAgents) {
 }
 
 async function loadAgents() {
+  const project = currentProject || "";
   try {
-    const res = await fetch(`/api/agents?session=${encodeURIComponent(currentSessionId)}`);
+    const params = new URLSearchParams({ session: currentSessionId, project });
+    const res = await fetch(`/api/agents?${params}`);
     const data = await res.json();
+    // Only for the project it was asked about: another may be open by now.
+    if (project === (currentProject || "")) openProjectRepo = data.openRepo || "";
     mergeAgentLists(data.agents || []);
   } catch {
     mergeAgentLists([]);
@@ -148,7 +179,7 @@ function renderSessionBar() {
   newTab.addEventListener("click", () => void createNewAgent(true));
   track.appendChild(newTab);
 
-  for (const agent of agentThreads) {
+  for (const agent of agentsForOpenProject()) {
     const tab = document.createElement("div");
     tab.className = `session-tab${agent.id === currentAgentId ? " active" : ""}`;
     tab.dataset.agentId = agent.id;
@@ -298,8 +329,10 @@ async function deleteAgent(agentId) {
   }
 
   if (agentId === currentAgentId) {
-    if (agentThreads.length > 0) {
-      await switchAgent(agentThreads[0].id);
+    // The project's next tab: closing one never opens another folder.
+    const next = agentsForOpenProject().find((agent) => (agent.project || "") === (currentProject || ""));
+    if (next) {
+      await switchAgent(next.id);
     } else {
       await createNewAgent();
     }

@@ -273,7 +273,41 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents})
+	// The tab bar shows the open project's agents and those of the other
+	// folders of its repository (its task worktrees, or the main checkout):
+	// each agent says which repository its folder is in, and so does the
+	// open project.
+	repos := map[string]string{}
+	repoOf := func(project string) string {
+		if project == "" {
+			return ""
+		}
+		if repo, ok := repos[project]; ok {
+			return repo
+		}
+		repo := ""
+		if root, err := projectRoot(sessionID, project); err == nil {
+			repo = tools.RepoOf(root)
+		}
+		repos[project] = repo
+		return repo
+	}
+	listed := make([]agentListItem, len(agents))
+	for i, a := range agents {
+		listed[i] = agentListItem{AgentMeta: a, Repo: repoOf(a.Project)}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"agents":   listed,
+		"openRepo": repoOf(strings.TrimSpace(r.URL.Query().Get("project"))),
+	})
+}
+
+// agentListItem is an agent as the tab bar lists it.
+type agentListItem struct {
+	store.AgentMeta
+	// Repo is the repository its project's folder is a checkout of
+	// (tools.RepoOf), or "".
+	Repo string `json:"repo,omitempty"`
 }
 
 func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
