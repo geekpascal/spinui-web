@@ -1071,6 +1071,8 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   }
 
   currentProject = name;
+  // Its repository is read with the agents, below.
+  if (switching) openProjectRepo = "";
   window.Start?.setProjectLabel?.(name);
   if (name) {
     localStorage.setItem(storage.activeProject, name);
@@ -1088,6 +1090,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
         id: currentAgentId,
         title: currentAgent.title,
         project: name || "",
+        repo: "",
         updatedAt: currentAgent.updatedAt || new Date().toISOString(),
       });
     } else if (name) {
@@ -1098,7 +1101,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
         // Look for any existing empty agent to reuse before creating a new one
         const reuseAgent = agentThreads.find(a => a.id !== currentAgentId && isPlaceholderSessionTitle(a.title));
         if (reuseAgent) {
-          upsertLocalAgent({ ...reuseAgent, project: name });
+          upsertLocalAgent({ ...reuseAgent, project: name, repo: "" });
           await switchAgent(reuseAgent.id);
         } else {
           await createNewAgent(true);
@@ -1107,6 +1110,12 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
     } else {
       await createNewAgent(true);
     }
+  }
+  if (switching) {
+    // The tab bar shows this project's agents now; its repository's other
+    // folders' join them once the list says which those are.
+    renderSessionBar();
+    void refreshAgents();
   }
 
   focusProject(name);
