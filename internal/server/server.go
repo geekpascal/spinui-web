@@ -160,6 +160,14 @@ func (s *Server) getRegistry(sessionID string) (*tools.Registry, error) {
 }
 
 func (s *Server) attachPreviewLogs(sessionID string, r *tools.Registry) {
+	// The agent restarts the preview server itself after a change it
+	// doesn't pick up (restart_preview), instead of asking the user to.
+	r.SetPreviewRestart(func(ctx context.Context, project string) tools.PreviewRestart {
+		if s.devServers == nil {
+			return tools.PreviewRestart{State: "failed", Error: "this SpinUI runs no preview servers"}
+		}
+		return s.restartPreview(ctx, sessionID, project)
+	})
 	r.SetPreviewLogs(func(project string, since int64) tools.PreviewLogsSnapshot {
 		if s.devServers == nil {
 			return tools.PreviewLogsSnapshot{State: "stopped"}

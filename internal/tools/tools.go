@@ -112,6 +112,7 @@ type Registry struct {
 	undo            *UndoService
 	llm             LLMSynthesizer // optional, for the explore tool's synthesis
 	previewLogs     PreviewLogsFunc
+	previewRestart  PreviewRestartFunc
 	mu              sync.Mutex
 }
 
@@ -231,6 +232,7 @@ func (r *Registry) registerBuiltins() {
 	r.register(r.lintCodeTool())
 	r.register(r.diffFilesTool())
 	r.register(r.readDevLogsTool())
+	r.register(r.restartPreviewTool())
 	r.register(r.checkPageTool())
 	r.register(r.lookAtSiteTool())
 	r.register(r.managePlanTool())
@@ -320,6 +322,9 @@ func (r *Registry) Get(name string) (Tool, bool) {
 // map's order) made every new message miss the cache.
 func (r *Registry) Definitions() []map[string]any {
 	active := r.ActiveProjectName()
+	r.mu.Lock()
+	canRestartPreview := r.previewRestart != nil
+	r.mu.Unlock()
 	names := make([]string, 0, len(r.tools))
 	for name := range r.tools {
 		names = append(names, name)
@@ -332,6 +337,10 @@ func (r *Registry) Definitions() []map[string]any {
 			continue
 		}
 		if t.Name == "web_search" && !WebSearchConfigured() {
+			continue
+		}
+		// Only the browser IDE runs preview servers (SetPreviewRestart).
+		if t.Name == "restart_preview" && !canRestartPreview {
 			continue
 		}
 		if t.Name == "use_skill" && len(skills.Discover(r.activeProjectAbs())) == 0 {

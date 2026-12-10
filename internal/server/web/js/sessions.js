@@ -61,7 +61,15 @@ function saveAgentOrder() {
   );
 }
 
+/**
+ * Agents whose tab was closed on this page. A list of agents read before the
+ * server had deleted one (another tab's run ending reads it) mustn't bring
+ * its tab back.
+ */
+const closedAgentIds = new Set();
+
 function mergeAgentLists(serverAgents) {
+  serverAgents = serverAgents.filter((agent) => !closedAgentIds.has(agent.id));
   const byId = new Map();
   for (const agent of serverAgents) {
     const serverTitle = defaultSessionTitle(agent.title);
@@ -314,21 +322,23 @@ async function deleteAgent(agentId) {
   if (runIsLive(agentRuns.get(agentId)) && !window.confirm("This agent is still working. Closing its tab stops it.")) {
     return;
   }
-  if (agentId === currentAgentId) detachFromRun();
+  const wasOpen = agentId === currentAgentId;
+  if (wasOpen) detachFromRun();
 
+  closedAgentIds.add(agentId);
   agentThreads = agentThreads.filter((agent) => agent.id !== agentId);
   saveAgentOrder();
 
-  try {
-    await fetch(
-      `/api/agent?session=${encodeURIComponent(currentSessionId)}&agent=${encodeURIComponent(agentId)}`,
-      { method: "DELETE" }
-    );
-  } catch {
-    /* continue with local cleanup */
-  }
+  // The server's delete stops the run first, which can take a while. The
+  // next tab opens meanwhile, so the page never stays on a closed agent.
+  const deleted = fetch(
+    `/api/agent?session=${encodeURIComponent(currentSessionId)}&agent=${encodeURIComponent(agentId)}`,
+    { method: "DELETE" }
+  ).catch(() => {
+    /* the tab is closed here either way */
+  });
 
-  if (agentId === currentAgentId) {
+  if (wasOpen) {
     // The project's next tab: closing one never opens another folder.
     const next = agentsForOpenProject().find((agent) => (agent.project || "") === (currentProject || ""));
     if (next) {
@@ -336,8 +346,8 @@ async function deleteAgent(agentId) {
     } else {
       await createNewAgent();
     }
-    return;
+  } else {
+    renderSessionBar();
   }
-
-  renderSessionBar();
+  await deleted;
 }

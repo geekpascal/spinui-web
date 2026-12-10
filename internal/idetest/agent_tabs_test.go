@@ -73,9 +73,29 @@ func TestEachProjectShowsItsOwnAgents(t *testing.T) {
 	p.waitFor("alpha's first chat", `currentAgentId === `+jsString(alphaFirst)+` && currentProject === "tabs-alpha" && `+said("Hello from alpha."), state)
 	p.waitFor("alpha's two tabs, and not beta's", `(`+shows(alphaFirst, alphaSecond)+` || `+shows(alphaSecond, alphaFirst)+`)`, state)
 
-	// Closing the open tab opens alpha's other one, never beta's.
+	// Closing the open tab opens alpha's other one, never beta's. The
+	// server deletes the closed agent slowly here, as on a slow machine,
+	// and the list of agents is read again meanwhile (another tab's run
+	// ending does that): the closed tab mustn't come back.
+	p.eval(`(() => {
+		window.smokeRealFetch = window.fetch;
+		window.fetch = async (url, opts) => {
+			if (String(url).startsWith("/api/agent?") && opts?.method === "DELETE") {
+				await new Promise((r) => setTimeout(r, 1500));
+				const res = await window.smokeRealFetch(url, opts);
+				window.smokeDeleted = res.ok;
+				return res;
+			}
+			return window.smokeRealFetch(url, opts);
+		};
+		return true;
+	})()`)
 	p.click(`.session-tab[data-agent-id=` + jsString(alphaFirst) + `] .session-tab-close`)
+	p.eval(`refreshAgents(), true`)
 	p.waitFor("alpha's second chat", `currentAgentId === `+jsString(alphaSecond)+` && currentProject === "tabs-alpha" && `+said("Alpha again.")+` && `+shows(alphaSecond), state)
+
+	p.waitFor("the server to delete the closed agent", `window.smokeDeleted === true`)
+	p.eval(`window.fetch = window.smokeRealFetch; true`)
 
 	// After a reload, still alpha's tab only.
 	p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
