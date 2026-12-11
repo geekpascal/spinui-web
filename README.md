@@ -136,6 +136,21 @@ Ask SpinUI to "clone https://example.com" and `clone_site` copies the site's rea
 
 The copy is the site's built output, so you serve its folder to view it. The site's logo, images and text still belong to its owner.
 
+### A website's look for your own project
+
+Ask SpinUI to "give my app the look and feel of https://example.com" and it brings that site's design into your project, in your project's own framework, with your content:
+
+- **A design kit from the real site:** `take_design` reads the site in a browser and saves a kit in `.spinui/reference/`. The kit holds:
+  - its font files
+  - its colour and spacing variables for light and dark
+  - its type and keyframes
+  - the timing of what moves as the page loads and scrolls
+  - every section's layout and styles
+- **Ported, not replaced:** the agent keeps your stack. In Next.js the fonts load with `next/font/local`, the tokens go into your Tailwind theme or CSS variables, and Django or Flask templates stay templates. Your words and images stay; the site's logo, photos and text come over only if you ask.
+- **Checked side by side:** `compare_design` opens the site and your page together at desktop and phone size, section by section. It compares the fonts the browser really drew with, type, colours, spacing, buttons and motion. The agent fixes what differs. If one of the site's colours fails a contrast check, it tells you rather than changing it.
+
+The site's fonts may need a licence before you publish with them.
+
 ### Any model, even a small free one on your computer
 
 Claude, GPT, Gemini, DeepSeek, Kimi, Groq and OpenRouter work, and so do Ollama and LM Studio models on your own computer, free and private. Small local models get a prompt written for them and guardrails for their usual mistakes; a 3B model can build a simple three-file website. Prompts are kept cacheable, and the **Usage** panel shows how much of each model's input the cache served.

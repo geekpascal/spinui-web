@@ -198,6 +198,8 @@ function traceToolText(name, args, done) {
     case "fetch_url": return ["codicon-globe", pick("Fetching", "Fetched"), traceHost(a.url)];
     case "look_at_site": return ["codicon-eye", pick("Looking at", "Looked at"), traceHost(a.url)];
     case "clone_site": return ["codicon-copy", pick("Copying", "Copied"), traceHost(a.url)];
+    case "take_design": return ["codicon-symbol-color", pick("Taking the design of", "Took the design of"), traceHost(a.url)];
+    case "compare_design": return ["codicon-diff", pick("Comparing with", "Compared with"), traceHost(a.reference)];
     case "explore": return ["codicon-telescope", pick("Exploring", "Explored"), a.query || "the codebase"];
     case "fan_out": return ["codicon-type-hierarchy", pick("Running", "Ran"), "parallel lookups"];
     case "remember": return ["codicon-lightbulb", pick("Saving", "Saved"), "to project memory"];

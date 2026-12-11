@@ -574,3 +574,15 @@ func TestAutoCheckConfirmsTheFixOnThePageItWasFor(t *testing.T) {
 		t.Errorf("the fix was confirmed, so nothing is open:\n%s", answer)
 	}
 }
+
+func TestDesignNoteKeepsTheSitesLook(t *testing.T) {
+	if designNote(nil) != "" {
+		t.Error("no kit, no note")
+	}
+	note := designNote([]string{"ileri.wtf"})
+	for _, want := range []string{"takes its look from ileri.wtf", "keep them", "tell the user"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("the note lacks %q: %s", want, note)
+		}
+	}
+}

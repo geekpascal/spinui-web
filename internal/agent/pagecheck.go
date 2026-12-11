@@ -173,7 +173,9 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 	)
 	logErrors := a.tools.DevLogErrors()
 	recheck := map[string][]string{}
+	var refs []string // the sites whose look the projects take (take_design)
 	for _, project := range w.order {
+		refs = append(refs, a.tools.DesignReferences(project)...)
 		var loaded []string // files the project's plain pages load
 		allStatic := true
 		// The pages with problems last time first: they say whether the
@@ -277,13 +279,26 @@ func (a *Agent) autoCheckPages(ctx context.Context, step int, emit func(Event) b
 		strings.Join(findings, "\n\n") +
 		"\n\nFix each problem at its cause in the code (not by hiding the element or deleting the feature). " +
 		"Where a fix names a file and line, make that change there: read that part of the file, then edit it. " +
-		"Keep everything else you built for the task, and don't delete files the page uses. Then finish with a short summary; the pages are checked again."
+		"Keep everything else you built for the task, and don't delete files the page uses. Then finish with a short summary; the pages are checked again." +
+		designNote(refs)
 	msg := llm.Message{Role: "user", Content: text}
 	if len(images) > 0 && llm.SupportsVision(a.llm.Config()) {
 		msg = llm.BuildVisionMessage(text+"\n\nScreenshots of the pages are attached.", images)
 	}
 	emit(Event{Type: "continue", Step: step, Content: "Fixing what the browser check found"})
 	return &msg, ""
+}
+
+// designNote, for a project that takes its look from a website, keeps the
+// check's fixes from changing the site's design: its colours and type are
+// what the user asked for.
+func designNote(sites []string) string {
+	if len(sites) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n\nThis project takes its look from %s (the kit in .spinui/reference/). Fix what's broken, but where a problem is that "+
+		"site's own colours or type (a contrast ratio, a text size), keep them: tell the user, with the change that would pass, and let them decide.",
+		strings.Join(sites, " and "))
 }
 
 // darkCheck checks a page again in dark mode, at desktop size, and keeps
