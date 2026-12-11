@@ -32,11 +32,12 @@ func (a *Agent) leanLocal() bool {
 }
 
 // leanToolNames are the tools a local model gets: files, search and the
-// shell. Tools from MCP servers the user added are kept as well.
+// shell, and clone_site, which copies a whole site in one call. Tools from
+// MCP servers the user added are kept as well.
 var leanToolNames = map[string]bool{
 	"write_file": true, "read_file": true, "edit_file": true, "append_file": true,
 	"delete_file": true, "list_dir": true, "grep_files": true, "run_command": true,
-	"web_search": true,
+	"web_search": true, "clone_site": true,
 }
 
 func leanTools(defs []llm.ToolDefinition) []llm.ToolDefinition {

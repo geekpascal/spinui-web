@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"path"
 	"slices"
@@ -84,6 +85,12 @@ type Options struct {
 	Dark bool
 	// Selector crops the screenshots to one element.
 	Selector string
+	// Dial, when set, makes every connection the page opens, through a guard
+	// proxy as for a public website. A page whose code isn't the project's
+	// own, such as a copy of a website, is checked this way, so its scripts
+	// reach the server it's served from and public websites, and nothing
+	// else on this computer or the local network.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Check opens pageURL at each viewport in a private headless browser and
@@ -97,12 +104,29 @@ func CheckWith(ctx context.Context, pageURL string, views []Viewport, opts Optio
 	if len(views) == 0 {
 		views = []Viewport{Desktop, Phone}
 	}
-	b, err := launchForCheck(ctx)
+	b, done, err := launchFor(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	defer b.Close()
+	defer done()
 	return checkPage(ctx, b, pageURL, views, opts)
+}
+
+// launchFor starts the browser a check needs: behind a guard when
+// opts.Dial is set.
+func launchFor(ctx context.Context, opts Options) (*Browser, func(), error) {
+	if opts.Dial != nil {
+		b, g, err := launchGuarded(ctx, opts.Dial)
+		if err != nil {
+			return nil, nil, err
+		}
+		return b, func() { b.Close(); g.close() }, nil
+	}
+	b, err := launchForCheck(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b, b.Close, nil
 }
 
 func launchForCheck(ctx context.Context) (*Browser, error) {

@@ -31,6 +31,38 @@ func TestPromptsMentionSkillsAndProjectBrain(t *testing.T) {
 	}
 }
 
+// Every prompt sends an exact copy of a website to clone_site, before any
+// plan or design step, instead of a rebuild by hand.
+func TestPromptsSendExactCopiesToCloneSite(t *testing.T) {
+	for name, text := range map[string]string{
+		"systemPrompt":    systemPrompt,
+		"moderateProfile": moderateProfile.systemPrompt,
+		"minimalProfile":  minimalProfile.systemPrompt,
+	} {
+		if !strings.Contains(text, `"clone / copy / mirror`) && !strings.Contains(text, `("clone https://…"`) {
+			t.Errorf("%s doesn't say when to use clone_site", name)
+		}
+		if !strings.Contains(text, "clone_site(url) first") {
+			t.Errorf("%s doesn't send a copy to clone_site first", name)
+		}
+		if !strings.Contains(text, "Never rebuild a site by hand") && !strings.Contains(text, "never rebuild a site by hand") {
+			t.Errorf("%s doesn't rule out rebuilding a site by hand", name)
+		}
+	}
+	// The full prompt lets the copy skip the plan, and keeps the new-app
+	// rules off it.
+	for _, want := range []string{
+		"The one exception is clone_site for an exact copy",
+		"Always (both paths; not for a clone_site copy",
+		"(not a clone_site copy): bootstrap the brain",
+		"never hand-draw a mockup of a site you can copy",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("systemPrompt doesn't say %q", want)
+		}
+	}
+}
+
 func TestAgentInjectsProjectBrainAndMatchedSkills(t *testing.T) {
 	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
 	t.Setenv("SPINUI_AUTO_CHECK", "0")

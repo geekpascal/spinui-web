@@ -179,6 +179,9 @@ func (r *Registry) CheckPageWith(ctx context.Context, pagePath, pageURL, size st
 		return nil, err
 	}
 	defer stop()
+	if pageURL == "" && r.ClonedFrom(pagePath) != "" {
+		opts.Dial = copyDial(target)
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()

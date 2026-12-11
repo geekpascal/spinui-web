@@ -61,6 +61,12 @@ func (w *pageWatch) noteChange(reg *tools.Registry, path string) {
 	if project == "" || strings.HasPrefix(project, ".") {
 		return
 	}
+	// A copy of a website (clone_site) is judged against the original, which
+	// clone_site compares it with, not against SpinUI's own rules: fixing its
+	// colours or sizes to pass them would make it less like the original.
+	if reg.ClonedFrom(path) != "" {
+		return
+	}
 	if w.pages == nil {
 		w.pages = map[string][]string{}
 	}

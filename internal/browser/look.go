@@ -146,28 +146,12 @@ func LookAt(ctx context.Context, pageURL string, opts LookOptions) (*Look, error
 	if len(views) == 0 {
 		views = []Viewport{Desktop, Phone}
 	}
-	g, err := startGuard(opts.Dial)
+	b, g, err := launchGuarded(ctx, opts.Dial)
 	if err != nil {
 		return nil, err
 	}
 	defer g.close()
-
-	flags := []string{
-		"--proxy-server=http://" + g.addr(),
-		// Chrome goes straight to this computer unless told not to.
-		"--proxy-bypass-list=<-loopback>",
-		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-		"--disable-quic",
-	}
-	b, err := launch(ctx, flags)
-	if err != nil && ctx.Err() == nil {
-		b, err = launch(ctx, flags) // a slow start is often a one-off
-	}
-	if err != nil {
-		return nil, err
-	}
 	defer b.Close()
-	_, _ = b.conn.call(ctx, "", "Browser.setDownloadBehavior", map[string]any{"behavior": "deny"})
 
 	look := &Look{}
 	for i, vp := range views {

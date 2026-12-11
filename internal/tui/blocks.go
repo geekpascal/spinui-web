@@ -530,7 +530,7 @@ func ToolKind(name string) string {
 	switch name {
 	case "read_file", "read_external_file", "view_image", "list_dir", "list_projects", "grep_files", "fan_out", "explore", "diff_files", "git_history", "web_search", "fetch_url", "list_images", "read_dev_logs", "check_page", "look_at_site":
 		return "read"
-	case "write_file", "append_file", "import_file":
+	case "write_file", "append_file", "import_file", "clone_site":
 		return "write"
 	case "edit_file":
 		return "edit"
@@ -611,6 +611,7 @@ var toolVerbs = map[string][3]string{
 	"read_dev_logs":      {"Read dev logs", "Reading dev logs", "Read dev logs"},
 	"check_page":         {"Check", "Checking", "Checked"},
 	"look_at_site":       {"Look at", "Looking at", "Looked at"},
+	"clone_site":         {"Copy", "Copying", "Copied"},
 	"rename_project":     {"Rename", "Renaming", "Renamed"},
 	"ask_user":           {"Ask", "Asking", "Asked"},
 	"remember":           {"Save to memory", "Saving to memory", "Saved to memory"},
@@ -713,6 +714,11 @@ func DescribeTool(name, args, project string) ToolWords {
 		w.Target = quote(get("query"))
 	case "fetch_url":
 		w.Target = shortURL(get("url"))
+	case "clone_site":
+		w.Target = shortURL(get("url"))
+		if into := get("into"); into != "" {
+			w.Note = "into " + into
+		}
 	case "look_at_site":
 		w.Target = shortURL(get("url"))
 		if t := get("text"); t != "" {

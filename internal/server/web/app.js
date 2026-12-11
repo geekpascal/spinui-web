@@ -3180,6 +3180,14 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
   } else if (toolName === "check_page") {
     icon = "codicon-browser";
     text = "Checking the page in a browser...";
+  } else if (toolName === "clone_site") {
+    icon = "codicon-copy";
+    let site = "";
+    try {
+      const parsed = typeof argsStr === "string" ? JSON.parse(argsStr || "{}") : argsStr;
+      site = String(parsed?.url || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+    } catch {}
+    text = site ? `Copying ${site}...` : "Copying a website...";
   } else if (toolName === "look_at_site") {
     icon = "codicon-eye";
     let site = "";
