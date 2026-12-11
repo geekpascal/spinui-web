@@ -63,6 +63,50 @@ func TestPromptsSendExactCopiesToCloneSite(t *testing.T) {
 	}
 }
 
+// Every prompt sends "give my project the look of <url>" to take_design,
+// keeps the project's own setup and content, and checks the result with
+// compare_design; a part of a site, or "inspired by", stays RULE #1's.
+func TestPromptsSendAWebsitesLookToTakeDesign(t *testing.T) {
+	for name, text := range map[string]string{
+		"systemPrompt":    systemPrompt,
+		"moderateProfile": moderateProfile.systemPrompt,
+		"minimalProfile":  minimalProfile.systemPrompt,
+	} {
+		for _, want := range []string{
+			"look and feel of",
+			"take_design(url)",
+			"Keep the project's own framework",
+			"next/font/local",
+			"logo, photos",
+			"licence",
+			"contrast",
+			"compare_design(reference=url",
+			"take_design, compare_design",
+		} {
+			if want == "take_design, compare_design" && name != "moderateProfile" {
+				continue // the tool list is the moderate profile's
+			}
+			if !strings.Contains(text, want) {
+				t.Errorf("%s doesn't say %q", name, want)
+			}
+		}
+	}
+	for _, want := range []string{
+		"RULE #0b — DID THE USER ASK TO GIVE THEIR OWN PROJECT A WEBSITE'S LOOK?",
+		"is RULE #0b: take_design and its kit come first",
+		"take_design is research, not an edit",
+		"nor for a take_design port, RULE #0b",
+		"RULE #1 and look_at_site are enough",
+		"- take_design — ",
+		"- compare_design — ",
+		`manage_plan action="snapshot", url`,
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("systemPrompt doesn't say %q", want)
+		}
+	}
+}
+
 func TestAgentInjectsProjectBrainAndMatchedSkills(t *testing.T) {
 	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
 	t.Setenv("SPINUI_AUTO_CHECK", "0")

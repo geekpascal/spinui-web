@@ -101,35 +101,7 @@ func (r *Registry) runCloneSite(ctx context.Context, args map[string]any) Result
 		return Result{Error: fmt.Sprintf("couldn't copy %s: %v", raw, err)}
 	}
 
-	// Write it where write_file would put files under into.
-	dir := ""
-	var written []*browser.MirrorFile
-	var notWritten []string
-	for _, f := range mirror.Files {
-		wsPath := into + "/" + f.Path
-		mapped, _, err := r.mapProjectPath(wsPath)
-		if err == nil {
-			err = checkWritablePath(mapped)
-		}
-		var abs string
-		if err == nil {
-			abs, err = r.workspace.Resolve(mapped)
-		}
-		if err == nil {
-			r.SnapshotBeforeWrite(mapped)
-			if err = os.MkdirAll(filepath.Dir(abs), 0o755); err == nil {
-				err = writeFileAtomic(abs, f.Data, 0o644)
-			}
-		}
-		if err != nil {
-			notWritten = append(notWritten, fmt.Sprintf("%s (%v)", f.Path, err))
-			continue
-		}
-		if dir == "" {
-			dir = strings.TrimSuffix(strings.TrimSuffix(mapped, f.Path), "/")
-		}
-		written = append(written, f)
-	}
+	dir, written, notWritten := r.writeFiles(into, mirror.Files)
 	if dir == "" {
 		return Result{Error: fmt.Sprintf("couldn't write the copy of %s: %s", raw, strings.Join(notWritten, "; "))}
 	}
@@ -170,6 +142,38 @@ func (r *Registry) runCloneSite(ctx context.Context, args map[string]any) Result
 		"publishes it as their own, those need replacing, so say so once.")
 	res.Output = b.String()
 	return res
+}
+
+// writeFiles writes files under folder into, where write_file would put
+// them, with undo snapshots. It returns the folder as a workspace path ("" if
+// nothing was written), the files written, and why the others weren't.
+func (r *Registry) writeFiles(into string, files []*browser.MirrorFile) (dir string, written []*browser.MirrorFile, notWritten []string) {
+	for _, f := range files {
+		wsPath := into + "/" + f.Path
+		mapped, _, err := r.mapProjectPath(wsPath)
+		if err == nil {
+			err = checkWritablePath(mapped)
+		}
+		var abs string
+		if err == nil {
+			abs, err = r.workspace.Resolve(mapped)
+		}
+		if err == nil {
+			r.SnapshotBeforeWrite(mapped)
+			if err = os.MkdirAll(filepath.Dir(abs), 0o755); err == nil {
+				err = writeFileAtomic(abs, f.Data, 0o644)
+			}
+		}
+		if err != nil {
+			notWritten = append(notWritten, fmt.Sprintf("%s (%v)", f.Path, err))
+			continue
+		}
+		if dir == "" {
+			dir = strings.TrimSuffix(strings.TrimSuffix(mapped, f.Path), "/")
+		}
+		written = append(written, f)
+	}
+	return dir, written, notWritten
 }
 
 // compareClone serves the copy and compares it with the original, and puts

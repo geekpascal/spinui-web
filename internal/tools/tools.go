@@ -236,6 +236,8 @@ func (r *Registry) registerBuiltins() {
 	r.register(r.checkPageTool())
 	r.register(r.lookAtSiteTool())
 	r.register(r.cloneSiteTool())
+	r.register(r.takeDesignTool())
+	r.register(r.compareDesignTool())
 	r.register(r.managePlanTool())
 	r.register(r.projectBrainTool())
 	r.register(r.rememberTool())

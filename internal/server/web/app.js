@@ -3188,6 +3188,16 @@ function showWorkingPlaceholderIfNeeded(assistantBody, toolName, argsStr) {
       site = String(parsed?.url || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
     } catch {}
     text = site ? `Copying ${site}...` : "Copying a website...";
+  } else if (toolName === "take_design" || toolName === "compare_design") {
+    icon = toolName === "take_design" ? "codicon-symbol-color" : "codicon-diff";
+    let site = "";
+    try {
+      const parsed = typeof argsStr === "string" ? JSON.parse(argsStr || "{}") : argsStr;
+      site = String(parsed?.url && toolName === "take_design" ? parsed.url : parsed?.reference || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+    } catch {}
+    text = toolName === "take_design"
+      ? (site ? `Taking the design of ${site}...` : "Taking a website's design...")
+      : (site ? `Comparing with ${site}...` : "Comparing with the website...");
   } else if (toolName === "look_at_site") {
     icon = "codicon-eye";
     let site = "";

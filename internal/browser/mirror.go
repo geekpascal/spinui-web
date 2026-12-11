@@ -35,6 +35,12 @@ type MirrorOptions struct {
 	// MaxFiles and MaxBytes cap the copy (defaults 1500 files, 300 MB).
 	MaxFiles int
 	MaxBytes int64
+
+	// prepare runs on each page before it loads; inspect, after it has been
+	// scrolled through and is back at the top, on the first page only
+	// (first) or every page. DesignKit reads the page with them.
+	prepare func(ctx context.Context, p *Page) error
+	inspect func(ctx context.Context, p *Page, vp Viewport, first bool)
 }
 
 // MirrorFile is one file of a copied site.
@@ -136,7 +142,7 @@ func MirrorSite(ctx context.Context, pageURL string, opts MirrorOptions) (*Mirro
 		}
 		var page *MirrorFile
 		for _, vp := range views {
-			p, err := m.visit(ctx, b, g, next, vp)
+			p, err := m.visit(ctx, b, g, next, vp, first)
 			if err != nil {
 				if first {
 					return nil, err
@@ -410,7 +416,7 @@ func (w *netWatch) list() []struct {
 
 // openPage loads pageURL in a new tab at the viewport's size and waits for
 // it to finish loading. The caller closes the tab and stops the watch.
-func openPage(ctx context.Context, b *Browser, g *guard, pageURL string, vp Viewport, cacheOff bool) (*Page, *netWatch, string, error) {
+func openPage(ctx context.Context, b *Browser, g *guard, pageURL string, vp Viewport, cacheOff bool, prepare func(context.Context, *Page) error) (*Page, *netWatch, string, error) {
 	p, err := b.NewPage(ctx)
 	if err != nil {
 		return nil, nil, "", err
@@ -444,6 +450,11 @@ func openPage(ctx context.Context, b *Browser, g *guard, pageURL string, vp View
 		_, _ = p.Call(ctx, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
 	}
 	_, _ = p.Call(ctx, "Emulation.setUserAgentOverride", map[string]any{"userAgent": ua})
+	if prepare != nil {
+		if err := prepare(ctx, p); err != nil {
+			return fail(err)
+		}
+	}
 
 	res, err := p.Call(ctx, "Page.navigate", map[string]any{"url": pageURL})
 	if err != nil {
@@ -524,10 +535,10 @@ func mainFrameID(ctx context.Context, p *Page) string {
 
 // visit opens one page at one size, scrolls through it, and keeps every
 // file it loaded. It returns the page's own file.
-func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport) (*MirrorFile, error) {
+func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, first bool) (*MirrorFile, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
-	p, w, href, err := openPage(ctx, b, g, pageURL, vp, true)
+	p, w, href, err := openPage(ctx, b, g, pageURL, vp, true, m.opts.prepare)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +556,9 @@ func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL s
 		_, _ = evaluateIn(ctx, p, world, scrollThroughJS)
 	}
 	_ = w.waitQuiet(ctx, 8*time.Second)
+	if m.opts.inspect != nil {
+		m.opts.inspect(ctx, p, vp, first)
+	}
 
 	frame := mainFrameID(ctx, p)
 	var page *MirrorFile

@@ -117,7 +117,7 @@ func changesFiles(toolName string) bool {
 		return true
 	}
 	switch toolName {
-	case "run_command", "rename_project", "undo", "git_rollback", "manage_plan", "remember", "project_brain", "clone_site":
+	case "run_command", "rename_project", "undo", "git_rollback", "manage_plan", "remember", "project_brain", "clone_site", "take_design":
 		return true
 	}
 	return false

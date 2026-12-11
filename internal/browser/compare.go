@@ -246,7 +246,7 @@ type shots struct {
 func shoot(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, ys []int) (*shots, error) {
 	ctx, cancel := context.WithTimeout(parent, 75*time.Second)
 	defer cancel()
-	p, w, _, err := openPage(ctx, b, g, pageURL, vp, true)
+	p, w, _, err := openPage(ctx, b, g, pageURL, vp, true, nil)
 	if err != nil {
 		return nil, err
 	}

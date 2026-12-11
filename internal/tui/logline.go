@@ -86,6 +86,10 @@ func CallName(name string) string {
 		return "LookAtSite"
 	case "clone_site":
 		return "CloneSite"
+	case "take_design":
+		return "TakeDesign"
+	case "compare_design":
+		return "CompareDesign"
 	case "rename_project":
 		return "Rename"
 	case "undo":
