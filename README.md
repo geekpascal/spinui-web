@@ -198,7 +198,7 @@ spinui mcp add docs --url https://example.com/mcp      # a remote server
 spinui mcp list
 ```
 
-You can also paste the JSON into **Settings → MCP servers**, or ask the agent to add a server. The agent asks before every MCP tool call unless you mark the server trusted, and local servers never get your API keys.
+You can also paste the JSON into **Settings → MCP servers**, or ask the agent to add a server. The agent asks before every MCP tool call unless you mark the server trusted or turn on auto-approve (YOLO mode in the browser IDE, which starts on), and local servers never get your API keys.
 
 ### Skills
 
@@ -245,7 +245,7 @@ Ollama and LM Studio are found automatically, with the models they have installe
 SpinUI runs code on your machine, so its defaults are careful:
 
 - **Local only.** The server listens on `127.0.0.1` and answers only its own page, so other websites and the apps you preview can't drive it. It has no login, so set `SPINUI_HOST` only if you understand that.
-- **Commands ask first,** in the browser and the terminal, unless you turn on auto-approve (`/auto`). A few read-only commands, such as `ls`, `cat` and `git status`, run without asking. With auto-approve on, every command runs without asking, as in Claude Code's bypass mode, but `sudo`, formatting a disk and `rm -rf` of the project or your home folder are always refused. These checks are a safety net, not a sandbox, so read a command before you approve it.
+- **Commands ask first in the terminal,** unless you turn on auto-approve (`/auto`). The browser IDE starts in YOLO mode, so commands and MCP tools run there without asking; switch YOLO mode off in **Settings → General** and they ask first there too. A few read-only commands, such as `ls`, `cat` and `git status`, never ask. With auto-approve or YOLO mode on, every command runs without asking, as in Claude Code's bypass mode, but `sudo`, formatting a disk and `rm -rf` of the project or your home folder are always refused. These checks are a safety net, not a sandbox, so read a command before you approve it.
 - **Files stay in the project.** File tools can't leave the open project or write inside `.git`. A file from elsewhere is copied in or read only after you approve it, and private places such as `~/.ssh`, keychains, cloud credentials, browser data and `.env` files are always refused.
 - **Secrets stay out of child processes.** Commands, dev servers and the terminal run without your API keys and tokens.
 - **The plan page is yours alone.** It's served only on this computer, behind a random token, and runs mockups in a sandbox.
