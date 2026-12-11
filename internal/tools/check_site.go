@@ -42,7 +42,11 @@ func (r *Registry) CheckSite(ctx context.Context, pagePath, pageURL, size string
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	site, err := browser.CheckSite(ctx, target, views, sitePages, browser.Options{Dark: dark})
+	opts := browser.Options{Dark: dark}
+	if pageURL == "" && r.ClonedFrom(pagePath) != "" {
+		opts.Dial = copyDial(target)
+	}
+	site, err := browser.CheckSite(ctx, target, views, sitePages, opts)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't check %s: %w", label, err)
 	}

@@ -43,11 +43,11 @@ func CheckSite(ctx context.Context, startURL string, views []Viewport, maxPages 
 	if err != nil {
 		return nil, err
 	}
-	b, err := launchForCheck(ctx)
+	b, done, err := launchFor(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	defer b.Close()
+	defer done()
 
 	type broken struct {
 		page   int // the first page with a link to it

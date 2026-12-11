@@ -126,6 +126,16 @@ Agents that design from memory make pages that look alike. SpinUI's agent can st
 
 Ask for "a pricing page like Linear's" and the plan is built from linear.app/pricing's real numbers. The agent takes values and layout ideas, never a site's logo, images or copy, and your project's own design comes first.
 
+### Exact copies of a website
+
+Ask SpinUI to "clone https://example.com" and `clone_site` copies the site's real files instead of redrawing it:
+
+- **Everything the page uses:** it opens the site in a browser at desktop and phone size and scrolls through it, so it also keeps the code, images and data that only load as you scroll or click. It also downloads the files that this code names, such as fonts in stylesheets, code loaded later, and images in hidden parts of the page.
+- **Works offline:** images and fonts from other hosts, such as a CMS or a font service, are copied too, and the links to them are rewritten. Analytics and tracking scripts are left out.
+- **Checked against the original:** it serves the copy and compares it with the live site, screen by screen at desktop and phone size, then lists anything that is missing.
+
+The copy is the site's built output, so you serve its folder to view it. The site's logo, images and text still belong to its owner.
+
 ### Any model, even a small free one on your computer
 
 Claude, GPT, Gemini, DeepSeek, Kimi, Groq and OpenRouter work, and so do Ollama and LM Studio models on your own computer, free and private. Small local models get a prompt written for them and guardrails for their usual mistakes; a 3B model can build a simple three-file website. Prompts are kept cacheable, and the **Usage** panel shows how much of each model's input the cache served.

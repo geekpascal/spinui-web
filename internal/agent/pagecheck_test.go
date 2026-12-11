@@ -305,6 +305,47 @@ func TestPageWatchFollowsPageFiles(t *testing.T) {
 	}
 }
 
+// Files in a copy of a website aren't checked against SpinUI's own rules:
+// clone_site compares the copy with the original instead.
+func TestPageWatchLeavesClonedSitesAlone(t *testing.T) {
+	reg, proj := newTestRegistry(t, "site")
+	if err := os.MkdirAll(filepath.Join(proj, ".spinui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := func(json string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(proj, ".spinui", "clones.json"), []byte(json), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The copy is in a folder of the project: only that folder is left alone.
+	record(`{"copy": {"url": "https://ileri.wtf/", "at": "2026-12-11T00:00:00Z"}}`)
+	var w pageWatch
+	w.noteChange(reg, "site/copy/index.html")
+	w.noteChange(reg, "site/copy/_app/immutable/chunks/a.js")
+	if len(w.order) != 0 {
+		t.Fatalf("a cloned folder's files went to the check: %v %v", w.order, w.pages)
+	}
+	if got := reg.ClonedFrom("site/copy/index.html"); got != "https://ileri.wtf/" {
+		t.Errorf("ClonedFrom %q", got)
+	}
+	w.noteChange(reg, "site/copyright.html")
+	w.noteChange(reg, "site/index.html")
+	if len(w.order) != 1 || len(w.pages["site"]) != 2 {
+		t.Errorf("the project's own pages should still be checked: %v %v", w.order, w.pages)
+	}
+
+	// The whole project is the copy.
+	record(`{"": {"url": "https://ileri.wtf/", "at": "2026-12-11T00:00:00Z"}}`)
+	var whole pageWatch
+	whole.noteChange(reg, "site/index.html")
+	whole.noteChange(reg, "site/css/x.css")
+	if len(whole.order) != 0 {
+		t.Errorf("a cloned project's files went to the check: %v", whole.order)
+	}
+}
+
 func TestPageWatchNote(t *testing.T) {
 	w := pageWatch{open: []string{"index.html: a", "index.html: b", "index.html: c", "index.html: d"}}
 	if got, want := w.note(), "\n\n**Checked in a browser:** 4 problems are still open: index.html: a; index.html: b; index.html: c; and 1 more."; got != want {

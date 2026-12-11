@@ -197,6 +197,7 @@ function traceToolText(name, args, done) {
     case "web_search": return ["codicon-globe", pick("Searching the web for", "Searched the web for"), a.query || ""];
     case "fetch_url": return ["codicon-globe", pick("Fetching", "Fetched"), traceHost(a.url)];
     case "look_at_site": return ["codicon-eye", pick("Looking at", "Looked at"), traceHost(a.url)];
+    case "clone_site": return ["codicon-copy", pick("Copying", "Copied"), traceHost(a.url)];
     case "explore": return ["codicon-telescope", pick("Exploring", "Explored"), a.query || "the codebase"];
     case "fan_out": return ["codicon-type-hierarchy", pick("Running", "Ran"), "parallel lookups"];
     case "remember": return ["codicon-lightbulb", pick("Saving", "Saved"), "to project memory"];

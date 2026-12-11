@@ -615,7 +615,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 					for _, img := range result.Images {
 						stepImages = append(stepImages, llm.StoredImage{Path: img.Path, DataURL: img.DataURL, MimeType: img.MimeType})
 					}
-				} else if toolName == "check_page" || toolName == "look_at_site" {
+				} else if toolName == "check_page" || toolName == "look_at_site" || toolName == "clone_site" {
 					result.Images = nil // the report says it all in words
 				} else {
 					model := "this model"
