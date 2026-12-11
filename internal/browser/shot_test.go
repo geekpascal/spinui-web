@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/jpeg"
@@ -158,12 +159,17 @@ func TestElementShotLooksAsTheUserSawIt(t *testing.T) {
 	}
 	defer b.Close()
 
+	// Offered no scheme, the page gets the browser's own, which follows the
+	// computer's appearance, as the preview does: dark on a Mac in Dark
+	// mode, light on most CI machines.
+	ownDark := browserPrefersDark(ctx, t, b)
+
 	for _, c := range []struct {
 		name string
 		look PageLook
 		dark bool
 	}{
-		{"nothing", PageLook{}, false},
+		{"nothing", PageLook{}, ownDark},
 		{"a dark scheme", PageLook{ColorScheme: "dark"}, true},
 		{"a light scheme", PageLook{ColorScheme: "light"}, false},
 		{"dark saved for good", PageLook{ColorScheme: "light", LocalStorage: map[string]string{"theme": "dark"}}, true},
@@ -190,6 +196,26 @@ func TestElementShotLooksAsTheUserSawIt(t *testing.T) {
 			t.Errorf("with %s, the bar is (%d, %d, %d), want it dark: %v", c.name, r>>8, g>>8, bl>>8, c.dark)
 		}
 	}
+}
+
+// browserPrefersDark reports whether b offers pages dark mode when nothing
+// asks it for a scheme.
+func browserPrefersDark(ctx context.Context, t *testing.T, b *Browser) bool {
+	t.Helper()
+	p, err := b.NewPage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	res, err := evaluate(ctx, p, `matchMedia("(prefers-color-scheme: dark)").matches`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dark bool
+	if err := json.Unmarshal(res, &dark); err != nil {
+		t.Fatalf("the browser's own scheme: %s: %v", res, err)
+	}
+	return dark
 }
 
 // A shot gets the cookies it's given, on the page's own address only, so a
