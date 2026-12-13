@@ -209,14 +209,19 @@ func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport
 	beyond := h > float64(vp.Height) || w > float64(vp.Width)
 	capture := func(format string) ([]byte, error) {
 		params := map[string]any{
-			"format":                format,
-			"captureBeyondViewport": beyond,
-			"clip":                  map[string]any{"x": x, "y": y, "width": w, "height": h, "scale": scale},
+			"format": format,
+			"clip":   map[string]any{"x": x, "y": y, "width": w, "height": h, "scale": scale},
 		}
 		if format == "jpeg" {
 			params["quality"] = 85
 		}
-		shot, err := p.Call(ctx, "Page.captureScreenshot", params)
+		var shot json.RawMessage
+		var err error
+		if beyond {
+			shot, err = captureBeyond(ctx, p, params)
+		} else {
+			shot, err = p.Call(ctx, "Page.captureScreenshot", params)
+		}
 		if err != nil {
 			return nil, err
 		}

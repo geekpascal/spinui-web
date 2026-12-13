@@ -2356,6 +2356,9 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     }
   }
 
+  // What goes with this message. Anything attached from here on is for the
+  // next one, and stays in the composer.
+  const sent = new Set(attachedContext);
   setRunning(true);
 
   try {
@@ -2382,7 +2385,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     });
 
     if (!opts.attach) {
-      attachedContext.length = 0;
+      attachedContext.splice(0, attachedContext.length, ...attachedContext.filter((item) => !sent.has(item)));
       renderImageChips();
     }
 

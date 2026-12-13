@@ -509,12 +509,7 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 			clip = box
 		}
 	}
-	shot, err := p.Call(ctx, "Page.captureScreenshot", map[string]any{
-		"format":                "jpeg",
-		"quality":               80,
-		"captureBeyondViewport": true,
-		"clip":                  clip,
-	})
+	shot, err := captureBeyond(ctx, p, map[string]any{"format": "jpeg", "quality": 80, "clip": clip})
 	if err == nil {
 		var img struct {
 			Data string `json:"data"`
