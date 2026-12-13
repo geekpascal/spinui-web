@@ -192,6 +192,12 @@ const els = {
   imagePreviewPrev: document.getElementById("imagePreviewPrev"),
   imagePreviewNext: document.getElementById("imagePreviewNext"),
   imagePreviewClose: document.getElementById("imagePreviewClose"),
+  imagePreviewMarks: document.getElementById("imagePreviewMarks"),
+  imageMarkBar: document.getElementById("imageMarkBar"),
+  imageMarkUndo: document.getElementById("imageMarkUndo"),
+  imageMarkClear: document.getElementById("imageMarkClear"),
+  imageMarkHint: document.getElementById("imageMarkHint"),
+  imageMarkDone: document.getElementById("imageMarkDone"),
     explorerContextMenu: document.getElementById("explorerContextMenu"),
   };
 
@@ -1479,7 +1485,8 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && isRunning && document.activeElement !== els.taskInput) {
+    // With a dialog open, Escape is the dialog's: it closes that, not the run.
+    if (event.key === "Escape" && isRunning && document.activeElement !== els.taskInput && !document.querySelector("dialog:modal")) {
       event.preventDefault();
       stopAgent();
     }
@@ -2253,7 +2260,8 @@ async function runTask(task, opts = {}) {
   const elementShots = providerSupportsVision() ? pickedElementShots(selectionsToSend) : [];
 
   const selectionPrefix = buildSelectionContextPrefix(selectionsToSend);
-  let taskPayload = `${selectionPrefix}${task || ""}`.trim();
+  const marksNote = imageMarksNote([...imagesToSend, ...elementShots]);
+  let taskPayload = `${selectionPrefix}${marksNote}${task || ""}`.trim();
   if (!taskPayload && filesToSend.length > 0) {
     const names = filesToSend.map((f) => (f.path ? f.path.split("/").pop() : f.project)).join(", ");
     taskPayload = `Please review and work with the attached file(s): ${names}`;
@@ -4892,8 +4900,16 @@ function collectImagePreviewItems(trigger) {
     .map((el) => ({
       src: el.dataset.imageSrc || "",
       caption: imagePreviewCaptionFromTrigger(el),
+      target: attachmentOfTrigger(el),
     }))
     .filter((item) => item.src);
+}
+
+/** The attachment a composer chip's picture is of, to keep drawings on; null for an image already sent. */
+function attachmentOfTrigger(trigger) {
+  const remove = trigger.closest(".composer-image-chips .image-chip")?.querySelector(".image-chip-remove");
+  const item = remove ? attachedContext[Number(remove.dataset.index)] : null;
+  return item ? item.element?.shot || item : null;
 }
 
 function renderImagePreviewThumbs() {
@@ -4927,14 +4943,16 @@ function showImagePreviewAt(index) {
   const items = imagePreviewState.items;
   if (!dialog || !img || !items.length) return;
 
+  keepImageMarks();
   const next = ((index % items.length) + items.length) % items.length;
   imagePreviewState.index = next;
   const item = items[next];
   const caption = item.caption || "";
   const hasGallery = items.length > 1;
 
-  img.src = item.src;
+  img.src = openImageMarks(item);
   img.alt = caption || "Attached image";
+  redrawMarks();
   if (els.imagePreviewCaption) {
     els.imagePreviewCaption.textContent = caption;
     els.imagePreviewCaption.classList.toggle("hidden", !caption);
@@ -4961,6 +4979,7 @@ function initImagePreview() {
   if (!dialog) return;
 
   const closePreview = () => {
+    keepImageMarks();
     dialog.close();
     dialog.classList.remove("has-gallery");
     imagePreviewState.items = [];
@@ -4981,7 +5000,9 @@ function initImagePreview() {
     }
   };
 
+  initImageMarks();
   els.imagePreviewClose?.addEventListener("click", closePreview);
+  els.imageMarkDone?.addEventListener("click", closePreview);
   els.imagePreviewPrev?.addEventListener("click", (event) => {
     event.stopPropagation();
     stepImagePreview(-1);
@@ -4997,7 +5018,7 @@ function initImagePreview() {
     showImagePreviewAt(Number(thumb.dataset.index));
   });
   dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) closePreview();
+    if (event.target === dialog && !imageMarks.justDrew) closePreview();
   });
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();

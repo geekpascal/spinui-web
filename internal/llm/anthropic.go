@@ -190,7 +190,7 @@ func (c *Client) buildAnthropicRequestWith(messages []Message, tools []ToolDefin
 	betas := c.applyClaudeProfile(&req, profile, quick)
 
 	var system []string
-	budget := contextCharBudget(c.cfg.Provider, c.cfg.Model)
+	budget := c.historyBudget(messages, tools, req.MaxTokens)
 	for _, message := range TrimMessagesForBudget(messages, budget) {
 		if message.Role == "system" {
 			if text := strings.TrimSpace(MessageString(message)); text != "" {
@@ -633,8 +633,8 @@ func usageFromAnthropic(usage anthropicUsage) *Usage {
 
 func normalizeAnthropicStopReason(reason string) string {
 	switch reason {
-	case "max_tokens":
-		return "length"
+	case "max_tokens", "model_context_window_exceeded":
+		return "length" // cut off by the reply's limit, or by a full window
 	case "tool_use":
 		return "tool_calls"
 	case "end_turn", "stop_sequence", "refusal":

@@ -279,6 +279,16 @@ func (m *Manager) NeedsApproval(name string) bool {
 	return c == nil || !c.cfg.Trusted
 }
 
+// ReadOnly reports whether the server marks the tool as one that changes
+// nothing. The mark is the server's own word, so it only decides what runs at
+// the same time, never what runs without asking.
+func (m *Manager) ReadOnly(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.toolLocked(m.byTool[name])
+	return t != nil && t.Annotations != nil && t.Annotations.ReadOnlyHint
+}
+
 // Describe returns the server and tool names behind a qualified name.
 func (m *Manager) Describe(name string) (string, string) {
 	m.mu.Lock()

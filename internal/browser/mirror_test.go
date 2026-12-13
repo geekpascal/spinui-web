@@ -364,3 +364,77 @@ func mustURL(t *testing.T, raw string) *url.URL {
 	}
 	return u
 }
+
+// An image service sends every picture from one address, and picks which by
+// the query; a stylesheet's address can be the folder its fonts are in. Each
+// file is kept, and the pages name it where it is.
+func TestMirrorSiteKeepsFilesThatShareAnAddress(t *testing.T) {
+	needBrowser(t)
+	pics := map[string][]byte{"/red.png": pngOf(color.RGBA{200, 30, 30, 255}), "/blue.png": pngOf(color.RGBA{30, 30, 200, 255})}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<!doctype html><html><head><link rel="stylesheet" href="/type/fonts?families=Kite,400&v=1"></head><body>
+<a href="/library">Library</a>
+<img id="red" src="/_next/image?url=%2Fred.png&amp;w=64&amp;q=75" srcset="/_next/image?url=%2Fred.png&amp;w=64&amp;q=75 1x">
+<img id="blue" src="/_next/image?url=%2Fblue.png&amp;w=64&amp;q=75">
+<script>fetch("/library?_rsc=1"); fetch("/library/books?_rsc=1");</script>
+</body></html>`)
+		case "/_next/image":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pics[r.URL.Query().Get("url")])
+		case "/type/fonts":
+			w.Header().Set("Content-Type", "text/css")
+			fmt.Fprint(w, `@font-face { font-family: Kite; src: url("/type/fonts/kite.woff2") format("woff2"); } body { font-family: Kite; color: rgb(1, 2, 3) }`)
+		case "/type/fonts/kite.woff2":
+			w.Header().Set("Content-Type", "font/woff2")
+			fmt.Fprint(w, "font bytes")
+		case "/library", "/library/books":
+			w.Header().Set("Content-Type", "text/x-component")
+			fmt.Fprint(w, "0:data of "+r.URL.Path)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(site.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	m, err := MirrorSite(ctx, site.URL+"/", MirrorOptions{Dial: dialOnly(site)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]*MirrorFile{}
+	for _, f := range m.Files {
+		files[f.Path] = f
+	}
+	page := string(files["index.html"].Data)
+	for id, pic := range map[string]string{"red": "/red.png", "blue": "/blue.png"} {
+		_, after, _ := strings.Cut(page, `id="`+id+`" src="`)
+		src, _, _ := strings.Cut(after, `"`)
+		p := strings.TrimPrefix(src, "/")
+		if i := strings.Index(p, "?"); i >= 0 {
+			p = p[:i]
+		}
+		if f := files[p]; f == nil || !bytes.Equal(f.Data, pics[pic]) {
+			t.Errorf("the %s picture's src is %q, which isn't its file", id, src)
+		}
+	}
+	if files["type/fonts.css"] == nil || files["type/fonts/kite.woff2"] == nil || !strings.Contains(page, `href="/type/fonts.css"`) {
+		t.Errorf("the stylesheet and the font under it: %v\n%s", files, page)
+	}
+	if !strings.Contains(page, `<a href="/library">`) {
+		t.Errorf("a link to a page should stay as it is:\n%s", page)
+	}
+	// A folder and a file can't have one name.
+	for p := range files {
+		for q := range files {
+			if strings.HasPrefix(q, p+"/") {
+				t.Errorf("%s is in the way of %s", p, q)
+			}
+		}
+	}
+	if files["library/books"] == nil && files["library/books.txt"] == nil {
+		t.Errorf("the data under /library isn't kept")
+	}
+}

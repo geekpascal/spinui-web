@@ -47,7 +47,7 @@ func (r *Registry) SkillsDigestForTask(task string) (string, []string) {
 	if len(matched) > 0 {
 		b.WriteString("\n### Matched for this request (load BEFORE starting)\n")
 		for _, sk := range matched {
-			writeSkillDigestLine(&b, sk)
+			writeSkillDigestLine(&b, sk, matchedDescChars)
 		}
 	}
 
@@ -58,7 +58,7 @@ func (r *Registry) SkillsDigestForTask(task string) (string, []string) {
 		if matchedSet[sk.Name] {
 			continue
 		}
-		writeSkillDigestLine(&b, sk)
+		writeSkillDigestLine(&b, sk, listedDescChars)
 	}
 	if len(matched) == len(list) {
 		b.WriteString("(All installed skills are listed under Matched above.)\n")
@@ -66,7 +66,14 @@ func (r *Registry) SkillsDigestForTask(task string) (string, []string) {
 	return strings.TrimRight(b.String(), "\n") + "\n", names
 }
 
-func writeSkillDigestLine(b *strings.Builder, sk skills.Skill) {
+// How much of a skill's description goes in the digest, which every request
+// carries. Some run to a page; use_skill loads the rest.
+const (
+	matchedDescChars = 500
+	listedDescChars  = 200
+)
+
+func writeSkillDigestLine(b *strings.Builder, sk skills.Skill, descChars int) {
 	scope := ""
 	if sk.Scope == "project" {
 		scope = " [project]"
@@ -79,10 +86,23 @@ func writeSkillDigestLine(b *strings.Builder, sk skills.Skill) {
 		}
 		extra = fmt.Sprintf(" (%d %s)", len(sk.Files), noun)
 	}
-	fmt.Fprintf(b, "- `%s`%s%s: %s\n", sk.Name, scope, extra, oneLineText(sk.Description))
+	fmt.Fprintf(b, "- `%s`%s%s: %s\n", sk.Name, scope, extra, shortText(oneLineText(sk.Description), descChars))
 }
 
 func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// shortText cuts s to about max characters, at the end of a word.
+func shortText(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	cut := string(r[:max])
+	if i := strings.LastIndexByte(cut, ' '); i > 0 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,.;:—-") + "…"
+}
 
 func (r *Registry) useSkillTool() Tool {
 	return Tool{

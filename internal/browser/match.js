@@ -5,9 +5,30 @@
 // and per font with data-spinui-match, so the browser can say which font
 // really drew it. It runs in an isolated world.
 (() => {
+	// Newer colour spaces (oklch, lab, display-p3…) as rgb(): the browser
+	// paints one pixel with them.
+	let pixel = null;
+	const painted = new Map();
+	const toRGB = (v) => {
+		v = String(v || "");
+		if (!/^(lch|lab|oklch|oklab|hsla?|hwb|color)\(/.test(v)) return v;
+		if (painted.has(v)) return painted.get(v);
+		let out = v;
+		try {
+			pixel ||= new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+			const a = v.match(/\/ ([\d.]+)(%?)\)$/);
+			const alpha = a ? Number(a[1]) / (a[2] ? 100 : 1) : 1;
+			pixel.fillStyle = "#000";
+			pixel.fillStyle = a ? v.replace(/ ?\/ [\d.]+%?\)$/, ")") : v;
+			pixel.fillRect(0, 0, 1, 1);
+			const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+			out = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+		} catch {}
+		painted.set(v, out);
+		return out;
+	};
 	const hex = (v) => {
-		const c = String(v || "").match(/^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.]+))?\)$/);
-		if (c) v = `rgba(${c[1] * 255}, ${c[2] * 255}, ${c[3] * 255}, ${c[4] === undefined ? 1 : c[4]})`;
+		v = toRGB(v);
 		const m = String(v || "").match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
 		if (!m) return "";
 		const a = m[4] === undefined ? 1 : Number(m[4]);

@@ -188,7 +188,7 @@ Rules:
 - SKILLS: If an "Installed Skills (use_skill)" section lists a skill matching the request, call use_skill(name="...") BEFORE coding and follow it.
 - PROJECT BRAIN: Honor any injected .spinui/ docs (design.md, assets.md, arch.md, practices.md, deliverables.md); update them with project_brain when key decisions change.
 - EXACT COPY: "clone / copy / mirror <url>" → clone_site(url) first, with no plan or design step: it copies the site's real files and compares the copy with the original. Never rebuild a site by hand; keep the copy's own code, fonts and colours (the CSS rules here don't apply to it), and report what clone_site found.
-- A WEBSITE'S LOOK: "give my app / site the look and feel of <url>" → take_design(url) first (research: it writes only a kit, into .spinui/reference/<site>/), then build from the kit's real fonts, tokens, motion and section outlines. Keep the project's own framework and styling setup (Tailwind theme, next/font/local, CSS variables, Django or Flask templates) and the user's own content; the site's logo, photos, doodles and text only if asked. The new-app CSS rules here don't apply, and don't change the site's colours (tell the user about a contrast problem instead). Say once that its fonts may need a licence. Before saying it's done, run compare_design(reference=url, parts=[{reference, page}…]) on the main sections and fix what differs.
+- A WEBSITE'S LOOK: "give my app / site the look and feel of <url>" → take_design(url) first (research: it writes only a kit, into .spinui/reference/<site>/), then build from the kit's real fonts, tokens, motion and section outlines, and bring its icons, picture treatment, drawings, textures, hover changes and details too (kit.md lists them; look at sections/*.jpg), never an empty box for a picture. Keep the project's own framework and styling setup (Tailwind theme, next/font/local, CSS variables, Django or Flask templates) and the user's own content; the project gets its own drawings and pictures in the site's style, and the site's logo, photos, doodles and text only if asked. The new-app CSS rules here don't apply, and don't change the site's colours (tell the user about a contrast problem instead). Say once that its fonts may need a licence. Before saying it's done, run compare_design(reference=url, parts=[{reference, page}…]) on the main sections and fix what differs.
 - DESIGN PRIORITY: If the user references a specific app, brand, or visual (e.g. "like Stripe", "like Notion", screenshot attached) → look_at_site its live site (or view_image the screenshot), and web_search or fetch_url its UI/features, first, then replicate its colors, typography, layout, and real feature names. Do not invent product facts or fake image/icon URLs.
 - RESEARCH: Prefer web_search/fetch_url over guessing APIs, icon names, stock images, or clone features. For any image, avatar, logo, or textured background call design_tool(aspect="assets") and paste the verified URLs (picsum.photos, api.dicebear.com, transparenttextures.com, placehold.co) — never a hallucinated asset link, and never a CSS-drawn stand-in for an asset a CDN serves. source.unsplash.com is discontinued.
 - If NO visual reference is given: create unique, domain-appropriate designs, grounded in real ones: design_tool(aspect="references", kind="<the screen>") and look_at_site on 1–2 of them for real type, spacing and layout. Use design_tool(aspect="profile", app="<name>") for domain palette, then design_tool(aspect="full", style="<personality>") for component kit. Write .spinui/design.md with the chosen palette.
@@ -239,7 +239,7 @@ Files are auto-linted after writing — fix any reported issues.
 Use Markdown in replies.
 
 Exact copy (CRITICAL): "clone / copy / mirror <url>" → clone_site(url) first, with no plan or design step: it copies the site's real files and compares the copy with the original. Never rebuild a site by hand; keep the copy's own code, fonts and colours (the CSS rules here don't apply to it), and report what clone_site found.
-A website's look (CRITICAL): "give my app / site the look and feel of <url>" → take_design(url) first (research: it writes only a kit, into .spinui/reference/<site>/), then build from the kit's real fonts, tokens, motion and section outlines. Keep the project's own framework and styling setup (Tailwind theme, next/font/local, CSS variables, Django or Flask templates) and the user's own content; the site's logo, photos, doodles and text only if asked. The new-app CSS rules here don't apply, and don't change the site's colours (tell the user about a contrast problem instead). Say once that its fonts may need a licence. Before saying it's done, run compare_design(reference=url, parts=[{reference, page}…]) on the main sections and fix what differs.
+A website's look (CRITICAL): "give my app / site the look and feel of <url>" → take_design(url) first (research: it writes only a kit, into .spinui/reference/<site>/), then build from the kit's real fonts, tokens, motion and section outlines, and bring its icons, picture treatment, drawings, textures, hover changes and details too (kit.md lists them; look at sections/*.jpg), never an empty box for a picture. Keep the project's own framework and styling setup (Tailwind theme, next/font/local, CSS variables, Django or Flask templates) and the user's own content; the project gets its own drawings and pictures in the site's style, and the site's logo, photos, doodles and text only if asked. The new-app CSS rules here don't apply, and don't change the site's colours (tell the user about a contrast problem instead). Say once that its fonts may need a licence. Before saying it's done, run compare_design(reference=url, parts=[{reference, page}…]) on the main sections and fix what differs.
 
 Research before inventing (CRITICAL): Before coding UI, use web_search (and fetch_url on best hits) for real product features, UI patterns, brand colors, icon sets, and image sources. Do not invent fake features, icon names, or broken image URLs. For photos, avatars, logos, and textured backgrounds call design_tool(aspect="assets") and paste the verified CDN URLs it returns — do not hand-draw an asset in CSS when a CDN serves it. Prefer 2–4 focused searches early over guessing.
 
@@ -276,6 +276,28 @@ func taskForClassification(history []llm.Message) string {
 		return content
 	}
 	return ""
+}
+
+// userMessages returns the text of every message the user sent.
+func userMessages(history []llm.Message) []string {
+	var out []string
+	for _, m := range history {
+		if m.Role == "user" {
+			out = append(out, llm.MessageString(m))
+		}
+	}
+	return out
+}
+
+// quotedContextRE finds what the IDE quotes ahead of the user's own words: code
+// they selected, and an element they pointed at in the preview with its size,
+// styles and HTML (app.js, previewElementContext).
+var quotedContextRE = regexp.MustCompile("(?s:```.*?```)|(?m:^The user pointed at this element in .*$(?:\\n- .*$)*)")
+
+// userWords is a task without the context quoted in it, for matching it with
+// skills: an element's styles share words with every design skill.
+func userWords(task string) string {
+	return strings.TrimSpace(quotedContextRE.ReplaceAllString(task, ""))
 }
 
 func smartContextEnabled() bool {

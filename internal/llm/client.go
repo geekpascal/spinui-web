@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -330,6 +331,9 @@ type Client struct {
 	failover  []*Client      // ordered fallback candidates (orchestrator only)
 	health    *healthScoreboard
 	failFast  bool // pool member: give up fast on provider-down so the router can hop
+	// learnedBudget is a lower conversation budget, in characters, set once
+	// the provider has called a request too long (0 = none; see budget.go).
+	learnedBudget atomic.Int64
 	// OnFailover is invoked before hopping from one sub-model to another,
 	// with the error that made the first one fail.
 	OnFailover func(from, to RouteDecision, reason error)
@@ -524,7 +528,7 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 // buildChatRequestFor builds a Chat Completions body. quick marks short side
 // tasks (commit messages, titles) that need an answer, not deliberation.
 func (c *Client) buildChatRequestFor(messages []Message, tools []ToolDefinition, stream bool, maxTokens int, quick bool) ([]byte, error) {
-	budget := contextCharBudget(c.cfg.Provider, c.cfg.Model)
+	budget := c.historyBudget(messages, tools, maxTokens)
 	req := chatRequest{
 		Model:    c.cfg.Model,
 		Messages: c.normalizeMessagesForAPI(TrimMessagesForBudget(messages, budget)),
@@ -635,8 +639,10 @@ func (c *Client) ChatWithRetry(ctx context.Context, messages []Message, tools []
 			}
 		}
 
-		msg, err := c.withLocalToolCalls(ctx, tools, nil, func(ctx context.Context, _ func(Message)) (Message, error) {
-			return c.chatOnce(ctx, messages, tools)
+		msg, err := c.trimToFit(messages, tools, func() (Message, error) {
+			return c.withLocalToolCalls(ctx, tools, nil, func(ctx context.Context, _ func(Message)) (Message, error) {
+				return c.chatOnce(ctx, messages, tools)
+			})
 		})
 		if err == nil {
 			c.recordHealthSuccess()
@@ -855,8 +861,10 @@ func (c *Client) StreamChat(ctx context.Context, messages []Message, tools []Too
 				onChunk(delta)
 			}
 		}
-		msg, err := c.withLocalToolCalls(ctx, tools, wrapped, func(ctx context.Context, onChunk func(Message)) (Message, error) {
-			return c.streamChatOnce(ctx, messages, tools, onChunk)
+		msg, err := c.trimToFit(messages, tools, func() (Message, error) {
+			return c.withLocalToolCalls(ctx, tools, wrapped, func(ctx context.Context, onChunk func(Message)) (Message, error) {
+				return c.streamChatOnce(ctx, messages, tools, onChunk)
+			})
 		})
 		if err == nil {
 			c.recordHealthSuccess()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -15,20 +16,29 @@ import (
 // usesOpenAIResponses reports whether this client should talk to OpenAI's
 // native Responses API (/v1/responses) instead of Chat Completions.
 //
-// Newer OpenAI models (GPT-6.1, GPT-6.2, GPT-6 Astra, Codex, o3/o4) either
-// require /v1/responses for tool calling or expose reasoning summaries and
-// prompt caching metrics there. Users can also opt any OpenAI model in with
-// OPENAI_USE_RESPONSES_API=1.
+// Some models (GPT-6.1, GPT-6.2, GPT-6 Astra, Codex, o3/o4) need it for tool
+// calling at all. The rest of GPT-5 and GPT-6 do take tools on Chat
+// Completions, but only with reasoning_effort "none", so an agent there never
+// thinks between steps; they use Responses too, where tools and reasoning
+// work together. That second group stays on Chat Completions when
+// OPENAI_BASE_URL points somewhere else, since a compatible server may not
+// have /responses. OPENAI_USE_RESPONSES_API=1 or 0 decides it for every model.
 func (c *Client) usesOpenAIResponses() bool {
 	if c.cfg.Provider != "openai" {
 		return false
 	}
-	if v := strings.TrimSpace(strings.ToLower(os.Getenv("OPENAI_USE_RESPONSES_API"))); v == "1" || v == "true" {
+	switch strings.TrimSpace(strings.ToLower(os.Getenv("OPENAI_USE_RESPONSES_API"))) {
+	case "1", "true":
 		return true
+	case "0", "false":
+		return false
 	}
-	return isOpenAIResponsesModel(c.cfg.Model)
+	return isOpenAIResponsesModel(c.cfg.Model) ||
+		(isOpenAIReasoningModel(c.cfg.Model) && isOpenAIHost(c.cfg.BaseURL))
 }
 
+// isOpenAIResponsesModel reports whether a model only takes tools on the
+// Responses API.
 func isOpenAIResponsesModel(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
 	return strings.HasPrefix(m, "gpt-6.1") ||
@@ -37,6 +47,34 @@ func isOpenAIResponsesModel(model string) bool {
 		strings.Contains(m, "codex") ||
 		strings.HasPrefix(m, "o3") ||
 		strings.HasPrefix(m, "o4-")
+}
+
+// isOpenAIHost reports whether a base URL is OpenAI's own API, its regional
+// hosts included. An empty one means the default, which is.
+func isOpenAIHost(baseURL string) bool {
+	if strings.TrimSpace(baseURL) == "" {
+		return true
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "api.openai.com" || strings.HasSuffix(host, ".api.openai.com")
+}
+
+// openAIOutputTokens leaves room for reasoning, which counts toward
+// max_output_tokens: a limit sized for the answer alone can be used up before
+// any of the answer is written.
+func openAIOutputTokens(model string, requested int, stream bool) int {
+	if !openAIAcceptsReasoning(model) {
+		return requested
+	}
+	floor := 16000 // non-streaming requests stay short enough to avoid HTTP timeouts
+	if stream {
+		floor = 32000
+	}
+	return max(requested, floor)
 }
 
 type openAIResponsesRequest struct {
@@ -131,7 +169,8 @@ func (c *Client) buildOpenAIResponsesRequest(messages []Message, tools []ToolDef
 	if maxTokens <= 0 {
 		maxTokens = c.maxOutputTokens()
 	}
-	budget := contextCharBudget(c.cfg.Provider, c.cfg.Model)
+	maxTokens = openAIOutputTokens(c.cfg.Model, maxTokens, stream)
+	budget := c.historyBudget(messages, tools, maxTokens)
 	trimmed := TrimMessagesForBudget(messages, budget)
 
 	var instructions []string

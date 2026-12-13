@@ -113,6 +113,7 @@ type Registry struct {
 	llm             LLMSynthesizer // optional, for the explore tool's synthesis
 	previewLogs     PreviewLogsFunc
 	previewRestart  PreviewRestartFunc
+	loaded          *loadedServers // MCP servers loaded with load_tools
 	mu              sync.Mutex
 }
 
@@ -169,6 +170,7 @@ func NewRegistry(sessionID string) (*Registry, error) {
 		runProjectNames: make(map[string]string),
 		git:             NewGitService(ws.Root),
 		undo:            NewUndoService(ws.Root),
+		loaded:          &loadedServers{},
 	}
 	r.registerBuiltins()
 	return r, nil
@@ -192,6 +194,7 @@ func (r *Registry) ForRun(undo *UndoService) *Registry {
 		undo:            undo,
 		llm:             r.llm,
 		previewLogs:     r.previewLogs,
+		loaded:          r.loaded,
 	}
 	r.mu.Unlock()
 	if run.undo == nil {
@@ -243,6 +246,7 @@ func (r *Registry) registerBuiltins() {
 	r.register(r.rememberTool())
 	r.register(r.recallTool())
 	r.register(r.askUserTool())
+	r.register(r.loadToolsTool())
 	r.register(r.fanOutTool())
 	r.register(r.exploreTool())
 	r.register(r.git.GitTool(ws))
@@ -328,6 +332,7 @@ func (r *Registry) Definitions() []map[string]any {
 	r.mu.Lock()
 	canRestartPreview := r.previewRestart != nil
 	r.mu.Unlock()
+	ready, waiting := r.splitExternal()
 	names := make([]string, 0, len(r.tools))
 	for name := range r.tools {
 		names = append(names, name)
@@ -349,7 +354,13 @@ func (r *Registry) Definitions() []map[string]any {
 		if t.Name == "use_skill" && len(skills.Discover(r.activeProjectAbs())) == 0 {
 			continue
 		}
+		if t.Name == loadToolsName && len(waiting) == 0 {
+			continue
+		}
 		desc := t.Description
+		if t.Name == loadToolsName {
+			desc = waitingDescription(waiting)
+		}
 		if t.Name == "list_dir" && active != "" {
 			desc = fmt.Sprintf("List files inside the open project %q only. Other projects in the workspace are not accessible.", active)
 		}
@@ -365,8 +376,8 @@ func (r *Registry) Definitions() []map[string]any {
 			},
 		})
 	}
-	if e := externalTools(); e != nil {
-		defs = append(defs, e.Definitions()...)
+	for _, s := range ready {
+		defs = append(defs, s.defs...)
 	}
 	return defs
 }
