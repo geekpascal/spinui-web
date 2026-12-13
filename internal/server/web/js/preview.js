@@ -902,6 +902,7 @@ function pickedElementShots(selections) {
     .map((sel) => ({
       dataUrl: sel.element.shot.dataUrl,
       mimeType: sel.element.shot.mimeType,
+      marksAt: sel.element.shot.marksAt,
       filename: `${sel.element.name || "element"}.${sel.element.shot.mimeType === "image/jpeg" ? "jpg" : "png"}`,
     }));
 }

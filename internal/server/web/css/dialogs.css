@@ -99,12 +99,150 @@
   pointer-events: none;
 }
 
+/* The tools for drawing on the image, on the close button's row. */
+.image-mark-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  min-height: 32px;
+  margin-right: 42px; /* the close button */
+}
+
+.image-mark-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.image-mark-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.image-mark-button:hover:not(:disabled) {
+  background: var(--sidebar-hover);
+}
+
+.image-mark-button[aria-pressed="true"] {
+  color: var(--sidebar-active);
+  background: var(--sidebar-active-bg);
+  border-color: var(--outline-strong);
+}
+
+.image-mark-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.image-mark-arrow {
+  rotate: 45deg;
+}
+
+.image-mark-colour {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.image-mark-colour::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: var(--mark-colour);
+  border-radius: inherit;
+}
+
+.image-mark-colour[aria-pressed="true"] {
+  border-color: var(--text);
+}
+
+.image-mark-button:focus-visible,
+.image-mark-colour:focus-visible,
+.image-mark-done:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.image-mark-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary, var(--muted));
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-mark-hint.hidden {
+  display: none;
+}
+
+.image-mark-done {
+  flex-shrink: 0;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 12px;
+  color: var(--accent-foreground);
+  font: inherit;
+  font-size: 12px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.image-mark-done:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.image-mark-done:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.image-preview-canvas {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+}
+
+/* As large as the image is shown; its pixels are the image's own. */
+.image-preview-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
 .image-preview-media {
   display: block;
-  max-width: min(88vw, 900px);
-  max-height: min(72vh, 680px);
+  max-width: min(88vw, 900px, 100%);
+  max-height: min(72vh, 680px, calc(100vh - 150px));
   object-fit: contain;
   border-radius: 8px;
+}
+
+/* Leaves room for the thumbnails and the tools in a short window. */
+.image-preview-dialog.has-gallery .image-preview-media {
+  max-height: min(72vh, 680px, calc(100vh - 220px));
 }
 
 .image-preview-caption {

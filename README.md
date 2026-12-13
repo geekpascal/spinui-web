@@ -73,7 +73,7 @@ SpinUI does what you expect from a coding agent: it reads your code, edits it, a
 - **Source Control:** stage, commit and switch branches, open pull requests, follow their checks and reviews, and merge. Clone a repository from GitHub, or publish a project to it.
 - **Plan, Brain and Usage:** the agent's plan as a page, its memory of the project, and each model's tokens and cache use.
 
-`spinui` in any folder starts the same agent in a full-screen terminal UI. Replies stream as rendered markdown, each edit shows the lines it added and removed, commands wait for your **y**, and `spinui --resume` brings back the folder's last chat. In both, you can paste a screenshot or a mockup into the chat for the agent to work from.
+`spinui` in any folder starts the same agent in a full-screen terminal UI. Replies stream as rendered markdown, each edit shows the lines it added and removed, commands wait for your **y**, and `spinui --resume` brings back the folder's last chat. In both, you can paste a screenshot or a mockup into the chat for the agent to work from. In the browser IDE, click a pasted image to draw on it (a pen, an arrow or a box) and point the agent at what you mean.
 
 <p align="center">
   <img src="docs/images/terminal.gif" width="88%" alt="An animation of SpinUI's terminal UI. A task is typed: add a light theme with a toggle in the nav. The agent reads the styles and edits styles.css, index.html and app.js, a shell command waits until y is pressed, the page is checked in a browser with no problems, and the work is committed.">
