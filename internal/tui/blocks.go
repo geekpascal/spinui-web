@@ -620,6 +620,7 @@ var toolVerbs = map[string][3]string{
 	"recall":             {"Search memory", "Searching memory", "Searched memory"},
 	"design_tool":        {"Check design guide", "Checking design guide", "Checked design guide"},
 	"use_skill":          {"Load skill", "Loading skill", "Loaded skill"},
+	"load_tools":         {"Load tools", "Loading tools", "Loaded tools"},
 	"project_brain":      {"Update project brain", "Updating project brain", "Updated project brain"},
 	"manage_plan":        {"Update plan", "Updating plan", "Updated plan"},
 	"undo":               {"Undo", "Undoing", "Undid"},
@@ -755,6 +756,8 @@ func DescribeTool(name, args, project string) ToolWords {
 			}
 			w.Note = get("caption")
 		}
+	case "load_tools":
+		w.Target = get("server")
 	case "use_skill":
 		w.Target, w.Note = get("name"), get("file")
 	case "project_brain":

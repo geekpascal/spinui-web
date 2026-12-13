@@ -278,6 +278,28 @@ func taskForClassification(history []llm.Message) string {
 	return ""
 }
 
+// userMessages returns the text of every message the user sent.
+func userMessages(history []llm.Message) []string {
+	var out []string
+	for _, m := range history {
+		if m.Role == "user" {
+			out = append(out, llm.MessageString(m))
+		}
+	}
+	return out
+}
+
+// quotedContextRE finds what the IDE quotes ahead of the user's own words: code
+// they selected, and an element they pointed at in the preview with its size,
+// styles and HTML (app.js, previewElementContext).
+var quotedContextRE = regexp.MustCompile("(?s:```.*?```)|(?m:^The user pointed at this element in .*$(?:\\n- .*$)*)")
+
+// userWords is a task without the context quoted in it, for matching it with
+// skills: an element's styles share words with every design skill.
+func userWords(task string) string {
+	return strings.TrimSpace(quotedContextRE.ReplaceAllString(task, ""))
+}
+
 func smartContextEnabled() bool {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("SMART_CONTEXT")))
 	return v != "0" && v != "false" && v != "off"

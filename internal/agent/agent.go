@@ -88,17 +88,34 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		}
 		// Skills land close to the end of the system prompt so matched skills
 		// stay top-of-mind and get loaded via use_skill before coding starts.
-		if digest, _ := a.tools.SkillsDigestForTask(task); digest != "" {
+		if digest, _ := a.tools.SkillsDigestForTask(userWords(task)); digest != "" {
 			enrichedPrompt += "\n\n" + digest
 		}
 	}
-	var leanDefs []llm.ToolDefinition
-	if lean {
-		leanDefs = leanTools(toLLMTools(a.tools.Definitions()))
-		enrichedPrompt = leanSystemPrompt(leanProject, leanDefs)
-		if rules := loadProjectInstructions(a.tools); rules != "" {
-			enrichedPrompt += "\n\n" + rules
+	// MCP servers the user's messages name start with their tools loaded.
+	if a.tools != nil {
+		a.tools.LoadToolsNamedIn(userMessages(history)...)
+	}
+	// currentTools is the tool list as it stands. It changes during a run when
+	// the agent loads an MCP server's tools or installs its first skill.
+	currentTools := func() []llm.ToolDefinition {
+		defs := toLLMTools(a.tools.Definitions())
+		if lean {
+			return leanTools(defs)
 		}
+		return defs
+	}
+	leanPrompt := func(defs []llm.ToolDefinition) string {
+		prompt := leanSystemPrompt(leanProject, defs)
+		if rules := loadProjectInstructions(a.tools); rules != "" {
+			prompt += "\n\n" + rules
+		}
+		return prompt
+	}
+	leanBase := "" // the lean prompt in use, replaced when the tools change
+	if lean {
+		leanBase = leanPrompt(currentTools())
+		enrichedPrompt = leanBase
 		history = leanUserMessages(history)
 	}
 
@@ -151,10 +168,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		emit(ev)
 	}
 
-	toolDefs := toLLMTools(a.tools.Definitions())
-	if lean {
-		toolDefs = leanDefs
-	}
+	toolDefs := currentTools()
 	gitService := a.tools.Git()
 
 	var taskMsg string
@@ -188,7 +202,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	defer tg.finish()
 
 	sawToolsThisRun := false
-	var skillsUsed []string // skills loaded this turn, for the reply's badges
+	var notes runNotes // what tool results leave for later in the run
 	guard := &loopGuard{}
 	scriptCleanup := newScriptCleanupTracker()
 	var trunc truncRecovery
@@ -197,7 +211,6 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 	leanNudges := 0               // lean mode: times the model was asked to save pasted code
 	var leanSaved []string        // lean mode: files saved this run, named back to the model
 	leanDone := map[string]bool{} // lean mode: calls already made this run
-	var pages pageWatch           // pages changed this run, checked in a browser before finishing
 	autoTestDecisions := make(testApprovals)
 	resetErrorLearner(a.tools)
 
@@ -359,7 +372,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 
 			// Open the pages this run changed in a browser; problems go back
 			// to the model before it may finish.
-			fix, checkNote := a.autoCheckPages(ctx, step, emit, &pages)
+			fix, checkNote := a.autoCheckPages(ctx, step, emit, &notes.pages)
 			if fix != nil {
 				messages = append(messages, *fix)
 				continue
@@ -386,13 +399,13 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// several files, grep + list_dir), run them concurrently and feed the
 		// results back in order. This cuts per-step latency without changing
 		// behavior, since none of these tools mutate state or need approval.
-		if canParallelize(reply.ToolCalls) {
+		if canParallelize(a.tools, reply.ToolCalls) {
 			var pErr error
-			messages, pErr = a.runParallelTools(ctx, step, reply.ToolCalls, guard, emit, messages, mutatedProjects, scriptCleanup)
+			messages, pErr = a.runParallelTools(ctx, step, reply.ToolCalls, guard, emit, messages, &notes, mutatedProjects, scriptCleanup)
 			if pErr != nil {
 				return "", pErr
 			}
-			messages = a.injectTestFeedback(ctx, step, emit, messages, mutatedProjects, autoTestDecisions)
+			messages = a.endStep(ctx, step, emit, messages, &notes, mutatedProjects, autoTestDecisions)
 			// Git: a batch of writes counts toward the turn's commit too.
 			tg.stepChanged(mutatedProjects)
 			if reply.FinishReason == "length" {
@@ -408,8 +421,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			continue
 		}
 
-		var stepImages []llm.StoredImage // pictures view_image asked to see, passed on after the step
-		leanStepFailed := false          // lean mode: a call in this step failed or was refused
+		leanStepFailed := false // lean mode: a call in this step failed or was refused
 		for _, call := range reply.ToolCalls {
 			toolName := call.Function.Name
 			args := call.Function.Arguments
@@ -426,7 +438,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 						a.healer.Tracker().RecordMutation(fileChange.Path)
 						a.trackProject(mutatedProjects, fileChange.Path)
 						if result.Error == "" {
-							pages.noteChange(a.tools, fileChange.Path)
+							notes.pages.noteChange(a.tools, fileChange.Path)
 						}
 						if toolName == "write_file" || toolName == "append_file" {
 							scriptCleanup.recordWrite(fileChange.Path, fileChange.Change)
@@ -604,28 +616,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			if changesFiles(toolName) {
 				invalidateToolCache(a.tools)
 			}
-			if fileChange.Path != "" && result.Error == "" {
-				pages.noteChange(a.tools, fileChange.Path)
-			}
-			if toolName == "check_page" {
-				pages.noteOwnCheck(a.tools, execArgs, result)
-			}
-			if len(result.Images) > 0 {
-				if a.llm != nil && llm.SupportsVision(a.llm.Config()) {
-					for _, img := range result.Images {
-						stepImages = append(stepImages, llm.StoredImage{Path: img.Path, DataURL: img.DataURL, MimeType: img.MimeType})
-					}
-				} else if toolName == "check_page" || toolName == "look_at_site" || toolName == "clone_site" ||
-					toolName == "take_design" || toolName == "compare_design" {
-					result.Images = nil // the report says it all in words
-				} else {
-					model := "this model"
-					if a.llm != nil {
-						model = a.llm.Config().Model
-					}
-					result = tools.Result{Error: fmt.Sprintf("the current model (%s) can't see images. Tell the user, and suggest switching to a model that can with /model (or the model picker in the IDE).", model)}
-				}
-			}
+			notes.note(a, toolName, execArgs, fileChange.Path, &result, emit)
 			toolMessage := formatToolResult(result)
 			if lean {
 				if result.Error != "" {
@@ -669,18 +660,18 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			}
 			if result.Error != "" {
 				learnFromFailure(a.tools, toolName, execArgs, result.Error)
-			} else if toolName == "use_skill" {
-				var sk struct {
-					Name string `json:"name"`
-				}
-				if json.Unmarshal([]byte(execArgs), &sk) == nil && sk.Name != "" && !slices.Contains(skillsUsed, sk.Name) {
-					skillsUsed = append(skillsUsed, sk.Name)
-					emit(Event{Type: "skills", Content: strings.Join(skillsUsed, ",")})
-				}
 			} else if !lean && (toolName == "spinui_skills" || toolName == "project_brain" || (fileChange.Path != "" && strings.Contains(fileChange.Path, ".spinui/skills/"))) {
 				// Refresh tool definitions so use_skill becomes callable in this
 				// same turn right after installing or creating a skill.
-				toolDefs = toLLMTools(a.tools.Definitions())
+				toolDefs = currentTools()
+			} else if toolName == "load_tools" {
+				toolDefs = currentTools()
+				if lean {
+					// The lean prompt names every tool there is.
+					next := leanPrompt(toolDefs)
+					messages[0].Content = strings.Replace(llm.MessageString(messages[0]), leanBase, next, 1)
+					leanBase = next
+				}
 			}
 
 			if !emit(toolResultEvent(step, toolName, execArgs, result, fileChange)) {
@@ -695,39 +686,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 			})
 		}
 
-		// The images view_image fetched go to the model as a picture message
-		// right after the tool results (tool results themselves are text).
-		if len(stepImages) > 0 {
-			var names []string
-			for _, img := range stepImages {
-				names = append(names, img.Path)
-			}
-			messages = append(messages, llm.BuildVisionMessage("Here are the pictures from this step: "+strings.Join(names, ", "), stepImages))
-		}
-
-		// Self-healing: run lint on mutated files and inject feedback
-		messages = a.injectLintFeedback(step, emit, messages)
-
-		// Auto-run the project's test suite after mutations and inject failures.
-		messages = a.injectTestFeedback(ctx, step, emit, messages, mutatedProjects, autoTestDecisions)
-
-		// Error pattern guidance: accumulate and inject corrective feedback
-		if guidance := errorGuidance(a.tools); guidance != "" {
-			emit(Event{Type: "error_pattern", Content: guidance, Step: step})
-			messages = append(messages, llm.Message{
-				Role:    "user",
-				Content: guidance,
-			})
-		}
-
-		// Progress tracking: warn when approaching step budget
-		if progMsg := trackStep(a.tools, step); progMsg != "" {
-			emit(Event{Type: "progress", Content: progMsg, Step: step})
-			messages = append(messages, llm.Message{
-				Role:    "user",
-				Content: progMsg,
-			})
-		}
+		messages = a.endStep(ctx, step, emit, messages, &notes, mutatedProjects, autoTestDecisions)
 
 		// Git: note what this step changed (committed when the turn ends).
 		tg.stepChanged(mutatedProjects)
@@ -749,7 +708,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, history []llm.Message, onEv
 		// files back, which costs minutes on a laptop.
 		if lean && !leanStepFailed && !sawIncompleteToolArgs && reply.FinishReason != "length" &&
 			messages[len(messages)-1].Role == "tool" && leanClosingWords(llm.MessageString(reply)) {
-			fix, checkNote := a.autoCheckPages(ctx, step, emit, &pages)
+			fix, checkNote := a.autoCheckPages(ctx, step, emit, &notes.pages)
 			if fix != nil {
 				messages = append(messages, *fix)
 				continue

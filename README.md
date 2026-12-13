@@ -200,6 +200,8 @@ spinui mcp list
 
 You can also paste the JSON into **Settings → MCP servers**, or ask the agent to add a server. The agent asks before every MCP tool call unless you mark the server trusted, and local servers never get your API keys.
 
+A server with dozens of tools doesn't slow down every request: its tools load when a task needs them, or as soon as your message names the server.
+
 ### Skills
 
 A skill is a folder with a `SKILL.md`, in the open [Agent Skills](https://agentskills.io) format: a name and a description, then instructions. The agent loads a skill only when a request matches it, so installed skills cost almost nothing until they're used.

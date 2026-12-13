@@ -37,7 +37,7 @@ func (a *Agent) leanLocal() bool {
 var leanToolNames = map[string]bool{
 	"write_file": true, "read_file": true, "edit_file": true, "append_file": true,
 	"delete_file": true, "list_dir": true, "grep_files": true, "run_command": true,
-	"web_search": true, "clone_site": true,
+	"web_search": true, "clone_site": true, "load_tools": true,
 }
 
 func leanTools(defs []llm.ToolDefinition) []llm.ToolDefinition {

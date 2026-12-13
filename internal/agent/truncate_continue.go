@@ -170,7 +170,8 @@ func trimDecoration(s string) string {
 var userInvites = []string{
 	"tell me", "let me know", "would you like", "do you want", "want me to",
 	"should i ", "shall i ", "your call", "up to you", "if you'd like",
-	"if you want", "when you're ready", "once you", "which one", "what would you",
+	"if you want", "if you'd prefer", "if you prefer", "if you'd rather",
+	"say the word", "say so", "just say", "just ask", "when you're ready", "once you", "which one", "what would you",
 	"what do you", "how would you",
 }
 

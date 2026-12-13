@@ -18,6 +18,8 @@ type ExternalTools interface {
 	Call(name, argsJSON string) Result
 	// NeedsApproval reports whether the user must confirm a call first.
 	NeedsApproval(name string) bool
+	// ReadOnly reports whether the tool says it changes nothing.
+	ReadOnly(name string) bool
 	// Describe returns a human label: the server and the tool's own name.
 	Describe(name string) (server, tool string)
 }
@@ -51,6 +53,13 @@ func IsExternalTool(name string) bool {
 func ExternalNeedsApproval(name string) bool {
 	e := externalTools()
 	return e != nil && e.Handles(name) && e.NeedsApproval(name)
+}
+
+// ExternalReadOnly reports whether an external tool says it changes nothing,
+// so it can run at the same time as other reads.
+func ExternalReadOnly(name string) bool {
+	e := externalTools()
+	return e != nil && e.Handles(name) && e.ReadOnly(name)
 }
 
 // DescribeExternal returns the server and tool names for display.

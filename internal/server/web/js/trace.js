@@ -208,6 +208,7 @@ function traceToolText(name, args, done) {
     case "git_history": return ["codicon-git-commit", pick("Reading", "Read"), "the git history"];
     case "diff_files": return ["codicon-diff", pick("Comparing", "Compared"), "files"];
     case "use_skill": return ["codicon-extensions", pick("Loading", "Loaded"), a.name ? `the ${a.name} skill` : "a skill"];
+    case "load_tools": return ["codicon-plug", pick("Loading", "Loaded"), a.server ? `the ${a.server} tools` : "MCP tools"];
     case "project_brain": return ["codicon-book", pick("Updating", "Updated"), "the project brain"];
     case "spinui_skills": return ["codicon-extensions", pick("Updating", "Updated"), "skills"];
     case "design_tool": return ["codicon-paintcan", pick("Designing", "Designed"), "the UI"];

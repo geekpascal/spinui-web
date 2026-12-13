@@ -2,7 +2,13 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"spinui/internal/llm"
 	"spinui/internal/tools"
@@ -81,7 +87,7 @@ func TestCanParallelize(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if got := canParallelize(c.calls); got != c.want {
+		if got := canParallelize(nil, c.calls); got != c.want {
 			t.Errorf("%s: canParallelize = %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -230,8 +236,173 @@ func TestCanParallelizeMutations(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		if got := canParallelize(c.calls); got != c.want {
+		if got := canParallelize(nil, c.calls); got != c.want {
 			t.Errorf("%s: canParallelize = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestReadsThatAreSafeTogether(t *testing.T) {
+	reg, err := newToolsRegistryForTest(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := tc("look_at_site", `{"url":"https://example.com"}`)
+	check := tc("check_page", `{"path":"proj/index.html"}`)
+	for _, c := range []struct {
+		name  string
+		calls []llm.ToolCall
+		want  bool
+	}{
+		{"two sites", []llm.ToolCall{look, look}, true},
+		{"page check and a read", []llm.ToolCall{check, tc("read_file", `{"path":"proj/a.txt"}`)}, true},
+		{"two project pictures", []llm.ToolCall{tc("view_image", `{"path":"proj/a.png"}`), tc("view_image", `{"path":"proj/b.png"}`)}, true},
+		{"memory and two brain docs", []llm.ToolCall{tc("recall", `{"query":"ports"}`), tc("project_brain", `{"action":"read","doc":"design"}`), tc("project_brain", `{"action":"status"}`)}, true},
+
+		// The page has to have the write before it is opened.
+		{"write then check", []llm.ToolCall{tc("write_file", `{"path":"proj/index.html","content":"x"}`), check}, false},
+		{"brain write", []llm.ToolCall{tc("project_brain", `{"action":"write","doc":"design","content":"x"}`), tc("project_brain", `{"action":"read","doc":"design"}`)}, false},
+		{"copying a site writes files", []llm.ToolCall{look, tc("clone_site", `{"url":"https://example.com"}`)}, false},
+		// The user is asked about a picture outside the project.
+		{"picture outside the project", []llm.ToolCall{tc("view_image", `{"path":"~/Desktop/a.png"}`), tc("view_image", `{"path":"proj/b.png"}`)}, false},
+	} {
+		if got := canParallelize(reg, c.calls); got != c.want {
+			t.Errorf("%s: canParallelize = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Browsers run two at a time, and the ones waiting don't hold up quick reads.
+func TestBrowserToolsShareTwoPlaces(t *testing.T) {
+	reg, err := newToolsRegistryForTest(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var now, most atomic.Int32
+	release := make(chan struct{})
+	reg.Add(
+		tools.Tool{Name: "look_at_site", Execute: func(map[string]any) tools.Result {
+			n := now.Add(1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			<-release
+			now.Add(-1)
+			return tools.Result{Output: "looked"}
+		}},
+		// The quick read lets the browsers finish: if they held every worker,
+		// it would never run.
+		tools.Tool{Name: "recall", Execute: func(map[string]any) tools.Result {
+			close(release)
+			return tools.Result{Output: "recalled"}
+		}},
+	)
+	calls := make([]llm.ToolCall, 0, parallelToolWorkers+2)
+	for range parallelToolWorkers + 1 {
+		calls = append(calls, tc("look_at_site", `{"url":"https://example.com"}`))
+	}
+	calls = append(calls, tc("recall", `{"query":"x"}`))
+
+	done := make(chan []tools.Result, 1)
+	go func() { done <- runToolsParallel(context.Background(), reg, calls) }()
+	select {
+	case results := <-done:
+		if got := results[len(results)-1].Output; got != "recalled" {
+			t.Errorf("last result = %q, want the results in call order", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("waiting browsers kept the quick read from running")
+	}
+	if got := most.Load(); got > parallelBrowsers {
+		t.Errorf("%d browsers ran at once, want at most %d", got, parallelBrowsers)
+	}
+}
+
+// A step that ran its calls at once passes on the same things as one that ran
+// them in turn: pictures, skill badges, and the pages it changed.
+func TestParallelStepKeepsPicturesAndSkills(t *testing.T) {
+	t.Setenv("SPINUI_CONFIG_DIR", t.TempDir())
+	t.Setenv("SPINUI_AUTO_CHECK", "0")
+	reg, proj := newTestRegistry(t, "site")
+	reg.SetActiveProject("site")
+	for name, dot := range map[string]string{"a.png": "AQ", "b.png": "Ag"} {
+		raw, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+		if err := os.WriteFile(filepath.Join(proj, name), append(raw, dot...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	skill := filepath.Join(proj, ".spinui", "skills", "motion-craft")
+	if err := os.MkdirAll(skill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: motion-craft\ndescription: Animations.\n---\n\nKeep them short.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	model := &standInModel{
+		turn: func(int, string) (string, string, string) { return "Both look fine.", "", "" },
+		batch: func(n int) []llm.ToolCall {
+			if n > 1 {
+				return nil
+			}
+			return []llm.ToolCall{
+				tc("view_image", `{"path":"site/a.png"}`),
+				tc("view_image", `{"path":"site/b.png"}`),
+				tc("use_skill", `{"name":"motion-craft"}`),
+			}
+		},
+	}
+	srv := model.serve(t)
+	cfg := llm.Config{Provider: "openai", BaseURL: srv.URL + "/v1", APIKey: "test", Model: "gpt-4o"}
+	_, events := runStandIn(t, cfg, reg, "Compare the two pictures")
+	if len(model.body) < 2 {
+		t.Fatalf("%d requests, want the results sent back", len(model.body))
+	}
+	if n := strings.Count(model.last[1], "data:image/png;base64,"); n != 2 {
+		t.Errorf("the next request ends with %d pictures, want 2: %.300s", n, model.last[1])
+	}
+	badge := ""
+	for _, e := range events {
+		if e.Type == "skills" {
+			badge = e.Content
+		}
+	}
+	if badge != "motion-craft" {
+		t.Errorf("skill badge = %q, want motion-craft", badge)
+	}
+
+	// A model without sight is told so instead of getting a picture it can't read.
+	model.last, model.body = nil, nil
+	cfg.Provider, cfg.Model = "deepseek", "deepseek-v4-pro"
+	runStandIn(t, cfg, reg, "Compare the two pictures")
+	if len(model.body) < 2 || !strings.Contains(model.body[1], "can't see images") || strings.Contains(model.body[1], "data:image") {
+		t.Errorf("a model without sight wasn't told: %.400s", strings.Join(model.body, "\n"))
+	}
+}
+
+// Files written in one batch are checked in a browser and linted like files
+// written one by one.
+func TestParallelWritesAreChecked(t *testing.T) {
+	reg, _ := newTestRegistry(t, "site")
+	a := New(llm.NewClientFromConfig(llm.Config{Provider: "openai", Model: "gpt-4o"}), reg)
+	var notes runNotes
+	calls := []llm.ToolCall{
+		tc("write_file", `{"path":"site/index.html","content":"<h1>Hi</h1>"}`),
+		tc("write_file", `{"path":"site/data.json","content":"{\"a\": [1"}`),
+	}
+	if !canParallelize(reg, calls) {
+		t.Fatal("two new files should be written together")
+	}
+	emit := func(Event) bool { return true }
+	mutated := map[string]bool{}
+	msgs, err := a.runParallelTools(context.Background(), 1, calls, &loopGuard{}, emit, nil, &notes, mutated, newScriptCleanupTracker())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes.pages.pages["site"]) == 0 {
+		t.Error("the page written in a batch is not on the list to check")
+	}
+	msgs = a.endStep(context.Background(), 1, emit, msgs, &notes, mutated, make(testApprovals))
+	if last := llm.MessageString(msgs[len(msgs)-1]); len(msgs) < 3 || !strings.Contains(last, "data.json") {
+		t.Errorf("no lint feedback on the broken JSON: %q", last)
 	}
 }

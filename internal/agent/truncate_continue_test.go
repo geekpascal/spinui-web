@@ -204,6 +204,11 @@ func TestReplyThatAsksTheUserIsNotAStall(t *testing.T) {
 		greeting,
 		"Which framework do you prefer? Once you pick, I'll scaffold it.",
 		"All set. Would you like me to add tests as well 🙂",
+		// An offer is the user's to take up: pushed on, the agent made the
+		// change it had just said it would leave to them.
+		"I kept the site's faint grey for the years. #7c7a6f would pass: say the word and I'll switch it.",
+		"If you'd prefer the readable shade, I'll change it.",
+		"The years stay in the site's own grey. If you'd rather have them darker, I'll use #7c7a6f.",
 	} {
 		if looksLikePrematureStop(text) {
 			t.Errorf("a reply waiting on the user was treated as a stall: %q", text)

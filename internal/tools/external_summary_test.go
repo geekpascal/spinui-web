@@ -15,6 +15,7 @@ func (f summaryFake) Definitions() []map[string]any {
 func (summaryFake) Handles(name string) bool         { return name == "mcp__tavily__tavily_search" }
 func (summaryFake) Call(string, string) Result       { return Result{} }
 func (summaryFake) NeedsApproval(string) bool        { return true }
+func (summaryFake) ReadOnly(string) bool             { return true }
 func (summaryFake) Describe(string) (string, string) { return "tavily", "tavily_search" }
 
 // Approval prompts show the first sentence of the tool's own description,

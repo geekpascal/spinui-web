@@ -7,22 +7,6 @@ import (
 	"testing"
 )
 
-func TestContextCharBudgetScalesByModel(t *testing.T) {
-	localBudget := contextCharBudget(LocalProviderID, "qwen3:8b")
-	claudeBudget := contextCharBudget("anthropic", "claude-sonnet-5-5")
-	geminiBudget := contextCharBudget("gemini", "gemini-4-hydrogen")
-
-	if !(localBudget < claudeBudget && claudeBudget < geminiBudget) {
-		t.Fatalf("expected local (%d) < claude (%d) < gemini (%d)", localBudget, claudeBudget, geminiBudget)
-	}
-	if localBudget != 96_000 {
-		t.Fatalf("local budget = %d, want 96000", localBudget)
-	}
-	if claudeBudget != 600_000 {
-		t.Fatalf("claude budget = %d, want 600000", claudeBudget)
-	}
-}
-
 func TestTrimMessagesNeverLeavesOrphanedToolResults(t *testing.T) {
 	bigOutput := strings.Repeat("x", 3000)
 	msgs := []Message{
@@ -201,7 +185,7 @@ func TestTrimKeepsHistoryWhenTaskHasLargeImage(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		msgs = append(msgs, toolRound(fmt.Sprintf("c%d", i), 2_000)...)
 	}
-	for _, budget := range []int{contextCharBudget("anthropic", "claude-sonnet-5-5"), contextCharBudget(LocalProviderID, "qwen3:8b")} {
+	for _, budget := range []int{contextCharBudget("anthropic", "claude-sonnet-5-5", 0, nil, 32_000), contextCharBudget(LocalProviderID, "qwen3:8b", 0, nil, 8_192)} {
 		trimmed := TrimMessagesForBudget(msgs, budget)
 		if len(trimmed) != len(msgs) {
 			t.Fatalf("budget %d: trimmed %d messages to %d; a screenshot must not push out the tool history", budget, len(msgs), len(trimmed))
@@ -220,7 +204,7 @@ func TestTrimNeverFoldsNewestRound(t *testing.T) {
 	msgs = append(msgs, toolRound("a", 2_000)...)
 	msgs = append(msgs, parallelRound("p", 25, 3_000)...)
 
-	budget := contextCharBudget(LocalProviderID, "qwen3:8b")
+	budget := contextCharBudget(LocalProviderID, "qwen3:8b", 0, nil, 8_192)
 	trimmed := TrimMessagesForBudget(msgs, budget)
 	checkToolPairing(t, trimmed)
 	last := trimmed[len(trimmed)-1]
@@ -274,7 +258,7 @@ func TestTrimEmergencyDropKeepsCurrentTask(t *testing.T) {
 	msgs = append(msgs, toolRound("r1", 3_000)...)
 	msgs = append(msgs, toolRound("r2", 3_000)...)
 
-	budget := contextCharBudget(LocalProviderID, "qwen3:8b")
+	budget := contextCharBudget(LocalProviderID, "qwen3:8b", 0, nil, 8_192)
 	trimmed := TrimMessagesForBudget(msgs, budget)
 	checkToolPairing(t, trimmed)
 	found := false

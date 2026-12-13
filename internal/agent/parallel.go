@@ -13,7 +13,8 @@ import (
 // readOnlyTools are tools with no side effects whose results depend only on the
 // current workspace state. When a model batches several of these in one step we
 // can run them concurrently and reduce per-step latency significantly (e.g.
-// reading five files at once instead of serially).
+// reading five files at once instead of serially). readsOnly adds the calls
+// that only sometimes qualify.
 var readOnlyTools = map[string]bool{
 	"read_file":     true,
 	"list_dir":      true,
@@ -28,6 +29,34 @@ var readOnlyTools = map[string]bool{
 	"read_dev_logs": true,
 	"use_skill":     true,
 	"design_tool":   true,
+	"recall":        true,
+}
+
+// browserTools only look, but each opens a browser of its own, which takes
+// seconds and a few hundred megabytes. They run together with other reads, a
+// couple at a time, and never with a write: the page they open must already
+// have it.
+var browserTools = map[string]bool{
+	"check_page":     true,
+	"look_at_site":   true,
+	"compare_design": true,
+}
+
+// brainReads are the project_brain actions that change nothing.
+var brainReads = map[string]bool{"status": true, "read": true, "template": true, "scaffold": true}
+
+// readsOnly reports whether a call can run at the same time as other reads.
+func readsOnly(name, args string) bool {
+	if readOnlyTools[name] || browserTools[name] || name == "view_image" {
+		return true
+	}
+	if name == "project_brain" {
+		var a struct {
+			Action string `json:"action"`
+		}
+		return json.Unmarshal([]byte(args), &a) == nil && brainReads[strings.ToLower(strings.TrimSpace(a.Action))]
+	}
+	return tools.ExternalReadOnly(name)
 }
 
 // safeMutationTools are file mutations that can safely run concurrently with
@@ -55,6 +84,9 @@ var pathReadTools = map[string]bool{
 // parallelToolWorkers caps how many tool calls run at once so we never open an
 // unbounded number of goroutines/HTTP connections.
 const parallelToolWorkers = 6
+
+// parallelBrowsers caps how many of those may be browsers.
+const parallelBrowsers = 2
 
 // pathClaim records a claimed path and whether the claim came from a write.
 type pathClaim struct {
@@ -94,23 +126,24 @@ func pathsConflict(a, b string) bool {
 // contains safe mutations (write_file/edit_file/append_file), every path-scoped
 // call must touch a distinct, non-empty path and no read may share a path with
 // a write; global reads (web_search, fetch_url, list_projects, git_history,
-// list_images) remain allowed alongside writes.
-func canParallelize(calls []llm.ToolCall) bool {
+// list_images) remain allowed alongside writes. A call the user has to allow
+// first keeps the whole batch serial, where the question is asked.
+func canParallelize(reg *tools.Registry, calls []llm.ToolCall) bool {
 	if len(calls) < 2 {
 		return false
 	}
 
-	// No mutations: preserve the original read-only fast path exactly.
 	hasMutation := false
 	for _, c := range calls {
-		if safeMutationTools[c.Function.Name] {
-			hasMutation = true
-			break
+		name, args := c.Function.Name, c.Function.Arguments
+		if tools.ExternalNeedsApproval(name) || (reg != nil && reg.NeedsApproval(name, args)) {
+			return false
 		}
+		hasMutation = hasMutation || safeMutationTools[name]
 	}
 	if !hasMutation {
 		for _, c := range calls {
-			if !readOnlyTools[c.Function.Name] {
+			if !readsOnly(c.Function.Name, c.Function.Arguments) {
 				return false
 			}
 			if c.Function.Arguments != "" && !json.Valid([]byte(c.Function.Arguments)) {
@@ -159,7 +192,8 @@ func canParallelize(calls []llm.ToolCall) bool {
 			continue
 		default:
 			// delete_file, delete_dir, rename_project, run_command, manage_plan,
-			// ask_user, undo, and any git-mutating tool stay serial.
+			// ask_user, undo, any git-mutating tool, and the browser tools
+			// (which must see the write first) stay serial.
 			return false
 		}
 	}
@@ -172,13 +206,20 @@ func canParallelize(calls []llm.ToolCall) bool {
 func runToolsParallel(ctx context.Context, reg *tools.Registry, calls []llm.ToolCall) []tools.Result {
 	results := make([]tools.Result, len(calls))
 	sem := make(chan struct{}, parallelToolWorkers)
+	browsers := make(chan struct{}, parallelBrowsers)
 	var wg sync.WaitGroup
 
 	for i, c := range calls {
 		wg.Add(1)
-		sem <- struct{}{}
 		go func(idx int, call llm.ToolCall) {
 			defer wg.Done()
+			// A browser waits for its own turn first, so the ones waiting
+			// don't hold a worker that a quick read could use.
+			if browserTools[call.Function.Name] {
+				browsers <- struct{}{}
+				defer func() { <-browsers }()
+			}
+			sem <- struct{}{}
 			defer func() { <-sem }()
 			res, _ := runToolCachedCtx(ctx, reg, call.Function.Name, call.Function.Arguments)
 			results[idx] = res
@@ -188,7 +229,7 @@ func runToolsParallel(ctx context.Context, reg *tools.Registry, calls []llm.Tool
 	return results
 }
 
-func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.ToolCall, guard *loopGuard, emit func(Event) bool, messages []llm.Message, mutatedProjects map[string]bool, scriptCleanup *scriptCleanupTracker) ([]llm.Message, error) {
+func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.ToolCall, guard *loopGuard, emit func(Event) bool, messages []llm.Message, notes *runNotes, mutatedProjects map[string]bool, scriptCleanup *scriptCleanupTracker) ([]llm.Message, error) {
 	for _, call := range calls {
 		if !emit(Event{Type: "tool_call", Step: step, Name: call.Function.Name, Args: call.Function.Arguments}) {
 			return messages, ctx.Err()
@@ -216,9 +257,9 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 		toolName := call.Function.Name
 		args := call.Function.Arguments
 		result := results[i]
-		toolMessage := formatToolResult(result)
-
 		fileChange := changes[i]
+		notes.note(a, toolName, args, fileChange.Path, &result, emit)
+		toolMessage := formatToolResult(result)
 		if fileChange.Path != "" {
 			a.healer.Tracker().RecordMutation(fileChange.Path)
 			a.trackProject(mutatedProjects, fileChange.Path)
