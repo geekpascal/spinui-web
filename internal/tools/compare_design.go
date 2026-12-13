@@ -20,8 +20,10 @@ func (r *Registry) compareDesignTool() Tool {
 			"at desktop and phone size. For each pair of parts (its hero and yours, its project list and yours…) it compares the fonts the " +
 			"browser really drew the text with (a font that failed to load shows), type size, weight, line height and letter spacing for " +
 			"headings, body, small text, links and buttons, the colours used, the part's width, padding, background, corners, shadow, border " +
-			"and grid, the first button, and what moves (animations, transitions, easing curves). Different words are fine: it compares " +
-			"styles, not content. Use it after building from a take_design kit, on each main part, and fix what differs before saying it's done. " +
+			"and grid, the first button, what moves (animations, transitions, easing curves), its icons (how many, size, lines or solid, " +
+			"line thickness), its pictures (size, proportions, corners, frame, tilt, filter), drawings and textures, what changes under the " +
+			"pointer, and the details that set it apart (something tilted, a blend mode, words set apart…). It also names the reference's " +
+			"main parts you haven't compared. Different words are fine: it compares styles, not content. Use it after building from a take_design kit, on each main part, and fix what differs before saying it's done. " +
 			"Your page must be on this computer (a project page, or a dev server's url); the reference, a public website.",
 		Parameters: map[string]any{
 			"type": "object",
@@ -173,6 +175,18 @@ func compareDesignResult(m *browser.StyleMatch, label string) Result {
 				fmt.Fprintf(&b, "  note: %s\n", s)
 			}
 		}
+	}
+	if len(m.Unseen) > 0 {
+		var parts []string
+		for _, s := range m.Unseen {
+			t := s.Name
+			if s.Heading != "" {
+				t += fmt.Sprintf(" (%q)", s.Heading)
+			}
+			parts = append(parts, t+fmt.Sprintf(" at y %.0f", s.Y))
+		}
+		fmt.Fprintf(&b, "\nParts of the reference not compared: %s. Compare those the project has a counterpart of, its opening one first; "+
+			"say which it leaves out.\n", strings.Join(firstN(parts, 10), "; "))
 	}
 	if n > 0 {
 		b.WriteString("\nFix these in the project's own styling (its tokens, theme or components), from the kit's values, then compare again. " +

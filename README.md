@@ -144,10 +144,13 @@ Ask SpinUI to "give my app the look and feel of https://example.com" and it brin
   - its font files
   - its colour and spacing variables for light and dark
   - its type and keyframes
-  - the timing of what moves as the page loads and scrolls
-  - every section's layout and styles
-- **Ported, not replaced:** the agent keeps your stack. In Next.js the fonts load with `next/font/local`, the tokens go into your Tailwind theme or CSS variables, and Django or Flask templates stay templates. Your words and images stay; the site's logo, photos and text come over only if you ask.
-- **Checked side by side:** `compare_design` opens the site and your page together at desktop and phone size, section by section. It compares the fonts the browser really drew with, type, colours, spacing, buttons and motion. The agent fixes what differs. If one of the site's colours fails a contrast check, it tells you rather than changing it.
+  - the timing of what moves as the page loads, scrolls and follows the pointer, and what changes on hover
+  - its icons and drawings as SVG files, and the icon set they come from when the page names it
+  - how it shows pictures: size, crop, corners, frames, tilt and filters
+  - the details that set it apart, such as grain, tilted stickers or a hand-drawn underline
+  - every section's layout and styles, with a picture of each
+- **Ported, not replaced:** the agent keeps your stack. In Next.js the fonts load with `next/font/local`, the tokens go into your Tailwind theme or CSS variables, and Django or Flask templates stay templates. Your words and images stay. Icons, pictures and drawings come over in the same style, made for your project; the site's own logo, photos and text come over only if you ask.
+- **Checked side by side:** `compare_design` opens the site and your page together at desktop and phone size, section by section. It compares the fonts the browser really drew with, type, colours, spacing, buttons, motion, icons, pictures, drawings and hover effects, and names the sections nobody checked. The agent fixes what differs. If one of the site's colours fails a contrast check, it tells you rather than changing it.
 
 The site's fonts may need a licence before you publish with them.
 

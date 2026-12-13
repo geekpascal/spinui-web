@@ -37,10 +37,13 @@ type MirrorOptions struct {
 	MaxBytes int64
 
 	// prepare runs on each page before it loads; inspect, after it has been
-	// scrolled through and is back at the top, on the first page only
-	// (first) or every page. DesignKit reads the page with them.
+	// scrolled through, is back at the top and its files are kept (files is
+	// the copy so far), on the first page only (first) or every page.
+	// DesignKit reads the page with them.
 	prepare func(ctx context.Context, p *Page) error
-	inspect func(ctx context.Context, p *Page, vp Viewport, first bool)
+	inspect func(ctx context.Context, p *Page, vp Viewport, first bool, files []*MirrorFile)
+	// visitTime is how long one page may take at one size (default 90s).
+	visitTime time.Duration
 }
 
 // MirrorFile is one file of a copied site.
@@ -66,6 +69,8 @@ type Mirror struct {
 	Trackers []string // hosts of the analytics and tracking scripts left out
 	Skipped  []MirrorSkip
 	Blocked  []string // private addresses the site tried to reach
+
+	paths map[string]string // each address kept, to its file's path
 }
 
 // Bytes is the copy's size.
@@ -174,9 +179,13 @@ func MirrorSite(ctx context.Context, pageURL string, opts MirrorOptions) (*Mirro
 		return nil, errors.New("the page didn't load")
 	}
 	m.follow(ctx)
+	m.clearFolders()
 	m.rewrite()
 
-	out := &Mirror{URL: m.start, Pages: m.pages, Blocked: g.refused()}
+	out := &Mirror{URL: m.start, Pages: m.pages, Blocked: g.refused(), paths: map[string]string{}}
+	for u, f := range m.byURL {
+		out.paths[u] = f.Path
+	}
 	for _, f := range m.files {
 		out.Files = append(out.Files, f)
 	}
@@ -536,7 +545,11 @@ func mainFrameID(ctx context.Context, p *Page) string {
 // visit opens one page at one size, scrolls through it, and keeps every
 // file it loaded. It returns the page's own file.
 func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, first bool) (*MirrorFile, error) {
-	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	limit := m.opts.visitTime
+	if limit <= 0 {
+		limit = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	p, w, href, err := openPage(ctx, b, g, pageURL, vp, true, m.opts.prepare)
 	if err != nil {
@@ -556,9 +569,6 @@ func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL s
 		_, _ = evaluateIn(ctx, p, world, scrollThroughJS)
 	}
 	_ = w.waitQuiet(ctx, 8*time.Second)
-	if m.opts.inspect != nil {
-		m.opts.inspect(ctx, p, vp, first)
-	}
 
 	frame := mainFrameID(ctx, p)
 	var page *MirrorFile
@@ -644,6 +654,9 @@ func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL s
 	if page == nil {
 		return nil, errors.New("couldn't keep the page itself")
 	}
+	if m.opts.inspect != nil {
+		m.opts.inspect(ctx, p, vp, first, m.files)
+	}
 	return page, nil
 }
 
@@ -701,10 +714,24 @@ func (m *mirrorer) add(u *url.URL, ctype string, data []byte, page bool) *Mirror
 		return nil
 	}
 	if other := m.byPath[p]; other != nil {
-		// The same file with another query string: a static server
-		// ignores the query, so the first one serves both.
-		m.byURL[key] = other
-		return other
+		if !m.sameSite(u) || page || u.RawQuery == "" || bytes.Equal(other.Data, data) || !queryPicks(mt) {
+			// The same file with another query string: a static server
+			// ignores the query, so the first one serves both.
+			m.byURL[key] = other
+			return other
+		}
+		// Another file at the same address, picked by the query: an image
+		// service's (/_next/image?url=…), say. It gets a name of its own,
+		// and the pages are pointed at it.
+		ext := path.Ext(p)
+		p = strings.TrimSuffix(p, ext) + "-" + queryHash(u) + ext
+		if !extMatches(ext, mt) {
+			p += extFor(mt)
+		}
+		if other := m.byPath[p]; other != nil {
+			m.byURL[key] = other
+			return other
+		}
 	}
 	f := &MirrorFile{URL: key, Path: p, Type: mt, Data: data}
 	m.files = append(m.files, f)
@@ -713,6 +740,50 @@ func (m *mirrorer) add(u *url.URL, ctype string, data []byte, page bool) *Mirror
 	m.bytes += int64(len(data))
 	delete(m.skipped, key)
 	return f
+}
+
+// queryPicks reports whether an address's query says which file of a type to
+// send: an image service's does, where a script's only names its version.
+func queryPicks(mt string) bool {
+	return strings.HasPrefix(mt, "image/") || strings.HasPrefix(mt, "video/") || strings.HasPrefix(mt, "audio/") || strings.HasPrefix(mt, "font/") || mt == "text/css"
+}
+
+func queryHash(u *url.URL) string {
+	sum := sha256.Sum256([]byte(u.RawQuery))
+	return hex.EncodeToString(sum[:4])
+}
+
+// clearFolders moves files that are where a folder has to be: a page's data
+// at /library when there's also /library/books, or a stylesheet at /fonts
+// when the fonts are in /fonts/. Two things can't have one name on a disk.
+func (m *mirrorer) clearFolders() {
+	folders := map[string]bool{}
+	for _, f := range m.files {
+		for d := path.Dir(f.Path); d != "." && d != "/"; d = path.Dir(d) {
+			folders[d] = true
+		}
+	}
+	for _, f := range m.files {
+		if !folders[f.Path] {
+			continue
+		}
+		to := f.Path + "/index" + extFor(f.Type)
+		switch {
+		case f.Type == "text/html":
+			to = f.Path + "/index.html" // served at the same address
+		case extFor(f.Type) == "":
+			to = f.Path + "/index.txt"
+		}
+		if m.byPath[to] != nil {
+			to = f.Path + "/_" + path.Base(to)
+		}
+		if m.byPath[to] != nil || folders[to] {
+			continue
+		}
+		delete(m.byPath, f.Path)
+		f.Path = to
+		m.byPath[to] = f
+	}
 }
 
 var unsafeNameChars = strings.NewReplacer(`\`, "_", ":", "_", "*", "_", "?", "_", `"`, "_", "<", "_", ">", "_", "|", "_")
@@ -750,14 +821,15 @@ func (m *mirrorer) pathFor(u *url.URL, mt string, page bool) string {
 	if !same {
 		ext := path.Ext(p)
 		if u.RawQuery != "" {
-			sum := sha256.Sum256([]byte(u.RawQuery))
-			p = strings.TrimSuffix(p, ext) + "-" + hex.EncodeToString(sum[:4]) + ext
+			p = strings.TrimSuffix(p, ext) + "-" + queryHash(u) + ext
 		}
 		// A stylesheet or a script is used only when it's served as one, and
 		// a folder serves by extension.
 		if want := extFor(mt); want != "" && !extMatches(path.Ext(p), mt) {
 			p += want
 		}
+	} else if want := extFor(mt); want != "" && path.Ext(p) == "" && (mt == "text/css" || strings.HasSuffix(mt, "javascript")) {
+		p += want // the same, for the site's own /fonts?family=… stylesheet
 	}
 	return p
 }
@@ -1151,6 +1223,29 @@ func (m *mirrorer) rewrite() {
 			}
 		}
 	}
+	// The site's own files kept under another name than their address: what
+	// names them from the site's root ("/_next/image?url=…") is pointed there.
+	var moved []swap
+	for raw, f := range m.byURL {
+		u, err := url.Parse(raw)
+		if err != nil || !m.sameSite(u) || m.pageSet[f.Path] || !queryPicks(f.Type) && !strings.HasSuffix(f.Type, "javascript") {
+			continue // what's left names pages, or a page's data
+		}
+		from := u.EscapedPath()
+		if strings.TrimPrefix(u.Path, "/") == f.Path || from == "" || from == "/" {
+			continue
+		}
+		if u.RawQuery != "" {
+			from += "?" + u.RawQuery
+		}
+		moved = append(moved, swap{from, (&url.URL{Path: "/" + f.Path}).EscapedPath()})
+	}
+	sort.Slice(moved, func(i, j int) bool {
+		if len(moved[i].from) != len(moved[j].from) {
+			return len(moved[i].from) > len(moved[j].from)
+		}
+		return moved[i].from < moved[j].from
+	})
 	for host := range byHost {
 		sort.Slice(byHost[host], func(i, j int) bool { return len(byHost[host][i].from) > len(byHost[host][j].from) })
 	}
@@ -1174,6 +1269,15 @@ func (m *mirrorer) rewrite() {
 				}
 			}
 		}
+		for _, s := range moved {
+			for _, form := range urlForms(s.from, s.to) {
+				if strings.Contains(text, form[0]) {
+					if t := replaceURL(text, form[0], form[1]); t != text {
+						text, changed = t, true
+					}
+				}
+			}
+		}
 		if kindOf(f) == "html" {
 			if t, n := stripTrackers(text, m.trackers); n > 0 {
 				text, changed = t, true
@@ -1190,7 +1294,8 @@ func (m *mirrorer) rewrite() {
 func urlForms(from, to string) [][2]string {
 	forms := [][2]string{{from, to}}
 	if strings.Contains(from, "&") {
-		forms = append(forms, [2]string{strings.ReplaceAll(from, "&", "&amp;"), strings.ReplaceAll(to, "&", "&amp;")})
+		forms = append(forms, [2]string{strings.ReplaceAll(from, "&", "&amp;"), strings.ReplaceAll(to, "&", "&amp;")},
+			[2]string{strings.ReplaceAll(from, "&", `\u0026`), strings.ReplaceAll(to, "&", `\u0026`)})
 	}
 	if strings.Contains(from, "/") {
 		forms = append(forms, [2]string{strings.ReplaceAll(from, "/", `\/`), strings.ReplaceAll(to, "/", `\/`)})
@@ -1215,7 +1320,8 @@ func replaceURL(text, from, to string) string {
 			continue
 		}
 		// Not inside a longer address either ("x.com/a" in "cdn.x.com/a").
-		if i > 0 && strings.HasPrefix(from, "//") && isHostChar(text[i-1]) {
+		if i > 0 && (strings.HasPrefix(from, "//") && isHostChar(text[i-1]) ||
+			strings.HasPrefix(from, "/") && !strings.HasPrefix(from, "//") && isURLChar(text[i-1])) {
 			b.WriteString(text[:end])
 			text = text[end:]
 			continue
