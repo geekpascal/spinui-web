@@ -219,3 +219,31 @@ func TestEscapeClosesThePictureNotTheRun(t *testing.T) {
 	p.press("Escape")
 	p.waitFor("the run to stop", `!isRunning`)
 }
+
+// A picture attached right after sending, before the server has answered, is
+// for the next message: it stays in the composer, and only what was sent goes.
+func TestPictureAttachedWhileSendingIsKept(t *testing.T) {
+	e := start(t)
+	e.model.script("slow", script{reply: "Got it."})
+	p := e.open(t, e.project(t, "marks-slow", site("Marks")))
+	attach := func(name string, c color.Color) {
+		p.eval(fmt.Sprintf(`attachedContext.push({ filename: %q, mimeType: "image/png", dataUrl: %q }), renderImageChips(), true`, name, plainPNG(t, 40, 30, c)))
+	}
+	p.eval(`currentConfig.model = "smoke-vision", window.realFetch = window.fetch, window.fetch = async (url, ...rest) => {
+  const res = await window.realFetch(url, ...rest);
+  if (url === "/api/chat") await new Promise((answer) => { window.answer = answer; });
+  return res;
+}, true`)
+
+	attach("sent.png", color.RGBA{120, 120, 120, 255})
+	p.send("[smoke:slow]")
+	p.waitFor("the server's answer to be held back", `isRunning && !!window.answer`)
+	attach("next.png", color.RGBA{20, 40, 160, 255})
+	p.eval(`window.answer(), true`)
+	p.waitFor("the run to end", `!isRunning`)
+
+	const left = `attachedContext.map((i) => i.filename).join(" ") + ", " + document.querySelectorAll("#composerImageChips .image-chip").length + " shown"`
+	if got := p.text(left); got != "next.png, 1 shown" {
+		t.Errorf("after sending, the composer has %q, want only the picture attached since", got)
+	}
+}
