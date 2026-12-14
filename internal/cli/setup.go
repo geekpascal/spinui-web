@@ -68,6 +68,7 @@ func cmdSetup(_ []string) int {
 			return 2
 		}
 		p := providers[n-1]
+		fmt.Printf("\n  Get a key at %s\n", cmdStyle.Render(p.KeyURL))
 		key, err := readSecret(fmt.Sprintf("  Paste your %s API key %s ", p.Name, mutedStyle.Render("(hidden)")))
 		if err != nil || key == "" {
 			fmt.Println("  Nothing saved.")

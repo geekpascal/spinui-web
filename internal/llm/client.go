@@ -134,6 +134,7 @@ type Provider struct {
 	DefaultModel string   `json:"defaultModel"`
 	Models       []string `json:"models"`
 	EnvKey       string   `json:"envKey"`
+	KeyURL       string   `json:"-"` // where to get a key, for `spinui setup`
 	NeedsKey     bool     `json:"needsKey"`
 	Description  string   `json:"description"`
 	Configured   bool     `json:"configured,omitempty"`
@@ -217,6 +218,7 @@ func Providers() []Provider {
 			DefaultModel: p.DefaultModel,
 			Models:       models,
 			EnvKey:       p.EnvKey,
+			KeyURL:       p.KeyURL,
 			NeedsKey:     p.NeedsKey,
 			Description:  p.Description,
 			Retired:      retiredModels[p.ID],
