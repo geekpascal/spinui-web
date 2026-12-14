@@ -145,19 +145,20 @@ type providerSpec struct {
 	Name         string
 	BaseURL      string
 	EnvKey       string
+	KeyURL       string // the page its docs send you to for an API key
 	NeedsKey     bool
 	Description  string
 	DefaultModel string
 }
 
 var providerCatalog = []providerSpec{
-	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", EnvKey: "DEEPSEEK_API_KEY", NeedsKey: true, DefaultModel: "deepseek-flash", Description: "Default low-cost coding model (DeepSeek V4.1 Flash; V4 Pro for harder work). Bring a DeepSeek key or set DEEPSEEK_API_KEY."},
-	{ID: "gemini", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", EnvKey: "GEMINI_API_KEY", NeedsKey: true, DefaultModel: "gemini-4-hydrogen", Description: "Google Gemini 4 via the OpenAI-compatible API. Set GEMINI_API_KEY."},
-	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", EnvKey: "OPENAI_API_KEY", NeedsKey: true, DefaultModel: "gpt-6-sol", Description: "OpenAI GPT-6 Sol and Luna, thinking between tool calls. Set OPENAI_API_KEY."},
-	{ID: "anthropic", Name: "Anthropic Claude", BaseURL: "https://api.anthropic.com/v1", EnvKey: "ANTHROPIC_API_KEY", NeedsKey: true, DefaultModel: "claude-opus-5-5", Description: "Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 via Anthropic's native Messages API. Set ANTHROPIC_API_KEY."},
-	{ID: "moonshot", Name: "Kimi (Moonshot AI)", BaseURL: "https://api.moonshot.ai/v1", EnvKey: "MOONSHOT_API_KEY", NeedsKey: true, DefaultModel: "kimi-k3.1-pro", Description: "Kimi K3.1 Pro (always thinks, vision, 1M context) via Moonshot. Set MOONSHOT_API_KEY."},
-	{ID: "groq", Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", EnvKey: "GROQ_API_KEY", NeedsKey: true, DefaultModel: "openai/gpt-oss-120b", Description: "Bring your own Groq key for fast open models (gpt-oss)."},
-	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", EnvKey: "OPENROUTER_API_KEY", NeedsKey: true, DefaultModel: "deepseek/deepseek-v4.1-flash", Description: "Bring your own OpenRouter key to access many models."},
+	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", EnvKey: "DEEPSEEK_API_KEY", KeyURL: "https://platform.deepseek.com/api_keys", NeedsKey: true, DefaultModel: "deepseek-flash", Description: "Default low-cost coding model (DeepSeek V4.1 Flash; V4 Pro for harder work). Bring a DeepSeek key or set DEEPSEEK_API_KEY."},
+	{ID: "gemini", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", EnvKey: "GEMINI_API_KEY", KeyURL: "https://aistudio.google.com/api-keys", NeedsKey: true, DefaultModel: "gemini-4-hydrogen", Description: "Google Gemini 4 via the OpenAI-compatible API. Set GEMINI_API_KEY."},
+	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", EnvKey: "OPENAI_API_KEY", KeyURL: "https://platform.openai.com/api-keys", NeedsKey: true, DefaultModel: "gpt-6-sol", Description: "OpenAI GPT-6 Sol and Luna, thinking between tool calls. Set OPENAI_API_KEY."},
+	{ID: "anthropic", Name: "Anthropic Claude", BaseURL: "https://api.anthropic.com/v1", EnvKey: "ANTHROPIC_API_KEY", KeyURL: "https://platform.claude.com/keys/api-keys", NeedsKey: true, DefaultModel: "claude-opus-5-5", Description: "Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 via Anthropic's native Messages API. Set ANTHROPIC_API_KEY."},
+	{ID: "moonshot", Name: "Kimi (Moonshot AI)", BaseURL: "https://api.moonshot.ai/v1", EnvKey: "MOONSHOT_API_KEY", KeyURL: "https://platform.kimi.ai/console/api-keys", NeedsKey: true, DefaultModel: "kimi-k3.1-pro", Description: "Kimi K3.1 Pro (always thinks, vision, 1M context) via Moonshot. Set MOONSHOT_API_KEY."},
+	{ID: "groq", Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", EnvKey: "GROQ_API_KEY", KeyURL: "https://console.groq.com/keys", NeedsKey: true, DefaultModel: "openai/gpt-oss-120b", Description: "Bring your own Groq key for fast open models (gpt-oss)."},
+	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", EnvKey: "OPENROUTER_API_KEY", KeyURL: "https://openrouter.ai/keys", NeedsKey: true, DefaultModel: "deepseek/deepseek-v4.1-flash", Description: "Bring your own OpenRouter key to access many models."},
 }
 
 // catalogModelsForProvider returns the unique model IDs in modelCatalog for a
