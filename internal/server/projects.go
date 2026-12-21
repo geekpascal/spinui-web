@@ -601,7 +601,7 @@ func (s *Server) handleProjectRaw(w http.ResponseWriter, r *http.Request) {
 
 // offerNodeInstall makes a preview reply for a Node app with no packages to
 // run on say so, naming the project's package manager, and offer to install
-// them (node_setup.go).
+// them (node_setup.go); a worktree's it sets up.
 func offerNodeInstall(sessionID, project string, plan PreviewPlan, payload map[string]any) {
 	if !plan.NeedsInstall || plan.DevKind != "npm" {
 		return
@@ -611,6 +611,11 @@ func offerNodeInstall(sessionID, project string, plan PreviewPlan, payload map[s
 		return
 	}
 	message := nodeMissingMessage(root, "")
+	if mainCheckout(root) != "" {
+		// A worktree's are installed as it's set up, the Preview saying so.
+		message = "This worktree's packages aren't installed: a worktree gets its own node_modules."
+		payload["setup"] = nodeSetupMessage(root)
+	}
 	payload["error"] = message
 	payload["reason"] = message
 	payload["install"] = "node"

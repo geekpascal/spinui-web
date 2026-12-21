@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -309,11 +310,21 @@ func (s *Server) startPreview(sessionID, project, studioOrigin string, staticOnl
 		// to installing dependencies and starting a dev server.
 		return http.StatusConflict, map[string]string{"error": "not a static project"}
 	}
-	if plan.Mode == PreviewModePyDev {
-		// A worktree whose branch changes its packages can't run on the
-		// main checkout's virtualenv: it needs its own first.
-		if message := pythonBranchPackagesMessage(root); message != "" {
-			return http.StatusBadRequest, map[string]string{"error": message, "install": "python"}
+	// A worktree is set up before its app runs, as other coding agents set
+	// theirs up (worktree_setup.go): the ignored files its .worktreeinclude
+	// lists come from the main checkout, and its packages go into it. The
+	// Preview installs them when the reply says "setup", saying so.
+	worktree := mainCheckout(root) != ""
+	if worktree {
+		if _, err := copyWorktreeIncludes(root); err != nil {
+			log.Printf("preview: %s: %v", project, err)
+		}
+	}
+	if plan.Mode == PreviewModePyDev && worktree && ownPythonEnv(root) == "" && pythonDependencyFile(root) != "" {
+		return http.StatusBadRequest, map[string]string{
+			"error":   "This worktree's packages aren't installed: a worktree gets its own, in a .venv of its own.",
+			"install": "python",
+			"setup":   pythonSetupMessage(root),
 		}
 	}
 	if plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
@@ -348,11 +359,13 @@ func (s *Server) startPreview(sessionID, project, studioOrigin string, staticOnl
 		return http.StatusAccepted, entry.snapshot()
 	}
 
-	if !nodeModulesReady(root) {
-		return http.StatusBadRequest, map[string]string{
-			"error":   nodeMissingMessage(root, ""),
-			"install": "node",
+	if !hasNodeModules(root) {
+		reply := map[string]string{"error": nodeMissingMessage(root, ""), "install": "node"}
+		if worktree {
+			reply["error"] = "This worktree's packages aren't installed: a worktree gets its own node_modules."
+			reply["setup"] = nodeSetupMessage(root)
 		}
+		return http.StatusBadRequest, reply
 	}
 
 	devScript := plan.DevScript

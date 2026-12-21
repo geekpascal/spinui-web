@@ -200,17 +200,45 @@ func needPythonVenv(t *testing.T) {
 	}
 }
 
-// A worktree is a fresh checkout, without the main checkout's ignored .venv.
-// v0.4.31's first build offered to install its packages into a .venv of its
-// own, a minute and hundreds of megabytes on hyperhat for packages the main
-// checkout had. Its app runs on the main checkout's .venv, with nothing to
-// install, and shows the worktree's own code.
-func TestPreviewRunsAWorktreeOnTheMainCheckoutsPython(t *testing.T) {
+// watchLoading records each message the Preview's loading screen shows, in
+// window.loadingSeen.
+const watchLoading = `window.loadingSeen = [];
+new MutationObserver(() => {
+  const text = els.previewLoading.classList.contains("hidden") ? "" : els.previewLoadingMessage.textContent;
+  if (text && window.loadingSeen[window.loadingSeen.length - 1] !== text) window.loadingSeen.push(text);
+}).observe(els.previewLoading, { attributes: true, childList: true, subtree: true });`
+
+// openTheWorktree opens the worktree of the file at path, inside project,
+// from the Preview's bar, and waits for its preview to run an app or fail.
+func openTheWorktree(t *testing.T, p *page, project, path, state string) {
+	t.Helper()
+	p.eval(`openFile(` + jsString(path) + `, true)`)
+	p.click("#previewTabButton")
+	p.waitFor("the bar offering the worktree", visible("#previewWorktreeBar"), state)
+	p.eval(watchLoading)
+	p.click("#previewWorktreeOpen")
+	p.waitFor("the worktree's app", `currentProject !== `+jsString(project)+` && devPreviewLive`+
+		` || currentProject !== `+jsString(project)+` && !document.getElementById("previewError").classList.contains("hidden")`, state)
+	if got := p.text(`document.querySelector("#previewError:not(.hidden) #previewErrorMessage")?.textContent || ""`); got != "" {
+		t.Fatalf("the worktree's preview failed: %s", got)
+	}
+}
+
+// A worktree is a fresh checkout, without the main checkout's ignored .venv
+// and .env. v0.4.31 ran it on the main checkout's .venv, which no other
+// coding agent does: those are the main checkout's branch's packages. As
+// they set a worktree up, its preview installs its packages into a .venv of
+// its own, saying so, with no button to press, and copies the files its
+// .worktreeinclude lists, then runs its app.
+func TestPreviewSetsUpAWorktreesPython(t *testing.T) {
 	needPythonVenv(t)
 	e := start(t)
-	dir := e.project(t, "py-shared", map[string]string{
-		"requirements.txt": "# the app's packages\n",
-		".gitignore":       ".venv/\n",
+	dir := e.project(t, "py-setup", map[string]string{
+		// Offline: a constraints file neither pip nor uv needs anything for.
+		"requirements.txt": "-c constraints.txt\n",
+		"constraints.txt":  "",
+		".gitignore":       ".venv/\n.env\n",
+		".worktreeinclude": ".env\n",
 		"server.py":        venvApp("Main app"),
 	})
 	inside := worktreeIn(t, dir, "review-queue")
@@ -218,44 +246,28 @@ func TestPreviewRunsAWorktreeOnTheMainCheckoutsPython(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tree, "server.py"), []byte(venvApp("Review queue app")), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("KEY=main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command("python3", "-m", "venv", filepath.Join(dir, ".venv")).CombinedOutput(); err != nil {
 		t.Fatalf("making the main checkout's .venv: %v\n%s", err, out)
 	}
 
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
-	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl +
+	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + JSON.stringify(window.loadingSeen || []) +
 		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
-	heading := func() string {
-		t.Helper()
-		url := p.text(`devPreviewUrl`)
-		got := ""
-		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-			if got = p.frameText(strings.TrimSuffix(url, "/"), `document.querySelector("h1")?.textContent || ""`); got != "" {
-				break
-			}
-		}
-		return got
+	openTheWorktree(t, p, "py-setup", inside+"/server.py", state)
+	if got := previewHeading(t, p); got != "Review queue app" {
+		t.Fatalf("in the worktree, the Preview shows %q, want its own app (%s)", got, p.text(state))
 	}
-
-	p.eval(`openFile(` + jsString(inside+"/server.py") + `, true)`)
-	p.click("#previewTabButton")
-	p.waitFor("the main checkout's app", `devPreviewLive`, state)
-	mainURL := p.text(`devPreviewUrl`)
-	if got := heading(); got != "Main app" {
-		t.Fatalf("the Preview shows %q, want the main checkout's app", got)
+	if got := p.text(`(window.loadingSeen || []).join(" | ")`); !strings.Contains(got, "Setting up this worktree: installing its packages from requirements.txt into a .venv of its own") {
+		t.Errorf("while setting the worktree up, the Preview said %q", got)
 	}
-	p.waitFor("the bar offering the worktree", visible("#previewWorktreeBar"), state)
-	p.click("#previewWorktreeOpen")
-	p.waitFor("the worktree's app", `currentProject !== "py-shared" && devPreviewLive && devPreviewUrl !== `+jsString(mainURL)+
-		` || !document.getElementById("previewError").classList.contains("hidden")`, state)
-	if got := p.text(`document.querySelector("#previewError:not(.hidden) #previewErrorMessage")?.textContent || ""`); got != "" {
-		t.Fatalf("the worktree's preview failed: %s", got)
+	if _, err := os.Stat(filepath.Join(tree, ".venv", "pyvenv.cfg")); err != nil {
+		t.Errorf("no .venv of the worktree's own: %v", err)
 	}
-	if got := heading(); got != "Review queue app" {
-		t.Fatalf("in the worktree, the Preview shows %q, want its own app", got)
-	}
-	if _, err := os.Stat(filepath.Join(tree, ".venv")); !os.IsNotExist(err) {
-		t.Errorf("the worktree got a .venv of its own (%v)", err)
+	if data, err := os.ReadFile(filepath.Join(tree, ".env")); err != nil || string(data) != "KEY=main\n" {
+		t.Errorf("the worktree's .env: %q, %v; want the main checkout's", data, err)
 	}
 }
 
@@ -323,24 +335,38 @@ func greetPackage(files map[string]string) map[string]string {
 	return files
 }
 
-// A worktree inside its main checkout runs its Node app on the main
-// checkout's node_modules, which Node finds from it, as a Python worktree
-// runs on the main checkout's .venv: no install, and no node_modules of its
-// own.
-func TestPreviewRunsAWorktreeOnTheMainCheckoutsNodeModules(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("no node")
+// The same for a Node app. v0.4.31 ran a worktree inside its main checkout
+// on the main checkout's node_modules, which Node finds by climbing the
+// folders; here its branch adds a package those haven't got. Its preview
+// installs the branch's packages into a node_modules of its own, saying so,
+// and runs its app.
+func TestPreviewSetsUpAWorktreesNodeApp(t *testing.T) {
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("no npm")
 	}
 	e := start(t)
-	dir := e.project(t, "node-shared", greetPackage(map[string]string{
+	dir := e.project(t, "node-setup", greetPackage(map[string]string{
 		"package.json": nodePackage,
 		".gitignore":   "node_modules/\n",
 		"server.js":    nodeApp("Main app"),
 	}))
 	inside := worktreeIn(t, dir, "review-queue")
 	tree := filepath.Join(dir, filepath.FromSlash(inside))
-	if err := os.WriteFile(filepath.Join(tree, "server.js"), []byte(nodeApp("Review queue app")), 0o644); err != nil {
-		t.Fatal(err)
+	for name, body := range map[string]string{
+		// The branch adds a package, a folder of its own: offline.
+		"package.json": `{"name":"node-app","private":true,"scripts":{"dev":"node server.js"},` +
+			`"dependencies":{"spinui-greet":"file:./vendor/spinui-greet","spinui-extra":"file:./vendor/spinui-extra"}}`,
+		"vendor/spinui-extra/package.json": `{"name":"spinui-extra","version":"1.0.0","main":"index.js"}`,
+		"vendor/spinui-extra/index.js":     "module.exports = 'extra'\n",
+		"server.js":                        "require(\"spinui-extra\");\n" + nodeApp("Review queue app"),
+	} {
+		path := filepath.Join(tree, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// The main checkout's packages, installed after the worktree was made,
 	// as they're ignored.
@@ -355,39 +381,77 @@ func TestPreviewRunsAWorktreeOnTheMainCheckoutsNodeModules(t *testing.T) {
 	}
 
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
-	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl +
+	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + JSON.stringify(window.loadingSeen || []) +
 		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
-	heading := func() string {
-		t.Helper()
-		url := p.text(`devPreviewUrl`)
-		got := ""
-		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-			if got = p.frameText(strings.TrimSuffix(url, "/"), `document.querySelector("h1")?.textContent || ""`); got != "" {
-				break
-			}
-		}
-		return got
+	openTheWorktree(t, p, "node-setup", inside+"/server.js", state)
+	if got := previewHeading(t, p); got != "Review queue app" {
+		t.Fatalf("in the worktree, the Preview shows %q, want its own app (%s)", got, p.text(state))
+	}
+	if got := p.text(`(window.loadingSeen || []).join(" | ")`); !strings.Contains(got, "Setting up this worktree: installing its packages with npm install") {
+		t.Errorf("while setting the worktree up, the Preview said %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(tree, "node_modules", "spinui-extra")); err != nil {
+		t.Errorf("no node_modules of the worktree's own: %v", err)
+	}
+}
+
+// With no .worktreeinclude, a worktree hasn't got the main checkout's .env,
+// which git ignores, and isn't given it unasked: it holds keys. Its
+// Preview's bar offers it; taking the offer copies it in, lists it in a new
+// .worktreeinclude for the next worktree, and starts the app again, which
+// reads it.
+func TestPreviewOffersAWorktreeTheMainCheckoutsEnv(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	e := start(t)
+	envApp := `const fs = require("fs");
+const key = fs.existsSync(".env") ? fs.readFileSync(".env", "utf8").trim() : "no .env";
+require("http").createServer((req, res) => {
+  res.setHeader("Content-Type", "text/html");
+  res.end("<!doctype html><title>Env app</title><h1>" + key + "</h1>");
+}).listen(process.env.PORT, "127.0.0.1");
+`
+	dir := e.project(t, "env-offer", map[string]string{
+		"package.json":       `{"name":"env-app","private":true,"scripts":{"dev":"node server.js"}}`,
+		"node_modules/.keep": "",
+		".gitignore":         ".env\n",
+		"server.js":          envApp,
+	})
+	inside := worktreeIn(t, dir, "review-queue")
+	tree := filepath.Join(dir, filepath.FromSlash(inside))
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("KEY=main\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	p.eval(`openFile(` + jsString(inside+"/server.js") + `, true)`)
-	p.click("#previewTabButton")
-	p.waitFor("the main checkout's app", `devPreviewLive`, state)
-	mainURL := p.text(`devPreviewUrl`)
-	if got := heading(); got != "Main app" {
-		t.Fatalf("the Preview shows %q, want the main checkout's app", got)
+	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
+	barText := `document.getElementById("previewWorktreeBar").classList.contains("hidden") ? "" : document.getElementById("previewWorktreeBarText").textContent`
+	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl + ", bar " + (` + barText + ` || "-") +
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+	openTheWorktree(t, p, "env-offer", inside+"/server.js", state)
+	if got := previewHeading(t, p); got != "no .env" {
+		t.Fatalf("in the worktree, before the offer, the app shows %q", got)
 	}
-	p.waitFor("the bar offering the worktree", visible("#previewWorktreeBar"), state)
+	p.waitFor("the offer of .env", visible("#previewWorktreeBar")+` && document.getElementById("previewWorktreeOpen").textContent === "Copy .env"`, state)
+	if got := p.text(barText); got != "The main checkout's .env isn't in this worktree: git ignores it, so a new worktree doesn't get it. The app may need it." {
+		t.Errorf("the bar says %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(tree, ".env")); err == nil {
+		t.Fatal("the worktree has a .env before the offer was taken")
+	}
+
 	p.click("#previewWorktreeOpen")
-	p.waitFor("the worktree's app", `currentProject !== "node-shared" && devPreviewLive && devPreviewUrl !== `+jsString(mainURL)+
-		` || !document.getElementById("previewError").classList.contains("hidden")`, state)
-	if got := p.text(`document.querySelector("#previewError:not(.hidden) #previewErrorMessage")?.textContent || ""`); got != "" {
-		t.Fatalf("the worktree's preview failed: %s", got)
+	p.waitFor("the bar closed", `document.getElementById("previewWorktreeBar").classList.contains("hidden")`, state)
+	p.waitFor("the app again", `devPreviewLive && devPreviewUrl`, state)
+	got := ""
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && got != "KEY=main"; time.Sleep(300 * time.Millisecond) {
+		got = previewHeading(t, p)
 	}
-	if got := heading(); got != "Review queue app" {
-		t.Fatalf("in the worktree, the Preview shows %q, want its own app", got)
+	if got != "KEY=main" {
+		t.Fatalf("after copying .env, the app shows %q (%s)", got, p.text(state))
 	}
-	if _, err := os.Stat(filepath.Join(tree, "node_modules", "spinui-greet")); !os.IsNotExist(err) {
-		t.Errorf("the worktree got packages of its own (%v)", err)
+	if data, err := os.ReadFile(filepath.Join(dir, ".worktreeinclude")); err != nil || !strings.HasSuffix(string(data), "\n.env\n") {
+		t.Errorf("the main checkout's .worktreeinclude: %q, %v", data, err)
 	}
 }
 
@@ -448,112 +512,4 @@ func previewHeading(t *testing.T, p *page) string {
 		}
 	}
 	return got
-}
-
-// openWorktreeNeedingItsOwnPackages opens the worktree of the file at path
-// from the Preview's bar, and expects its preview to say that its branch
-// changes its packages, naming file, and to offer to install them.
-func openWorktreeNeedingItsOwnPackages(t *testing.T, p *page, project, path, file string) {
-	t.Helper()
-	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
-	p.eval(`openFile(` + jsString(path) + `, true)`)
-	p.click("#previewTabButton")
-	p.waitFor("the main checkout's app", `devPreviewLive`, state)
-	if got := previewHeading(t, p); got != "Main app" {
-		t.Fatalf("the Preview shows %q, want the main checkout's app", got)
-	}
-	p.waitFor("the bar offering the worktree", visible("#previewWorktreeBar"), state)
-	p.click("#previewWorktreeOpen")
-	p.waitFor("the offer to install the branch's packages", `currentProject !== `+jsString(project)+` && `+visible("#previewInstallButton"), state)
-	if got := p.text(`document.getElementById("previewErrorMessage").textContent`); !strings.Contains(got, "changes its packages (its "+file+" isn't the main checkout's)") {
-		t.Errorf("the Preview says %q", got)
-	}
-	p.click("#previewInstallButton")
-	p.waitFor("the worktree's app", `devPreviewLive`, state)
-	if got := previewHeading(t, p); got != "Review queue app" {
-		t.Fatalf("after installing, the Preview shows %q, want the worktree's app", got)
-	}
-}
-
-// A worktree whose branch changes its packages would run on the wrong ones
-// in the main checkout's .venv: its preview offers to install its own,
-// into a .venv of its own, and then runs it there.
-func TestPreviewInstallsAWorktreesOwnPythonPackages(t *testing.T) {
-	needPythonVenv(t)
-	e := start(t)
-	dir := e.project(t, "py-branch-packages", map[string]string{
-		"requirements.txt": "# the app's packages\n",
-		".gitignore":       ".venv/\n",
-		"server.py":        venvApp("Main app"),
-	})
-	inside := worktreeIn(t, dir, "review-queue")
-	tree := filepath.Join(dir, filepath.FromSlash(inside))
-	// The branch's packages: offline, a constraints file pip needs nothing
-	// for.
-	for name, body := range map[string]string{
-		"server.py":        venvApp("Review queue app"),
-		"requirements.txt": "-c constraints.txt\n",
-		"constraints.txt":  "",
-	} {
-		if err := os.WriteFile(filepath.Join(tree, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if out, err := exec.Command("python3", "-m", "venv", filepath.Join(dir, ".venv")).CombinedOutput(); err != nil {
-		t.Fatalf("making the main checkout's .venv: %v\n%s", err, out)
-	}
-
-	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
-	openWorktreeNeedingItsOwnPackages(t, p, "py-branch-packages", inside+"/server.py", "requirements.txt")
-	if _, err := os.Stat(filepath.Join(tree, ".venv", "pyvenv.cfg")); err != nil {
-		t.Errorf("no .venv in the worktree: %v", err)
-	}
-}
-
-// The same for a Node app: a branch that adds a package gets its own
-// node_modules, installed from the Preview, and runs on it.
-func TestPreviewInstallsAWorktreesOwnNodePackages(t *testing.T) {
-	if _, err := exec.LookPath("npm"); err != nil {
-		t.Skip("no npm")
-	}
-	e := start(t)
-	dir := e.project(t, "node-branch-packages", greetPackage(map[string]string{
-		"package.json": nodePackage,
-		".gitignore":   "node_modules/\n",
-		"server.js":    nodeApp("Main app"),
-	}))
-	inside := worktreeIn(t, dir, "review-queue")
-	tree := filepath.Join(dir, filepath.FromSlash(inside))
-	for name, body := range map[string]string{
-		// The branch adds a package, a folder of its own: offline.
-		"package.json": `{"name":"node-app","private":true,"scripts":{"dev":"node server.js"},` +
-			`"dependencies":{"spinui-greet":"file:./vendor/spinui-greet","spinui-extra":"file:./vendor/spinui-extra"}}`,
-		"vendor/spinui-extra/package.json": `{"name":"spinui-extra","version":"1.0.0","main":"index.js"}`,
-		"vendor/spinui-extra/index.js":     "module.exports = 'extra'\n",
-		"server.js":                        "require(\"spinui-extra\");\n" + nodeApp("Review queue app"),
-	} {
-		path := filepath.Join(tree, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range greetPackage(map[string]string{}) {
-		path := filepath.Join(dir, "node_modules", strings.TrimPrefix(filepath.FromSlash(name), filepath.FromSlash("vendor/")))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
-	openWorktreeNeedingItsOwnPackages(t, p, "node-branch-packages", inside+"/server.js", "package.json")
-	if _, err := os.Stat(filepath.Join(tree, "node_modules", "spinui-extra")); err != nil {
-		t.Errorf("no node_modules in the worktree: %v", err)
-	}
 }
