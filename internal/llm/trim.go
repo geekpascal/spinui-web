@@ -300,6 +300,7 @@ func compressToolRound(assistant Message, toolResults []Message) Message {
 	out := assistant
 	out.ToolCalls = nil
 	out.claudeBlocks = nil
+	out.openaiItems = nil
 
 	var b strings.Builder
 	if text := strings.TrimSpace(MessageString(assistant)); text != "" {
@@ -366,6 +367,7 @@ func compressMessage(m Message) Message {
 			out.Content = "[called: " + callSummary + "]"
 		}
 		out.ToolCalls = nil // remove raw tool_calls; summary is in Content
+		out.openaiItems = nil
 		// Keep ReasoningContent when present — Kimi K3 needs preserved thinking
 		// on later turns even if tool_calls were collapsed for context budget.
 	}
@@ -456,6 +458,7 @@ func estimateMessageChars(messages []Message) int {
 			total += len(tc.Function.Arguments) + len(tc.Function.Name) + 64
 		}
 		total += len(m.ReasoningContent)
+		total += openAIReasoningChars(m)
 		total += 32 // per-message role/framing overhead
 	}
 	return total
