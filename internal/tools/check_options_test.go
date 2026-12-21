@@ -148,3 +148,54 @@ func TestCheckPageSelectsFromDropdowns(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPageReportsDialogs(t *testing.T) {
+	needPageBrowser(t)
+	_, r := outsideSetup(t)
+	root, _ := r.ProjectAbsPath("app")
+	put(t, filepath.Join(root, "index.html"), pageHead+`</head><body><h1>Trips</h1><button id="delete">Delete</button>
+		<script>document.querySelector("#delete").onclick = () => {
+		  if (confirm("Delete this trip?")) { document.querySelector("h1").textContent = "Trip deleted"; alert("Deleted"); } };</script></body></html>`)
+
+	res := run(t, r, "check_page", map[string]any{"actions": []any{map[string]any{"do": "click", "selector": "#delete"}}})
+	for _, want := range []string{
+		"Before checking it did, in order: click #delete. The screenshots and problems are of the page after that.\n" +
+			`The page opened 2 dialogs, answered with OK and not in the screenshots: confirm "Delete this trip?"; then alert "Deleted".` + "\n",
+		"h1: Trip deleted",
+		"No problems found",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Errorf("the report is missing %q:\n%s%s", want, res.Error, res.Output)
+		}
+	}
+
+	res = run(t, r, "check_page", nil)
+	if res.Error != "" || strings.Contains(res.Output, "dialog") {
+		t.Errorf("no dialog opened, so the report shouldn't mention one:\n%s%s", res.Error, res.Output)
+	}
+
+	res = run(t, r, "check_page", map[string]any{"pages": "all"})
+	if strings.Contains(res.Output, "dialog") {
+		t.Errorf("no page opened a dialog:\n%s", res.Output)
+	}
+	put(t, filepath.Join(root, "index.html"), pageHead+`</head><body><h1>Trips</h1><script>alert("Welcome")</script></body></html>`)
+	res = run(t, r, "check_page", map[string]any{"pages": "all"})
+	if want := "\n  The page opened a dialog, answered with OK and not in the screenshots: alert \"Welcome\".\n"; !strings.Contains(res.Output, want) {
+		t.Errorf("a whole-site report is missing %q:\n%s%s", want, res.Error, res.Output)
+	}
+}
+
+func TestDialogNote(t *testing.T) {
+	view := func(ds ...browser.Dialog) browser.View { return browser.View{Dialogs: ds} }
+	tick := browser.Dialog{Kind: "alert", Message: "Tick"}
+	for want, views := range map[string][]browser.View{
+		"": {view(), view()},
+		`The page opened 3 dialogs, answered with OK and not in the screenshots: alert "Tick", 3 times.`:                                                              {view(tick, tick, tick), view(tick)},
+		`The page opened 2 dialogs, answered with OK and not in the screenshots: prompt "Name?" (answered "Ana"); then the browser asking whether to leave the page.`: {view(browser.Dialog{Kind: "prompt", Message: "Name?", Answer: "Ana"}), view(browser.Dialog{Kind: "beforeunload"})},
+		`The page opened a dialog, answered with OK and not in the screenshots: prompt "Two\nlines" (left empty).`:                                                    {view(browser.Dialog{Kind: "prompt", Message: "Two\nlines"})},
+	} {
+		if got := dialogNote(views); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}

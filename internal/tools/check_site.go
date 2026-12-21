@@ -160,6 +160,9 @@ func (s *SiteCheck) Findings(logErrors []string) string {
 			outline = p.Views[0].Outline
 		}
 		fmt.Fprintf(&b, "- %s: %s\n", p.Page, outline)
+		if note := dialogNote(p.Views); note != "" {
+			fmt.Fprintf(&b, "  %s\n", note)
+		}
 	}
 
 	total := s.problemCount()

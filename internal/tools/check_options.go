@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"spinui/internal/browser"
@@ -87,7 +88,7 @@ func checkOptions(args map[string]any) (browser.Options, error) {
 }
 
 // writeOptions writes what a check did besides opening the page: dark
-// mode, the steps and where they led, and the crop.
+// mode, the steps and where they led, the dialogs it answered, and the crop.
 func writeOptions(b *strings.Builder, opts browser.Options, views []browser.View) {
 	if opts.Dark {
 		b.WriteString("Dark mode was on (prefers-color-scheme: dark).\n")
@@ -106,7 +107,64 @@ func writeOptions(b *strings.Builder, opts browser.Options, views []browser.View
 			fmt.Fprintf(b, "The steps led to another page: %s\n", after)
 		}
 	}
+	if note := dialogNote(views); note != "" {
+		b.WriteString(note + "\n")
+	}
 	if opts.Selector != "" {
 		fmt.Fprintf(b, "The screenshots show only %s.\n", opts.Selector)
 	}
+}
+
+// dialogNote says which dialogs the page opened, at any screen size, or ""
+// for none. The browser draws a dialog outside the page, so the report is the
+// only place the model can learn of one.
+func dialogNote(views []browser.View) string {
+	var said []string
+	times := map[string]int{}
+	for _, v := range views {
+		here := map[string]int{}
+		for _, d := range v.Dialogs {
+			s := dialogWords(d)
+			if !slices.Contains(said, s) {
+				said = append(said, s)
+			}
+			here[s]++
+			times[s] = max(times[s], here[s])
+		}
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	total := 0
+	for i, s := range said {
+		total += times[s]
+		if times[s] > 1 {
+			said[i] = fmt.Sprintf("%s, %d times", s, times[s])
+		}
+	}
+	if more := len(said) - 6; more > 0 {
+		said = append(said[:6], fmt.Sprintf("%d more", more))
+	}
+	what := "a dialog"
+	if total > 1 {
+		what = fmt.Sprintf("%d dialogs", total)
+	}
+	return fmt.Sprintf("The page opened %s, answered with OK and not in the screenshots: %s.", what, strings.Join(said, "; then "))
+}
+
+// dialogWords is a dialog in words: confirm "Delete this trip?".
+func dialogWords(d browser.Dialog) string {
+	quote := func(s string) string {
+		return fmt.Sprintf("%q", strings.ToValidUTF8(clipText(strings.TrimSpace(s), 160), ""))
+	}
+	switch d.Kind {
+	case "beforeunload":
+		return "the browser asking whether to leave the page"
+	case "prompt":
+		if d.Answer == "" {
+			return "prompt " + quote(d.Message) + " (left empty)"
+		}
+		return "prompt " + quote(d.Message) + " (answered " + quote(d.Answer) + ")"
+	}
+	return d.Kind + " " + quote(d.Message)
 }

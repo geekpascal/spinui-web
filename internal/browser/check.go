@@ -54,6 +54,7 @@ type View struct {
 	Links      []Link   // links on the page to pages of the same site
 	After      string   // the page's address after the steps, when they led somewhere else
 	HasDark    bool     // the page has styles for dark mode (prefers-color-scheme: dark)
+	Dialogs    []Dialog // the alerts, confirms and prompts it opened, oldest first
 }
 
 // Link is a link from a page to another page of the same site.
@@ -529,6 +530,7 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 	view.Problems = append(append([]Problem{}, problems...), fixed...)
 	view.Loaded = append([]string(nil), loadedFiles...)
 	mu.Unlock()
+	view.Dialogs = p.Dialogs()
 	return view, nil
 }
 
