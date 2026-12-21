@@ -619,6 +619,30 @@
     return fixOf(el, ["height", "block-size"], `min-height: ${h}px`, { note });
   };
 
+  // What's drawn at a point of the page, topmost first (elementsFromPoint),
+  // scrolling it into the middle of the window when it's near an edge or
+  // outside: a part further down the page is looked at as a reader sees
+  // it. Every element takes the pointer meanwhile, as stickers and other
+  // decorations often let it through; putBack() undoes both.
+  const startX = scrollX, startY = scrollY;
+  const hitAll = document.createElement("style");
+  hitAll.textContent = "*, *::before, *::after { pointer-events: auto !important; }";
+  (document.head || document.documentElement).appendChild(hitAll);
+  const stackAt = (px, py) => {
+    let x = px - scrollX, y = py - scrollY;
+    if (x < 0 || x >= innerWidth || y < innerHeight * 0.15 || y > innerHeight * 0.85) {
+      scrollTo({ left: Math.max(0, px - innerWidth / 2), top: Math.max(0, py - innerHeight / 2), behavior: "instant" });
+      x = px - scrollX;
+      y = py - scrollY;
+    }
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+    return document.elementsFromPoint(x, y);
+  };
+  const putBack = () => {
+    hitAll.remove();
+    if (scrollX !== startX || scrollY !== startY) scrollTo({ left: startX, top: startY, behavior: "instant" });
+  };
+
   // Text on top of other text: a box too short for its words spilling into
   // the next section, something positioned on top, a negative margin. A
   // fixed header over the start of the page is the same bug.
@@ -685,18 +709,18 @@
         const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
         const h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
         if (w <= 2 || h < 0.4 * Math.min(a.b - a.t, b.b - b.t)) continue;
-        // On screen, ask the browser what's painted there. Something else on
-        // top of both (a slide over the others), or a solid box between them
-        // (a dialog over the page), means only one of them, or neither, shows.
-        const x = (Math.max(a.l, b.l) + Math.min(a.r, b.r)) / 2 - scrollX, y = (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2 - scrollY;
-        if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
-          const stack = document.elementsFromPoint(x, y);
+        // Ask the browser what's painted there. Something else on top of
+        // both (a slide over the others), or a solid box over the lower one
+        // (a dialog over the page, a list of options, the upper slide's own
+        // background), means only one of them, or neither, shows.
+        const stack = stackAt((Math.max(a.l, b.l) + Math.min(a.r, b.r)) / 2, (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2);
+        if (stack) {
           const at = (e) => stack.findIndex((s) => s === e || e.contains(s));
           const ia = at(a.el), ib = at(b.el);
           if (ia < 0 || ib < 0 || Math.min(ia, ib) > 0 && !stack.slice(0, Math.min(ia, ib)).every((s) => s.contains(a.el) || s.contains(b.el))) continue;
           const lower = ia < ib ? b.el : a.el;
-          const between = stack.slice(Math.min(ia, ib) + 1, Math.max(ia, ib));
-          if (between.some((s) => !s.contains(lower) && rgba(getComputedStyle(s).backgroundColor)[3] >= 0.9)) continue;
+          const over = stack.slice(Math.min(ia, ib), Math.max(ia, ib));
+          if (over.some((s) => !s.contains(lower) && rgba(getComputedStyle(s).backgroundColor)[3] >= 0.9)) continue;
         }
         const [first, second] = a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? [a.el, b.el] : [b.el, a.el];
         const key = short(first) + "|" + short(second);
@@ -710,6 +734,94 @@
       }
     }
   }
+
+  // Words with something drawn over part of them: a sticker or a stamp on a
+  // note, a picture laid on a paragraph. Points along each line are looked
+  // up; something solid above the text there covers it. Text that's all
+  // under something is hidden on purpose (a slide or card stacked under
+  // another); bars, menus and dialogs sit over the page by design; text on
+  // text is reported above.
+  {
+    const OVER = /dropdown|menu|popover|popup|tooltip|modal|dialog|drawer|toast|lightbox|listbox|combobox|autocomplete|suggest/i;
+    const onPurpose = new Map();
+    const overOnPurpose = (el) => {
+      if (onPurpose.has(el)) return onPurpose.get(el);
+      let v = !!pinnedOf(el);
+      for (let n = el, i = 0; !v && n && n !== document.body && i < 8; n = n.parentElement, i++) {
+        v = n.matches("dialog, [popover], nav, [role=menu], [role=menubar], [role=listbox], [role=dialog], [role=alertdialog], [role=tooltip]") || OVER.test(classOf(n));
+      }
+      onPurpose.set(el, v);
+      return v;
+    };
+    // s draws something solid where it was hit: a shape of a drawing (an
+    // <svg> itself only where it has a background), a picture, a filled box.
+    const paints = (s) => {
+      if (s instanceof SVGElement) {
+        if (s instanceof SVGSVGElement) return rgba(getComputedStyle(s).backgroundColor)[3] >= 0.5;
+        return s instanceof SVGGeometryElement || s instanceof SVGTextContentElement || s instanceof SVGImageElement || s instanceof SVGUseElement;
+      }
+      if (/^(IMG|VIDEO|CANVAS|IFRAME|OBJECT|EMBED)$/.test(s.tagName)) return true;
+      const st = getComputedStyle(s);
+      return rgba(st.backgroundColor)[3] >= 0.5 || /url\(/.test(st.backgroundImage);
+    };
+    // The part of the page that covers: the outermost box around s that
+    // isn't around the text too (the sticker, not the circle in its drawing).
+    const ownerOf = (s, text) => {
+      let o = s;
+      while (o.parentElement && o.parentElement !== document.body && !o.parentElement.contains(text)) o = o.parentElement;
+      return o;
+    };
+
+    const texts = new Map(); // text element → {total, covered, by: Map(owner → points)}
+    const tw = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let points = 0;
+    for (let n = tw.nextNode(), count = 0; n && count < 2500 && points < 12000; n = tw.nextNode(), count++) {
+      if (!n.textContent || n.textContent.trim().length < 2) continue;
+      const el = n.parentElement;
+      if (!el || el.closest("svg, script, style, noscript, template, .sr-only, .visually-hidden") || !shown(el)) continue;
+      if (opacityOf(el) * rgba(getComputedStyle(el).color)[3] < 0.3) continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (r.width < 8 || r.height < 6) continue;
+        const seen = seenPart({ el, l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY });
+        if (!seen) continue;
+        const y = (seen.t + seen.b) / 2;
+        for (let x = seen.l + 4; x <= seen.r - 4 && points < 12000; x += 14) {
+          points++;
+          const stack = stackAt(x, y);
+          if (!stack) continue;
+          const i = stack.findIndex((s) => s === el || el.contains(s));
+          if (i < 0) continue; // the text isn't hit there: can't tell
+          let by = null;
+          for (const s of stack.slice(0, i)) {
+            if (s.contains(el) || opacityOf(s) < 0.3 || overOnPurpose(s) || !paints(s)) continue;
+            by = ownerOf(s, el);
+            break;
+          }
+          if (!texts.has(el)) texts.set(el, { total: 0, covered: 0, by: new Map() });
+          const t = texts.get(el);
+          t.total++;
+          if (by) {
+            t.covered++;
+            t.by.set(by, (t.by.get(by) || 0) + 1);
+          }
+        }
+      }
+    }
+    const partly = [...texts].filter(([, t]) => t.covered >= 2 && t.covered < t.total);
+    partly.sort((a, b) => b[1].covered / b[1].total - a[1].covered / a[1].total);
+    for (const [el, t] of partly.slice(0, 3)) {
+      const by = [...t.by].sort((a, b) => b[1] - a[1])[0][0];
+      const pct = Math.max(5, Math.round((20 * t.covered) / t.total) * 5);
+      const pos = getComputedStyle(by).position;
+      const placed = pos === "absolute" || pos === "fixed" ? ` (it's position: ${pos})` : "";
+      add("overlap",
+        `Part of the text is hidden: ${short(by)}${placed} covers about ${pct}% of "${textOf(el)}". Fix: move ${short(by)} off the words, or make room for it beside them (padding or margin on ${short(el)})`,
+        `${describe(by)} over ${describe(el)}`);
+    }
+  }
+  putBack();
 
   // Text cut off by its box: a button too narrow for its label, a card too
   // short for its words. Cutting on purpose ("…", line-clamp, a "Read more"
