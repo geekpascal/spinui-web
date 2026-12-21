@@ -240,7 +240,7 @@ func (b *Browser) Close() {
 	})
 }
 
-// NewPage opens a blank tab.
+// NewPage opens a blank tab. Dialogs its pages open are answered with OK.
 func (b *Browser) NewPage(ctx context.Context) (*Page, error) {
 	res, err := b.conn.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"})
 	if err != nil {
@@ -262,7 +262,9 @@ func (b *Browser) NewPage(ctx context.Context) (*Page, error) {
 	if err := json.Unmarshal(res, &attached); err != nil {
 		return nil, err
 	}
-	return &Page{b: b, targetID: created.TargetID, session: attached.SessionID}, nil
+	p := &Page{b: b, targetID: created.TargetID, session: attached.SessionID}
+	p.noDialogs = p.answerDialogs()
+	return p, nil
 }
 
 // Page is one tab.
@@ -270,6 +272,10 @@ type Page struct {
 	b        *Browser
 	targetID string
 	session  string
+
+	noDialogs func() // stops answering dialogs
+	mu        sync.Mutex
+	dialogs   []Dialog
 }
 
 // Call sends a DevTools method to this tab and returns its raw result.
@@ -288,6 +294,7 @@ func (p *Page) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, _ = p.b.conn.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.targetID})
+	p.noDialogs()
 }
 
 // ── DevTools connection ────────────────────────────────────────────────────

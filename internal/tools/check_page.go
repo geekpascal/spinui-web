@@ -62,7 +62,7 @@ func (r *Registry) checkPageTool() Tool {
 			"Use it after building or changing a page, before telling the user it's done; fix what it finds, then check again. " +
 			"Static sites and built apps (dist/, build/, out/) are served for you; for an app that needs its dev server, start it and pass url. " +
 			"To check a whole site, pass pages \"all\": it also opens the pages this one links to and finds links that lead nowhere. " +
-			"To check a state other than first load (an open menu, a filled form, dark mode), pass actions, dark or selector.",
+			"To check a state other than first load (an open menu, a filled form, a choice in a dropdown, dark mode), pass actions, dark or selector.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -81,18 +81,18 @@ func (r *Registry) checkPageTool() Tool {
 				},
 				"actions": map[string]any{
 					"type": "array",
-					"description": "Steps to do on the page first, in order, like a user: open a menu, fill in a form, hover a card. " +
+					"description": "Steps to do on the page first, in order, like a user: open a menu, fill in a form, choose from a dropdown, hover a card. " +
 						"The screenshots and problems are then of that state, and a step that can't be done is reported. " +
-						`Example: [{"do":"click","selector":".menu-toggle"}]. At most 10`,
+						`Example: [{"do":"select","selector":"#class","text":"Yoga"},{"do":"click","selector":".book"}]. At most 10`,
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
 							"do": map[string]any{
 								"type": "string",
-								"enum": []string{"click", "hover", "type", "press", "scroll_to", "wait"},
+								"enum": []string{"click", "hover", "type", "select", "press", "scroll_to", "wait"},
 							},
-							"selector": map[string]any{"type": "string", "description": "CSS selector of the element (click, hover, type, scroll_to)"},
-							"text":     map[string]any{"type": "string", "description": "What to type (type), or the key to press (press): Enter, Escape, Tab, ArrowDown…"},
+							"selector": map[string]any{"type": "string", "description": "CSS selector of the element (click, hover, type, select, scroll_to)"},
+							"text":     map[string]any{"type": "string", "description": "What to type (type), the option to choose in a <select>, by the text it shows or its value (select), or the key to press (press): Enter, Escape, Tab, ArrowDown…"},
 							"ms":       map[string]any{"type": "integer", "description": "How long to wait in milliseconds (wait), up to 5000"},
 						},
 						"required": []string{"do"},
