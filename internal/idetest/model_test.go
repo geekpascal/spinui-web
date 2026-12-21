@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spinui/internal/agent"
 )
 
 // fakeModel is a stand-in for an OpenAI-compatible model server. Each test
@@ -36,6 +38,9 @@ type script struct {
 	// fail, if set, answers every request with this HTTP status and an
 	// OpenAI-style error, as a provider does for a model it doesn't have.
 	fail int
+	// suggest is the next message the model suggests once the script's turn
+	// has finished (agent/suggest.go); with none it answers NONE.
+	suggest string
 }
 
 type step struct {
@@ -94,6 +99,42 @@ type chatMessage struct {
 	ToolCalls []json.RawMessage `json:"tool_calls"`
 }
 
+// scriptKey is the key of the script a message names with "[smoke:key]".
+func scriptKey(text string) string {
+	at := strings.Index(text, "[smoke:")
+	if at < 0 {
+		return ""
+	}
+	end := strings.Index(text[at:], "]")
+	if end < 0 {
+		return ""
+	}
+	return text[at+len("[smoke:") : at+end]
+}
+
+// suggestRequest answers the request for a suggested next message, made
+// once a turn has finished: the suggestion of the script the turn's message
+// named, or NONE. It reports whether this was that request.
+func (m *fakeModel) suggestRequest(w http.ResponseWriter, msgs []chatMessage) bool {
+	first, _, _ := strings.Cut(agent.SuggestSystemPrompt, "\n")
+	if len(msgs) != 2 || msgs[0].Role != "system" || !strings.HasPrefix(msgs[0].text(), first) {
+		return false
+	}
+	reply := "NONE"
+	m.mu.Lock()
+	if s, ok := m.scripts[scriptKey(msgs[1].text())]; ok && s.suggest != "" {
+		reply = s.suggest
+	}
+	m.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"choices": []any{map[string]any{"index": 0, "finish_reason": "stop",
+			"message": map[string]any{"role": "assistant", "content": reply}}},
+		"usage": map[string]any{"prompt_tokens": 300, "completion_tokens": 12, "total_tokens": 312},
+	})
+	return true
+}
+
 // text is a message's content, whether sent as a string or as parts.
 func (c chatMessage) text() string {
 	var s string
@@ -137,6 +178,10 @@ func (m *fakeModel) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if m.suggestRequest(w, req.Messages) {
 		return
 	}
 

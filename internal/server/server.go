@@ -458,6 +458,10 @@ type chatRequest struct {
 	// Brief is the message as the user wrote it, kept with the turn (see
 	// userBrief); Task is what the agent reads.
 	Brief *userBrief `json:"brief,omitempty"`
+	// SuggestNext asks for a suggested next message once the turn finishes,
+	// from a page that can show one (suggestapi.go). The Settings switch can
+	// still turn it off.
+	SuggestNext bool `json:"suggestNext,omitempty"`
 }
 
 // imageRef describes an uploaded image for vision model support.
@@ -587,6 +591,13 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 	}()
 
 	active := strings.TrimSpace(req.ActiveProject)
+	// What the turn did, for the message suggested once it finishes: the
+	// user's own words, without the files and selections attached to them.
+	recapTask := task
+	if req.Brief != nil && strings.TrimSpace(req.Brief.Text) != "" {
+		recapTask = req.Brief.Text
+	}
+	recap := agent.NewTurnRecap(recapTask)
 	// Fresh chat turn: require plan approval again if the agent proposes a new plan.
 	// Within this turn, approval is granted once and subsequent manage_plan updates
 	// (progress checkboxes, small rewrites) must not re-open the review gate.
@@ -966,6 +977,7 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		if err := enc.Encode(e); err != nil {
 			return false
 		}
+		recap.Note(e)
 
 		// Store traces for reload
 		if e.Type == "token" {
@@ -979,6 +991,11 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 	switch {
 	case err == nil:
 		endState = runDone
+		// Only a finished turn suggests what to send next; it's asked while
+		// the turn is saved and the run ends, not before.
+		if req.SuggestNext && agent.SuggestionsEnabled() {
+			run.suggestNext(client, recap)
+		}
 	case ctx.Err() != nil:
 		endState = runStopped
 	}

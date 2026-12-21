@@ -155,6 +155,43 @@ function recheckUpdates() {
   void loadUpdateStatus();
 }
 
+// ── Suggested next message ──────────────────────────────────────────────────
+// After a finished turn the composer suggests the message the person is most
+// likely to send next (app.js fetchComposerSuggestion). The switch lives in
+// SpinUI's settings file, which the terminal app (/suggestions) shares.
+
+async function loadSuggestionSetting() {
+  try {
+    const res = await fetch("/api/suggestions");
+    if (!res.ok) return;
+    const data = await res.json();
+    if (els.suggestNextInput) els.suggestNextInput.checked = Boolean(data.enabled);
+  } catch {
+    // Offline: the switch shows its last state.
+  }
+}
+
+function bindSuggestionSetting() {
+  void loadSuggestionSetting();
+  els.suggestNextInput?.addEventListener("change", async () => {
+    const enabled = els.suggestNextInput.checked;
+    try {
+      const res = await fetch("/api/suggestions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Could not save (${res.status})`);
+      els.suggestNextInput.checked = Boolean(data.enabled);
+      if (!data.enabled) clearComposerSuggestion();
+    } catch (err) {
+      els.suggestNextInput.checked = !enabled;
+      showToast(err.message, "error");
+    }
+  });
+}
+
 function bindUpdates() {
   els.updateCardInstall?.addEventListener("click", () => {
     if (els.updateCardInstall.dataset.action === "restart") void restartSpinUI();

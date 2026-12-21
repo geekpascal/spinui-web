@@ -231,11 +231,19 @@ type model struct {
 	menuSel       int
 	menuFor       string
 	menuClosedFor string
+
+	// The suggested next message (suggest.go): what the turn did, the
+	// suggestion the empty box shows, the request still going, and how to
+	// ask (the session's model; tests swap it).
+	recap         *agent.TurnRecap
+	suggestion    string
+	suggestCancel context.CancelFunc
+	suggest       func(context.Context, *agent.TurnRecap) (string, error)
 }
 
 func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 	ta := textarea.New()
-	ta.Placeholder = "Ask SpinUI to build, fix or explain something…"
+	ta.Placeholder = promptPlaceholder
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
 	ta.CharLimit = 0
@@ -267,6 +275,7 @@ func newModel(sess *localrun.Session, opts Options, dark bool) *model {
 		spin:      sp,
 		inputRows: 1,
 		faceEpoch: time.Now(),
+		suggest:   sess.SuggestNext,
 	}
 	m.approvedPlan.Store("")
 	if len(opts.Resumed) > 0 {
@@ -306,6 +315,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.skipIntro())
 		}
 		if cmd, handled := m.handleKey(msg); handled {
+			m.hideSuggestionOnceTyped()
 			return m, tea.Batch(append(cmds, cmd)...)
 		}
 
@@ -402,6 +412,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.finishRun(msg), m.kickFace())
 
+	case suggestionMsg:
+		m.showSuggestion(msg)
+		return m, nil
+
 	case newlineMsg:
 		m.newline()
 		return m, nil
@@ -455,6 +469,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	cmds = append(cmds, cmd)
+	m.hideSuggestionOnceTyped()
 	m.fitInput()
 	return m, tea.Batch(cmds...)
 }
@@ -554,8 +569,18 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 		if m.running {
 			m.stop()
+		} else if m.suggestion != "" {
+			m.clearSuggestion()
+			m.refresh()
 		}
 		return nil, true
+	case "tab":
+		// Tab takes the suggested next message into the empty box.
+		if m.suggestionShown() {
+			m.acceptSuggestion()
+			m.refresh()
+			return nil, true
+		}
 	case "enter":
 		// \ then Enter is a new line, in any terminal.
 		if m.mode != modeEditCmd && m.backslashBeforeCursor() {
@@ -729,6 +754,8 @@ func (m *model) submit() tea.Cmd {
 // ── Running the agent ───────────────────────────────────────────────────────
 
 func (m *model) startRun(task string) tea.Cmd {
+	m.clearSuggestion()
+	m.recap = agent.NewTurnRecap(task)
 	m.push(&block{kind: kindUser, text: task})
 	images := storedImages(task, m.images)
 	if len(images) > 0 {
@@ -827,6 +854,10 @@ func (m *model) finishRun(msg runDoneMsg) tea.Cmd {
 		m.queue = m.queue[1:]
 		return m.startRun(next)
 	}
+	// Only a finished turn suggests what to send next.
+	if msg.err == nil && !stopped {
+		return m.askSuggestion(m.runID)
+	}
 	return nil
 }
 
@@ -850,6 +881,7 @@ func plural(n int, one, many string) string {
 
 // applyEvent folds one agent event into the transcript.
 func (m *model) applyEvent(e agent.Event) {
+	m.recap.Note(e)
 	switch e.Type {
 	case "step":
 		m.step = e.Step
@@ -1300,7 +1332,7 @@ func (m *model) resolve(approved bool, args string) {
 	m.mode = modePrompt
 	m.answers = nil
 	m.input.Reset()
-	m.input.Placeholder = "Ask SpinUI to build, fix or explain something…"
+	m.input.Placeholder = promptPlaceholder
 	m.input.Focus()
 	if m.running {
 		m.setThinkingActivity()
@@ -1419,6 +1451,8 @@ func (m *model) command(line string) tea.Cmd {
 		cmd := m.restartCommand()
 		m.refresh()
 		return cmd
+	case "/suggestions", "/suggest":
+		m.suggestionsCommand()
 	case "/cost", "/usage":
 		m.push(&block{kind: kindNotice, text: fmt.Sprintf("This session: %s tokens · $%.4f", formatTokens(m.tokens), m.cost)})
 	case "/quit", "/exit", "/q":
@@ -1681,7 +1715,7 @@ func (m *model) modelCommand(args []string) {
 }
 
 var helpText = "**Commands**\n\n" + commandTable() + `
-**Keys** — Enter send · / opens the command menu: ↑/↓ choose, Tab fills in, Enter runs, Esc closes · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
+**Keys** — Enter send · / opens the command menu: ↑/↓ choose, Tab fills in, Enter runs, Esc closes · Shift+Enter, Ctrl+J, or \\ then Enter: new line · ↑/↓ history · Tab takes the suggested next message, Esc dismisses it · PgUp/PgDn or the mouse wheel scroll · Esc or Ctrl+C stop the task · Ctrl+C clear the box, or twice to quit.
 
 Images: drag an image file into the terminal, or copy one and press Ctrl+V; it shows as [Image #1] and goes with the message.
 
@@ -1718,6 +1752,9 @@ func (m *model) contentWidth() int {
 // inputMaxRows; past that the textarea scrolls to the cursor.
 func (m *model) fitInput() {
 	rows := wrappedRows(m.input.Value(), m.input.Width())
+	if m.input.Value() == "" && m.suggestion != "" {
+		rows = placeholderRows(m.suggestion, m.input.Width())
+	}
 	if rows > inputMaxRows {
 		m.inputOverflow = true
 	} else if m.inputOverflow {
@@ -2418,6 +2455,8 @@ func (m *model) statusView() string {
 		hint = "↑↓ choose · tab fill in · enter run · esc close"
 	case m.running:
 		hint = "esc stop"
+	case m.suggestionShown():
+		hint = "tab fill in · esc dismiss"
 	case m.input.Value() != "":
 		hint = "shift+enter or \\ enter: new line"
 	}

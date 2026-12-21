@@ -170,6 +170,7 @@ const els = {
   filePreviewDownloadLink: document.getElementById("filePreviewDownloadLink"),
   toastStack: document.getElementById("toastStack"),
   autoApproveInput: document.getElementById("autoApproveInput"),
+  suggestNextInput: document.getElementById("suggestNextInput"),
   reasoningEffortField: document.getElementById("reasoningEffortField"),
   reasoningEffortSelect: document.getElementById("reasoningEffortSelect"),
   imageUploadButton: document.getElementById("imageUploadButton"),
@@ -386,6 +387,14 @@ let messageQueue = [];
 let drainingMessageQueue = false;
 /** When set, the next composer submit updates this queued item instead of appending. */
 let editingQueueId = null;
+/**
+ * The message suggested after the open tab's last finished turn: the empty
+ * composer shows it as its placeholder, Tab puts it in the box and Enter
+ * sends it as usual. Typing, Esc or a new turn takes it away.
+ */
+let composerSuggestion = "";
+/** Bumped to drop a suggestion still being fetched. */
+let composerSuggestionSeq = 0;
 let dragQueueId = null;
 // Past this much streamed text, repaint on a timer instead of every frame.
 const LARGE_REPLY_CHARS = 20000;
@@ -564,6 +573,7 @@ async function init() {
   bindMCPSettings();
   bindSkillsSettings();
   bindUpdates();
+  bindSuggestionSetting();
   initImageUpload();
   initImagePreview();
   initEditorSelectionActions();
@@ -1381,6 +1391,7 @@ function bindEvents() {
   });
 
   els.taskInput.addEventListener("input", () => {
+    if (els.taskInput.value) clearComposerSuggestion();
     updateComposerSendState();
     resizeTextarea();
   });
@@ -1393,6 +1404,14 @@ function bindEvents() {
   });
 
   els.taskInput.addEventListener("keydown", (event) => {
+    // Tab takes the suggested message into the empty box; anywhere else,
+    // Tab moves focus as it always has.
+    const plainKey = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+    if (event.key === "Tab" && plainKey && composerSuggestion && !els.taskInput.value) {
+      event.preventDefault();
+      acceptComposerSuggestion();
+      return;
+    }
     if (event.key === "Escape") {
       if (editingQueueId) {
         event.preventDefault();
@@ -1402,6 +1421,11 @@ function bindEvents() {
       if (isRunning) {
         event.preventDefault();
         stopAgent();
+        return;
+      }
+      if (composerSuggestion) {
+        event.preventDefault();
+        clearComposerSuggestion();
         return;
       }
     }
@@ -1694,10 +1718,63 @@ function updateComposerChrome() {
     } else if (pendingPlanApproval) {
       els.taskInput.placeholder = "Ask for changes, or approve the plan…";
     } else {
-      els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : COMPOSER_PLACEHOLDER_IDLE;
+      els.taskInput.placeholder = isRunning ? COMPOSER_PLACEHOLDER_RUNNING : composerSuggestion || COMPOSER_PLACEHOLDER_IDLE;
     }
   }
   els.composer?.classList.toggle("is-editing-queue", Boolean(editingQueueId));
+}
+
+/**
+ * Fetches the message suggested after the agent's turn that just finished
+ * (the server asks the model once the run has ended) and shows it in the
+ * empty composer. It isn't shown if a new turn began, the tab changed, or
+ * the person started typing meanwhile.
+ */
+async function fetchComposerSuggestion(agentId) {
+  const seq = ++composerSuggestionSeq;
+  const sessionId = currentSessionId;
+  let event = null;
+  try {
+    const res = await fetch(
+      `/api/agent/suggestion?session=${encodeURIComponent(sessionId)}&agent=${encodeURIComponent(agentId)}`,
+    );
+    if (res.status !== 200) return;
+    event = await res.json();
+  } catch {
+    return;
+  }
+  const text = String(event?.content || "").trim();
+  if (event?.type !== "suggestion" || !text) return;
+  const stale =
+    seq !== composerSuggestionSeq ||
+    sessionId !== currentSessionId ||
+    agentId !== currentAgentId ||
+    isRunning ||
+    editingQueueId ||
+    pendingPlanApproval ||
+    els.taskInput.value !== "";
+  if (stale) return;
+  composerSuggestion = text;
+  updateComposerChrome();
+  resizeTextarea();
+}
+
+/** Takes the suggestion away, and drops one still being fetched. */
+function clearComposerSuggestion() {
+  composerSuggestionSeq++;
+  if (!composerSuggestion) return;
+  composerSuggestion = "";
+  updateComposerChrome();
+  resizeTextarea();
+}
+
+/** Tab: the suggestion goes in the box, to edit or send with Enter. */
+function acceptComposerSuggestion() {
+  const text = composerSuggestion;
+  clearComposerSuggestion();
+  els.taskInput.value = text;
+  els.taskInput.setSelectionRange(text.length, text.length);
+  resizeTextarea();
 }
 
 function selectionChipLabel(item) {
@@ -2019,13 +2096,24 @@ async function drainMessageQueue() {
 }
 
 function resizeTextarea() {
-  els.taskInput.style.height = "auto";
-  els.taskInput.style.height = Math.min(els.taskInput.scrollHeight, 120) + "px";
+  const input = els.taskInput;
+  input.style.height = "auto";
+  let height = input.scrollHeight;
+  // An empty box showing a suggestion grows to show all of it: the
+  // placeholder doesn't count in the box's own height.
+  if (!input.value && composerSuggestion && input.placeholder === composerSuggestion) {
+    input.value = composerSuggestion;
+    height = input.scrollHeight;
+    input.value = "";
+  }
+  input.style.height = Math.min(height, 120) + "px";
   updateComposerSendState();
 }
 
 function setRunning(running) {
   isRunning = running;
+  // A new turn (sent, or a run the page follows): the last one's suggestion goes.
+  if (running) clearComposerSuggestion();
   syncRevertButtons();
   // Keep the composer editable while running so follow-ups can be queued.
   els.taskInput.disabled = false;
@@ -2083,6 +2171,9 @@ const MAX_RUN_REFOLLOWS = 5;
  * shows another tab. A question it asks waits; it's asked again on return.
  */
 function detachFromRun() {
+  // The chat is changing (another tab, a reload of it): a suggestion was
+  // for the turn it showed.
+  clearComposerSuggestion();
   const run = followedRun;
   if (!run) return;
   run.detached = true;
@@ -2326,6 +2417,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
   // request is cleaned up: { dropped, message } or { busy }.
   let refollow = null;
   let sawRunEnd = false;
+  let runEndState = ""; // done, failed or stopped, from run_end
 
   planOpenThisRun = false;
   if (opts.preservePlan && activePlanContent) {
@@ -2381,6 +2473,9 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         images: images.map((img) => ({ dataUrl: img.dataUrl, mimeType: img.mimeType })),
         files: files.map((f) => ({ project: f.project || currentProject || "", path: f.path || "", isDir: !!f.isDir })),
         ...(opts.brief ? { brief: opts.brief } : {}),
+        // This page shows a suggested next message once the turn finishes
+        // (unless Settings turned that off).
+        suggestNext: true,
       }),
       signal: chatAbortController.signal,
     });
@@ -2463,7 +2558,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
 
     const takeEvent = (line) => {
       const event = JSON.parse(line);
-      if (event.type === "run_end") sawRunEnd = true;
+      if (event.type === "run_end") {
+        sawRunEnd = true;
+        runEndState = event.content || "";
+      }
       handleEvent(event, currentAssistantBody, appendToken);
     };
     while (true) {
@@ -2579,6 +2677,11 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     scheduleMemoryPanelRefresh();
     scheduleUsagePanelRefresh();
     focusChatAfterRun();
+    // Only a finished turn suggests what to send next, and only when no
+    // queued message is about to go.
+    if (runEndState === "done" && messageQueue.length === 0) {
+      void fetchComposerSuggestion(run.agentId);
+    }
     if (!drainingMessageQueue) {
       void drainMessageQueue();
     }

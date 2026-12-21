@@ -69,6 +69,10 @@ type agentRun struct {
 	// that loads the agent attaches to the run for the turn.
 	saveMu sync.Mutex
 	saved  bool
+
+	// suggested is the message suggested once the turn finished (suggestapi.go),
+	// nil when none was asked for. Under mu.
+	suggested *nextSuggestion
 }
 
 func newAgentRun(sessionID, agentID, project, folder string, cancel context.CancelFunc) *agentRun {
@@ -275,6 +279,9 @@ func (s *Server) startRun(sessionID, agentID, project, folder string, cancel con
 	if run := s.runInTheWayLocked(sessionID, folder); run != nil {
 		return nil, run
 	}
+	if old := s.runs[runKey(sessionID, agentID)]; old != nil {
+		old.dropSuggestion() // a new turn: the last one's suggestion is moot
+	}
 	run := newAgentRun(sessionID, agentID, project, folder, cancel)
 	s.runs[runKey(sessionID, agentID)] = run
 	return run, nil
@@ -291,6 +298,9 @@ func (s *Server) findRun(sessionID, agentID string) *agentRun {
 func (s *Server) dropRun(sessionID, agentID string) {
 	s.runsMu.Lock()
 	defer s.runsMu.Unlock()
+	if run := s.runs[runKey(sessionID, agentID)]; run != nil {
+		run.dropSuggestion()
+	}
 	delete(s.runs, runKey(sessionID, agentID))
 }
 
@@ -431,6 +441,8 @@ func (s *Server) initRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agent/attach", s.handleAgentAttach)
 	mux.HandleFunc("/api/agent/stop", s.handleAgentStop)
 	mux.HandleFunc("/api/agent/auto-approve", s.handleAgentAutoApprove)
+	mux.HandleFunc("/api/agent/suggestion", s.handleAgentSuggestion)
+	mux.HandleFunc("/api/suggestions", s.handleSuggestionSettings)
 }
 
 // handleAgentRuns lists the session's runs, for the tabs' badges.
