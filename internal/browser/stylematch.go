@@ -38,6 +38,8 @@ type StyleMatch struct {
 	Reference string
 	Page      string
 	Views     []MatchView
+	// Unseen are the reference's main parts that no pair covers.
+	Unseen []KitSection
 }
 
 // MatchView is the parts at one screen size.
@@ -76,7 +78,9 @@ func (m *StyleMatch) Differences() int {
 // screen size, and compares each pair of parts: the fonts the browser
 // really drew their text with, type sizes, weights, line heights and
 // letter spacing by role, colours, the box (width, padding, background,
-// corners, shadow, border, grid), the first button, and what moves.
+// corners, shadow, border, grid), the first button, what moves, and what
+// it's illustrated with: icons, pictures, drawings, textures, what changes
+// under the pointer, and the details that set it apart.
 func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []PartPair, opts MatchOptions) (*StyleMatch, error) {
 	if opts.Dial == nil {
 		return nil, errors.New("MatchStyles needs a Dial")
@@ -117,6 +121,7 @@ func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []Part
 	for _, vp := range views {
 		var (
 			rs, ps         []measured
+			unseen         []KitSection
 			rErr, pErr     error
 			wgv            sync.WaitGroup
 			refSel, pgSels []string
@@ -126,8 +131,8 @@ func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []Part
 			pgSels = append(pgSels, pr.Page)
 		}
 		wgv.Add(2)
-		go func() { defer wgv.Done(); rs, rErr = measureParts(ctx, ref, g, referenceURL, vp, refSel) }()
-		go func() { defer wgv.Done(); ps, pErr = measureParts(ctx, page, nil, pageURL, vp, pgSels) }()
+		go func() { defer wgv.Done(); rs, unseen, rErr = measureParts(ctx, ref, g, referenceURL, vp, refSel) }()
+		go func() { defer wgv.Done(); ps, _, pErr = measureParts(ctx, page, nil, pageURL, vp, pgSels) }()
 		wgv.Wait()
 		if rErr != nil {
 			return nil, fmt.Errorf("couldn't open the reference: %w", rErr)
@@ -145,16 +150,24 @@ func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []Part
 				pm.Problem = "on the page, " + ps[i].style.Error
 			default:
 				pm.Same, pm.Diffs, pm.Notes = compareParts(&rs[i].style, &ps[i].style)
+				if rs[i].art != nil && ps[i].art != nil {
+					same, diffs, notes := compareArt(rs[i].art, ps[i].art)
+					pm.Same, pm.Diffs, pm.Notes = append(pm.Same, same...), append(pm.Diffs, diffs...), append(pm.Notes, notes...)
+				}
 			}
 			view.Parts = append(view.Parts, pm)
 		}
 		out.Views = append(out.Views, view)
+		if !vp.Mobile || len(views) == 1 {
+			out.Unseen = unseen
+		}
 	}
 	return out, nil
 }
 
 type measured struct {
 	style partStyle
+	art   *partArt
 	shot  []byte
 }
 
@@ -216,25 +229,31 @@ type buttonStyle struct {
 	Padding                         []float64
 }
 
-// measureParts opens a page at one size and measures each part.
-func measureParts(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, sels []string) ([]measured, error) {
-	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
+// measureParts opens a page at one size and measures each part. It also
+// returns the page's main parts that none of sels covers.
+func measureParts(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, sels []string) ([]measured, []KitSection, error) {
+	ctx, cancel := context.WithTimeout(parent, 150*time.Second)
 	defer cancel()
 	p, w, _, err := openPage(ctx, b, g, pageURL, vp, false, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer p.Close()
 	defer w.stop()
 	world, err := isolatedWorld(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// What appears as it's scrolled to, appears; fonts load.
 	_, _ = evaluateIn(ctx, p, world, scrollThroughJS)
 	_, _ = evaluateIn(ctx, p, world, "document.fonts ? document.fonts.ready.then(() => true) : true")
-	if _, err := evaluateIn(ctx, p, world, "globalThis.__spinuiMatch = "+strings.TrimSpace(matchJS)+"; true"); err != nil {
-		return nil, err
+	if _, err := evaluateIn(ctx, p, world, "globalThis.__spinuiMatch = "+strings.TrimSpace(matchJS)+"; globalThis.__spinuiArt = "+strings.TrimSpace(artJS)+"; true"); err != nil {
+		return nil, nil, err
+	}
+	// Nothing is under a finger, so only a pointer's size is checked for it.
+	var sheets []string
+	if !vp.Mobile {
+		sheets = pageSheets(ctx, p)
 	}
 	out := make([]measured, len(sels))
 	for i, sel := range sels {
@@ -275,8 +294,16 @@ func measureParts(parent context.Context, b *Browser, g *guard, pageURL string, 
 			}, 70)
 		}
 		_, _ = evaluateIn(ctx, p, world, "__spinuiMatch.unmark()")
+		out[i].art = measureArt(ctx, p, world, sel, sheets)
 	}
-	return out, nil
+	var unseen []KitSection
+	if len(sels) > 0 && sels[0] != "" {
+		q, _ := json.Marshal(sels)
+		if raw, err := evaluateIn(ctx, p, world, fmt.Sprintf("__spinuiArt.unseen(%s)", q)); err == nil {
+			_ = json.Unmarshal(raw, &unseen)
+		}
+	}
+	return out, unseen, nil
 }
 
 // platformFonts asks the browser which font drew the text of each element

@@ -17,6 +17,9 @@ import (
 	"spinui/internal/llm"
 )
 
+// tavilyKeyURL is where a Tavily account's API keys are, behind its sign-in.
+const tavilyKeyURL = "https://app.tavily.com"
+
 // cmdSetup walks through adding a provider API key (and optionally web
 // search) and saves it to the global settings file.
 func cmdSetup(_ []string) int {
@@ -65,6 +68,7 @@ func cmdSetup(_ []string) int {
 			return 2
 		}
 		p := providers[n-1]
+		fmt.Printf("\n  Get a key at %s\n", cmdStyle.Render(p.KeyURL))
 		key, err := readSecret(fmt.Sprintf("  Paste your %s API key %s ", p.Name, mutedStyle.Render("(hidden)")))
 		if err != nil || key == "" {
 			fmt.Println("  Nothing saved.")
@@ -81,7 +85,10 @@ func cmdSetup(_ []string) int {
 		}
 	}
 
-	fmt.Printf("\n  Add a Tavily key for web search? %s ", mutedStyle.Render("[y/N]"))
+	// Shown before the question, so there's a key to paste after it. The
+	// address is bare and not dimmed: that is what terminals make clickable.
+	fmt.Printf("\n  Web search needs a free Tavily key. Get one at %s\n", cmdStyle.Render(tavilyKeyURL))
+	fmt.Printf("  Add a Tavily key for web search? %s ", mutedStyle.Render("[y/N]"))
 	if ans, _ := in.ReadString('\n'); strings.EqualFold(strings.TrimSpace(ans), "y") {
 		if key, err := readSecret("  Paste your Tavily API key " + mutedStyle.Render("(hidden)") + " "); err == nil && key != "" {
 			if _, err := SetGlobalValue("TAVILY_API_KEY", key); err == nil {

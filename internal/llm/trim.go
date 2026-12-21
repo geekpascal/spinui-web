@@ -25,7 +25,7 @@ const (
 	// data: Claude bills about width×height/750 tokens and downsizes anything
 	// past ~1.15 MP, so ~1,600 tokens at most; OpenAI's high detail is about
 	// 1,100–1,500 tokens and Gemini's 258. 1,600 tokens × 3 chars per token
-	// (contextCharBudget's ratio) = 4,800 chars.
+	// (charsPerToken) = 4,800 chars.
 	imagePartChars = 4_800
 
 	// foldBlock is how many old rounds pass 2 folds at a time. Folding in

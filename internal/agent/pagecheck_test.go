@@ -24,7 +24,10 @@ import (
 type standInModel struct {
 	mu   sync.Mutex
 	last []string // last message of each request
+	body []string // each request as sent
 	turn func(n int, last string) (text, tool, args string)
+	// batch, when set, makes several calls in one reply; nil falls back to turn.
+	batch func(n int) []llm.ToolCall
 }
 
 func (s *standInModel) serve(t *testing.T) *httptest.Server {
@@ -54,12 +57,31 @@ func (s *standInModel) serve(t *testing.T) *httptest.Server {
 		}
 		s.mu.Lock()
 		s.last = append(s.last, last)
+		s.body = append(s.body, string(body))
 		n := len(s.last)
 		s.mu.Unlock()
 
-		text, tool, args := s.turn(n, last)
+		var calls []llm.ToolCall
+		if s.batch != nil {
+			calls = s.batch(n)
+		}
+		var text, tool, args string
+		if calls == nil {
+			text, tool, args = s.turn(n, last)
+		}
 		msg := map[string]any{"role": "assistant", "content": text}
 		finish := "stop"
+		if len(calls) > 0 {
+			list := make([]map[string]any, len(calls))
+			for i, c := range calls {
+				list[i] = map[string]any{
+					"index": i, "id": fmt.Sprintf("call_%d_%d", n, i), "type": "function",
+					"function": map[string]any{"name": c.Function.Name, "arguments": c.Function.Arguments},
+				}
+			}
+			msg["tool_calls"] = list
+			finish = "tool_calls"
+		}
 		if tool != "" {
 			msg["tool_calls"] = []map[string]any{{
 				"index": 0, "id": fmt.Sprintf("call_%d", n), "type": "function",

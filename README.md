@@ -73,7 +73,7 @@ SpinUI does what you expect from a coding agent: it reads your code, edits it, a
 - **Source Control:** stage, commit and switch branches, open pull requests, follow their checks and reviews, and merge. Clone a repository from GitHub, or publish a project to it.
 - **Plan, Brain and Usage:** the agent's plan as a page, its memory of the project, and each model's tokens and cache use.
 
-`spinui` in any folder starts the same agent in a full-screen terminal UI. Replies stream as rendered markdown, each edit shows the lines it added and removed, commands wait for your **y**, and `spinui --resume` brings back the folder's last chat. In both, you can paste a screenshot or a mockup into the chat for the agent to work from.
+`spinui` in any folder starts the same agent in a full-screen terminal UI. Replies stream as rendered markdown, each edit shows the lines it added and removed, commands wait for your **y**, and `spinui --resume` brings back the folder's last chat. In both, you can paste a screenshot or a mockup into the chat for the agent to work from. In the browser IDE, click a pasted image to draw on it (a pen, an arrow or a box) and point the agent at what you mean.
 
 <p align="center">
   <img src="docs/images/terminal.gif" width="88%" alt="An animation of SpinUI's terminal UI. A task is typed: add a light theme with a toggle in the nav. The agent reads the styles and edits styles.css, index.html and app.js, a shell command waits until y is pressed, the page is checked in a browser with no problems, and the work is committed.">
@@ -144,10 +144,13 @@ Ask SpinUI to "give my app the look and feel of https://example.com" and it brin
   - its font files
   - its colour and spacing variables for light and dark
   - its type and keyframes
-  - the timing of what moves as the page loads and scrolls
-  - every section's layout and styles
-- **Ported, not replaced:** the agent keeps your stack. In Next.js the fonts load with `next/font/local`, the tokens go into your Tailwind theme or CSS variables, and Django or Flask templates stay templates. Your words and images stay; the site's logo, photos and text come over only if you ask.
-- **Checked side by side:** `compare_design` opens the site and your page together at desktop and phone size, section by section. It compares the fonts the browser really drew with, type, colours, spacing, buttons and motion. The agent fixes what differs. If one of the site's colours fails a contrast check, it tells you rather than changing it.
+  - the timing of what moves as the page loads, scrolls and follows the pointer, and what changes on hover
+  - its icons and drawings as SVG files, and the icon set they come from when the page names it
+  - how it shows pictures: size, crop, corners, frames, tilt and filters
+  - the details that set it apart, such as grain, tilted stickers or a hand-drawn underline
+  - every section's layout and styles, with a picture of each
+- **Ported, not replaced:** the agent keeps your stack. In Next.js the fonts load with `next/font/local`, the tokens go into your Tailwind theme or CSS variables, and Django or Flask templates stay templates. Your words and images stay. Icons, pictures and drawings come over in the same style, made for your project; the site's own logo, photos and text come over only if you ask.
+- **Checked side by side:** `compare_design` opens the site and your page together at desktop and phone size, section by section. It compares the fonts the browser really drew with, type, colours, spacing, buttons, motion, icons, pictures, drawings and hover effects, and names the sections nobody checked. The agent fixes what differs. If one of the site's colours fails a contrast check, it tells you rather than changing it.
 
 The site's fonts may need a licence before you publish with them.
 
@@ -198,7 +201,9 @@ spinui mcp add docs --url https://example.com/mcp      # a remote server
 spinui mcp list
 ```
 
-You can also paste the JSON into **Settings → MCP servers**, or ask the agent to add a server. The agent asks before every MCP tool call unless you mark the server trusted, and local servers never get your API keys.
+You can also paste the JSON into **Settings → MCP servers**, or ask the agent to add a server. The agent asks before every MCP tool call unless you mark the server trusted or turn on auto-approve (YOLO mode in the browser IDE, which starts on), and local servers never get your API keys.
+
+A server with dozens of tools doesn't slow down every request: its tools load when a task needs them, or as soon as your message names the server.
 
 ### Skills
 
@@ -245,7 +250,7 @@ Ollama and LM Studio are found automatically, with the models they have installe
 SpinUI runs code on your machine, so its defaults are careful:
 
 - **Local only.** The server listens on `127.0.0.1` and answers only its own page, so other websites and the apps you preview can't drive it. It has no login, so set `SPINUI_HOST` only if you understand that.
-- **Commands ask first,** in the browser and the terminal, unless you turn on auto-approve (`/auto`). A few read-only commands, such as `ls`, `cat` and `git status`, run without asking. With auto-approve on, every command runs without asking, as in Claude Code's bypass mode, but `sudo`, formatting a disk and `rm -rf` of the project or your home folder are always refused. These checks are a safety net, not a sandbox, so read a command before you approve it.
+- **Commands ask first in the terminal,** unless you turn on auto-approve (`/auto`). The browser IDE starts in YOLO mode, so commands and MCP tools run there without asking; switch YOLO mode off in **Settings → General** and they ask first there too. A few read-only commands, such as `ls`, `cat` and `git status`, never ask. With auto-approve or YOLO mode on, every command runs without asking, as in Claude Code's bypass mode, but `sudo`, formatting a disk and `rm -rf` of the project or your home folder are always refused. These checks are a safety net, not a sandbox, so read a command before you approve it.
 - **Files stay in the project.** File tools can't leave the open project or write inside `.git`. A file from elsewhere is copied in or read only after you approve it, and private places such as `~/.ssh`, keychains, cloud credentials, browser data and `.env` files are always refused.
 - **Secrets stay out of child processes.** Commands, dev servers and the terminal run without your API keys and tokens.
 - **The plan page is yours alone.** It's served only on this computer, behind a random token, and runs mockups in a sandbox.

@@ -80,3 +80,13 @@ func TestOpenAIToolRequestsTurnReasoningOff(t *testing.T) {
 		}
 	}
 }
+
+// `spinui setup` prints where to get a key before it asks for one, so a
+// provider that needs a key must say where.
+func TestProvidersThatNeedAKeySayWhereToGetOne(t *testing.T) {
+	for _, p := range Providers() {
+		if p.EnvKey != "" && p.NeedsKey && !strings.HasPrefix(p.KeyURL, "https://") {
+			t.Errorf("%s has no page to get a key from: KeyURL is %q", p.ID, p.KeyURL)
+		}
+	}
+}

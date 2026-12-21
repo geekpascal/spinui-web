@@ -176,3 +176,23 @@ func TestPromptsSayToWriteLongFilesInParts(t *testing.T) {
 		}
 	}
 }
+
+// Each rule is said once, one way: these contradicted what SpinUI does, or
+// another line of the same prompt.
+func TestPromptsDoNotContradictThemselves(t *testing.T) {
+	full := systemPrompt
+	for _, gone := range []string{
+		"requires user approval",        // commands that only read run without asking
+		"Write one file per tool call",  // several writes in one reply run at once
+		"use lint_code to catch syntax", // every write is linted already
+	} {
+		if strings.Contains(full, gone) {
+			t.Errorf("the full prompt still says %q", gone)
+		}
+	}
+	for _, want := range []string{"Every file write is auto-linted", "they run at the same time"} {
+		if !strings.Contains(full, want) {
+			t.Errorf("the full prompt no longer says %q", want)
+		}
+	}
+}

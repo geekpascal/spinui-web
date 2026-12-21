@@ -2,7 +2,30 @@
 // CSS variables, and one element's styles. It runs in an isolated world, so
 // the page's own scripts can't see it or change what it reports.
 (() => {
+	// Newer colour spaces (oklch, lab, display-p3…) as rgb(): the browser
+	// paints one pixel with them.
+	let pixel = null;
+	const painted = new Map();
+	const toRGB = (v) => {
+		v = String(v || "");
+		if (!/^(lch|lab|oklch|oklab|hsla?|hwb|color)\(/.test(v)) return v;
+		if (painted.has(v)) return painted.get(v);
+		let out = v;
+		try {
+			pixel ||= new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+			const a = v.match(/\/ ([\d.]+)(%?)\)$/);
+			const alpha = a ? Number(a[1]) / (a[2] ? 100 : 1) : 1;
+			pixel.fillStyle = "#000";
+			pixel.fillStyle = a ? v.replace(/ ?\/ [\d.]+%?\)$/, ")") : v;
+			pixel.fillRect(0, 0, 1, 1);
+			const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+			out = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+		} catch {}
+		painted.set(v, out);
+		return out;
+	};
 	const hex = (v) => {
+		v = toRGB(v);
 		const m = String(v || "").match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
 		if (!m) return String(v || "");
 		const a = m[4] === undefined ? 1 : Number(m[4]);
@@ -10,7 +33,7 @@
 		const h = [m[1], m[2], m[3]].map((n) => Math.round(Number(n)).toString(16).padStart(2, "0")).join("");
 		return a < 1 ? `#${h} at ${Math.round(a * 100)}%` : `#${h}`;
 	};
-	const colours = (v) => String(v || "").replace(/rgba?\([^)]*\)/g, (c) => hex(c));
+	const colours = (v) => String(v || "").replace(/\b(?:rgba?|color|lch|lab|oklch|oklab|hsla?|hwb)\([^)]*\)/g, (c) => hex(c));
 	const family = (v) => String(v || "").split(",")[0].trim().replace(/^["']|["']$/g, "");
 	const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
 	const shown = (el) => {

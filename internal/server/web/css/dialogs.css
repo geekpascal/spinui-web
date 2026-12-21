@@ -99,12 +99,150 @@
   pointer-events: none;
 }
 
+/* The tools for drawing on the image, on the close button's row. */
+.image-mark-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  min-height: 32px;
+  margin-right: 42px; /* the close button */
+}
+
+.image-mark-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.image-mark-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.image-mark-button:hover:not(:disabled) {
+  background: var(--sidebar-hover);
+}
+
+.image-mark-button[aria-pressed="true"] {
+  color: var(--sidebar-active);
+  background: var(--sidebar-active-bg);
+  border-color: var(--outline-strong);
+}
+
+.image-mark-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.image-mark-arrow {
+  rotate: 45deg;
+}
+
+.image-mark-colour {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.image-mark-colour::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: var(--mark-colour);
+  border-radius: inherit;
+}
+
+.image-mark-colour[aria-pressed="true"] {
+  border-color: var(--text);
+}
+
+.image-mark-button:focus-visible,
+.image-mark-colour:focus-visible,
+.image-mark-done:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.image-mark-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary, var(--muted));
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-mark-hint.hidden {
+  display: none;
+}
+
+.image-mark-done {
+  flex-shrink: 0;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 12px;
+  color: var(--accent-foreground);
+  font: inherit;
+  font-size: 12px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.image-mark-done:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.image-mark-done:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.image-preview-canvas {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+}
+
+/* As large as the image is shown; its pixels are the image's own. */
+.image-preview-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
 .image-preview-media {
   display: block;
-  max-width: min(88vw, 900px);
-  max-height: min(72vh, 680px);
+  max-width: min(88vw, 900px, 100%);
+  max-height: min(72vh, 680px, calc(100vh - 150px));
   object-fit: contain;
   border-radius: 8px;
+}
+
+/* Leaves room for the thumbnails and the tools in a short window. */
+.image-preview-dialog.has-gallery .image-preview-media {
+  max-height: min(72vh, 680px, calc(100vh - 220px));
 }
 
 .image-preview-caption {
@@ -751,6 +889,80 @@
   color: var(--muted, #858585);
 }
 
+/* The branch the preview runs, at the start of the address: a menu of the
+   repository's worktrees (preview-worktrees.js). */
+.preview-source {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: calc(100% - 40px);
+  height: 22px;
+  margin: 0 0 0 -6px;
+  padding: 0 6px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: 600 12px/1 var(--font-display);
+  cursor: pointer;
+}
+
+.preview-source[hidden],
+.preview-source[hidden] + .preview-source-sep {
+  display: none;
+}
+
+.preview-source:hover,
+.preview-source[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--hover-overlay, rgba(255, 255, 255, 0.08));
+}
+
+.preview-source:focus-visible {
+  outline: 1px solid var(--accent, #007acc);
+  outline-offset: -1px;
+}
+
+.preview-source .codicon {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.preview-source .preview-source-chevron {
+  font-size: 12px;
+}
+
+.preview-source-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-source-sep {
+  flex-shrink: 0;
+  width: 1px;
+  height: 14px;
+  margin: 0 8px 0 4px;
+  background: var(--outline, #3c3c3c);
+}
+
+.preview-address.has-source .preview-address-icon {
+  display: none;
+}
+
+.preview-address.has-source .preview-address-input {
+  flex: 1 1 16px;
+  min-width: 16px;
+}
+
+.preview-source-menu .branch-menu-tag.is-offered {
+  color: var(--accent-text);
+}
+
 /* Width: a segmented control whose highlight slides to the chosen device. */
 .preview-devices {
   position: relative;
@@ -959,6 +1171,65 @@
   white-space: nowrap;
 }
 
+/* The worktree the open file or the latest change is in, when the preview
+   runs another: laid out like a VS Code notification, its action below. */
+.preview-source-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 10px;
+  padding: 8px 6px 8px 12px;
+  color: var(--text, #cccccc);
+  background: var(--dropdown-bg, var(--surface-2, #252526));
+  border: 1px solid var(--outline-strong, #454545);
+  border-radius: var(--radius-md, 6px);
+  box-shadow: var(--shadow-2, 0 4px 16px rgba(0, 0, 0, 0.35));
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.preview-source-bar.hidden {
+  display: none;
+}
+
+.preview-error-bar:not(.hidden) ~ .preview-source-bar {
+  bottom: 56px;
+}
+
+.preview-source-bar > .codicon-info {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-text, #4daafc);
+}
+
+.preview-source-bar-text {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: 1px;
+  overflow-wrap: anywhere;
+}
+
+.preview-source-bar-text strong {
+  font-weight: 600;
+}
+
+.preview-source-bar > .panel-icon-btn {
+  margin: -2px 0;
+}
+
+.preview-source-bar-actions {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  padding-right: 2px;
+}
+
+.preview-source-bar .material-button,
 .preview-error-bar .material-button,
 .problems-fix-button.material-button {
   flex-shrink: 0;

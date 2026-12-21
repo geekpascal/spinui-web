@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"spinui/internal/browser"
 )
@@ -25,10 +26,12 @@ func (r *Registry) takeDesignTool() Tool {
 		Name: "take_design",
 		Description: "Take a public website's design apart, to build the user's own app or site in its style: its fonts (the real " +
 			"font files), colours and CSS variables (light and dark), type, spacing, corner radius, shadows, motion (keyframes, " +
-			"transitions, what moves as the page loads and scrolls, the animation libraries its scripts use), breakpoints, and " +
+			"transitions, what moves as the page loads, scrolls and with the pointer, the animation libraries its scripts use), its icons " +
+			"(each as an SVG file, and the set they're from), how it shows its pictures (size, crop, corners, frame, tilt, filter), its " +
+			"drawings and textures, what changes on hover, the details that set it apart, breakpoints, and " +
 			"how every section is laid out, element by element, with the styles that matter, at desktop and phone size. It saves " +
 			"a kit in the project at .spinui/reference/<site>/: kit.md (start there), tokens.css, motion.css, outline-desktop.md, " +
-			"outline-phone.md, fonts/, and the site's own files in site/. Use it when the user wants their project to look and feel " +
+			"outline-phone.md, fonts/, icons/, drawings/, a picture of each section in sections/, and the site's own files in site/. Use it when the user wants their project to look and feel " +
 			"like a website (\"give my app the look of https://…\", \"style my Next.js site like linear.app\", \"use this site's " +
 			"design\"): build from the kit, in the project's own framework, not from memory, then check with compare_design. " +
 			"For an exact copy of a site use clone_site; for a quick look at a site's colours and type, look_at_site. Public websites only.",
@@ -108,16 +111,7 @@ func (r *Registry) runTakeDesign(ctx context.Context, args map[string]any) Resul
 	}
 	b.WriteString("\n")
 	b.WriteString(kitSummary(kit, fontPaths, false))
-	fmt.Fprintf(&b, "\nHow to build from it:\n"+
-		"- Keep the project's own framework and styling setup (Tailwind theme, CSS modules, a theme object, plain CSS…), and carry the site's "+
-		"values into it: the tokens from %[1]s/tokens.css, the type and colours above, and each section's layout and styles from "+
-		"%[1]s/outline-desktop.md and outline-phone.md (read the section you're building; grep for it).\n"+
-		"- Fonts: copy the files from %[1]s/fonts/ into the project (public/fonts/ in Next.js, with next/font/local; static/ for Django or Flask) and "+
-		"load them as tokens.css does. Many fonts need a licence to publish with: say so once.\n"+
-		"- Motion: use %[1]s/motion.css's keyframes, the transitions and timing above, and the same library where the site uses one.\n"+
-		"- The site's logo, photos, illustrations, doodles and text belong to its owner. Keep the user's own content; copy one of those only "+
-		"when the user asks (the files are in %[1]s/site/).\n"+
-		"- Then run compare_design on each section you built, at desktop and phone size, and fix what differs.\n", dir)
+	b.WriteString(howToBuild(kit, dir))
 
 	res := Result{Output: b.String()}
 	for _, vp := range []browser.Viewport{browser.Desktop, browser.Phone} {
@@ -125,6 +119,14 @@ func (r *Registry) runTakeDesign(ctx context.Context, args map[string]any) Resul
 			res.Images = append(res.Images, Image{Path: fmt.Sprintf("%s at %s size, first screen", kit.Mirror.URL, vp.Name),
 				MimeType: "image/jpeg", DataURL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpeg)})
 		}
+	}
+	for i, jpeg := range kit.Rest {
+		res.Images = append(res.Images, Image{Path: fmt.Sprintf("%s at desktop size, further down (%d of %d)", kit.Mirror.URL, i+1, len(kit.Rest)),
+			MimeType: "image/jpeg", DataURL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpeg)})
+	}
+	if len(kit.Sheet) > 0 {
+		res.Images = append(res.Images, Image{Path: "its icons and drawings, by file name",
+			MimeType: "image/jpeg", DataURL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(kit.Sheet)})
 	}
 	return res
 }
@@ -214,6 +216,7 @@ func kitFiles(kit *browser.DesignKit, at time.Time) ([]*browser.MirrorFile, map[
 			add(vp.Name+".jpg", "image/jpeg", jpeg)
 		}
 	}
+	files = append(files, artFiles(kit)...)
 	for _, f := range kit.Mirror.Files {
 		files = append(files, &browser.MirrorFile{URL: f.URL, Path: "site/" + f.Path, Type: f.Type, Data: f.Data})
 	}
@@ -295,6 +298,8 @@ func kitSummary(kit *browser.DesignKit, fontPaths map[string]string, full bool) 
 		}
 	}
 
+	b.WriteString(kitArt(kit, full))
+
 	b.WriteString("\nMotion\n")
 	moved := false
 	if len(kit.Libraries) > 0 {
@@ -306,7 +311,7 @@ func kitSummary(kit *browser.DesignKit, fontPaths map[string]string, full bool) 
 		moved = true
 	}
 	if len(kit.Motion) > 0 {
-		fmt.Fprintf(&b, "- what moved as the page loaded and was scrolled through:\n")
+		fmt.Fprintf(&b, "- what moved as the page loaded, was scrolled through and had the pointer over it:\n")
 		for _, m := range firstMotion(kit.Motion, n(14, 80)) {
 			fmt.Fprintf(&b, "  - %s\n", motionLine(m))
 		}
@@ -334,12 +339,16 @@ func kitSummary(kit *browser.DesignKit, fontPaths map[string]string, full bool) 
 	if len(kit.Breakpoints) > 0 {
 		writeCounts(&b, "breakpoints, by how many rules switch there", kit.Breakpoints)
 	}
-	if secs := outlineSections(kit.Outlines["desktop"]); len(secs) > 0 {
+	shots := sectionShots(kit)
+	if secs := outlineSections(kit.Outlines["desktop"]); len(secs) > 0 && (full || len(shots) == 0) {
 		fmt.Fprintf(&b, "- sections, top to bottom (outline-desktop.md): %s\n", strings.Join(firstN(secs, n(16, 60)), "; "))
 	}
+	if len(shots) > 0 {
+		fmt.Fprintf(&b, "- its parts, top to bottom, each with its picture (their layout is in outline-desktop.md): %s\n", strings.Join(shots, "; "))
+	}
 
-	if len(kit.Assets) > 0 {
-		b.WriteString("\nImages and media (the owner's; use one only when the user asks)\n")
+	if full && len(kit.Assets) > 0 {
+		b.WriteString("\nImage and media files (the owner's; for when the user asks for the site's own)\n")
 		for _, f := range firstAssets(kit.Assets, n(8, 60)) {
 			fmt.Fprintf(&b, "- site/%s (%s)\n", f.Path, humanBytes(int64(len(f.Data))))
 		}
@@ -486,12 +495,18 @@ func motionLine(m browser.KitMotion) string {
 	if m.Count > 1 {
 		s += fmt.Sprintf(" (×%d)", m.Count)
 	}
+	if w := whenText(m.When); w != "" && w != "by itself" {
+		s += ", " + w
+	}
 	return s
 }
 
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }
@@ -530,15 +545,18 @@ func kitMarkdown(kit *browser.DesignKit, fontPaths map[string]string, date strin
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Design kit: %s\n\n", host)
 	fmt.Fprintf(&b, "Taken from %s on %s by SpinUI's take_design, to build in this site's style. Build from these values, in the "+
-		"project's own framework, rather than guessing them. The site's logo, photos, illustrations, doodles and text belong to its "+
-		"owner: keep the project's own content, and use one of those only when the user asks.\n\n", kit.Mirror.URL, date)
+		"project's own framework, rather than guessing them. The look is all of it together: type, colours, icons, pictures, drawings, "+
+		"motion and the details at the end, not the first two alone. The site's logo, photos, drawings and text belong to its owner: "+
+		"the project gets its own, made to the same look, unless the user asks for the site's.\n\n", kit.Mirror.URL, date)
 	b.WriteString("What's here:\n" +
 		"- kit.md: this summary\n" +
 		"- tokens.css: the site's CSS variables, light and dark, and its @font-face rules, pointing at fonts/\n" +
 		"- motion.css: its @keyframes\n" +
 		"- outline-desktop.md, outline-phone.md: every element of the page with the styles that matter, by section\n" +
-		"- desktop.jpg, phone.jpg: the first screen\n" +
+		"- desktop.jpg, phone.jpg: the first screen; desktop-2.jpg and on: the rest of the page\n" +
+		"- sections/: a picture of each part of the page, to look at while building it\n" +
 		"- fonts/: its font files\n" +
+		"- icons/, drawings/, logos/: its icons, drawings and logos, each a file; icons.jpg shows the icons and drawings together\n" +
 		fmt.Sprintf("- site/: the site's own files as it serves them (its built output, %d files), to read or search\n\n", len(kit.Mirror.Files)))
 	b.WriteString(markdownHeadings(kitSummary(kit, fontPaths, true)))
 	return b.String()

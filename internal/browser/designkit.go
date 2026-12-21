@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/net/html"
 )
@@ -46,7 +47,19 @@ type DesignKit struct {
 	Motion      []KitMotion    // what moved while the page loaded and was scrolled
 	Libraries   []KitLibrary   // animation, scrolling and drawing libraries the scripts use
 	Breakpoints []Count        // the widths @media rules switch at, by how many rules
-	Assets      []*MirrorFile  // the images, icons and media, largest first
+
+	Drawings  []KitDrawing  // the icons, drawings and logos, each as a file
+	Glyphs    []KitGlyphs   // icons drawn by a font
+	Pictures  []KitPicture  // the first page's pictures, as it shows them
+	Details   []KitDetail   // what gives the page its character
+	Reactions []KitReaction // what changes under the pointer, pressed and with focus
+	Sections  []KitSection  // the first page's main parts, with a picture of each
+	Rest      [][]byte      // the page below its first screen at desktop size, in up to 3 JPEGs
+	Sheet     []byte        // the icons and drawings on one JPEG
+
+	Assets []*MirrorFile // the images, icons and media, largest first
+
+	live []liveSheet // stylesheets scripts put in the page
 }
 
 // KitFont is one @font-face rule.
@@ -91,6 +104,8 @@ type KitMotion struct {
 	Iterations string `json:"iterations"`
 	Delay      string `json:"delay"`
 	Count      int    `json:"count"`
+	// When it moved: load (or by itself), scroll, pointer.
+	When []string `json:"when"`
 }
 
 // KitLibrary is a library the site's scripts use.
@@ -130,6 +145,9 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 			}
 			if had := motion[key]; had != nil {
 				had.Count += mo.Count
+				for _, w := range mo.When {
+					had.When = addOne(had.When, w, 3)
+				}
 				continue
 			}
 			mo := mo
@@ -137,27 +155,32 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 			motionOrder = append(motionOrder, key)
 		}
 	}
-	mo := MirrorOptions{Dial: opts.Dial, MaxPages: opts.MaxPages, MaxBytes: 150 << 20}
+	mo := MirrorOptions{Dial: opts.Dial, MaxPages: opts.MaxPages, MaxBytes: 150 << 20, visitTime: 4 * time.Minute}
 	mo.prepare = func(ctx context.Context, p *Page) error {
 		_, err := p.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": motionJS})
 		return err
 	}
-	mo.inspect = func(ctx context.Context, p *Page, vp Viewport, first bool) {
-		if raw, err := evaluate(ctx, p, "window.__spinuiMotion ? window.__spinuiMotion.take() : []"); err == nil {
-			var seen []KitMotion
-			if json.Unmarshal(raw, &seen) == nil {
-				addMotion(seen)
+	mo.inspect = func(ctx context.Context, p *Page, vp Viewport, first bool, files []*MirrorFile) {
+		takeMotion := func() {
+			if raw, err := evaluate(ctx, p, "window.__spinuiMotion ? window.__spinuiMotion.take() : []"); err == nil {
+				var seen []KitMotion
+				if json.Unmarshal(raw, &seen) == nil {
+					addMotion(seen)
+				}
 			}
 		}
 		if !first {
+			takeMotion()
 			return
 		}
 		world, err := isolatedWorld(ctx, p)
 		if err != nil {
+			takeMotion()
 			return
 		}
-		if _, err := evaluateIn(ctx, p, world, "globalThis.__spinui = "+strings.TrimSpace(lookJS)+"; globalThis.__spinuiKit = "+
-			strings.TrimSpace(kitJS)+"; document.fonts ? document.fonts.ready.then(() => true) : true"); err != nil {
+		if _, err := evaluateIn(ctx, p, world, "globalThis.__spinui = "+strings.TrimSpace(lookJS)+"; globalThis.__spinuiArt = "+strings.TrimSpace(artJS)+
+			"; globalThis.__spinuiKit = "+strings.TrimSpace(kitJS)+"; document.fonts ? document.fonts.ready.then(() => true) : true"); err != nil {
+			takeMotion()
 			return
 		}
 		if kit.Design == nil {
@@ -168,6 +191,8 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 				}
 			}
 		}
+		k := kit
+		k.takeArt(ctx, p, world, vp)
 		if raw, err := evaluateIn(ctx, p, world, fmt.Sprintf("__spinuiKit.outline(%d)", kitMaxElements)); err == nil {
 			var text string
 			if json.Unmarshal(raw, &text) == nil {
@@ -175,6 +200,15 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 			}
 		}
 		kit.Screens[vp.Name] = screenshot(ctx, p, map[string]any{"x": 0, "y": 0, "width": vp.Width, "height": vp.Height, "scale": 1}, 72)
+		if vp.Mobile {
+			takeMotion()
+			k.drawSheet(ctx, p) // the last look at the first page
+			return
+		}
+		k.takeShots(ctx, p, world, vp)
+		movePointer(ctx, p, vp)
+		takeMotion()
+		k.Reactions = takeReactions(ctx, p, world, sheetTexts(files, k.live), "", kitMaxHover)
 	}
 
 	m, err := MirrorSite(ctx, pageURL, mo)
@@ -185,6 +219,7 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 	for _, key := range motionOrder {
 		kit.Motion = append(kit.Motion, *motion[key])
 	}
+	kit.settleArt()
 	kit.read()
 	return kit, nil
 }
@@ -258,6 +293,7 @@ func (k *DesignKit) read() {
 				seenFrames[css] = true
 				k.Keyframes = append(k.Keyframes, KitKeyframes{Name: name, CSS: css, Sheet: sheet})
 			case "":
+				k.readPseudo(r)
 				for _, d := range cssDecls(r.Body) {
 					switch {
 					case strings.HasPrefix(d[0], "--") && !toolVar(d[0]) && rootish(r.Prelude):
@@ -298,6 +334,18 @@ func (k *DesignKit) read() {
 			k.findLibraries(f)
 		}
 	}
+	// Styles a script put in the page (styled-components, Emotion) are in no file.
+	pages := ""
+	for _, p := range k.Mirror.Pages {
+		if f := byPath[p]; f != nil {
+			pages += strings.Join(strings.Fields(string(f.Data)), " ")
+		}
+	}
+	for i, s := range k.live {
+		if s.own == "" || !strings.Contains(pages, s.own) {
+			readSheet(fmt.Sprintf("index.html (<style> a script made, %d)", i+1), s.css)
+		}
+	}
 	for _, w := range varOrder {
 		k.Vars = append(k.Vars, *vars[w])
 	}
@@ -317,6 +365,47 @@ func (k *DesignKit) read() {
 var assetExtRE = regexp.MustCompile(`(?i)\.(svg|png|jpe?g|gif|webp|avif|ico|mp4|webm|mp3|wav|ogg|lottie)$`)
 
 var mediaWidthRE = regexp.MustCompile(`(?:(?:min|max)-width\s*:\s*|width\s*[<>]=?\s*)([\d.]+(?:px|em|rem))`)
+
+// readPseudo notes the rules for what no element's styles show: selected
+// text, the scrollbar, a first letter, list markers.
+func (k *DesignKit) readPseudo(r cssRule) {
+	for _, x := range [][2]string{{"::selection", "selected text"}, {"::-webkit-scrollbar-thumb", "the scrollbar's handle"}, {"::-webkit-scrollbar-track", "the scrollbar's track"},
+		{"::first-letter", "a first letter"}, {"::marker", "list markers"}, {"::placeholder", "placeholder text"}} {
+		if !strings.Contains(r.Prelude, x[0]) || len(r.Inside) > 1 {
+			continue
+		}
+		var vals []string
+		for _, d := range cssDecls(r.Body) {
+			if !strings.HasPrefix(d[0], "--tw-") && len(vals) < 5 {
+				vals = append(vals, d[0]+" "+d[1])
+			}
+		}
+		if len(vals) == 0 || len(vals) == 1 && vals[0] == "opacity 1" {
+			return
+		}
+		text := fmt.Sprintf("%s (%s): %s", x[1], clipTo(r.Prelude, 60), strings.Join(vals, ", "))
+		n := 0
+		for _, d := range k.Details {
+			if d.Text == text {
+				return
+			}
+			if d.Kind == "browser parts" {
+				n++
+			}
+		}
+		if n < 8 {
+			k.Details = append(k.Details, KitDetail{Kind: "browser parts", Text: text, Count: 1})
+		}
+		return
+	}
+}
+
+func clipTo(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
 
 // rootish reports whether a selector sets the page's own tokens: :root,
 // html, body, :host, or a theme's [data-theme] or .dark on them.

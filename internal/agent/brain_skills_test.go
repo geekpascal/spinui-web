@@ -65,7 +65,8 @@ func TestPromptsSendExactCopiesToCloneSite(t *testing.T) {
 
 // Every prompt sends "give my project the look of <url>" to take_design,
 // keeps the project's own setup and content, and checks the result with
-// compare_design; a part of a site, or "inspired by", stays RULE #1's.
+// compare_design; a part of a site stays RULE #1's. The look is also the
+// site's icons, pictures, drawings and hover changes, not colours alone.
 func TestPromptsSendAWebsitesLookToTakeDesign(t *testing.T) {
 	for name, text := range map[string]string{
 		"systemPrompt":    systemPrompt,
@@ -81,6 +82,8 @@ func TestPromptsSendAWebsitesLookToTakeDesign(t *testing.T) {
 			"licence",
 			"contrast",
 			"compare_design(reference=url",
+			"never an empty box",
+			"hover",
 			"take_design, compare_design",
 		} {
 			if want == "take_design, compare_design" && name != "moderateProfile" {
@@ -97,6 +100,9 @@ func TestPromptsSendAWebsitesLookToTakeDesign(t *testing.T) {
 		"take_design is research, not an edit",
 		"nor for a take_design port, RULE #0b",
 		"RULE #1 and look_at_site are enough",
+		"The look is more than colours and type. Bring its icons",
+		"make the project's own in their style",
+		"build me an app inspired by <url>",
 		"- take_design — ",
 		"- compare_design — ",
 		`manage_plan action="snapshot", url`,

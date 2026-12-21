@@ -40,6 +40,10 @@ type worktreeInfo struct {
 	Project string `json:"project,omitempty"`
 	// Current is the folder the request came from.
 	Current bool `json:"current,omitempty"`
+	// Inside is where it is in the folder the request came from, when it's
+	// in there (a worktree under .claude/worktrees, say): the Preview runs
+	// it when a file there is open.
+	Inside string `json:"inside,omitempty"`
 }
 
 func (s *Server) initWorktreeRoutes(mux *http.ServeMux) {
@@ -91,6 +95,7 @@ func (s *Server) writeWorktrees(w http.ResponseWriter, sessionID, absPath string
 	infos := make([]worktreeInfo, 0, len(list))
 	for _, wt := range list {
 		info := worktreeInfo{Worktree: wt, Current: tools.SameFolder(wt.Path, absPath)}
+		info.Inside, _ = tools.FolderInside(wt.Path, absPath)
 		if name, ok := ws.ProjectForFolder(wt.Path); ok {
 			info.Project = name
 		}

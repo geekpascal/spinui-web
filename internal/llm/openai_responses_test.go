@@ -11,25 +11,34 @@ import (
 )
 
 func TestOpenAIResponsesRouting(t *testing.T) {
+	const own, proxy = "https://api.openai.com/v1", "http://localhost:4000/v1"
 	cases := []struct {
-		provider, model string
-		env             string
-		want            bool
+		provider, model, baseURL string
+		env                      string
+		want                     bool
 	}{
-		{"openai", "gpt-6.1", "", true},
-		{"openai", "gpt-6.2", "", true},
-		{"openai", "gpt-6-astra", "", true},
-		{"openai", "o3-pro", "", true},
-		{"openai", "o4-mini", "", true},
-		{"openai", "gpt-6-sol", "", false},
-		{"openai", "gpt-6-sol", "1", true},
-		{"anthropic", "claude-opus-5-5", "1", false},
+		{"openai", "gpt-6.1", own, "", true},
+		{"openai", "gpt-6.2", own, "", true},
+		{"openai", "gpt-6-astra", own, "", true},
+		{"openai", "o3-pro", own, "", true},
+		{"openai", "o4-mini", own, "", true},
+		// Chat Completions takes their tools only with thinking off.
+		{"openai", "gpt-6-sol", own, "", true},
+		{"openai", "gpt-6-luna", "https://eu.api.openai.com/v1", "", true},
+		{"openai", "gpt-6-sol", own, "0", false},
+		// A compatible server may not have /responses.
+		{"openai", "gpt-6-sol", proxy, "", false},
+		{"openai", "gpt-6-sol", "https://api.openai.com.example.net/v1", "", false},
+		{"openai", "gpt-6-sol", proxy, "1", true},
+		{"openai", "gpt-6.1", proxy, "", true},
+		{"openai", "gpt-4o", own, "", false},
+		{"anthropic", "claude-opus-5-5", "", "1", false},
 	}
 	for _, tc := range cases {
 		t.Setenv("OPENAI_USE_RESPONSES_API", tc.env)
-		c := NewClientFromConfig(Config{Provider: tc.provider, Model: tc.model})
+		c := NewClientFromConfig(Config{Provider: tc.provider, Model: tc.model, BaseURL: tc.baseURL})
 		if got := c.usesOpenAIResponses(); got != tc.want {
-			t.Errorf("usesOpenAIResponses(%s/%s env=%q) = %v, want %v", tc.provider, tc.model, tc.env, got, tc.want)
+			t.Errorf("usesOpenAIResponses(%s/%s at %s env=%q) = %v, want %v", tc.provider, tc.model, tc.baseURL, tc.env, got, tc.want)
 		}
 	}
 }
@@ -59,7 +68,7 @@ func TestBuildOpenAIResponsesRequestConvertsMessagesToolsAndImages(t *testing.T)
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatal(err)
 	}
-	if req.Instructions != "Be concise." || req.MaxOutputTokens != 4096 || !req.Stream || len(req.Tools) != 1 {
+	if req.Instructions != "Be concise." || req.MaxOutputTokens != 32000 || !req.Stream || len(req.Tools) != 1 {
 		t.Fatalf("unexpected request metadata: %#v", req)
 	}
 	if req.Reasoning == nil || req.Reasoning.Effort != "high" {

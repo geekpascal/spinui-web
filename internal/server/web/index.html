@@ -569,6 +569,12 @@
               <button class="panel-icon-btn" id="previewPickButton" type="button" aria-pressed="false" disabled title="Pick an element to add to the chat" aria-label="Pick an element in the preview"><span class="codicon codicon-inspect" aria-hidden="true"></span></button>
             </div>
             <form class="preview-address" id="previewAddressForm">
+              <button class="preview-source" id="previewSourceButton" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
+                <span class="codicon codicon-git-branch" aria-hidden="true"></span>
+                <span class="preview-source-name" id="previewSourceName"></span>
+                <span class="codicon codicon-chevron-down preview-source-chevron" aria-hidden="true"></span>
+              </button>
+              <span class="preview-source-sep" aria-hidden="true"></span>
               <span class="codicon codicon-globe preview-address-icon" aria-hidden="true"></span>
               <span class="preview-address-origin" id="previewAddressOrigin"></span>
               <input class="preview-address-input" id="previewAddressInput" type="text" placeholder="/" aria-label="Preview address" autocomplete="off" spellcheck="false" />
@@ -615,6 +621,12 @@
             <span class="preview-error-bar-text" id="previewErrorBarText"></span>
             <button class="material-button filled" id="previewFixButton" type="button">Fix with agent</button>
             <button class="panel-icon-btn" id="previewErrorBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+          </div>
+          <div class="preview-source-bar hidden" id="previewSourceBar" role="status">
+            <span class="codicon codicon-info" aria-hidden="true"></span>
+            <span class="preview-source-bar-text" id="previewSourceBarText"></span>
+            <button class="panel-icon-btn" id="previewSourceBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+            <div class="preview-source-bar-actions"><button class="material-button filled" id="previewSourceSwitch" type="button"></button></div>
           </div>
         </div>
       </main>
@@ -1229,6 +1241,34 @@
 
   <dialog class="image-preview-dialog" id="imagePreviewDialog" aria-label="Image preview">
     <div class="image-preview-shell">
+      <div class="image-mark-bar" id="imageMarkBar" role="toolbar" aria-label="Draw on the image">
+        <div class="image-mark-group" role="group" aria-label="Tool">
+          <button class="image-mark-button" type="button" data-mark-tool="pen" aria-pressed="true" aria-label="Pen" title="Pen">
+            <span class="codicon codicon-edit" aria-hidden="true"></span>
+          </button>
+          <button class="image-mark-button" type="button" data-mark-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow">
+            <span class="codicon codicon-arrow-up image-mark-arrow" aria-hidden="true"></span>
+          </button>
+          <button class="image-mark-button" type="button" data-mark-tool="box" aria-pressed="false" aria-label="Box" title="Box">
+            <span class="codicon codicon-chrome-maximize" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="image-mark-group" role="group" aria-label="Colour">
+          <button class="image-mark-colour" type="button" data-mark-colour="red" aria-pressed="true" aria-label="Red" title="Red"></button>
+          <button class="image-mark-colour" type="button" data-mark-colour="yellow" aria-pressed="false" aria-label="Yellow" title="Yellow"></button>
+          <button class="image-mark-colour" type="button" data-mark-colour="blue" aria-pressed="false" aria-label="Blue" title="Blue"></button>
+        </div>
+        <div class="image-mark-group">
+          <button class="image-mark-button" id="imageMarkUndo" type="button" aria-label="Undo" title="Undo" disabled>
+            <span class="codicon codicon-discard" aria-hidden="true"></span>
+          </button>
+          <button class="image-mark-button" id="imageMarkClear" type="button" aria-label="Clear the drawing" title="Clear the drawing" disabled>
+            <span class="codicon codicon-trash" aria-hidden="true"></span>
+          </button>
+        </div>
+        <span class="image-mark-hint" id="imageMarkHint">Draw to show the agent what you mean</span>
+        <button class="image-mark-done" id="imageMarkDone" type="button">Done</button>
+      </div>
       <button class="image-preview-close" id="imagePreviewClose" type="button" aria-label="Close preview">
         <span class="codicon codicon-close" aria-hidden="true"></span>
       </button>
@@ -1236,7 +1276,10 @@
         <button class="image-preview-nav image-preview-prev" id="imagePreviewPrev" type="button" aria-label="Previous image">
           <span class="codicon codicon-chevron-left" aria-hidden="true"></span>
         </button>
-        <img class="image-preview-media" id="imagePreviewImg" alt="" />
+        <div class="image-preview-canvas">
+          <img class="image-preview-media" id="imagePreviewImg" alt="" draggable="false" />
+          <canvas class="image-preview-marks" id="imagePreviewMarks" aria-label="Drawing on the image"></canvas>
+        </div>
         <button class="image-preview-nav image-preview-next" id="imagePreviewNext" type="button" aria-label="Next image">
           <span class="codicon codicon-chevron-right" aria-hidden="true"></span>
         </button>
@@ -1361,7 +1404,9 @@
   <script src="/js/plan.js"></script>
   <script src="/js/chat-cards.js"></script>
   <script src="/js/trace.js"></script>
+  <script src="/js/image-marks.js"></script>
   <script src="/js/preview.js"></script>
+  <script src="/js/preview-worktrees.js"></script>
   <script src="/js/explorer.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/app.js"></script>

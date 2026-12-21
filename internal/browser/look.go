@@ -374,9 +374,7 @@ func lookAtElement(ctx context.Context, p *Page, world int, vp Viewport, opts Lo
 }
 
 func screenshot(ctx context.Context, p *Page, clip map[string]any, quality int) []byte {
-	shot, err := p.Call(ctx, "Page.captureScreenshot", map[string]any{
-		"format": "jpeg", "quality": quality, "captureBeyondViewport": true, "clip": clip,
-	})
+	shot, err := captureBeyond(ctx, p, map[string]any{"format": "jpeg", "quality": quality, "clip": clip})
 	if err != nil {
 		return nil
 	}
