@@ -537,7 +537,7 @@ func (p *page) press(key string) {
 	p.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	code := map[string]int{"Enter": 13, "Escape": 27}[key]
+	code := map[string]int{"Enter": 13, "Escape": 27, "Tab": 9}[key]
 	for _, typ := range []string{"keyDown", "keyUp"} {
 		params := map[string]any{"type": typ, "key": key, "code": key, "windowsVirtualKeyCode": code}
 		if typ == "keyDown" && key == "Enter" {

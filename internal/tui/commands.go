@@ -29,6 +29,7 @@ var slashCommands = []slashCommand{
 	{name: "/forget", args: "<n>", desc: "remove memory number n from /memory", needArg: true},
 	{name: "/auto", desc: "toggle running shell commands without asking", aliases: []string{"/yolo"}},
 	{name: "/open", desc: "open this folder in the browser IDE, starting it if needed"},
+	{name: "/suggestions", desc: "toggle the suggested next message after each turn (one small extra request per turn)", aliases: []string{"/suggest"}},
 	{name: "/cost", desc: "tokens and spend so far", aliases: []string{"/usage"}},
 	{name: "/files", desc: "files created, edited, or deleted this session", aliases: []string{"/diff"}},
 	{name: "/update", desc: "check for a newer SpinUI now (`/update install` installs it; updates also install by themselves)", aliases: []string{"/upgrade"}},

@@ -34,6 +34,7 @@ import "spinui/internal/tools"
 //   - "budget"           — spend budget exceeded; routing toward cheaper models (Content: status, CostUSD)
 //   - "done"             — final answer (Answer, Partial: true if step limit reached)
 //   - "error"            — unrecoverable error (Error)
+//   - "suggestion"       — the message the user is most likely to send next, asked for once a turn finished (Content; suggest.go). Not part of a run's stream: the IDE fetches it after the run ends
 type Event struct {
 	Type         string `json:"type"`
 	Step         int    `json:"step,omitempty"`

@@ -346,6 +346,16 @@ func (s *Session) RunWithImages(ctx context.Context, task string, images []llm.S
 	return answer, err
 }
 
+// SuggestNext asks the session's model, on its quick path, for the message
+// the user is most likely to send after the turn recap sums up (see
+// agent.SuggestNext). "" means no clear next step.
+func (s *Session) SuggestNext(ctx context.Context, recap *agent.TurnRecap) (string, error) {
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+	return agent.SuggestNext(ctx, client, recap)
+}
+
 // ── Approval argument helpers ──────────────────────────────────────────────
 
 type commandArgs struct {
