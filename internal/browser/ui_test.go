@@ -85,6 +85,85 @@ var uiPages = map[string]string{
 		</body></html>`,
 
 	// Built right: every one of these is on purpose.
+	// A round stamp sticker laid over a handwritten note, as in a test build
+	// of a portfolio: it lets the pointer through, so only what's drawn there
+	// says it covers the words.
+	"/sticker.html": head + `<style>
+		body{margin:40px;font:16px/1.6 Georgia,serif;color:#222;background:#fdfaf3}
+		.note-wrap{position:relative;max-width:280px;margin:24px 0 0 200px}
+		.note{margin:0;font-size:18px;line-height:1.5}
+		.sticker{position:absolute;rotate:-9deg;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.2))}
+		.s-stamp{left:140px;top:-4px}
+		</style></head><body>
+		<h2>Selected work</h2>
+		<p>Harbour, a ferry timetable that fits on a phone.</p>
+		<div class="note-wrap"><p class="note">Most of these started as a napkin sketch and a long walk by the river.</p>
+		<div class="sticker s-stamp" aria-hidden="true"><svg width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#c8412b"/><circle cx="50" cy="50" r="38" fill="none" stroke="#fff" stroke-width="3"/></svg></div></div>
+		</body></html>`,
+	// Things drawn over the page on purpose: a sticky header the page
+	// scrolls under, a grain laid over everything, a picture under its
+	// heading, slides stacked on each other, a badge on a card's corner, a
+	// sticker beside the words, an open list of options, and a footer that
+	// fades in as soon as it's in view.
+	"/drawn-over-ok.html": head + `<style>
+		body{margin:0;font:16px/1.6 system-ui,sans-serif;color:#1a1a1a;background:#fff}
+		header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #ddd;padding:12px 24px;font-weight:600}
+		.grain{position:fixed;inset:0;background:url(/wide.png);opacity:.05;pointer-events:none}
+		.hero{position:relative;padding:80px 24px;overflow:hidden}
+		.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+		.hero h1{position:relative;margin:0;color:#fff;font-size:40px}
+		main{padding:0 24px}
+		section{min-height:420px}
+		.slides{position:relative;height:120px;max-width:480px}
+		.slide{position:absolute;inset:0;margin:0;padding:16px;background:#f4f1ea}
+		.card{position:relative;max-width:420px;padding:24px;border:1px solid #ddd}
+		.badge{position:absolute;top:-12px;right:-12px;background:#8a2a17;color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
+		.aside{position:relative;max-width:240px}
+		.sticker{position:absolute;right:-84px;top:0;width:70px;height:70px;border-radius:50%;background:#c8412b}
+		.picker{position:relative}
+		.picker button{min-height:44px;padding:0 16px}
+		.options{position:absolute;top:48px;left:0;z-index:2;width:220px;margin:0;padding:8px;list-style:none;background:#fff;border:1px solid #ccc}
+		.reveal{opacity:0;transition:opacity .3s}.reveal.in{opacity:1}
+		footer{padding:16px 24px}
+		</style></head><body>
+		<header>Field notes</header>
+		<div class="grain"></div>
+		<div class="hero"><img src="/wide.png" alt=""><h1>Notes from the coast</h1></div>
+		<main>
+		<section><h2>This week</h2>
+		<div class="slides"><p class="slide">The second slide waits under the first one.</p><p class="slide">The first slide sits on top of the second.</p></div>
+		<div class="card"><span class="badge">New</span><p>A card with a badge on its corner, clear of its words.</p></div>
+		</section>
+		<section><h2>Elsewhere</h2>
+		<div class="aside"><p>A paragraph with a round sticker beside it, not on it.</p><div class="sticker" aria-hidden="true"></div></div>
+		<div class="picker"><button aria-expanded="true">Sort by</button>
+		<ul class="options" role="listbox"><li role="option">Newest first</li><li role="option">Oldest first</li></ul>
+		<p>Text under the open list of options, which covers it while it's open.</p></div>
+		</section>
+		</main>
+		<footer class="reveal">Written by the sea, 2026</footer>
+		<script>
+		const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }));
+		document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+		</script>
+		</body></html>`,
+	// A footer that fades in when it's 8% of the window into view: the end
+	// of the page never gets that far in a tall window, so it shows at 800px
+	// high and never at 1300px.
+	"/tall-footer.html": head + `<style>
+		body{margin:0;padding:0 0 40px;font:16px/1.6 system-ui,sans-serif;color:#1a1a1a}
+		section{min-height:700px;padding:40px}
+		footer{padding:8px 40px}
+		.reveal{opacity:0;transition:opacity .3s}.reveal.in{opacity:1}
+		</style></head><body>
+		<section><h1>Mara builds quiet software</h1><p>Small tools for ferry timetables, school rotas and the like.</p></section>
+		<section><h2>Work</h2><p>Harbour, Oak and Ash, and a few others.</p></section>
+		<footer class="reveal">Made by hand in Lisbon, 2026</footer>
+		<script>
+		const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
+		document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+		</script>
+		</body></html>`,
 	"/layout-ok.html": head + `<style>
 		.top{position:sticky;top:0;background:#fff;padding:12px 16px}
 		.hero{position:relative;padding:40px 16px}
@@ -265,5 +344,45 @@ func TestCheckLetsLayoutsBuiltRightGo(t *testing.T) {
 	rep := check(t, uiServer(t).URL+"/layout-ok.html")
 	if len(rep.Problems) != 0 {
 		t.Errorf("everything on this page is on purpose, got:%s", dump(rep))
+	}
+}
+
+// A stamp laid over part of a note hides some of its words. The test build
+// that had one passed its page check.
+func TestCheckFindsTextUnderASticker(t *testing.T) {
+	needBrowser(t)
+	rep := check(t, uiServer(t).URL+"/sticker.html", Desktop)
+	p := findProblem(rep, "overlap", `Part of the text is hidden: div.sticker.s-stamp (it's position: absolute) covers about`)
+	if p == nil {
+		t.Fatalf("missed the stamp over the note:%s", dump(rep))
+	}
+	if !strings.Contains(p.Message, `of "Most of these started as a nap…". Fix: move div.sticker.s-stamp off the words`) {
+		t.Errorf("the report doesn't say which words: %s", p.Message)
+	}
+	if len(problemsOf(rep, "overlap")) != 1 {
+		t.Errorf("want only the stamp over the note:%s", dump(rep))
+	}
+}
+
+// A footer that shows in an 800px window and never in a tall one: the test
+// build that had one passed its page check, which only looked at 800px.
+func TestCheckFindsAFooterThatNeverShowsInATallWindow(t *testing.T) {
+	needBrowser(t)
+	rep := check(t, uiServer(t).URL+"/tall-footer.html", Desktop)
+	p := findProblem(rep, "hidden", "never shows in a taller window")
+	if p == nil || !strings.Contains(p.Where, "Made by hand in Lisbon") {
+		t.Fatalf("missed the footer that never shows at 1300px:%s", dump(rep))
+	}
+	if !strings.Contains(p.Message, "1280×1300") || !strings.Contains(p.Message, "1280×800") {
+		t.Errorf("the report doesn't say which windows: %s", p.Message)
+	}
+}
+
+// Nothing drawn over the page on purpose is reported, at either size.
+func TestCheckLetsThingsDrawnOverThePageGo(t *testing.T) {
+	needBrowser(t)
+	rep := check(t, uiServer(t).URL+"/drawn-over-ok.html")
+	if got := append(problemsOf(rep, "overlap"), problemsOf(rep, "hidden")...); len(got) != 0 {
+		t.Errorf("all of it is on purpose, got:%s", dump(rep))
 	}
 }

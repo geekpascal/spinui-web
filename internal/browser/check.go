@@ -181,6 +181,14 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 	}
 	defer p.Close()
 
+	// Meanwhile, a desktop page in a taller window too: what shows at the
+	// end of the page here may never show there.
+	var tall chan []waitingPart
+	if !vp.Mobile && vp.Height < tallHeight && len(opts.Actions) == 0 {
+		tall = make(chan []waitingPart, 1)
+		go func() { tall <- lookTall(ctx, b, pageURL, vp, opts.Dark) }()
+	}
+
 	var (
 		mu          sync.Mutex
 		problems    []Problem
@@ -517,6 +525,16 @@ func checkView(parent context.Context, b *Browser, pageURL string, vp Viewport, 
 		}
 		if json.Unmarshal(shot, &img) == nil {
 			view.Screenshot, _ = base64.StdEncoding.DecodeString(img.Data)
+		}
+	}
+
+	if tall != nil {
+		select {
+		case waiting := <-tall:
+			if only := shownHere(ctx, p, waiting); len(waiting) > 0 && len(only) > 0 {
+				addProblem(tallProblem(only, vp))
+			}
+		case <-ctx.Done():
 		}
 	}
 
