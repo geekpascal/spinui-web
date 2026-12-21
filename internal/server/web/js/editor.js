@@ -322,6 +322,7 @@ async function liveSyncProjectFiles(workspacePath, change, newContent = "") {
   }
 
   if (isIndexPath(filePath)) {
+    window.PreviewWorktrees?.noteChange(project, filePath);
     if (newContent && !truncated) {
       displayFileInEditor(filePath, newContent);
     } else {

@@ -1053,6 +1053,7 @@ async function selectProjectByName(name, reloadTree = true, forceSwitch = false,
   if (switching) {
     await flushAutosave();
     if (currentProject) {
+      window.PreviewWorktrees?.reset();
       void stopDevPreview(currentSessionId, currentProject);
     }
     currentFilePath = null;

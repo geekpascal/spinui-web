@@ -157,6 +157,20 @@ func (g *GitService) FindWorktree(projectPath, path string) (Worktree, error) {
 // SameFolder reports whether a and b are the same folder, following links.
 func SameFolder(a, b string) bool { return sameFolder(a, b) }
 
+// FolderInside is where path is in dir, slash-separated ("worktrees/x"),
+// following links, when it's inside dir and not dir itself.
+func FolderInside(path, dir string) (string, bool) {
+	p, d := realFolder(path), realFolder(dir)
+	if samePath(p, d) || !within(p, d) {
+		return "", false
+	}
+	rel, err := filepath.Rel(d, p)
+	if err != nil {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
 // RepoOf is the repository a project's folder is a checkout of, as where its
 // .git is: a main checkout and its task worktrees share it. It's "" for a
 // folder that isn't the top of a checkout (not in a repository, or a folder
