@@ -206,6 +206,10 @@ async function startStaticPreviewOrigin(previewPath) {
 
 async function startDevPreview({ auto = false, source = "candidate", reason = "" } = {}) {
   if (!currentProject) return false;
+  // Another project opened while this one's server started, Open worktree
+  // say, stops it: what it comes to is no longer the Preview's to show.
+  const project = currentProject;
+  const gone = () => currentProject !== project;
 
   const loadingMsg = reason
     ? reason
@@ -217,11 +221,13 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
   try {
     const params = new URLSearchParams({
       session: currentSessionId,
-      project: currentProject,
+      project,
     });
     const startRes = await fetch(`/api/project/dev?${params}`, { method: "POST" });
     const startData = await startRes.json().catch(() => ({}));
+    if (gone()) return false;
     if (!startRes.ok && startRes.status !== 202) {
+      if (setUpWorktreeOnce(startData)) return false;
       showPreviewError(startData.error || `Could not start preview server (${startRes.status})`, {
         canDevPreview: true,
         install: startData.install || "",
@@ -233,6 +239,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
     while (Date.now() < deadline) {
       const statusRes = await fetch(`/api/project/dev?${params}`);
       const status = await statusRes.json().catch(() => ({}));
+      if (gone()) return false;
       if (status.state === "ready" && status.url) {
         // Normalise once here so the iframe, the "open in new tab" button and
         // the debug labels all agree on one URL — and so a session started in
@@ -263,6 +270,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
         return false;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (gone()) return false;
     }
 
     showPreviewError("Preview server is taking too long to start. Try again in a moment.", {
@@ -270,6 +278,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
     });
     return false;
   } catch (error) {
+    if (gone()) return false;
     markServerUnreachable();
     showPreviewError(error.message || "Could not reach the preview server API", { canDevPreview: true });
     return false;
@@ -350,15 +359,32 @@ async function maybeRefreshPreview(project, filePath) {
   await refreshPreview({ source: "auto" });
 }
 
+/** The worktrees whose setup the Preview ran this time, which it doesn't run again unasked. */
+const worktreesSetUp = new Set();
+
+/**
+ * A worktree's preview that answers it isn't set up (worktree_setup.go):
+ * its packages are installed into it at once, as other coding agents set up
+ * a worktree, the Preview saying so, and it starts. Once: if that doesn't
+ * do, the Preview says why, and its button installs them again.
+ */
+function setUpWorktreeOnce(data) {
+  const project = currentProject;
+  if (!data?.setup || !data.install || !project || worktreesSetUp.has(project)) return false;
+  worktreesSetUp.add(project);
+  void installPreviewPackages(data.install, data.setup);
+  return true;
+}
+
 /**
  * Install the project's packages in its folder (package_setup.go): Python's
  * into a .venv of its own, Node's into node_modules. Then start its preview
  * again.
  */
-async function installPreviewPackages(kind) {
+async function installPreviewPackages(kind, message = "") {
   const project = currentProject;
   if (!project || !kind) return;
-  showPreviewLoading(kind === "python" ? "Installing packages into .venv…" : "Installing packages…");
+  showPreviewLoading(message || (kind === "python" ? "Installing packages into .venv…" : "Installing packages…"));
   try {
     const params = new URLSearchParams({ session: currentSessionId, project, kind });
     const res = await fetch(`/api/project/install?${params}`, { method: "POST" });
@@ -367,12 +393,13 @@ async function installPreviewPackages(kind) {
     if (!res.ok) {
       showPreviewError([data.error || `Couldn't install the packages (${res.status})`, data.output].filter(Boolean).join("\n"), {
         canDevPreview: true,
+        install: res.status === 409 ? "" : kind,
       });
       return;
     }
     await refreshPreview({ source: "auto" });
   } catch (err) {
-    if (currentProject === project) showPreviewError(err.message || "Couldn't install the packages", { canDevPreview: true });
+    if (currentProject === project) showPreviewError(err.message || "Couldn't install the packages", { canDevPreview: true, install: kind });
   }
 }
 
@@ -431,6 +458,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
         });
         return;
       }
+      if (setUpWorktreeOnce(data)) return;
       showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
         canDevPreview: Boolean(data.canDevPreview),
         install: data.install || "",

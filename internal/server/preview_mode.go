@@ -248,9 +248,6 @@ func pythonExecutable(root string) string {
 	if python := ownPythonEnv(root); python != "" {
 		return python
 	}
-	if python := sharedPythonEnv(root); python != "" {
-		return python
-	}
 	if runtime.GOOS == "windows" {
 		return "python"
 	}
@@ -276,26 +273,8 @@ func ownPythonEnv(root string) string {
 	return ""
 }
 
-// sharedPythonEnv is the interpreter of the virtualenv in the main checkout
-// of the repository root is a worktree of, or "": a worktree is a fresh
-// checkout, without the main checkout's ignored .venv, and its code mostly
-// needs the same packages. Running it on that .venv is what most people do
-// by hand, and it costs no install and no disk. Its own code still comes
-// first: the interpreter imports from the folder it runs in.
-//
-// Only while the worktree's dependency files say what the main checkout's
-// do: a branch that changes its packages needs its own (worktree_packages.go).
-func sharedPythonEnv(root string) string {
-	main := mainCheckout(root)
-	if main == "" || changedDependencyFile(root, main, "python") != "" {
-		return ""
-	}
-	return ownPythonEnv(main)
-}
-
 // mainPythonEnv is the interpreter of the main checkout's virtualenv, for a
-// worktree, whether or not its packages are the branch's: a .venv made from
-// it has the same Python.
+// worktree: a .venv made from it has the same Python.
 func mainPythonEnv(root string) string {
 	if main := mainCheckout(root); main != "" {
 		return ownPythonEnv(main)
@@ -326,9 +305,9 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 	if hasPkg {
 		script = pkg.preferredScript()
 	}
-	// A worktree inside its main checkout runs on the main checkout's
-	// node_modules, which Node finds from it (node_setup.go).
-	hasMods := nodeModulesReady(root)
+	// Its own node_modules: a worktree's are installed as it's set up
+	// (worktree_setup.go), not borrowed from its main checkout.
+	hasMods := hasNodeModules(root)
 
 	bundler := ""
 	serverFw := ""

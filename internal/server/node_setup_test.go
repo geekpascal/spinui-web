@@ -37,47 +37,33 @@ func nodeRepoWithWorktrees(t *testing.T) (main, inside, beside string) {
 	return main, inside, beside
 }
 
-// A worktree has no node_modules of its own, as the main checkout's is
-// ignored. One inside the main checkout runs on its packages, which Node and
-// npm find from it, so the Preview starts it with nothing to install. One
-// elsewhere can't reach them: its preview offers to install them.
-func TestWorktreeRunsOnTheMainCheckoutsNodeModules(t *testing.T) {
+// v0.4.31 ran a worktree inside its main checkout on the main checkout's
+// node_modules, which Node finds by climbing the folders. Those are the main
+// checkout's branch's packages, and no other coding agent runs a worktree on
+// them: a worktree, inside the main checkout or beside it, gets its own,
+// installed as it's set up, and until then its preview says they aren't
+// installed.
+func TestWorktreeGetsItsOwnNodeModules(t *testing.T) {
 	t.Parallel()
-	main, inside, beside := nodeRepoWithWorktrees(t)
-	realMain, err := filepath.EvalSymlinks(main)
-	if err != nil {
-		t.Fatal(err)
+	_, inside, beside := nodeRepoWithWorktrees(t)
+
+	for name, root := range map[string]string{"inside": inside, "beside": beside} {
+		if plan := detectPreviewModeAtRoot("default", "review-queue", root); !plan.NeedsInstall {
+			t.Errorf("the worktree %s the main checkout: its preview plan = %+v, want its packages installed first", name, plan)
+		}
+		if got := nodeSetupMessage(root); got != "Setting up this worktree: installing its packages with npm install…" {
+			t.Errorf("setting up the worktree %s the main checkout says %q", name, got)
+		}
 	}
 
-	if got, want := sharedNodeModules(inside), filepath.Join(realMain, "node_modules"); got != want {
-		t.Fatalf("a worktree inside the main checkout runs on %q, want %q", got, want)
-	}
-	if !nodeModulesReady(inside) {
-		t.Fatal("a worktree inside the main checkout isn't ready to run on its packages")
-	}
-	if plan := detectPreviewModeAtRoot("default", "review-queue", inside); !plan.CanDevPreview || plan.NeedsInstall {
-		t.Fatalf("its preview plan = %+v, want it to start with nothing to install", plan)
-	}
-
-	if got := sharedNodeModules(beside); got != "" {
-		t.Fatalf("a worktree beside the main checkout runs on %q, which Node can't reach from it", got)
-	}
-	if nodeModulesReady(beside) {
-		t.Fatal("a worktree beside the main checkout is ready to run, with no packages it can reach")
-	}
-	if got := sharedNodeModules(main); got != "" {
-		t.Fatalf("the main checkout runs on another's packages, %q", got)
-	}
-
-	// The branch uses a package the main checkout hasn't got.
 	failure := "Error: Cannot find module 'zod'\nRequire stack:\n- " + filepath.Join(inside, "server.js")
 	module, missing := nodePackagesMissing(inside, failure)
 	if !missing || module != "zod" {
 		t.Fatalf("nodePackagesMissing = %q, %v; want zod, true", module, missing)
 	}
 	message, kind := missingPackages(inside, failure)
-	if kind != "node" || !strings.Contains(message, "main checkout's packages") || !strings.Contains(message, "npm install") {
-		t.Fatalf("missingPackages = %q, %q; want the node install, naming the main checkout's packages", message, kind)
+	if kind != "node" || !strings.Contains(message, "no node_modules") || !strings.Contains(message, "npm install") {
+		t.Fatalf("missingPackages = %q, %q; want the node install", message, kind)
 	}
 }
 
@@ -134,6 +120,31 @@ func TestNodePackageManager(t *testing.T) {
 		}
 		if got := nodePackageManager(writePythonProject(t, files)); got != want {
 			t.Errorf("with %q: nodePackageManager = %q, want %q", lockfile, got, want)
+		}
+	}
+}
+
+// A setup step installs what the lockfile pins and leaves the lockfile as it
+// is, so a worktree's branch doesn't get a changed one to commit: npm ci, or
+// the lockfile frozen.
+func TestNodeInstallCommand(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		lockfile, want string
+	}{
+		{"", "npm install"},
+		{"package-lock.json", "npm ci"},
+		{"npm-shrinkwrap.json", "npm ci"},
+		{"pnpm-lock.yaml", "pnpm install --frozen-lockfile"},
+		{"bun.lock", "bun install --frozen-lockfile"},
+		{"yarn.lock", "yarn install"},
+	} {
+		files := map[string]string{"package.json": `{"name":"app"}`}
+		if tc.lockfile != "" {
+			files[tc.lockfile] = ""
+		}
+		if got := nodeInstallCommand(writePythonProject(t, files)); got != tc.want {
+			t.Errorf("with %q, the install is %q, want %q", tc.lockfile, got, tc.want)
 		}
 	}
 }

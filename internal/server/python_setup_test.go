@@ -5,14 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 )
 
 // A Python app that stopped on an import, in a folder with packages to
-// install and no virtualenv, as a fresh worktree is: its packages aren't
-// installed there. Anything else is the app's own failure.
+// install: its packages aren't installed there, or its virtualenv hasn't
+// got one the branch uses now. Anything else is the app's own failure.
 func TestPythonPackagesMissing(t *testing.T) {
 	t.Parallel()
 
@@ -31,7 +32,7 @@ func TestPythonPackagesMissing(t *testing.T) {
 		{"a worktree with no .venv", map[string]string{"run.py": "", "requirements.txt": "flask\n"}, failure, "flask"},
 		{"a traceback's import", map[string]string{"app.py": "", "pyproject.toml": "[project]\n"},
 			"ModuleNotFoundError: No module named 'flask_sqlalchemy'", "flask_sqlalchemy"},
-		{"a .venv of its own", map[string]string{"run.py": "", "requirements.txt": "flask\n", venvPython: ""}, failure, ""},
+		{"a .venv without it", map[string]string{"run.py": "", "requirements.txt": "flask\n", venvPython: ""}, failure, "flask"},
 		{"nothing to install from", map[string]string{"run.py": ""}, failure, ""},
 		{"another failure", map[string]string{"run.py": "", "requirements.txt": "flask\n"}, "Address already in use", ""},
 	} {
@@ -91,11 +92,13 @@ func repoWithWorktree(t *testing.T) (string, string) {
 	return main, worktree
 }
 
-// A worktree has no .venv of its own, as the main checkout's is ignored, and
-// installing one per worktree took a minute and hundreds of megabytes for
-// packages already there: it runs on the main checkout's. A worktree that
-// has one of its own runs on it.
-func TestWorktreeRunsOnTheMainCheckoutsPython(t *testing.T) {
+// v0.4.31 ran a worktree on its main checkout's .venv while their
+// requirements.txt files said the same. No other coding agent does: the
+// main checkout's packages are its branch's, and hyperhat's main checkout,
+// on an older branch, made a worktree it could run look as if it couldn't.
+// A worktree runs on a .venv of its own, made with its main checkout's
+// Python; until it has one, it runs on none.
+func TestWorktreeRunsOnItsOwnPython(t *testing.T) {
 	t.Parallel()
 
 	main, worktree := repoWithWorktree(t)
@@ -104,18 +107,14 @@ func TestWorktreeRunsOnTheMainCheckoutsPython(t *testing.T) {
 		rb, _ := filepath.EvalSymlinks(b)
 		return ra != "" && ra == rb
 	}
-	if got := pythonExecutable(worktree); !same(got, venvPythonPath(main)) {
-		t.Errorf("the worktree runs on %q, want the main checkout's %q", got, venvPythonPath(main))
+	if got := pythonExecutable(worktree); same(got, venvPythonPath(main)) {
+		t.Errorf("the worktree runs on the main checkout's .venv, %q", got)
+	}
+	if got := mainPythonEnv(worktree); !same(got, venvPythonPath(main)) {
+		t.Errorf("its .venv would be made from %q, want the main checkout's Python, %q", got, venvPythonPath(main))
 	}
 	if got := pythonExecutable(main); !same(got, venvPythonPath(main)) {
 		t.Errorf("the main checkout runs on %q, want its own", got)
-	}
-	if _, offered := pythonPackagesMissing(worktree, "No module named requests"); !offered {
-		t.Error("a package the main checkout's .venv hasn't got isn't offered for install")
-	}
-	if got := pythonMissingMessage(worktree, "requests"); !strings.Contains(got, "runs on the main checkout's Python environment") ||
-		!strings.Contains(got, "(No module named requests)") || !strings.Contains(got, "into a .venv of its own") {
-		t.Errorf("the Preview says %q", got)
 	}
 
 	own := venvPythonPath(worktree)
@@ -128,8 +127,54 @@ func TestWorktreeRunsOnTheMainCheckoutsPython(t *testing.T) {
 	if got := pythonExecutable(worktree); !same(got, own) {
 		t.Errorf("with a .venv of its own, the worktree runs on %q, want %q", got, own)
 	}
-	if _, offered := pythonPackagesMissing(worktree, "No module named requests"); offered {
-		t.Error("an install is offered over the worktree's own .venv")
+	if got := pythonMissingMessage(worktree, "requests"); !strings.Contains(got, "(No module named requests)") ||
+		!strings.Contains(got, "Install its packages from requirements.txt into it") {
+		t.Errorf("the Preview says %q", got)
+	}
+}
+
+// With uv, a worktree's .venv is made from uv's cache in a second, with
+// its main checkout's Python, and its packages installed into it: offline
+// here, a requirements file uv needs nothing for.
+func TestInstallPythonPackagesWithUV(t *testing.T) {
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Skip("no uv")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	main, worktree := repoWithWorktree(t)
+	if err := os.RemoveAll(filepath.Join(main, ".venv")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("python3", "-m", "venv", filepath.Join(main, ".venv")).CombinedOutput(); err != nil {
+		t.Skipf("python3 can't make a virtualenv: %v\n%s", err, out)
+	}
+	for name, body := range map[string]string{"requirements.txt": "-c constraints.txt\n", "constraints.txt": ""} {
+		if err := os.WriteFile(filepath.Join(worktree, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("UV_OFFLINE", "1")
+	out, err := installPythonPackages(context.Background(), worktree)
+	if err != nil {
+		t.Fatalf("installing: %v\n%s", err, out)
+	}
+	realMain, err := filepath.EvalSymlinks(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "$ uv venv .venv --python "+venvPythonPath(realMain)) || !strings.Contains(out, "$ uv pip install --python ") {
+		t.Errorf("uv didn't make the .venv from the main checkout's Python and install into it:\n%s", out)
+	}
+	if ownPythonEnv(worktree) == "" {
+		t.Fatalf("no .venv in the worktree after installing:\n%s", out)
+	}
+	ours, _ := os.ReadFile(filepath.Join(worktree, ".venv", "pyvenv.cfg"))
+	theirs, _ := os.ReadFile(filepath.Join(main, ".venv", "pyvenv.cfg"))
+	version := regexp.MustCompile(`(?m)^version(?:_info)?\s*=\s*(\d+\.\d+)`)
+	if a, b := version.FindSubmatch(ours), version.FindSubmatch(theirs); a == nil || b == nil || string(a[1]) != string(b[1]) {
+		t.Errorf("the worktree's .venv isn't the main checkout's Python:\n%s\n---\n%s", ours, theirs)
 	}
 }
 
@@ -142,7 +187,10 @@ func TestInstallPythonPackagesFromPyproject(t *testing.T) {
 	if err := exec.Command("python3", "-c", "import tomllib, venv").Run(); err != nil {
 		t.Skip("python3 is older than 3.11 or has no venv")
 	}
-	// pip comes with the virtualenv, so it's installed already: no download.
+	// Without uv: venv and pip. pip comes with the virtualenv, so it's
+	// installed already: no download.
+	defer func(lookUp func() string) { pythonInstaller = lookUp }(pythonInstaller)
+	pythonInstaller = func() string { return "" }
 	root := writePythonProject(t, map[string]string{
 		"app.py":         "",
 		"pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.1.0\"\ndependencies = [\"pip >= 1\"]\n",
