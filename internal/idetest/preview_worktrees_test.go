@@ -292,3 +292,137 @@ func TestPreviewInstallsAPythonAppsPackages(t *testing.T) {
 		t.Errorf("no .venv in the project: %v", err)
 	}
 }
+
+// nodeApp is a Node server that needs the spinui-greet package to start.
+func nodeApp(heading string) string {
+	return `require("spinui-greet");
+require("http").createServer((req, res) => {
+  res.setHeader("Content-Type", "text/html");
+  res.end("<!doctype html><title>Node app</title><h1>` + heading + `</h1>");
+}).listen(process.env.PORT, "127.0.0.1");
+`
+}
+
+// nodePackage is a package.json whose one package is a folder of the
+// project's own, so installing it needs no network.
+const nodePackage = `{"name":"node-app","private":true,"scripts":{"dev":"node server.js"},` +
+	`"dependencies":{"spinui-greet":"file:./vendor/spinui-greet"}}`
+
+func greetPackage(files map[string]string) map[string]string {
+	files["vendor/spinui-greet/package.json"] = `{"name":"spinui-greet","version":"1.0.0","main":"index.js"}`
+	files["vendor/spinui-greet/index.js"] = "module.exports = 'hello'\n"
+	return files
+}
+
+// A worktree inside its main checkout runs its Node app on the main
+// checkout's node_modules, which Node finds from it, as a Python worktree
+// runs on the main checkout's .venv: no install, and no node_modules of its
+// own.
+func TestPreviewRunsAWorktreeOnTheMainCheckoutsNodeModules(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	e := start(t)
+	dir := e.project(t, "node-shared", greetPackage(map[string]string{
+		"package.json": nodePackage,
+		".gitignore":   "node_modules/\n",
+		"server.js":    nodeApp("Main app"),
+	}))
+	inside := worktreeIn(t, dir, "review-queue")
+	tree := filepath.Join(dir, filepath.FromSlash(inside))
+	if err := os.WriteFile(filepath.Join(tree, "server.js"), []byte(nodeApp("Review queue app")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The main checkout's packages, installed after the worktree was made,
+	// as they're ignored.
+	for name, body := range greetPackage(map[string]string{}) {
+		path := filepath.Join(dir, "node_modules", strings.TrimPrefix(filepath.FromSlash(name), filepath.FromSlash("vendor/")))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
+	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl +
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+	heading := func() string {
+		t.Helper()
+		url := p.text(`devPreviewUrl`)
+		got := ""
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+			if got = p.frameText(strings.TrimSuffix(url, "/"), `document.querySelector("h1")?.textContent || ""`); got != "" {
+				break
+			}
+		}
+		return got
+	}
+
+	p.eval(`openFile(` + jsString(inside+"/server.js") + `, true)`)
+	p.click("#previewTabButton")
+	p.waitFor("the main checkout's app", `devPreviewLive`, state)
+	mainURL := p.text(`devPreviewUrl`)
+	if got := heading(); got != "Main app" {
+		t.Fatalf("the Preview shows %q, want the main checkout's app", got)
+	}
+	p.waitFor("the bar offering the worktree", visible("#previewWorktreeBar"), state)
+	p.click("#previewWorktreeOpen")
+	p.waitFor("the worktree's app", `currentProject !== "node-shared" && devPreviewLive && devPreviewUrl !== `+jsString(mainURL)+
+		` || !document.getElementById("previewError").classList.contains("hidden")`, state)
+	if got := p.text(`document.querySelector("#previewError:not(.hidden) #previewErrorMessage")?.textContent || ""`); got != "" {
+		t.Fatalf("the worktree's preview failed: %s", got)
+	}
+	if got := heading(); got != "Review queue app" {
+		t.Fatalf("in the worktree, the Preview shows %q, want its own app", got)
+	}
+	if _, err := os.Stat(filepath.Join(tree, "node_modules", "spinui-greet")); !os.IsNotExist(err) {
+		t.Errorf("the worktree got packages of its own (%v)", err)
+	}
+}
+
+// A Node app with no packages it can reach (a fresh clone, or a worktree
+// outside its main checkout) isn't shown as its index.html: the Preview
+// says its packages aren't installed and offers to install them with its
+// package manager, then runs it.
+func TestPreviewInstallsANodeAppsPackages(t *testing.T) {
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("no npm")
+	}
+	e := start(t)
+	dir := e.project(t, "node-packages", greetPackage(map[string]string{
+		"package.json": nodePackage,
+		"server.js":    nodeApp("Node app"),
+		"index.html":   "<!doctype html><title>Not the app</title><h1>Not the app</h1>",
+	}))
+	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
+	state := `"live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + !els.previewLoading.classList.contains("hidden") +
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+
+	p.click("#previewTabButton")
+	p.waitFor("the offer to install", visible("#previewInstallButton"), state)
+	if got := p.text(`document.getElementById("previewErrorMessage").textContent`); !strings.Contains(got, "packages aren't installed") ||
+		!strings.Contains(got, "npm install") {
+		t.Errorf("the Preview says %q", got)
+	}
+	if got := p.text(`document.getElementById("previewDevButton").classList.contains("hidden") ? "" : "shown"`); got != "" {
+		t.Error("Start live preview is offered too, which can't start without the packages")
+	}
+
+	p.click("#previewInstallButton")
+	p.waitFor("the app", `devPreviewLive`, state)
+	url := p.text(`devPreviewUrl`)
+	got := ""
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if got = p.frameText(strings.TrimSuffix(url, "/"), `document.querySelector("h1")?.textContent || ""`); got != "" {
+			break
+		}
+	}
+	if got != "Node app" {
+		t.Fatalf("after installing, the Preview shows %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "node_modules", "spinui-greet")); err != nil {
+		t.Errorf("no node_modules in the project: %v", err)
+	}
+}

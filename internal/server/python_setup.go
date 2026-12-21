@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
-	"time"
 
 	"spinui/internal/tools"
 )
@@ -25,10 +22,6 @@ import (
 // project's packages into a .venv of its own, which pythonExecutable then
 // prefers. That's the setup step Conductor runs for a new workspace, and
 // Claude Code's docs ask for in a new worktree.
-
-// pythonInstallTimeout bounds one install: pip on a slow network, a package
-// that compiles.
-const pythonInstallTimeout = 10 * time.Minute
 
 // pythonDependencyFile is the file a Python project's packages come from:
 // requirements.txt, else pyproject.toml; "" when it has neither.
@@ -67,54 +60,6 @@ func pythonMissingMessage(root, module string) string {
 		"Install them from %s into .venv here to run it.", module, file)
 }
 
-// installing marks the folders whose packages are being installed, so a
-// second request waits for nothing and says so.
-var installing sync.Map
-
-// handleProjectInstall installs a Python project's packages into .venv in
-// its folder: POST /api/project/install?session=…&project=…
-func (s *Server) handleProjectInstall(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
-		return
-	}
-	sessionID := firstNonEmpty(r.URL.Query().Get("session"), "default")
-	project := strings.TrimSpace(r.URL.Query().Get("project"))
-	if project == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
-		return
-	}
-	root, err := projectRoot(sessionID, project)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if pythonDependencyFile(root) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "This project has no requirements.txt or pyproject.toml to install packages from."})
-		return
-	}
-	if _, busy := installing.LoadOrStore(root, true); busy {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Its packages are being installed already."})
-		return
-	}
-	defer installing.Delete(root)
-
-	// The server that stopped for want of them starts again afterwards.
-	s.devServers.stop(sessionID, project)
-	ctx, cancel := context.WithTimeout(r.Context(), pythonInstallTimeout)
-	defer cancel()
-	output, err := installPythonPackages(ctx, root)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
-			"error":  "Installing the packages failed: " + err.Error() + ".",
-			"output": lastLines(output, 12),
-		})
-		return
-	}
-	rel, _ := filepath.Rel(root, pythonExecutable(root))
-	writeJSON(w, http.StatusOK, map[string]string{"python": filepath.ToSlash(rel)})
-}
-
 // installPythonPackages makes .venv in root, unless it has a virtualenv, and
 // installs the packages its dependency file names into it. It returns what
 // the commands printed.
@@ -132,7 +77,7 @@ func installPythonPackages(ctx context.Context, root string) (string, error) {
 		fmt.Fprintf(&out, "$ %s %s\n", name, strings.Join(args, " "))
 		if err := cmd.Run(); err != nil {
 			if ctx.Err() == context.DeadlineExceeded {
-				return fmt.Errorf("it took longer than %s", pythonInstallTimeout)
+				return fmt.Errorf("it took longer than %s", packageInstallTimeout)
 			}
 			return err
 		}
@@ -177,13 +122,4 @@ func installPythonPackages(ctx context.Context, root string) (string, error) {
 		err = run(python, append([]string{"-m", "pip", "install"}, packages...)...)
 		return out.String(), err
 	}
-}
-
-// lastLines is the end of a command's output, for an error to show.
-func lastLines(text string, n int) string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
 }

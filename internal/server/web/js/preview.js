@@ -9,10 +9,14 @@ function showPreviewError(message, { canDevPreview = false, install = "" } = {})
   if (els.previewErrorMessage) {
     els.previewErrorMessage.textContent = message || "The preview could not be loaded.";
   }
-  // A server that stopped for want of its packages: installing them is the
+  // An app without its packages ("python" or "node"): installing them is the
   // way on, and starting it again as it is would stop it again.
-  document.getElementById("previewInstallButton")?.classList.toggle("hidden", install !== "python");
-  els.previewDevButton?.classList.toggle("hidden", !canDevPreview || install === "python");
+  const installButton = document.getElementById("previewInstallButton");
+  if (installButton) {
+    installButton.classList.toggle("hidden", !install);
+    installButton.dataset.kind = install || "";
+  }
+  els.previewDevButton?.classList.toggle("hidden", !canDevPreview || Boolean(install));
   // The address names what runs: none, or not the last project's server.
   setPreviewRoute(previewRoute);
   els.previewError?.classList.remove("hidden");
@@ -220,6 +224,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
     if (!startRes.ok && startRes.status !== 202) {
       showPreviewError(startData.error || `Could not start preview server (${startRes.status})`, {
         canDevPreview: true,
+        install: startData.install || "",
       });
       return false;
     }
@@ -346,15 +351,16 @@ async function maybeRefreshPreview(project, filePath) {
 }
 
 /**
- * Install the project's Python packages into .venv in its folder
- * (python_setup.go), then start its preview again.
+ * Install the project's packages in its folder (package_setup.go): Python's
+ * into a .venv of its own, Node's into node_modules. Then start its preview
+ * again.
  */
-async function installPreviewPackages() {
+async function installPreviewPackages(kind) {
   const project = currentProject;
-  if (!project) return;
-  showPreviewLoading("Installing packages into .venv…");
+  if (!project || !kind) return;
+  showPreviewLoading(kind === "python" ? "Installing packages into .venv…" : "Installing packages…");
   try {
-    const params = new URLSearchParams({ session: currentSessionId, project });
+    const params = new URLSearchParams({ session: currentSessionId, project, kind });
     const res = await fetch(`/api/project/install?${params}`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (currentProject !== project) return;
@@ -427,6 +433,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
       }
       showPreviewError(data.error || data.reason || `Preview failed (${res.status})`, {
         canDevPreview: Boolean(data.canDevPreview),
+        install: data.install || "",
       });
       return;
     }
@@ -1195,7 +1202,9 @@ function initPreviewToolbar() {
   document.getElementById("previewZoomOutButton")?.addEventListener("click", () => stepPreviewZoom(-1));
   document.getElementById("previewZoomInButton")?.addEventListener("click", () => stepPreviewZoom(1));
   document.getElementById("previewZoomResetButton")?.addEventListener("click", () => setPreviewZoom(1));
-  document.getElementById("previewInstallButton")?.addEventListener("click", () => void installPreviewPackages());
+  document.getElementById("previewInstallButton")?.addEventListener("click", (event) => {
+    void installPreviewPackages(event.currentTarget.dataset.kind);
+  });
   // A click anywhere in the address field (its icon, the origin) edits the path.
   document.getElementById("previewAddressForm")?.addEventListener("mousedown", (event) => {
     const input = document.getElementById("previewAddressInput");

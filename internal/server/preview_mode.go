@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"spinui/internal/tools"
 )
 
 // PreviewMode describes how the Preview tab should render a project.
@@ -285,11 +283,10 @@ func ownPythonEnv(root string) string {
 // by hand, and it costs no install and no disk. Its own code still comes
 // first: the interpreter imports from the folder it runs in.
 func sharedPythonEnv(root string) string {
-	common := tools.RepoOf(root)
-	if common == "" || filepath.Base(common) != ".git" {
-		return ""
+	if main := mainCheckout(root); main != "" {
+		return ownPythonEnv(main)
 	}
-	return ownPythonEnv(filepath.Dir(common))
+	return ""
 }
 
 // detectPreviewMode classifies how Preview should run for a project.
@@ -315,7 +312,9 @@ func detectPreviewModeAtRoot(sessionID, project, root string) PreviewPlan {
 	if hasPkg {
 		script = pkg.preferredScript()
 	}
-	hasMods := hasNodeModules(root)
+	// A worktree inside its main checkout runs on the main checkout's
+	// node_modules, which Node finds from it (node_setup.go).
+	hasMods := nodeModulesReady(root)
 
 	bundler := ""
 	serverFw := ""

@@ -599,6 +599,23 @@ func (s *Server) handleProjectRaw(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, abs)
 }
 
+// offerNodeInstall makes a preview reply for a Node app with no packages to
+// run on say so, naming the project's package manager, and offer to install
+// them (node_setup.go).
+func offerNodeInstall(sessionID, project string, plan PreviewPlan, payload map[string]any) {
+	if !plan.NeedsInstall || plan.DevKind != "npm" {
+		return
+	}
+	root, err := projectRoot(sessionID, project)
+	if err != nil {
+		return
+	}
+	message := nodeMissingMessage(root, "")
+	payload["error"] = message
+	payload["reason"] = message
+	payload["install"] = "node"
+}
+
 func (s *Server) handleProjectPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w)
@@ -655,6 +672,7 @@ func (s *Server) handleProjectPreview(w http.ResponseWriter, r *http.Request) {
 			"needsInstall":  plan.NeedsInstall,
 			"devKind":       plan.DevKind,
 		}
+		offerNodeInstall(sessionID, project, plan, payload)
 		writeJSON(w, http.StatusNotFound, payload)
 		return
 	}
@@ -682,16 +700,35 @@ func (s *Server) handleProjectPreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A Node server app that can't run for want of its packages isn't its
+	// index.html either: the Preview offers to install them.
+	if !forceStatic && plan.NeedsInstall && plan.DevKind == "npm" && !plan.AllowStaticFallback &&
+		(explicitFile == "" || explicitFile == "index.html" || explicitFile == "auto") {
+		payload := map[string]any{
+			"mode":          string(plan.Mode),
+			"framework":     plan.Framework,
+			"canDevPreview": false,
+			"needsInstall":  true,
+			"devKind":       plan.DevKind,
+		}
+		offerNodeInstall(sessionID, project, plan, payload)
+		writeJSON(w, http.StatusNotFound, payload)
+		return
+	}
 	if plan.Mode == PreviewModeUnsupported && plan.Framework != "" && !forceStatic {
 		// Don't show README/HTML as if it were the running app.
 		if strings.HasSuffix(strings.ToLower(resolvedPath), ".md") || plan.StaticEntry == "" {
-			writeJSON(w, http.StatusNotFound, map[string]any{
+			payload := map[string]any{
 				"error":         plan.Reason,
 				"mode":          string(plan.Mode),
 				"framework":     plan.Framework,
 				"reason":        plan.Reason,
 				"canDevPreview": false,
-			})
+				"needsInstall":  plan.NeedsInstall,
+				"devKind":       plan.DevKind,
+			}
+			offerNodeInstall(sessionID, project, plan, payload)
+			writeJSON(w, http.StatusNotFound, payload)
 			return
 		}
 	}

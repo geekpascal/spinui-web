@@ -46,7 +46,8 @@ type devServerEntry struct {
 	state      devServerState
 	err        string
 	// install names the packages a server that stopped needs installed
-	// first ("python"), which the Preview offers to (python_setup.go).
+	// first ("python" or "node"), which the Preview offers to
+	// (package_setup.go).
 	install    string
 	cmd        *exec.Cmd
 	httpServer *http.Server
@@ -340,9 +341,10 @@ func (s *Server) startPreview(sessionID, project, studioOrigin string, staticOnl
 		return http.StatusAccepted, entry.snapshot()
 	}
 
-	if _, err := os.Stat(filepath.Join(root, "node_modules")); err != nil {
+	if !nodeModulesReady(root) {
 		return http.StatusBadRequest, map[string]string{
-			"error": "node_modules is missing — run npm install in this project first",
+			"error":   nodeMissingMessage(root, ""),
+			"install": "node",
 		}
 	}
 
@@ -553,14 +555,7 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 	}()
 	go probeDevServerUntilReady(ctx, entry, readyCh)
 
-	select {
-	case <-readyCh:
-		if !entry.tryMarkReadyByProbe() {
-			// Log suggested readiness but probe missed — still expose the URL;
-			// the iframe load will surface a real failure if the port is wrong.
-			entry.setReady()
-		}
-	case err := <-exited:
+	exitedEarly := func(err error) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -573,14 +568,37 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 		// config error. It's kept, failed, with its output, so the Preview
 		// and the agent see why, and starting the preview again retries it.
 		failure := startFailure(entry, exitDescription(err))
-		if module, missing := pythonPackagesMissing(entry.root, failure); missing {
-			failure = pythonMissingMessage(entry.root, module)
+		if message, kind := missingPackages(entry.root, failure); kind != "" {
+			failure = message
 			entry.mu.Lock()
-			entry.install = "python"
+			entry.install = kind
 			entry.mu.Unlock()
 		}
 		entry.setFailed(failure)
 		entry.cancel()
+	}
+
+	select {
+	case <-readyCh:
+		// Its log says it's up, which a server can say before it listens:
+		// Django prints its address first, and Python's HTTPServer binds,
+		// looks up the host's name (seconds on some machines), and only
+		// then listens. A page framed in that time stays on an error, so it
+		// waits for an answer while the server runs. One that never answers
+		// on the port is still shown: the frame says what's wrong.
+		answered, err, gone := entry.waitUntilAnswering(ctx, exited, devServerAnswerWait)
+		if gone {
+			exitedEarly(err)
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if !answered {
+			entry.setReady()
+		}
+	case err := <-exited:
+		exitedEarly(err)
 		return
 	case <-time.After(devServerStartTimeout):
 		if entry.tryMarkReadyByProbe() {
@@ -751,6 +769,38 @@ func (e *devServerEntry) setFailed(msg string) {
 	e.state = devServerFailed
 	e.err = msg
 	e.mu.Unlock()
+}
+
+// devServerAnswerWait bounds the wait for a server whose log says it's up to
+// answer on its port.
+const devServerAnswerWait = 20 * time.Second
+
+// waitUntilAnswering probes the server's port until it answers, and marks it
+// ready then, for at most wait. It stops early if the server exits, and
+// says so with its exit error, or if ctx ends.
+func (e *devServerEntry) waitUntilAnswering(ctx context.Context, exited <-chan error, wait time.Duration) (answered bool, exitErr error, gone bool) {
+	client := &http.Client{Timeout: time.Second}
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		// Any answer will do, an error page too: it's listening.
+		if resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", e.livePort())); err == nil {
+			resp.Body.Close()
+			e.setReady()
+			return true, nil, false
+		}
+		select {
+		case err := <-exited:
+			return false, err, true
+		case <-deadline.C:
+			return false, nil, false
+		case <-ctx.Done():
+			return false, nil, false
+		case <-tick.C:
+		}
+	}
 }
 
 func (e *devServerEntry) tryMarkReadyByProbe() bool {
