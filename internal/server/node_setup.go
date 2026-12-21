@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"spinui/internal/tools"
@@ -123,6 +125,35 @@ func nodePackageManager(root string) string {
 	return "npm"
 }
 
+// yarnModern reports whether a Yarn project is on Yarn 2 or later, which
+// names its frozen lockfile --immutable where Yarn 1 says --frozen-lockfile.
+// package.json's packageManager says which Yarn it wants ("yarn@4.5.0");
+// without it, Yarn 2 and later keep their settings in .yarnrc.yml, and
+// their yarn.lock opens with a __metadata block, where Yarn 1's opens with
+// "# yarn lockfile v1".
+func yarnModern(root string) bool {
+	if pkg, ok := readPackageJSON(root); ok {
+		if version, found := strings.CutPrefix(pkg.PackageManager, "yarn@"); found {
+			major, _, _ := strings.Cut(version, ".")
+			if n, err := strconv.Atoi(major); err == nil {
+				return n >= 2
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, ".yarnrc.yml")); err == nil {
+		return true
+	}
+	lock, err := os.Open(filepath.Join(root, "yarn.lock"))
+	if err != nil {
+		return false
+	}
+	defer lock.Close()
+	head := make([]byte, 1024)
+	n, _ := io.ReadFull(lock, head)
+	head = head[:n]
+	return bytes.HasPrefix(head, []byte("__metadata:")) || bytes.Contains(head, []byte("\n__metadata:"))
+}
+
 // nodeInstallCommand installs what a project's lockfile pins, without
 // rewriting it, as a setup step does: npm ci, or install with the lockfile
 // frozen. A project with no lockfile gets a plain install.
@@ -143,6 +174,11 @@ func nodeInstallCommand(root string) string {
 		}
 	case "pnpm", "bun":
 		return manager + " install --frozen-lockfile"
+	case "yarn":
+		if yarnModern(root) {
+			return "yarn install --immutable"
+		}
+		return "yarn install --frozen-lockfile"
 	}
 	return manager + " install"
 }

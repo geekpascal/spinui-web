@@ -39,6 +39,9 @@ type packageJSONInfo struct {
 	Scripts         map[string]string `json:"scripts"`
 	Dependencies    map[string]string `json:"dependencies"`
 	DevDependencies map[string]string `json:"devDependencies"`
+	// PackageManager is the package manager and version the project asks
+	// for, as Corepack reads it: "yarn@4.5.0", say.
+	PackageManager string `json:"packageManager"`
 }
 
 func (p packageJSONInfo) hasDep(names ...string) bool {
