@@ -65,7 +65,9 @@ func TestPreviewOpensTheWorktreeOfTheOpenFile(t *testing.T) {
 	}
 	barText := `document.getElementById("previewWorktreeBar").classList.contains("hidden") ? "" : document.getElementById("previewWorktreeBarText").textContent`
 	state := `"project " + currentProject + ", view " + editorView + ", at " + devPreviewUrl + ", bar " + (` + barText + ` || "-") +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-") +
+		", worktrees " + (PreviewWorktrees.forProject === currentProject ? PreviewWorktrees.list.map((w) => w.inside || (w.current ? "(project)" : w.path)).join(" ") || "none" : "not loaded") +
+		", open file " + (currentFilePath || "-")`
 
 	// The project's own app; the Preview has nothing to pick another with.
 	p.click("#previewTabButton")
@@ -101,6 +103,24 @@ func TestPreviewOpensTheWorktreeOfTheOpenFile(t *testing.T) {
 	}
 	if got := p.text(`document.getElementById("previewWorktreeOpen").textContent`); got != "Open worktree" {
 		t.Errorf("the bar's button says %q", got)
+	}
+
+	// The list is fetched again behind the page each time the Preview shows.
+	// One of those that fails, a server error or no answer, keeps what was
+	// known: the bar stays, rather than going for want of a list.
+	for _, failure := range []string{
+		`Promise.resolve(new Response("{}", { status: 500 }))`,
+		`Promise.reject(new TypeError("Failed to fetch"))`,
+	} {
+		p.waitFor("the list fetched", `!PreviewWorktrees.loading`, state)
+		p.eval(`(() => {
+			const real = window.fetch;
+			window.fetch = (url, options) => /^\/api\/.*worktree/.test(String(url)) ? ` + failure + ` : real(url, options);
+			return PreviewWorktrees.load().finally(() => { window.fetch = real; });
+		})()`)
+		if got := p.text(barText); got != "index.html is in the review-queue worktree. The preview runs this project, on main." {
+			t.Errorf("after a fetch of the list that failed (%s), the bar says %q (%s)", failure, got, p.text(state))
+		}
 	}
 	p.waitFor("the project's app again", `devPreviewLive && devPreviewUrl`, state)
 	if got := heading(p.text(`devPreviewUrl`)); got != "Main page" {
@@ -255,7 +275,9 @@ func TestPreviewSetsUpAWorktreesPython(t *testing.T) {
 
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
 	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + JSON.stringify(window.loadingSeen || []) +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-") +
+		", worktrees " + (PreviewWorktrees.forProject === currentProject ? PreviewWorktrees.list.map((w) => w.inside || (w.current ? "(project)" : w.path)).join(" ") || "none" : "not loaded") +
+		", open file " + (currentFilePath || "-")`
 	openTheWorktree(t, p, "py-setup", inside+"/server.py", state)
 	if got := previewHeading(t, p); got != "Review queue app" {
 		t.Fatalf("in the worktree, the Preview shows %q, want its own app (%s)", got, p.text(state))
@@ -285,7 +307,9 @@ func TestPreviewInstallsAPythonAppsPackages(t *testing.T) {
 	})
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
 	state := `"live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + !els.previewLoading.classList.contains("hidden") +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-") +
+		", worktrees " + (PreviewWorktrees.forProject === currentProject ? PreviewWorktrees.list.map((w) => w.inside || (w.current ? "(project)" : w.path)).join(" ") || "none" : "not loaded") +
+		", open file " + (currentFilePath || "-")`
 
 	p.click("#previewTabButton")
 	p.waitFor("the offer to install", visible("#previewInstallButton"), state)
@@ -382,7 +406,9 @@ func TestPreviewSetsUpAWorktreesNodeApp(t *testing.T) {
 
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
 	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + JSON.stringify(window.loadingSeen || []) +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-") +
+		", worktrees " + (PreviewWorktrees.forProject === currentProject ? PreviewWorktrees.list.map((w) => w.inside || (w.current ? "(project)" : w.path)).join(" ") || "none" : "not loaded") +
+		", open file " + (currentFilePath || "-")`
 	openTheWorktree(t, p, "node-setup", inside+"/server.js", state)
 	if got := previewHeading(t, p); got != "Review queue app" {
 		t.Fatalf("in the worktree, the Preview shows %q, want its own app (%s)", got, p.text(state))
@@ -427,7 +453,9 @@ require("http").createServer((req, res) => {
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
 	barText := `document.getElementById("previewWorktreeBar").classList.contains("hidden") ? "" : document.getElementById("previewWorktreeBarText").textContent`
 	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl + ", bar " + (` + barText + ` || "-") +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-") +
+		", worktrees " + (PreviewWorktrees.forProject === currentProject ? PreviewWorktrees.list.map((w) => w.inside || (w.current ? "(project)" : w.path)).join(" ") || "none" : "not loaded") +
+		", open file " + (currentFilePath || "-")`
 	openTheWorktree(t, p, "env-offer", inside+"/server.js", state)
 	if got := previewHeading(t, p); got != "no .env" {
 		t.Fatalf("in the worktree, before the offer, the app shows %q", got)
@@ -471,7 +499,9 @@ func TestPreviewInstallsANodeAppsPackages(t *testing.T) {
 	}))
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
 	state := `"live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + !els.previewLoading.classList.contains("hidden") +
-		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-") +
+		", worktrees " + (PreviewWorktrees.forProject === currentProject ? PreviewWorktrees.list.map((w) => w.inside || (w.current ? "(project)" : w.path)).join(" ") || "none" : "not loaded") +
+		", open file " + (currentFilePath || "-")`
 
 	p.click("#previewTabButton")
 	p.waitFor("the offer to install", visible("#previewInstallButton"), state)

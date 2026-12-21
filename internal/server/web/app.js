@@ -2669,7 +2669,9 @@ async function executeChatRun(task, images, files = [], opts = {}) {
     const openProject = currentProject;
     projectTreeCache = {};
     await loadApps(currentProject);
-    if (currentProject && openPath && currentProject === openProject) {
+    // The file open as the run ended, again, for the agent's changes to it:
+    // not if another was opened while the project reloaded.
+    if (currentProject && openPath && currentProject === openProject && currentFilePath === openPath) {
       await openFile(openPath, true, { silent: true });
     }
     await refreshAgents();
