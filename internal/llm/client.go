@@ -40,6 +40,13 @@ type Message struct {
 	// claudeBlocks is a Claude reply's content exactly as returned, kept so
 	// its thinking blocks can be sent back unchanged in the tool loop.
 	claudeBlocks []anthropicContentBlock
+
+	// openaiItems is an OpenAI Responses reply's output exactly as returned,
+	// its reasoning items with their encrypted content included, kept so the
+	// model's reasoning goes back with the tool results in the tool loop.
+	// openaiModel is the model that wrote them: no other model reads them.
+	openaiItems []json.RawMessage
+	openaiModel string
 }
 
 // Usage is the token accounting reported by provider APIs.

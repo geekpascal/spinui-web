@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -85,6 +86,11 @@ type openAIResponsesRequest struct {
 	MaxOutputTokens int                       `json:"max_output_tokens,omitempty"`
 	Stream          bool                      `json:"stream,omitempty"`
 	Reasoning       *openAIResponsesReasoning `json:"reasoning,omitempty"`
+	// Include asks for each reasoning item's encrypted content, which goes
+	// back in the next request so the model keeps its reasoning between
+	// steps without responses being stored. OpenAI sends it by default when
+	// store is false; asking keeps servers that follow the older docs too.
+	Include []string `json:"include,omitempty"`
 	// Store is always false: every request carries the full history, so
 	// nothing needs to stay on OpenAI's servers (Responses stores by default).
 	Store bool `json:"store"`
@@ -191,6 +197,14 @@ func (c *Client) buildOpenAIResponsesRequest(messages []Message, tools []ToolDef
 				})
 			}
 		case "assistant":
+			// The reply as OpenAI sent it, reasoning first, so the model
+			// picks up its reasoning where it left off.
+			if items := savedOpenAIItems(msg, c.cfg.Model); items != nil {
+				for _, it := range items {
+					input = append(input, it)
+				}
+				continue
+			}
 			if txt := MessageString(msg); txt != "" {
 				input = append(input, map[string]any{
 					"type": "message",
@@ -248,6 +262,9 @@ func (c *Client) buildOpenAIResponsesRequest(messages []Message, tools []ToolDef
 
 	if effort := openAIReasoningEffort(c.cfg.Model, quick); effort != "" {
 		req.Reasoning = &openAIResponsesReasoning{Effort: effort}
+		if !quick {
+			req.Include = []string{"reasoning.encrypted_content"}
+		}
 	}
 
 	return json.Marshal(req)
@@ -413,7 +430,14 @@ func (c *Client) openaiResponsesChatOnceWith(ctx context.Context, messages []Mes
 	if parsed.Error != nil && (parsed.Error.Message != "" || parsed.Error.Code != "") {
 		return Message{}, openAIResponsesError(parsed.Error.Code, parsed.Error.Message)
 	}
-	return messageFromOpenAIResponses(parsed, messages), nil
+	msg := messageFromOpenAIResponses(parsed, messages)
+	var output struct {
+		Output []json.RawMessage `json:"output"`
+	}
+	if json.Unmarshal(raw, &output) == nil {
+		keepOpenAIItems(&msg, output.Output, c.cfg.Model)
+	}
+	return msg, nil
 }
 
 func messageFromOpenAIResponses(payload openAIResponsesPayload, prompt []Message) Message {
@@ -526,6 +550,10 @@ func (c *Client) openaiResponsesStreamChatOnce(ctx context.Context, messages []M
 	}
 
 	var finalPayload *openAIResponsesPayload
+	// Each output item as it finished (response.output_item.done), by its
+	// place in the output; the completed response's own output if none came.
+	done := map[int]json.RawMessage{}
+	var finalOutput []json.RawMessage
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 256*1024), 8*1024*1024)
@@ -591,6 +619,12 @@ func (c *Client) openaiResponsesStreamChatOnce(ctx context.Context, messages []M
 				sc.args.WriteString(ev.Arguments)
 			}
 		case "response.output_item.done":
+			var finished struct {
+				Item json.RawMessage `json:"item"`
+			}
+			if json.Unmarshal([]byte(data), &finished) == nil && len(finished.Item) > 0 {
+				done[ev.OutputIndex] = finished.Item
+			}
 			if ev.Item != nil && ev.Item.Type == "function_call" {
 				sc := callsByItemID[ev.Item.ID]
 				if sc == nil {
@@ -603,6 +637,14 @@ func (c *Client) openaiResponsesStreamChatOnce(ctx context.Context, messages []M
 		case "response.completed", "response.incomplete":
 			if ev.Response != nil {
 				finalPayload = ev.Response
+				var final struct {
+					Response struct {
+						Output []json.RawMessage `json:"output"`
+					} `json:"response"`
+				}
+				if json.Unmarshal([]byte(data), &final) == nil {
+					finalOutput = final.Response.Output
+				}
 			}
 		case "response.failed":
 			code, message := "", "response failed"
@@ -642,7 +684,117 @@ func (c *Client) openaiResponsesStreamChatOnce(ctx context.Context, messages []M
 	if full.Usage == nil {
 		full.Usage = EstimateUsage(messages, full)
 	}
+	if len(done) > 0 {
+		order := make([]int, 0, len(done))
+		for i := range done {
+			order = append(order, i)
+		}
+		sort.Ints(order)
+		finalOutput = finalOutput[:0:0]
+		for _, i := range order {
+			finalOutput = append(finalOutput, done[i])
+		}
+	}
+	keepOpenAIItems(&full, finalOutput, c.cfg.Model)
 	return full, nil
+}
+
+// openAIItem is the part of an output item that says which turn it belongs to.
+type openAIItem struct {
+	Type             string `json:"type"`
+	ID               string `json:"id"`
+	CallID           string `json:"call_id"`
+	Name             string `json:"name"`
+	Arguments        string `json:"arguments"`
+	EncryptedContent string `json:"encrypted_content"`
+	Content          []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+}
+
+// keepOpenAIItems keeps a reply's output items on msg, to go back with the
+// next request, when it has reasoning that can: a reasoning item with its
+// encrypted content. One without it can't go back, since nothing is stored
+// on OpenAI's side to look it up by. A reply with no such reasoning keeps
+// nothing, and goes back rebuilt from its text and tool calls as before.
+func keepOpenAIItems(msg *Message, output []json.RawMessage, model string) {
+	var keep []json.RawMessage
+	reasons := false
+	for _, raw := range output {
+		var it openAIItem
+		if json.Unmarshal(raw, &it) != nil {
+			return
+		}
+		if it.Type == "reasoning" {
+			if it.EncryptedContent == "" {
+				continue
+			}
+			reasons = true
+		}
+		keep = append(keep, raw)
+	}
+	if reasons {
+		msg.openaiItems = keep
+		msg.openaiModel = model
+	}
+}
+
+// savedOpenAIItems returns the output items to send back for an assistant
+// turn, or nil when it has none, came from another model (which can't read
+// them), or was changed after the reply arrived: then it is rebuilt from its
+// text and tool calls, without reasoning.
+func savedOpenAIItems(m Message, model string) []json.RawMessage {
+	if len(m.openaiItems) == 0 || m.openaiModel != model {
+		return nil
+	}
+	var text strings.Builder
+	var calls []openAIItem
+	for _, raw := range m.openaiItems {
+		var it openAIItem
+		if json.Unmarshal(raw, &it) != nil {
+			return nil
+		}
+		switch it.Type {
+		case "message":
+			for _, part := range it.Content {
+				if part.Type == "output_text" || part.Type == "text" {
+					text.WriteString(part.Text)
+				}
+			}
+		case "function_call":
+			calls = append(calls, it)
+		}
+	}
+	if text.String() != MessageString(m) || len(calls) != len(m.ToolCalls) {
+		return nil
+	}
+	for i, it := range calls {
+		id, args := it.CallID, it.Arguments
+		if id == "" {
+			id = it.ID
+		}
+		if strings.TrimSpace(args) == "" {
+			args = "{}"
+		}
+		tc := m.ToolCalls[i].Function
+		if m.ToolCalls[i].ID != id || tc.Name != it.Name || tc.Arguments != args {
+			return nil
+		}
+	}
+	return m.openaiItems
+}
+
+// openAIReasoningChars is the size of the reasoning a turn sends back, for
+// the history budget: the model reads it as input.
+func openAIReasoningChars(m Message) int {
+	n := 0
+	for _, raw := range m.openaiItems {
+		if strings.Contains(string(raw), `"encrypted_content"`) {
+			n += len(raw)
+		}
+	}
+	return n
 }
 
 func finishReasonFromOpenAIResponses(payload openAIResponsesPayload, hasTools bool) string {

@@ -3,10 +3,13 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -291,5 +294,288 @@ func TestOpenAIResponsesStreamErrorKeepsPartialOutput(t *testing.T) {
 	}
 	if MessageString(msg) != "Half of an answer" {
 		t.Fatalf("partial output lost on error: %q", MessageString(msg))
+	}
+}
+
+// The three replies of a two-step tool loop: read a file, read another, answer.
+var reasoningLoopReplies = [][]string{
+	{
+		`{"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"enc-one"}`,
+		`{"id":"fc_1","type":"function_call","status":"completed","call_id":"call_1","name":"read_file","arguments":"{\"path\":\"main.go\"}"}`,
+	},
+	{
+		`{"id":"rs_2","type":"reasoning","summary":[],"encrypted_content":"enc-two"}`,
+		`{"id":"msg_2","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","annotations":[],"text":"Now its test."}]}`,
+		`{"id":"fc_2","type":"function_call","status":"completed","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"main_test.go\"}"}`,
+	},
+	{
+		`{"id":"rs_3","type":"reasoning","summary":[],"encrypted_content":"enc-three"}`,
+		`{"id":"msg_3","type":"message","status":"completed","role":"assistant","phase":"final_answer","content":[{"type":"output_text","annotations":[],"text":"Both read."}]}`,
+	},
+}
+
+// openAIStandIn answers each request with the next reply in turn, as a JSON
+// body or as a stream (with each item's output_item.done event, or with the
+// items only in response.completed), and keeps the request bodies.
+func openAIStandIn(t *testing.T, replies [][]string, how string) (*httptest.Server, *[]map[string]any) {
+	t.Helper()
+	var mu sync.Mutex
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Errorf("request body isn't JSON: %v", err)
+		}
+		mu.Lock()
+		n := len(bodies)
+		bodies = append(bodies, body)
+		mu.Unlock()
+		if n >= len(replies) {
+			http.Error(w, "no more replies", http.StatusBadRequest)
+			return
+		}
+		output := "[" + strings.Join(replies[n], ",") + "]"
+		usage := `{"input_tokens":100,"output_tokens":20,"total_tokens":120}`
+		if how == "json" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"resp","status":"completed","output":`+output+`,"usage":`+usage+`}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		var events []string
+		for i, item := range replies[n] {
+			var it struct {
+				Type    string `json:"type"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			}
+			_ = json.Unmarshal([]byte(item), &it)
+			events = append(events, fmt.Sprintf(`{"type":"response.output_item.added","output_index":%d,"item":%s}`, i, item))
+			if it.Type == "message" {
+				delta, _ := json.Marshal(it.Content[0].Text)
+				events = append(events, fmt.Sprintf(`{"type":"response.output_text.delta","output_index":%d,"delta":%s}`, i, delta))
+			}
+			if how == "stream" {
+				events = append(events, fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, item))
+			}
+		}
+		final := `{"status":"completed","usage":` + usage + `}`
+		if how == "stream-final-only" {
+			final = `{"status":"completed","output":` + output + `,"usage":` + usage + `}`
+		}
+		events = append(events, `{"type":"response.completed","response":`+final+`}`)
+		for _, ev := range events {
+			_, _ = io.WriteString(w, "data: "+ev+"\n\n")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &bodies
+}
+
+// runToolLoop does what the agent does: each reply goes into the history as
+// it came, then a result for each of its tool calls, until a reply calls none.
+func runToolLoop(t *testing.T, c *Client, stream bool) []Message {
+	t.Helper()
+	msgs := []Message{{Role: "system", Content: "Be brief."}, {Role: "user", Content: "Read main.go and its test"}}
+	tools := []ToolDefinition{{Type: "function", Function: FunctionDefinition{
+		Name: "read_file", Parameters: map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}},
+	}}}
+	for step := 0; step < 5; step++ {
+		var reply Message
+		var err error
+		if stream {
+			reply, err = c.StreamChat(context.Background(), msgs, tools, nil, nil)
+		} else {
+			reply, err = c.Chat(context.Background(), msgs, tools)
+		}
+		if err != nil {
+			t.Fatalf("step %d: %v", step+1, err)
+		}
+		msgs = append(msgs, reply)
+		if len(reply.ToolCalls) == 0 {
+			return msgs
+		}
+		for _, tc := range reply.ToolCalls {
+			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, Content: "contents of " + tc.Function.Arguments})
+		}
+	}
+	t.Fatal("the loop didn't end")
+	return nil
+}
+
+// inputOf lists a request's input items as type:id, the id being a message's
+// role, a call's call_id, or a reasoning item's own id.
+func inputOf(body map[string]any) []string {
+	var out []string
+	items, _ := body["input"].([]any)
+	for _, x := range items {
+		it, _ := x.(map[string]any)
+		key := it["type"].(string) + ":"
+		switch it["type"] {
+		case "message":
+			key += it["role"].(string)
+		case "function_call", "function_call_output":
+			key += it["call_id"].(string)
+		default:
+			key += fmt.Sprint(it["id"])
+		}
+		out = append(out, key)
+	}
+	return out
+}
+
+// itemOf returns the input item of a request with this type and id.
+func itemOf(body map[string]any, typ, id string) map[string]any {
+	items, _ := body["input"].([]any)
+	for _, x := range items {
+		it, _ := x.(map[string]any)
+		if it["type"] == typ && (it["id"] == id || it["call_id"] == id) {
+			return it
+		}
+	}
+	return nil
+}
+
+func TestOpenAIResponsesSendsReasoningBackInTheToolLoop(t *testing.T) {
+	t.Setenv("OPENAI_USE_RESPONSES_API", "1") // the stand-in isn't api.openai.com
+	for _, how := range []string{"json", "stream", "stream-final-only"} {
+		t.Run(how, func(t *testing.T) {
+			srv, bodies := openAIStandIn(t, reasoningLoopReplies, how)
+			c := NewClientFromConfig(Config{Provider: "openai", APIKey: "test-key", BaseURL: srv.URL + "/v1", Model: "gpt-6-sol"})
+			msgs := runToolLoop(t, c, how != "json")
+			if got := MessageString(msgs[len(msgs)-1]); got != "Both read." {
+				t.Fatalf("answer = %q", got)
+			}
+			if len(*bodies) != 3 {
+				t.Fatalf("%d requests, want 3", len(*bodies))
+			}
+			want := [][]string{
+				{"message:user"},
+				{"message:user", "reasoning:rs_1", "function_call:call_1", "function_call_output:call_1"},
+				{"message:user", "reasoning:rs_1", "function_call:call_1", "function_call_output:call_1",
+					"reasoning:rs_2", "message:assistant", "function_call:call_2", "function_call_output:call_2"},
+			}
+			for i, body := range *bodies {
+				if got := inputOf(body); !reflect.DeepEqual(got, want[i]) {
+					t.Errorf("request %d input:\n got %v\nwant %v", i+1, got, want[i])
+				}
+				if inc, _ := json.Marshal(body["include"]); string(inc) != `["reasoning.encrypted_content"]` {
+					t.Errorf("request %d include = %s", i+1, inc)
+				}
+				if body["store"] != false {
+					t.Errorf("request %d store = %v", i+1, body["store"])
+				}
+			}
+			// Each item goes back exactly as it came, encrypted content and all.
+			for _, c := range []struct {
+				req       int
+				typ, id   string
+				reply, at int
+			}{
+				{2, "reasoning", "rs_1", 0, 0}, {2, "function_call", "call_1", 0, 1},
+				{3, "reasoning", "rs_1", 0, 0}, {3, "reasoning", "rs_2", 1, 0},
+				{3, "message", "msg_2", 1, 1}, {3, "function_call", "call_2", 1, 2},
+			} {
+				var sent map[string]any
+				_ = json.Unmarshal([]byte(reasoningLoopReplies[c.reply][c.at]), &sent)
+				if got := itemOf((*bodies)[c.req-1], c.typ, c.id); !reflect.DeepEqual(got, sent) {
+					t.Errorf("request %d sends %s %s as\n %v\nnot as it came:\n %v", c.req, c.typ, c.id, got, sent)
+				}
+			}
+		})
+	}
+}
+
+func TestOpenAIResponsesSendsAChangedTurnBackWithoutReasoning(t *testing.T) {
+	t.Setenv("OPENAI_USE_RESPONSES_API", "1")
+	srv, bodies := openAIStandIn(t, reasoningLoopReplies[:1], "json")
+	c := NewClientFromConfig(Config{Provider: "openai", APIKey: "test-key", BaseURL: srv.URL + "/v1", Model: "gpt-6-sol"})
+	reply, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "Read main.go"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := reply
+	changed.ToolCalls = []ToolCall{reply.ToolCalls[0]}
+	changed.ToolCalls[0].Function.Arguments = `{"path":"project/main.go"}`
+	result := Message{Role: "tool", ToolCallID: "call_1", Content: "package main"}
+
+	for _, tc := range []struct {
+		name  string
+		model string
+		turn  Message
+		args  string
+	}{
+		{"its tool call was changed", "gpt-6-sol", changed, `{"path":"project/main.go"}`},
+		{"another model wrote it", "gpt-6-luna", reply, `{"path":"main.go"}`},
+	} {
+		other := NewClientFromConfig(Config{Provider: "openai", Model: tc.model})
+		raw, err := other.buildOpenAIResponsesRequest([]Message{{Role: "user", Content: "Read main.go"}, tc.turn, result}, nil, false, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		want := []string{"message:user", "function_call:call_1", "function_call_output:call_1"}
+		if got := inputOf(body); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: input %v, want %v", tc.name, got, want)
+		}
+		if call := itemOf(body, "function_call", "call_1"); call["arguments"] != tc.args || call["id"] != nil {
+			t.Errorf("%s: function call sent as %v", tc.name, call)
+		}
+	}
+	if len(*bodies) != 1 {
+		t.Fatalf("%d requests", len(*bodies))
+	}
+}
+
+func TestOpenAIResponsesWithoutReasoningSendsWhatItDidBefore(t *testing.T) {
+	// A reply with no encrypted reasoning: one from a model that doesn't
+	// reason, or a reasoning item that can't go back.
+	replies := [][]string{
+		{
+			`{"id":"rs_1","type":"reasoning","summary":[]}`,
+			`{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","annotations":[],"text":"Reading."}]}`,
+			`{"id":"fc_1","type":"function_call","status":"completed","call_id":"call_1","name":"read_file","arguments":"{\"path\":\"main.go\"}"}`,
+		},
+		{`{"id":"msg_2","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","annotations":[],"text":"Done."}]}`},
+	}
+	t.Setenv("OPENAI_USE_RESPONSES_API", "1")
+	for _, model := range []string{"gpt-6-sol", "gpt-4o"} {
+		t.Run(model, func(t *testing.T) {
+			srv, bodies := openAIStandIn(t, replies, "json")
+			c := NewClientFromConfig(Config{Provider: "openai", APIKey: "test-key", BaseURL: srv.URL + "/v1", Model: model})
+			msgs := runToolLoop(t, c, false)
+			if len(msgs) != 5 || len(*bodies) != 2 {
+				t.Fatalf("%d messages, %d requests", len(msgs), len(*bodies))
+			}
+			second := (*bodies)[1]
+			want := []string{"message:user", "message:assistant", "function_call:call_1", "function_call_output:call_1"}
+			if got := inputOf(second); !reflect.DeepEqual(got, want) {
+				t.Errorf("input %v, want %v", got, want)
+			}
+			// Rebuilt from the text and calls, as before: no ids, no status.
+			items, _ := second["input"].([]any)
+			if m, _ := items[1].(map[string]any); m["id"] != nil || m["status"] != nil {
+				t.Errorf("assistant message sent as %v", m)
+			}
+			_, include := second["include"]
+			_, reasoning := second["reasoning"]
+			if wantReasoning := model == "gpt-6-sol"; include != wantReasoning || reasoning != wantReasoning {
+				t.Errorf("include sent: %v, reasoning sent: %v, want both %v", include, reasoning, wantReasoning)
+			}
+		})
+	}
+}
+
+func TestOpenAIQuickRequestsDontAskForEncryptedReasoning(t *testing.T) {
+	c := NewClientFromConfig(Config{Provider: "openai", Model: "gpt-6-sol"})
+	raw, err := c.buildOpenAIResponsesRequest([]Message{{Role: "user", Content: "Title this"}}, nil, false, 100, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "include") {
+		t.Errorf("a quick request asks for encrypted reasoning: %s", raw)
 	}
 }
