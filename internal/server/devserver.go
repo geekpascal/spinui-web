@@ -45,6 +45,9 @@ type devServerEntry struct {
 	adoptsPort bool
 	state      devServerState
 	err        string
+	// install names the packages a server that stopped needs installed
+	// first ("python"), which the Preview offers to (python_setup.go).
+	install    string
 	cmd        *exec.Cmd
 	httpServer *http.Server
 	cancel     context.CancelFunc
@@ -191,6 +194,9 @@ func (e *devServerEntry) snapshot() map[string]any {
 	}
 	if e.err != "" {
 		out["error"] = e.err
+	}
+	if e.install != "" && e.state == devServerFailed {
+		out["install"] = e.install
 	}
 	return out
 }
@@ -566,7 +572,14 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 		// It stopped before it was ready: a crash on start, such as a
 		// config error. It's kept, failed, with its output, so the Preview
 		// and the agent see why, and starting the preview again retries it.
-		entry.setFailed(startFailure(entry, exitDescription(err)))
+		failure := startFailure(entry, exitDescription(err))
+		if module, missing := pythonPackagesMissing(entry.root, failure); missing {
+			failure = pythonMissingMessage(entry.root, module)
+			entry.mu.Lock()
+			entry.install = "python"
+			entry.mu.Unlock()
+		}
+		entry.setFailed(failure)
 		entry.cancel()
 		return
 	case <-time.After(devServerStartTimeout):

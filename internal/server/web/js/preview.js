@@ -4,12 +4,17 @@
  * (address, width, zoom) and the errors the page reports.
  * Moved from app.js; uses app.js globals at runtime.
  */
-function showPreviewError(message, { canDevPreview = false } = {}) {
+function showPreviewError(message, { canDevPreview = false, install = "" } = {}) {
   hidePreviewLoading();
   if (els.previewErrorMessage) {
     els.previewErrorMessage.textContent = message || "The preview could not be loaded.";
   }
-  els.previewDevButton?.classList.toggle("hidden", !canDevPreview);
+  // A server that stopped for want of its packages: installing them is the
+  // way on, and starting it again as it is would stop it again.
+  document.getElementById("previewInstallButton")?.classList.toggle("hidden", install !== "python");
+  els.previewDevButton?.classList.toggle("hidden", !canDevPreview || install === "python");
+  // The address names what runs: none, or not the last project's server.
+  setPreviewRoute(previewRoute);
   els.previewError?.classList.remove("hidden");
   els.previewFrame.classList.add("hidden");
 }
@@ -163,15 +168,10 @@ let devPreviewOwnUrl = null;
 let devPreviewLive = false;
 
 /**
- * The project whose app the Preview runs: the open project, or a worktree of
- * its repository picked in the Preview (preview-worktrees.js), opened as a
- * project of its own so its app can start.
+ * The page a static preview opens: the open HTML file, unless it's in a
+ * worktree inside the project (preview-worktrees.js), whose page isn't this
+ * project's: the bar offers to open that worktree instead.
  */
-function previewProject() {
-  return window.PreviewWorktrees?.project() || currentProject;
-}
-
-/** The page a static preview opens: the open HTML file, when it's part of what the Preview runs. */
 function previewPagePath() {
   const file = window.PreviewWorktrees
     ? window.PreviewWorktrees.fileInPreview(currentProject, currentFilePath)
@@ -187,7 +187,7 @@ function previewPagePath() {
 async function startStaticPreviewOrigin(previewPath) {
   if (!currentProject) return null;
   try {
-    const params = new URLSearchParams({ session: currentSessionId, project: previewProject(), static: "1" });
+    const params = new URLSearchParams({ session: currentSessionId, project: currentProject, static: "1" });
     const res = await fetch(`/api/project/dev?${params}`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if ((!res.ok && res.status !== 202) || data.state !== "ready" || !data.url) return null;
@@ -213,7 +213,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
   try {
     const params = new URLSearchParams({
       session: currentSessionId,
-      project: previewProject(),
+      project: currentProject,
     });
     const startRes = await fetch(`/api/project/dev?${params}`, { method: "POST" });
     const startData = await startRes.json().catch(() => ({}));
@@ -245,7 +245,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
       }
       if (status.state === "failed") {
         const message = status.error || "Preview server failed to start";
-        showPreviewError(message, { canDevPreview: true });
+        showPreviewError(message, { canDevPreview: true, install: status.install || "" });
         addProblem({ severity: "error", message, source: "Dev Server" });
         void refreshPorts();
         return false;
@@ -292,7 +292,7 @@ function openPreviewInNewTab() {
     window.open(previewUrlForRoute(previewRoute, devPreviewOwnUrl || devPreviewUrl), "_blank", "noopener,noreferrer");
     return;
   }
-  window.open(getPreviewDocUrl(currentSessionId, previewProject(), previewPagePath()), "_blank", "noopener,noreferrer");
+  window.open(getPreviewDocUrl(currentSessionId, currentProject, previewPagePath()), "_blank", "noopener,noreferrer");
 }
 
 function isIndexPath(filePath) {
@@ -345,10 +345,35 @@ async function maybeRefreshPreview(project, filePath) {
   await refreshPreview({ source: "auto" });
 }
 
+/**
+ * Install the project's Python packages into .venv in its folder
+ * (python_setup.go), then start its preview again.
+ */
+async function installPreviewPackages() {
+  const project = currentProject;
+  if (!project) return;
+  showPreviewLoading("Installing packages into .venv…");
+  try {
+    const params = new URLSearchParams({ session: currentSessionId, project });
+    const res = await fetch(`/api/project/install?${params}`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (currentProject !== project) return;
+    if (!res.ok) {
+      showPreviewError([data.error || `Couldn't install the packages (${res.status})`, data.output].filter(Boolean).join("\n"), {
+        canDevPreview: true,
+      });
+      return;
+    }
+    await refreshPreview({ source: "auto" });
+  } catch (err) {
+    if (currentProject === project) showPreviewError(err.message || "Couldn't install the packages", { canDevPreview: true });
+  }
+}
+
 /** Whether the project runs as an app with a server of its own now. */
 async function previewNeedsLiveServer() {
   try {
-    const res = await fetch(getPreviewUrl(currentSessionId, previewProject(), "index.html"), {
+    const res = await fetch(getPreviewUrl(currentSessionId, currentProject, "index.html"), {
       headers: { Accept: "application/json" },
     });
     if (!(res.headers.get("content-type") || "").includes("application/json")) return false;
@@ -379,8 +404,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
   window.PreviewWorktrees?.render();
 
   const previewPath = previewPagePath();
-  const project = previewProject();
-  const url = getPreviewUrl(currentSessionId, project, previewPath);
+  const url = getPreviewUrl(currentSessionId, currentProject, previewPath);
   hidePreviewError();
   hidePreviewLoading();
   devPreviewUrl = null;
@@ -418,7 +442,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
       return;
     }
     els.previewFrame.classList.remove("hidden");
-    const docUrl = getPreviewDocUrl(currentSessionId, project, previewPath);
+    const docUrl = getPreviewDocUrl(currentSessionId, currentProject, previewPath);
     startPreviewPage(docUrl);
     applyPreviewFrameSandbox(docUrl);
     els.previewFrame.src = `${docUrl}?_=${Date.now()}`;
@@ -468,7 +492,7 @@ function previewUrlForRoute(route, base = devPreviewUrl) {
   // A path on the preview's own site: "//about.html" isn't another host.
   const path = "/" + String(route || "").trim().replace(/^\/+/, "");
   if (base) return new URL(path, base).toString();
-  return getPreviewDocUrl(currentSessionId, previewProject(), "") + path.slice(1);
+  return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
 }
 
 /**
@@ -834,11 +858,8 @@ async function addPickedElementToChat(picked, look) {
   if (!html.trim()) return;
   // The chip shows at once; its picture follows when it's taken.
   void loadPickedElementShot(element, pickedPageLook(look));
-  // An app's page is made by its code, so the chip names its route. A page
-  // of a worktree the Preview runs is that worktree's file, when it's in the
-  // open project.
-  const shown = devPreviewLive ? "" : previewFileForRoute(previewRoute);
-  const file = window.PreviewWorktrees ? window.PreviewWorktrees.projectPath(shown) : shown;
+  // An app's page is made by its code, so the chip names its route.
+  const file = devPreviewLive ? "" : previewFileForRoute(previewRoute);
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
     path: file || previewRoute,
@@ -870,7 +891,7 @@ async function loadPickedElementShot(element, look = {}) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sessionId: currentSessionId,
-        project: previewProject(),
+        project: currentProject,
         route: element.route,
         selector: element.selector,
         width: Math.round(frame?.clientWidth || 0),
@@ -1174,10 +1195,11 @@ function initPreviewToolbar() {
   document.getElementById("previewZoomOutButton")?.addEventListener("click", () => stepPreviewZoom(-1));
   document.getElementById("previewZoomInButton")?.addEventListener("click", () => stepPreviewZoom(1));
   document.getElementById("previewZoomResetButton")?.addEventListener("click", () => setPreviewZoom(1));
+  document.getElementById("previewInstallButton")?.addEventListener("click", () => void installPreviewPackages());
   // A click anywhere in the address field (its icon, the origin) edits the path.
   document.getElementById("previewAddressForm")?.addEventListener("mousedown", (event) => {
     const input = document.getElementById("previewAddressInput");
-    if (!input || event.target === input || event.target.closest?.("#previewSourceButton")) return;
+    if (!input || event.target === input) return;
     event.preventDefault();
     input.focus();
   });
