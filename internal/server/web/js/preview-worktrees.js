@@ -43,30 +43,37 @@ const PreviewWorktrees = {
     if (this.loading?.project === project) return this.loading.promise;
     const promise = (async () => {
       const params = new URLSearchParams({ session: currentSessionId, project });
+      // Each answer, or undefined when it couldn't be had: a server error, or none.
       const [list, env] = await Promise.all([
         (async () => {
           try {
             const res = await fetch(`/api/git/worktrees?${params}`);
             const data = await res.json().catch(() => ({}));
-            return res.ok ? (data.worktrees || []).filter((w) => !w.missing) : [];
+            return res.ok ? (data.worktrees || []).filter((w) => !w.missing) : undefined;
           } catch {
-            return [];
+            return undefined;
           }
         })(),
         (async () => {
           try {
             const res = await fetch(`/api/project/worktree-files?${params}`);
             const data = await res.json().catch(() => ({}));
-            return res.ok && data.offer?.length ? { project, main: data.main || "", files: data.offer } : null;
+            if (!res.ok) return undefined;
+            return data.offer?.length ? { project, main: data.main || "", files: data.offer } : null;
           } catch {
-            return null;
+            return undefined;
           }
         })(),
       ]);
       if (currentProject !== project) return;
+      // A fetch again that fails keeps what's known of the project: the bar
+      // stays, rather than going for want of a list.
+      const known = this.forProject === project;
       this.forProject = project;
-      this.list = list;
-      this.env = env;
+      if (list !== undefined) this.list = list;
+      else if (!known) this.list = [];
+      if (env !== undefined) this.env = env;
+      else if (!known) this.env = null;
       this.render();
     })().finally(() => {
       if (this.loading?.promise === promise) this.loading = null;

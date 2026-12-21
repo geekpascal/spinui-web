@@ -350,6 +350,11 @@ async function openFileFromWorkspacePath(workspacePath) {
   await openFile(filePath, true, { source: "activity_feed" });
 }
 
+// Counts files asked for, so the last one asked for is the one shown: an
+// older request answered late (the reload of the open file as a run ends,
+// say) doesn't replace a file opened since.
+let openFileRequests = 0;
+
 async function openFile(path, force = false, { silent = false, source = "system" } = {}) {
   // Save the open file's edits before replacing it. A forced reload of the same
   // file (the agent just changed it) keeps the agent's version instead.
@@ -359,6 +364,7 @@ async function openFile(path, force = false, { silent = false, source = "system"
       return false;
     }
   }
+  const request = ++openFileRequests;
 
   if (path && path.startsWith("terminal://")) {
     openTerminalView();
@@ -380,6 +386,7 @@ async function openFile(path, force = false, { silent = false, source = "system"
       `/api/project/file?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}&path=${encodeURIComponent(path)}&agent=${encodeURIComponent(currentAgentId)}`
     );
     const data = await res.json();
+    if (request !== openFileRequests) return false; // another file was asked for since
     if (!res.ok) throw new Error(data.error || "Failed to open file");
     if (data.binary) {
       displayFilePreview(path, "binary");
@@ -394,7 +401,7 @@ async function openFile(path, force = false, { silent = false, source = "system"
     updateExplorerSelection();
     return true;
   } catch (error) {
-    if (!silent) {
+    if (!silent && request === openFileRequests) {
       addSystemNotice(error.message, "error");
     }
     return false;
