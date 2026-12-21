@@ -51,16 +51,21 @@ func checkOptions(args map[string]any) (browser.Options, error) {
 			a.Do = "type"
 		case "scroll", "scrollto", "scroll-to", "scroll_into_view":
 			a.Do = "scroll_to"
+		case "choose", "pick", "select_option", "selectoption":
+			a.Do = "select"
 		case "key":
 			a.Do = "press"
 		}
 		switch a.Do {
-		case "click", "hover", "type", "scroll_to":
+		case "click", "hover", "type", "select", "scroll_to":
 			if a.Selector == "" {
 				return opts, fmt.Errorf("action %d (%s) needs selector: the CSS selector of the element", i+1, a.Do)
 			}
 			if a.Do == "type" && a.Text == "" {
 				return opts, fmt.Errorf("action %d (type) needs text: what to type", i+1)
+			}
+			if a.Do == "select" && strings.TrimSpace(a.Text) == "" {
+				return opts, fmt.Errorf("action %d (select) needs text: the option to choose, by the text it shows or its value", i+1)
 			}
 		case "press":
 			name := browser.KeyName(a.Text)
@@ -74,7 +79,7 @@ func checkOptions(args map[string]any) (browser.Options, error) {
 			}
 			a.Ms = min(a.Ms, 5000)
 		default:
-			return opts, fmt.Errorf("action %d: do must be click, hover, type, press, scroll_to or wait (got %q)", i+1, a.Do)
+			return opts, fmt.Errorf("action %d: do must be click, hover, type, select, press, scroll_to or wait (got %q)", i+1, a.Do)
 		}
 	}
 	opts.Actions = actions
