@@ -889,80 +889,6 @@
   color: var(--muted, #858585);
 }
 
-/* The branch the preview runs, at the start of the address: a menu of the
-   repository's worktrees (preview-worktrees.js). */
-.preview-source {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: calc(100% - 40px);
-  height: 22px;
-  margin: 0 0 0 -6px;
-  padding: 0 6px;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  font: 600 12px/1 var(--font-display);
-  cursor: pointer;
-}
-
-.preview-source[hidden],
-.preview-source[hidden] + .preview-source-sep {
-  display: none;
-}
-
-.preview-source:hover,
-.preview-source[aria-expanded="true"] {
-  color: var(--text);
-  background: var(--hover-overlay, rgba(255, 255, 255, 0.08));
-}
-
-.preview-source:focus-visible {
-  outline: 1px solid var(--accent, #007acc);
-  outline-offset: -1px;
-}
-
-.preview-source .codicon {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.preview-source .preview-source-chevron {
-  font-size: 12px;
-}
-
-.preview-source-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.preview-source-sep {
-  flex-shrink: 0;
-  width: 1px;
-  height: 14px;
-  margin: 0 8px 0 4px;
-  background: var(--outline, #3c3c3c);
-}
-
-.preview-address.has-source .preview-address-icon {
-  display: none;
-}
-
-.preview-address.has-source .preview-address-input {
-  flex: 1 1 16px;
-  min-width: 16px;
-}
-
-.preview-source-menu .branch-menu-tag.is-offered {
-  color: var(--accent-text);
-}
-
 /* Width: a segmented control whose highlight slides to the chosen device. */
 .preview-devices {
   position: relative;
@@ -1171,9 +1097,10 @@
   white-space: nowrap;
 }
 
-/* The worktree the open file or the latest change is in, when the preview
-   runs another: laid out like a VS Code notification, its action below. */
-.preview-source-bar {
+/* The worktree inside the project that the open file or the latest change
+   is in (preview-worktrees.js): laid out like a VS Code notification, its
+   action below. */
+.preview-worktree-bar {
   position: absolute;
   right: 12px;
   bottom: 12px;
@@ -1193,43 +1120,43 @@
   line-height: 1.4;
 }
 
-.preview-source-bar.hidden {
+.preview-worktree-bar.hidden {
   display: none;
 }
 
-.preview-error-bar:not(.hidden) ~ .preview-source-bar {
+.preview-error-bar:not(.hidden) ~ .preview-worktree-bar {
   bottom: 56px;
 }
 
-.preview-source-bar > .codicon-info {
+.preview-worktree-bar > .codicon-info {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--accent-text, #4daafc);
 }
 
-.preview-source-bar-text {
+.preview-worktree-bar-text {
   flex: 1 1 0;
   min-width: 0;
   padding-top: 1px;
   overflow-wrap: anywhere;
 }
 
-.preview-source-bar-text strong {
+.preview-worktree-bar-text strong {
   font-weight: 600;
 }
 
-.preview-source-bar > .panel-icon-btn {
+.preview-worktree-bar > .panel-icon-btn {
   margin: -2px 0;
 }
 
-.preview-source-bar-actions {
+.preview-worktree-bar-actions {
   display: flex;
   flex-basis: 100%;
   justify-content: flex-end;
   padding-right: 2px;
 }
 
-.preview-source-bar .material-button,
+.preview-worktree-bar .material-button,
 .preview-error-bar .material-button,
 .problems-fix-button.material-button {
   flex-shrink: 0;

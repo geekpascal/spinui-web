@@ -569,12 +569,6 @@
               <button class="panel-icon-btn" id="previewPickButton" type="button" aria-pressed="false" disabled title="Pick an element to add to the chat" aria-label="Pick an element in the preview"><span class="codicon codicon-inspect" aria-hidden="true"></span></button>
             </div>
             <form class="preview-address" id="previewAddressForm">
-              <button class="preview-source" id="previewSourceButton" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
-                <span class="codicon codicon-git-branch" aria-hidden="true"></span>
-                <span class="preview-source-name" id="previewSourceName"></span>
-                <span class="codicon codicon-chevron-down preview-source-chevron" aria-hidden="true"></span>
-              </button>
-              <span class="preview-source-sep" aria-hidden="true"></span>
               <span class="codicon codicon-globe preview-address-icon" aria-hidden="true"></span>
               <span class="preview-address-origin" id="previewAddressOrigin"></span>
               <input class="preview-address-input" id="previewAddressInput" type="text" placeholder="/" aria-label="Preview address" autocomplete="off" spellcheck="false" />
@@ -611,6 +605,7 @@
             <h2>Preview couldn't load</h2>
             <p id="previewErrorMessage">The preview file may be missing or the server returned an error.</p>
             <div class="preview-error-actions">
+              <button class="material-button filled hidden" id="previewInstallButton" type="button">Install packages</button>
               <button class="material-button filled hidden" id="previewDevButton" type="button">Start live preview</button>
               <button class="material-button filled" id="previewRetryButton" type="button">Retry preview</button>
               <button class="material-button text" id="previewOpenExternalButton" type="button">Open in new tab</button>
@@ -622,11 +617,11 @@
             <button class="material-button filled" id="previewFixButton" type="button">Fix with agent</button>
             <button class="panel-icon-btn" id="previewErrorBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
           </div>
-          <div class="preview-source-bar hidden" id="previewSourceBar" role="status">
+          <div class="preview-worktree-bar hidden" id="previewWorktreeBar" role="status">
             <span class="codicon codicon-info" aria-hidden="true"></span>
-            <span class="preview-source-bar-text" id="previewSourceBarText"></span>
-            <button class="panel-icon-btn" id="previewSourceBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
-            <div class="preview-source-bar-actions"><button class="material-button filled" id="previewSourceSwitch" type="button"></button></div>
+            <span class="preview-worktree-bar-text" id="previewWorktreeBarText"></span>
+            <button class="panel-icon-btn" id="previewWorktreeBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+            <div class="preview-worktree-bar-actions"><button class="material-button filled" id="previewWorktreeOpen" type="button">Open worktree</button></div>
           </div>
         </div>
       </main>
