@@ -17,13 +17,14 @@ import (
 	"spinui/internal/tools"
 )
 
-// A Python app's packages, for a folder that has none. A worktree is a fresh
-// checkout: the virtualenv of the folder it was made from isn't in it, so its
-// app stopped on its first import ("No module named flask"). Conductor runs a
-// setup script when it makes a workspace, and Claude Code's docs ask you to
-// install a worktree's dependencies there; the Preview says what's missing
-// and offers to install the project's packages into .venv, which
-// pythonExecutable then prefers.
+// A Python app's packages, when they're missing. A worktree runs on its main
+// checkout's virtualenv (sharedPythonEnv), so it needs nothing installed
+// unless its branch uses a package that one hasn't got. Then, or for a
+// folder with no virtualenv at all, its app stops on an import ("No module
+// named flask"): the Preview says what's missing and offers to install the
+// project's packages into a .venv of its own, which pythonExecutable then
+// prefers. That's the setup step Conductor runs for a new workspace, and
+// Claude Code's docs ask for in a new worktree.
 
 // pythonInstallTimeout bounds one install: pip on a slow network, a package
 // that compiles.
@@ -40,21 +41,15 @@ func pythonDependencyFile(root string) string {
 	return ""
 }
 
-// hasPythonEnv reports whether root has a virtualenv of its own, the one
-// pythonExecutable runs.
-func hasPythonEnv(root string) bool {
-	python := pythonExecutable(root)
-	return python != "python3" && python != "python"
-}
-
 var noModuleNamed = regexp.MustCompile(`No module named ['"]?([A-Za-z0-9_.]+)`)
 
 // pythonPackagesMissing reports the module a Python app's server couldn't
 // import, when that's why it stopped and its folder has packages to install
-// but no virtualenv: the packages aren't installed here.
+// but no virtualenv of its own: none at all, or its main checkout's, which
+// hasn't got it.
 func pythonPackagesMissing(root, failure string) (string, bool) {
 	m := noModuleNamed.FindStringSubmatch(failure)
-	if m == nil || hasPythonEnv(root) || pythonDependencyFile(root) == "" {
+	if m == nil || ownPythonEnv(root) != "" || pythonDependencyFile(root) == "" {
 		return "", false
 	}
 	return m[1], true
@@ -62,8 +57,14 @@ func pythonPackagesMissing(root, failure string) (string, bool) {
 
 // pythonMissingMessage is what the Preview says when they aren't.
 func pythonMissingMessage(root, module string) string {
+	file := pythonDependencyFile(root)
+	if shared := sharedPythonEnv(root); shared != "" {
+		env := filepath.Dir(filepath.Dir(shared))
+		return fmt.Sprintf("This worktree runs on the main checkout's Python environment (%s), which hasn't got a package this branch uses "+
+			"(No module named %s). Install the branch's packages from %s into a .venv of its own to run it.", env, module, file)
+	}
 	return fmt.Sprintf("This folder has no Python environment, so the app's packages aren't installed (No module named %s). "+
-		"Install them from %s into .venv here to run it.", module, pythonDependencyFile(root))
+		"Install them from %s into .venv here to run it.", module, file)
 }
 
 // installing marks the folders whose packages are being installed, so a
@@ -137,15 +138,17 @@ func installPythonPackages(ctx context.Context, root string) (string, error) {
 		}
 		return nil
 	}
-	if !hasPythonEnv(root) {
+	if ownPythonEnv(root) == "" {
+		// Made with the interpreter the app ran on, the main checkout's when
+		// there is one, so it gets the same Python version.
 		if err := run(pythonExecutable(root), "-m", "venv", ".venv"); err != nil {
 			return out.String(), err
 		}
 	}
-	if !hasPythonEnv(root) {
+	python := ownPythonEnv(root)
+	if python == "" {
 		return out.String(), fmt.Errorf("no python in .venv after making it")
 	}
-	python := pythonExecutable(root)
 	switch pythonDependencyFile(root) {
 	case "requirements.txt":
 		err := run(python, "-m", "pip", "install", "-r", "requirements.txt")

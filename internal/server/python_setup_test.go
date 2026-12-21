@@ -45,6 +45,94 @@ func TestPythonPackagesMissing(t *testing.T) {
 	}
 }
 
+// gitIn runs git in dir for a test.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// venvPythonPath is where a virtualenv's interpreter is, under folder.
+func venvPythonPath(folder string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(folder, ".venv", "Scripts", "python.exe")
+	}
+	return filepath.Join(folder, ".venv", "bin", "python")
+}
+
+// repoWithWorktree makes a repository whose main checkout has a .venv (an
+// interpreter file stands for it) and a worktree inside it, where Claude Code
+// makes them, which has none: a fresh checkout. It returns both folders.
+func repoWithWorktree(t *testing.T) (string, string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	main := writePythonProject(t, map[string]string{
+		"run.py":           "",
+		"requirements.txt": "flask\n",
+		".gitignore":       ".venv/\n.claude/\n",
+	})
+	gitIn(t, main, "init", "-q", "-b", "main")
+	gitIn(t, main, "add", "-A")
+	gitIn(t, main, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "First")
+	worktree := filepath.Join(main, ".claude", "worktrees", "review-queue")
+	gitIn(t, main, "worktree", "add", "-q", "-b", "review-queue", worktree)
+	python := venvPythonPath(main)
+	if err := os.MkdirAll(filepath.Dir(python), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(python, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return main, worktree
+}
+
+// A worktree has no .venv of its own, as the main checkout's is ignored, and
+// installing one per worktree took a minute and hundreds of megabytes for
+// packages already there: it runs on the main checkout's. A worktree that
+// has one of its own runs on it.
+func TestWorktreeRunsOnTheMainCheckoutsPython(t *testing.T) {
+	t.Parallel()
+
+	main, worktree := repoWithWorktree(t)
+	same := func(a, b string) bool {
+		ra, _ := filepath.EvalSymlinks(a)
+		rb, _ := filepath.EvalSymlinks(b)
+		return ra != "" && ra == rb
+	}
+	if got := pythonExecutable(worktree); !same(got, venvPythonPath(main)) {
+		t.Errorf("the worktree runs on %q, want the main checkout's %q", got, venvPythonPath(main))
+	}
+	if got := pythonExecutable(main); !same(got, venvPythonPath(main)) {
+		t.Errorf("the main checkout runs on %q, want its own", got)
+	}
+	if _, offered := pythonPackagesMissing(worktree, "No module named requests"); !offered {
+		t.Error("a package the main checkout's .venv hasn't got isn't offered for install")
+	}
+	if got := pythonMissingMessage(worktree, "requests"); !strings.Contains(got, "runs on the main checkout's Python environment") ||
+		!strings.Contains(got, "(No module named requests)") || !strings.Contains(got, "into a .venv of its own") {
+		t.Errorf("the Preview says %q", got)
+	}
+
+	own := venvPythonPath(worktree)
+	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := pythonExecutable(worktree); !same(got, own) {
+		t.Errorf("with a .venv of its own, the worktree runs on %q, want %q", got, own)
+	}
+	if _, offered := pythonPackagesMissing(worktree, "No module named requests"); offered {
+		t.Error("an install is offered over the worktree's own .venv")
+	}
+}
+
 // The packages a pyproject.toml lists go into .venv. An app's pyproject
 // isn't always a package, so they're installed by name, not the project.
 func TestInstallPythonPackagesFromPyproject(t *testing.T) {
@@ -63,7 +151,7 @@ func TestInstallPythonPackagesFromPyproject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("installing: %v\n%s", err, out)
 	}
-	if !hasPythonEnv(root) {
+	if ownPythonEnv(root) == "" {
 		t.Fatalf("no .venv after installing:\n%s", out)
 	}
 	if !strings.Contains(out, "install pip >= 1") || !strings.Contains(out, "Requirement already satisfied: pip") {

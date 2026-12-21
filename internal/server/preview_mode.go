@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"spinui/internal/tools"
 )
 
 // PreviewMode describes how the Preview tab should render a project.
@@ -241,9 +243,24 @@ func detectPythonServer(root string) (framework, entry string) {
 	return "python", entry
 }
 
-// pythonExecutable prefers a virtualenv interpreter in the project over the
-// one on PATH, so a project's own dependencies are the ones that get imported.
+// pythonExecutable prefers a virtualenv interpreter over the one on PATH, so
+// a project's own dependencies are the ones that get imported: the project's
+// own, else, for a worktree, the one in its repository's main checkout.
 func pythonExecutable(root string) string {
+	if python := ownPythonEnv(root); python != "" {
+		return python
+	}
+	if python := sharedPythonEnv(root); python != "" {
+		return python
+	}
+	if runtime.GOOS == "windows" {
+		return "python"
+	}
+	return "python3"
+}
+
+// ownPythonEnv is the interpreter of a virtualenv in root itself, or "".
+func ownPythonEnv(root string) string {
 	relatives := []string{
 		filepath.Join(".venv", "Scripts", "python.exe"),
 		filepath.Join(".venv", "bin", "python"),
@@ -258,10 +275,21 @@ func pythonExecutable(root string) string {
 			return abs
 		}
 	}
-	if runtime.GOOS == "windows" {
-		return "python"
+	return ""
+}
+
+// sharedPythonEnv is the interpreter of the virtualenv in the main checkout
+// of the repository root is a worktree of, or "": a worktree is a fresh
+// checkout, without the main checkout's ignored .venv, and its code mostly
+// needs the same packages. Running it on that .venv is what most people do
+// by hand, and it costs no install and no disk. Its own code still comes
+// first: the interpreter imports from the folder it runs in.
+func sharedPythonEnv(root string) string {
+	common := tools.RepoOf(root)
+	if common == "" || filepath.Base(common) != ".git" {
+		return ""
 	}
-	return "python3"
+	return ownPythonEnv(filepath.Dir(common))
 }
 
 // detectPreviewMode classifies how Preview should run for a project.

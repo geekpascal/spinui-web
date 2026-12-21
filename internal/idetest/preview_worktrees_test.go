@@ -155,31 +155,17 @@ func TestStaticPreviewOffersTheWorktreeOfTheOpenPage(t *testing.T) {
 	shows("New look")
 }
 
-// A worktree is a fresh checkout: the virtualenv of the folder it was made
-// from isn't in it, and a Python app's server stopped on its first import,
-// "No module named flask". The Preview says the packages aren't installed,
-// and its button installs them into .venv, as a worktree's setup step does,
-// and starts the app.
-func TestPreviewInstallsAPythonAppsPackages(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("no python3")
-	}
-	if err := exec.Command("python3", "-m", "venv", "--help").Run(); err != nil {
-		t.Skip("python3 has no venv")
-	}
-	e := start(t)
-	dir := e.project(t, "py-packages", map[string]string{
-		// Offline: nothing to download. The app runs only from a virtualenv,
-		// as one needing its packages does.
-		"requirements.txt": "# the app's packages\n",
-		"server.py": `import os, sys
+// venvApp is a Python app's server that runs only from a virtualenv, as one
+// needing its packages does, and shows heading.
+func venvApp(heading string) string {
+	return `import os, sys
 if sys.prefix == sys.base_prefix:
     import spinui_smoke_needs_venv  # installed in .venv only
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = b"<!doctype html><title>Py</title><h1>Python app</h1>"
+        body = b"<!doctype html><title>Py</title><h1>` + heading + `</h1>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
@@ -191,7 +177,90 @@ class Page(BaseHTTPRequestHandler):
 port = int(os.environ.get("PORT", "8000"))
 print(f"Serving on http://127.0.0.1:{port}/", flush=True)
 HTTPServer(("127.0.0.1", port), Page).serve_forever()
-`,
+`
+}
+
+// needPythonVenv skips a test where python3 can't make a virtualenv.
+func needPythonVenv(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	if err := exec.Command("python3", "-m", "venv", "--help").Run(); err != nil {
+		t.Skip("python3 has no venv")
+	}
+}
+
+// A worktree is a fresh checkout, without the main checkout's ignored .venv.
+// v0.4.31's first build offered to install its packages into a .venv of its
+// own, a minute and hundreds of megabytes on hyperhat for packages the main
+// checkout had. Its app runs on the main checkout's .venv, with nothing to
+// install, and shows the worktree's own code.
+func TestPreviewRunsAWorktreeOnTheMainCheckoutsPython(t *testing.T) {
+	needPythonVenv(t)
+	e := start(t)
+	dir := e.project(t, "py-shared", map[string]string{
+		"requirements.txt": "# the app's packages\n",
+		".gitignore":       ".venv/\n",
+		"server.py":        venvApp("Main app"),
+	})
+	inside := worktreeIn(t, dir, "review-queue")
+	tree := filepath.Join(dir, filepath.FromSlash(inside))
+	if err := os.WriteFile(filepath.Join(tree, "server.py"), []byte(venvApp("Review queue app")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("python3", "-m", "venv", filepath.Join(dir, ".venv")).CombinedOutput(); err != nil {
+		t.Fatalf("making the main checkout's .venv: %v\n%s", err, out)
+	}
+
+	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
+	state := `"project " + currentProject + ", live " + devPreviewLive + ", at " + devPreviewUrl +
+		", error " + (document.querySelector("#previewError:not(.hidden)")?.textContent.trim() || "-")`
+	heading := func() string {
+		t.Helper()
+		url := p.text(`devPreviewUrl`)
+		got := ""
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+			if got = p.frameText(strings.TrimSuffix(url, "/"), `document.querySelector("h1")?.textContent || ""`); got != "" {
+				break
+			}
+		}
+		return got
+	}
+
+	p.eval(`openFile(` + jsString(inside+"/server.py") + `, true)`)
+	p.click("#previewTabButton")
+	p.waitFor("the main checkout's app", `devPreviewLive`, state)
+	mainURL := p.text(`devPreviewUrl`)
+	if got := heading(); got != "Main app" {
+		t.Fatalf("the Preview shows %q, want the main checkout's app", got)
+	}
+	p.waitFor("the bar offering the worktree", visible("#previewWorktreeBar"), state)
+	p.click("#previewWorktreeOpen")
+	p.waitFor("the worktree's app", `currentProject !== "py-shared" && devPreviewLive && devPreviewUrl !== `+jsString(mainURL)+
+		` || !document.getElementById("previewError").classList.contains("hidden")`, state)
+	if got := p.text(`document.querySelector("#previewError:not(.hidden) #previewErrorMessage")?.textContent || ""`); got != "" {
+		t.Fatalf("the worktree's preview failed: %s", got)
+	}
+	if got := heading(); got != "Review queue app" {
+		t.Fatalf("in the worktree, the Preview shows %q, want its own app", got)
+	}
+	if _, err := os.Stat(filepath.Join(tree, ".venv")); !os.IsNotExist(err) {
+		t.Errorf("the worktree got a .venv of its own (%v)", err)
+	}
+}
+
+// A Python app in a folder with no virtualenv at all, nor a main checkout
+// with one, stopped on its first import. The Preview says the packages
+// aren't installed, and its button installs them into .venv, as a setup
+// step does, and starts the app.
+func TestPreviewInstallsAPythonAppsPackages(t *testing.T) {
+	needPythonVenv(t)
+	e := start(t)
+	dir := e.project(t, "py-packages", map[string]string{
+		// Offline: nothing to download.
+		"requirements.txt": "# the app's packages\n",
+		"server.py":        venvApp("Python app"),
 	})
 	p := e.openWhen(t, dir, `typeof currentFilePath === "string" && currentFilePath !== ""`)
 	state := `"live " + devPreviewLive + ", at " + devPreviewUrl + ", loading " + !els.previewLoading.classList.contains("hidden") +
