@@ -282,7 +282,21 @@ func ownPythonEnv(root string) string {
 // needs the same packages. Running it on that .venv is what most people do
 // by hand, and it costs no install and no disk. Its own code still comes
 // first: the interpreter imports from the folder it runs in.
+//
+// Only while the worktree's dependency files say what the main checkout's
+// do: a branch that changes its packages needs its own (worktree_packages.go).
 func sharedPythonEnv(root string) string {
+	main := mainCheckout(root)
+	if main == "" || changedDependencyFile(root, main, "python") != "" {
+		return ""
+	}
+	return ownPythonEnv(main)
+}
+
+// mainPythonEnv is the interpreter of the main checkout's virtualenv, for a
+// worktree, whether or not its packages are the branch's: a .venv made from
+// it has the same Python.
+func mainPythonEnv(root string) string {
 	if main := mainCheckout(root); main != "" {
 		return ownPythonEnv(main)
 	}

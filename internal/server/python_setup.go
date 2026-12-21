@@ -48,6 +48,28 @@ func pythonPackagesMissing(root, failure string) (string, bool) {
 	return m[1], true
 }
 
+// pythonBranchPackagesMessage says why a worktree's Python app can't run on
+// its main checkout's virtualenv, when its branch changes its packages and it
+// has no virtualenv of its own, and offers to install them; "" otherwise.
+func pythonBranchPackagesMessage(root string) string {
+	if ownPythonEnv(root) != "" {
+		return ""
+	}
+	main := mainCheckout(root)
+	env := mainPythonEnv(root)
+	file := pythonDependencyFile(root)
+	if main == "" || env == "" || file == "" {
+		return ""
+	}
+	changed := changedDependencyFile(root, main, "python")
+	if changed == "" {
+		return ""
+	}
+	return fmt.Sprintf("This branch changes its packages (its %s isn't the main checkout's), so it can't run on the main checkout's "+
+		"Python environment (%s). Install its packages from %s into a .venv of its own to run it.",
+		changed, filepath.Dir(filepath.Dir(env)), file)
+}
+
 // pythonMissingMessage is what the Preview says when they aren't.
 func pythonMissingMessage(root, module string) string {
 	file := pythonDependencyFile(root)
@@ -86,7 +108,7 @@ func installPythonPackages(ctx context.Context, root string) (string, error) {
 	if ownPythonEnv(root) == "" {
 		// Made with the interpreter the app ran on, the main checkout's when
 		// there is one, so it gets the same Python version.
-		if err := run(pythonExecutable(root), "-m", "venv", ".venv"); err != nil {
+		if err := run(firstNonEmpty(mainPythonEnv(root), pythonExecutable(root)), "-m", "venv", ".venv"); err != nil {
 			return out.String(), err
 		}
 	}

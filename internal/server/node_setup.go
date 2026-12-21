@@ -39,8 +39,19 @@ func mainCheckout(root string) string {
 }
 
 // sharedNodeModules is the main checkout's node_modules when root is a
-// worktree inside it, which Node and npm reach from root, or "".
+// worktree inside it, which Node and npm reach from root, and its branch
+// hasn't changed its packages (worktree_packages.go); "" otherwise.
 func sharedNodeModules(root string) string {
+	shared := reachableNodeModules(root)
+	if shared == "" || changedDependencyFile(root, filepath.Dir(shared), "node") != "" {
+		return ""
+	}
+	return shared
+}
+
+// reachableNodeModules is the main checkout's node_modules when root is a
+// worktree inside it, which Node and npm reach from root, or "".
+func reachableNodeModules(root string) string {
 	main := mainCheckout(root)
 	if main == "" || !hasNodeModules(main) {
 		return ""
@@ -121,6 +132,12 @@ func nodePackagesMissing(root, failure string) (string, bool) {
 // said.
 func nodeMissingMessage(root, module string) string {
 	install := nodePackageManager(root) + " install"
+	if reachable := reachableNodeModules(root); reachable != "" && !ownNodeModules(root) {
+		if changed := changedDependencyFile(root, filepath.Dir(reachable), "node"); changed != "" {
+			return fmt.Sprintf("This branch changes its packages (its %s isn't the main checkout's), so it can't run on the main checkout's "+
+				"packages (%s). Install its own with %s to run it.", changed, reachable, install)
+		}
+	}
 	if shared := sharedNodeModules(root); shared != "" && module != "" {
 		return fmt.Sprintf("This worktree runs on the main checkout's packages (%s), which haven't got %s, a package this branch uses. "+
 			"Install the branch's packages with %s into a node_modules of its own to run it.", shared, module, install)

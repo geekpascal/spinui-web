@@ -309,6 +309,13 @@ func (s *Server) startPreview(sessionID, project, studioOrigin string, staticOnl
 		// to installing dependencies and starting a dev server.
 		return http.StatusConflict, map[string]string{"error": "not a static project"}
 	}
+	if plan.Mode == PreviewModePyDev {
+		// A worktree whose branch changes its packages can't run on the
+		// main checkout's virtualenv: it needs its own first.
+		if message := pythonBranchPackagesMessage(root); message != "" {
+			return http.StatusBadRequest, map[string]string{"error": message, "install": "python"}
+		}
+	}
 	if plan.Mode == PreviewModeGoDev || plan.Mode == PreviewModePyDev {
 		port, err := allocateLocalPort()
 		if err != nil {
@@ -578,15 +585,17 @@ func (s *Server) runDevServerCommand(ctx context.Context, entry *devServerEntry,
 		entry.cancel()
 	}
 
+	startDeadline := time.Now().Add(devServerStartTimeout)
 	select {
 	case <-readyCh:
 		// Its log says it's up, which a server can say before it listens:
 		// Django prints its address first, and Python's HTTPServer binds,
-		// looks up the host's name (seconds on some machines), and only
-		// then listens. A page framed in that time stays on an error, so it
-		// waits for an answer while the server runs. One that never answers
-		// on the port is still shown: the frame says what's wrong.
-		answered, err, gone := entry.waitUntilAnswering(ctx, exited, devServerAnswerWait)
+		// looks up the host's name (seconds on some machines, more than 20
+		// on macOS CI), and only then listens. A page framed in that time
+		// stays on an error, so it waits for an answer while the server
+		// runs, as long as it gives any server to start. One that never
+		// answers on the port is still shown: the frame says what's wrong.
+		answered, err, gone := entry.waitUntilAnswering(ctx, exited, time.Until(startDeadline))
 		if gone {
 			exitedEarly(err)
 			return
@@ -770,10 +779,6 @@ func (e *devServerEntry) setFailed(msg string) {
 	e.err = msg
 	e.mu.Unlock()
 }
-
-// devServerAnswerWait bounds the wait for a server whose log says it's up to
-// answer on its port.
-const devServerAnswerWait = 20 * time.Second
 
 // waitUntilAnswering probes the server's port until it answers, and marks it
 // ready then, for at most wait. It stops early if the server exits, and
