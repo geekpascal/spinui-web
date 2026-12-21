@@ -163,6 +163,23 @@ let devPreviewOwnUrl = null;
 let devPreviewLive = false;
 
 /**
+ * The project whose app the Preview runs: the open project, or a worktree of
+ * its repository picked in the Preview (preview-worktrees.js), opened as a
+ * project of its own so its app can start.
+ */
+function previewProject() {
+  return window.PreviewWorktrees?.project() || currentProject;
+}
+
+/** The page a static preview opens: the open HTML file, when it's part of what the Preview runs. */
+function previewPagePath() {
+  const file = window.PreviewWorktrees
+    ? window.PreviewWorktrees.fileInPreview(currentProject, currentFilePath)
+    : currentFilePath;
+  return file?.endsWith(".html") || file?.endsWith(".htm") ? file : "index.html";
+}
+
+/**
  * Serve a static project from its own loopback origin. Returns the origin's
  * root URL and the URL for previewPath, or null when the server will not (it
  * never starts a dev server for this: `static=1` refuses non-static projects).
@@ -170,7 +187,7 @@ let devPreviewLive = false;
 async function startStaticPreviewOrigin(previewPath) {
   if (!currentProject) return null;
   try {
-    const params = new URLSearchParams({ session: currentSessionId, project: currentProject, static: "1" });
+    const params = new URLSearchParams({ session: currentSessionId, project: previewProject(), static: "1" });
     const res = await fetch(`/api/project/dev?${params}`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if ((!res.ok && res.status !== 202) || data.state !== "ready" || !data.url) return null;
@@ -196,7 +213,7 @@ async function startDevPreview({ auto = false, source = "candidate", reason = ""
   try {
     const params = new URLSearchParams({
       session: currentSessionId,
-      project: currentProject,
+      project: previewProject(),
     });
     const startRes = await fetch(`/api/project/dev?${params}`, { method: "POST" });
     const startData = await startRes.json().catch(() => ({}));
@@ -275,8 +292,7 @@ function openPreviewInNewTab() {
     window.open(previewUrlForRoute(previewRoute, devPreviewOwnUrl || devPreviewUrl), "_blank", "noopener,noreferrer");
     return;
   }
-  const previewPath = currentFilePath?.endsWith(".html") ? currentFilePath : "index.html";
-  window.open(getPreviewDocUrl(currentSessionId, currentProject, previewPath), "_blank", "noopener,noreferrer");
+  window.open(getPreviewDocUrl(currentSessionId, previewProject(), previewPagePath()), "_blank", "noopener,noreferrer");
 }
 
 function isIndexPath(filePath) {
@@ -307,8 +323,12 @@ function isPreviewAffectingPath(filePath) {
 }
 
 async function maybeRefreshPreview(project, filePath) {
+  window.PreviewWorktrees?.noteChange(project, filePath);
   if (currentProject !== project || editorView !== "preview") return;
   if (!isPreviewAffectingPath(filePath)) return;
+  // A change in a worktree the Preview doesn't run leaves its page as it
+  // was; the bar offers that worktree instead.
+  if (window.PreviewWorktrees?.fileInPreview(project, filePath) === null) return;
   // Live preview servers (Vite/Next/Express) already hot-reload; just nudge
   // the iframe, on the page it is showing.
   if (devPreviewUrl) {
@@ -328,7 +348,7 @@ async function maybeRefreshPreview(project, filePath) {
 /** Whether the project runs as an app with a server of its own now. */
 async function previewNeedsLiveServer() {
   try {
-    const res = await fetch(getPreviewUrl(currentSessionId, currentProject, "index.html"), {
+    const res = await fetch(getPreviewUrl(currentSessionId, previewProject(), "index.html"), {
       headers: { Accept: "application/json" },
     });
     if (!(res.headers.get("content-type") || "").includes("application/json")) return false;
@@ -354,12 +374,13 @@ async function refreshPreview({ source = "candidate" } = {}) {
   if (!currentProject) return;
 
   updateEditorPanels();
+  // Which worktree the open file is in decides the page, so the list comes first.
+  await window.PreviewWorktrees?.ready();
+  window.PreviewWorktrees?.render();
 
-  const previewPath =
-    currentFilePath?.endsWith(".html") || currentFilePath?.endsWith(".htm")
-      ? currentFilePath
-      : "index.html";
-  const url = getPreviewUrl(currentSessionId, currentProject, previewPath);
+  const previewPath = previewPagePath();
+  const project = previewProject();
+  const url = getPreviewUrl(currentSessionId, project, previewPath);
   hidePreviewError();
   hidePreviewLoading();
   devPreviewUrl = null;
@@ -397,7 +418,7 @@ async function refreshPreview({ source = "candidate" } = {}) {
       return;
     }
     els.previewFrame.classList.remove("hidden");
-    const docUrl = getPreviewDocUrl(currentSessionId, currentProject, previewPath);
+    const docUrl = getPreviewDocUrl(currentSessionId, project, previewPath);
     startPreviewPage(docUrl);
     applyPreviewFrameSandbox(docUrl);
     els.previewFrame.src = `${docUrl}?_=${Date.now()}`;
@@ -447,7 +468,7 @@ function previewUrlForRoute(route, base = devPreviewUrl) {
   // A path on the preview's own site: "//about.html" isn't another host.
   const path = "/" + String(route || "").trim().replace(/^\/+/, "");
   if (base) return new URL(path, base).toString();
-  return getPreviewDocUrl(currentSessionId, currentProject, "") + path.slice(1);
+  return getPreviewDocUrl(currentSessionId, previewProject(), "") + path.slice(1);
 }
 
 /**
@@ -596,6 +617,7 @@ function syncPreviewToolbar(show) {
   renderOpenPreviewButton();
   if (!show) setPreviewPicking(false);
   renderPreviewErrorBar();
+  window.PreviewWorktrees?.render();
 }
 
 // ── Errors the page reports ──────────────────────────────────────────────────
@@ -812,8 +834,11 @@ async function addPickedElementToChat(picked, look) {
   if (!html.trim()) return;
   // The chip shows at once; its picture follows when it's taken.
   void loadPickedElementShot(element, pickedPageLook(look));
-  // An app's page is made by its code, so the chip names its route.
-  const file = devPreviewLive ? "" : previewFileForRoute(previewRoute);
+  // An app's page is made by its code, so the chip names its route. A page
+  // of a worktree the Preview runs is that worktree's file, when it's in the
+  // open project.
+  const shown = devPreviewLive ? "" : previewFileForRoute(previewRoute);
+  const file = window.PreviewWorktrees ? window.PreviewWorktrees.projectPath(shown) : shown;
   const line = file ? await findPickedElementLine(file, html) : 0;
   attachSelectionToChat({
     path: file || previewRoute,
@@ -845,7 +870,7 @@ async function loadPickedElementShot(element, look = {}) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sessionId: currentSessionId,
-        project: currentProject,
+        project: previewProject(),
         route: element.route,
         selector: element.selector,
         width: Math.round(frame?.clientWidth || 0),
@@ -1152,7 +1177,7 @@ function initPreviewToolbar() {
   // A click anywhere in the address field (its icon, the origin) edits the path.
   document.getElementById("previewAddressForm")?.addEventListener("mousedown", (event) => {
     const input = document.getElementById("previewAddressInput");
-    if (!input || event.target === input) return;
+    if (!input || event.target === input || event.target.closest?.("#previewSourceButton")) return;
     event.preventDefault();
     input.focus();
   });

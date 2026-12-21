@@ -175,6 +175,29 @@ func TestWorktreeAPIOpensAndReveals(t *testing.T) {
 	}
 }
 
+// A worktree inside the project's folder, as Claude Code makes them under
+// .claude/worktrees, says where it is in there: the Preview offers it when a
+// file in it is open. One elsewhere, or the folder itself, doesn't.
+func TestWorktreeAPISaysWhichWorktreesAreInside(t *testing.T) {
+	s, dir := newPanelServer(t)
+	runGitIn(t, dir, "worktree", "add", "-q", "-b", "review-queue", filepath.Join(dir, ".claude", "worktrees", "review-queue"))
+	runGitIn(t, dir, "worktree", "add", "-q", "-b", "theirs", filepath.Join(t.TempDir(), "theirs"))
+
+	_, out := wtCall(t, s, http.MethodGet, "/api/git/worktrees?session=sess&project=site", nil)
+	inside := map[string]string{}
+	for _, item := range out["worktrees"].([]any) {
+		w := item.(map[string]any)
+		at, _ := w["inside"].(string)
+		inside[w["branch"].(string)] = at
+	}
+	want := map[string]string{"main": "", "review-queue": ".claude/worktrees/review-queue", "theirs": ""}
+	for branch, at := range want {
+		if got, ok := inside[branch]; !ok || got != at {
+			t.Errorf("%s is inside at %q (listed %v), want %q", branch, got, ok, at)
+		}
+	}
+}
+
 func TestWorktreeAPIWaitsForTheAgent(t *testing.T) {
 	s, dir := newPanelServer(t)
 	code, out := wtCall(t, s, http.MethodPost, "/api/git/worktrees",

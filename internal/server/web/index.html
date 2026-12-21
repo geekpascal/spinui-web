@@ -569,6 +569,12 @@
               <button class="panel-icon-btn" id="previewPickButton" type="button" aria-pressed="false" disabled title="Pick an element to add to the chat" aria-label="Pick an element in the preview"><span class="codicon codicon-inspect" aria-hidden="true"></span></button>
             </div>
             <form class="preview-address" id="previewAddressForm">
+              <button class="preview-source" id="previewSourceButton" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
+                <span class="codicon codicon-git-branch" aria-hidden="true"></span>
+                <span class="preview-source-name" id="previewSourceName"></span>
+                <span class="codicon codicon-chevron-down preview-source-chevron" aria-hidden="true"></span>
+              </button>
+              <span class="preview-source-sep" aria-hidden="true"></span>
               <span class="codicon codicon-globe preview-address-icon" aria-hidden="true"></span>
               <span class="preview-address-origin" id="previewAddressOrigin"></span>
               <input class="preview-address-input" id="previewAddressInput" type="text" placeholder="/" aria-label="Preview address" autocomplete="off" spellcheck="false" />
@@ -615,6 +621,12 @@
             <span class="preview-error-bar-text" id="previewErrorBarText"></span>
             <button class="material-button filled" id="previewFixButton" type="button">Fix with agent</button>
             <button class="panel-icon-btn" id="previewErrorBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+          </div>
+          <div class="preview-source-bar hidden" id="previewSourceBar" role="status">
+            <span class="codicon codicon-info" aria-hidden="true"></span>
+            <span class="preview-source-bar-text" id="previewSourceBarText"></span>
+            <button class="panel-icon-btn" id="previewSourceBarClose" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-close" aria-hidden="true"></span></button>
+            <div class="preview-source-bar-actions"><button class="material-button filled" id="previewSourceSwitch" type="button"></button></div>
           </div>
         </div>
       </main>
@@ -1394,6 +1406,7 @@
   <script src="/js/trace.js"></script>
   <script src="/js/image-marks.js"></script>
   <script src="/js/preview.js"></script>
+  <script src="/js/preview-worktrees.js"></script>
   <script src="/js/explorer.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/app.js"></script>
