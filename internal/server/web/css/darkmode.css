@@ -712,8 +712,8 @@
 [data-theme="dark"] .settings-field input:focus,
 [data-theme="dark"] .settings-field textarea:focus,
 [data-theme="dark"] .settings-field select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.35);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 35%, transparent);
 }
 
 [data-theme="dark"] .prompt-input,
@@ -724,8 +724,8 @@
 
 [data-theme="dark"] .prompt-input:focus,
 [data-theme="dark"] .prompt-textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.35);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 35%, transparent);
 }
 
 [data-theme="dark"] .settings-field select {

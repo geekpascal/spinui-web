@@ -765,7 +765,7 @@
   --preview-toolbar-height: 40px;
   --preview-canvas-gap: 20px;
   --preview-well: var(--editor-bg, #1e1e1e);
-  --preview-ring: rgba(0, 122, 204, 0.28);
+  --preview-ring: color-mix(in srgb, var(--focus-ring) 28%, transparent);
 }
 
 .preview-toolbar {
@@ -818,7 +818,7 @@
 }
 
 .preview-toolbar button:focus-visible {
-  outline: 2px solid var(--accent, #007acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -845,7 +845,7 @@
 }
 
 .preview-address:focus-within {
-  border-color: var(--accent, #007acc);
+  border-color: var(--focus-ring);
   box-shadow: 0 0 0 3px var(--preview-ring);
 }
 
@@ -1693,7 +1693,7 @@
 
 .settings-field input:focus,
 .settings-field select:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
   box-shadow: 0 0 0 3px var(--hover-overlay-strong);
 }
 
@@ -1843,8 +1843,8 @@
 
 .prompt-input:focus,
 .prompt-textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(66, 133, 244, 0.18);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 18%, transparent);
 }
 
 .prompt-input.is-invalid,
@@ -2463,7 +2463,7 @@
 }
 
 .settings-tab:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -2669,7 +2669,7 @@ input.settings-switch:checked::before,
 
 input.settings-switch:focus-visible,
 .integration-toggle input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

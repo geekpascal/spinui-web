@@ -510,7 +510,7 @@
 }
 
 .tr-message:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
   outline: none;
 }
 

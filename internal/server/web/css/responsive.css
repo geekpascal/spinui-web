@@ -398,8 +398,8 @@
 .plan-step-input:focus {
   outline: none;
   background: var(--surface);
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 16%, transparent);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 16%, transparent);
 }
 
 .plan-step-moves {
@@ -1149,7 +1149,7 @@ body.plan-review-pending #composer {
 .plan-progress-open:focus-visible,
 .plan-progress-build:focus-visible,
 .active-plan-header:focus-visible {
-  outline: 1px solid #0078d4; /* focusBorder */
+  outline: 1px solid var(--focus-ring); /* focusBorder */
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {

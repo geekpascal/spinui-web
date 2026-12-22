@@ -187,7 +187,7 @@
 }
 
 .panel-select:focus {
-  border-color: var(--accent, #007acc);
+  border-color: var(--focus-ring);
 }
 
 /* The filter row spans the pane, the way VS Code's Problems filter does. */
@@ -210,7 +210,7 @@
 }
 
 .filter-field .panel-filter:focus {
-  border-color: var(--accent, #007acc);
+  border-color: var(--focus-ring);
 }
 
 .filter-menu-btn {
@@ -1263,7 +1263,7 @@
 }
 
 .brain-skill-input:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .brain-skill-textarea {
@@ -1283,7 +1283,7 @@
 }
 
 .brain-skill-textarea:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .brain-skill-list {

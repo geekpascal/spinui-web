@@ -462,7 +462,7 @@
 }
 
 .user-brief-toggle:focus-visible {
-  outline: 1px solid var(--accent, #007acc);
+  outline: 1px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -813,7 +813,7 @@ li > .code-block {
 }
 
 .code-block-btn:focus-visible {
-  outline: 1px solid var(--accent, #007acc);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1185,7 +1185,7 @@ li > .code-block {
 }
 
 .cmd-inline:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1464,7 +1464,7 @@ li > .code-block {
 }
 
 .error-details-toggle:focus-visible {
-  outline: 1px solid var(--accent, #007acc);
+  outline: 1px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1630,7 +1630,7 @@ button.page-check-head:hover {
 button.page-check-head:focus-visible,
 button.page-check-item-head:focus-visible,
 .page-check-more:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1792,7 +1792,7 @@ button.page-check-item-head:focus-visible,
 }
 
 .page-check-frame:focus-visible .page-check-device {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1978,7 +1978,7 @@ button.page-check-item-head:focus-visible,
 }
 
 .page-check-page:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 

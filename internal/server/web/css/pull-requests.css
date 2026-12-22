@@ -96,7 +96,7 @@
 }
 
 .pr-item:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -907,7 +907,7 @@
 .pr-card-title:focus-visible,
 .pr-card-button:focus-visible,
 .pr-card-icon-btn:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1205,7 +1205,7 @@
 .pr-select:focus,
 .pr-textarea:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .pr-textarea::placeholder,

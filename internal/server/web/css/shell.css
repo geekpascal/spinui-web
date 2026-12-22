@@ -140,7 +140,7 @@
 .pane-resizer:hover::after,
 .pane-resizer:focus-visible::after,
 .pane-resizer.is-active::after {
-  background: var(--accent, #007acc);
+  background: var(--focus-ring);
 }
 
 .pane-resizer-sidebar {
