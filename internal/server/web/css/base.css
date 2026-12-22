@@ -156,7 +156,7 @@ html:not(.project-active) body.spinui-app:not(.project-active) .connection-strip
 }
 
 .brand:focus-visible {
-  outline: 1px solid var(--accent, #007acc);
+  outline: 1px solid var(--focus-ring);
   outline-offset: 3px;
   border-radius: 6px;
 }

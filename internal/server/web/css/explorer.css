@@ -301,8 +301,8 @@
 }
 
 .inline-create-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus-ring) 35%, transparent);
 }
 
 .tree-actions {

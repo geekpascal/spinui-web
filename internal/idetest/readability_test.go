@@ -12,7 +12,8 @@ import (
 // land, a filled button) takes the theme's button text colour, not white,
 // which vanished on a light accent such as Ayu Mirage's yellow. The empty
 // send button is grey with a readable arrow, and line numbers stand out
-// from the editor.
+// from the editor. So does --focus-ring, which every focus style is drawn in
+// (TestFocusStylesUseTheFocusRing), from what it's drawn on.
 func TestThemeColoursAreReadable(t *testing.T) {
 	e := start(t)
 	p := e.open(t, e.project(t, "readable", site("Readable")))
@@ -42,6 +43,9 @@ func TestThemeColoursAreReadable(t *testing.T) {
 		{"send", "the empty send button's arrow", 3},
 		{"lineNumber", "the line numbers", 4.5},
 		{"activeLineNumber", "the current line's number", 4.5},
+		{"focusOnEditor", "the focus ring in the editor", 3},
+		{"focusOnSidebar", "the focus ring in the sidebar", 3},
+		{"focusOnDialog", "the focus ring in a dialog", 3},
 	}
 	var table strings.Builder
 	for _, th := range themes {
@@ -98,6 +102,12 @@ const readabilityJS = `(() => {
   probe.innerHTML = '<button type="button" class="branch-menu-item is-active">main</button>' +
     '<button type="button" class="tr-card-button">Review and land</button>';
   document.body.appendChild(probe);
+  // The focus ring as text on each background it's drawn on.
+  const ring = {};
+  for (const [key, bg] of [["focusOnEditor", "--editor-bg"], ["focusOnSidebar", "--sidebar-bg"], ["focusOnDialog", "--dialog-bg"]]) {
+    ring[key] = probe.appendChild(document.createElement("span"));
+    ring[key].style.cssText = "color: var(--focus-ring); background: var(" + bg + ")";
+  }
   const elements = {
     badge: document.querySelector("#sourceControlCount"),
     branch: probe.querySelector(".branch-menu-item"),
@@ -106,6 +116,7 @@ const readabilityJS = `(() => {
     send,
     lineNumber: gutter,
     activeLineNumber: document.querySelector("#codeEditor .cm-activeLineGutter"),
+    ...ring,
   };
 
   const out = [];

@@ -283,7 +283,7 @@ html.project-active body.spinui-app #startScreen {
 
 .start-prompt input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .start-prompt .material-button {
@@ -1227,7 +1227,7 @@ body.spinui-app.project-active .shell {
 
 .github-field input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .github-checkbox {
@@ -1758,7 +1758,7 @@ body.spinui-app.project-active .shell {
 
 .clone-filter:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .clone-repo-list {

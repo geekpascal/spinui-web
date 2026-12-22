@@ -147,7 +147,7 @@
 }
 
 .ask-user-option:focus-visible {
-  outline: 2px solid var(--accent, #007acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -178,7 +178,7 @@
 }
 
 .ask-user-other-toggle:focus-visible {
-  outline: 2px solid var(--accent, #007acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -236,8 +236,8 @@
 
 .ask-user-other-input:focus {
   outline: none;
-  border-color: var(--accent, #007acc);
-  box-shadow: 0 0 0 1px rgba(0, 122, 204, 0.35);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus-ring) 35%, transparent);
 }
 
 .ask-user-other-input.hidden {

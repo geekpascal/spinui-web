@@ -165,8 +165,8 @@
 }
 
 .sc-commit:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
 }
 
 .sc-message {
@@ -322,7 +322,7 @@
 
 .sc-group-head:focus-visible,
 .sc-row:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
