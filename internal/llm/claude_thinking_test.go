@@ -119,6 +119,24 @@ func TestClaudeThinkingIsKeptAndSentBackUnchanged(t *testing.T) {
 	}
 }
 
+// A 5.6 model rejects a long chat SpinUI has trimmed unless the request says
+// what to do with thinking that no longer matches, just as 5.5 does. Their IDs
+// also start with the older claude-opus-5 and claude-sonnet-5.
+func TestClaude56TakesTheSameControlsAs55(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"claude-opus-5-6", "claude-opus-5-5"},
+		{"claude-sonnet-5-6", "claude-sonnet-5-5"},
+	} {
+		if got, want := claudeProfileFor(pair[0]), claudeProfileFor(pair[1]); got != want {
+			t.Errorf("%s = %+v, want %+v as for %s", pair[0], got, want, pair[1])
+		}
+	}
+	body, _ := claudeClient("claude-opus-5-6", "").buildAnthropicRequest([]Message{{Role: "user", Content: "go"}}, nil, true, 0)
+	if want := `"block_binding":{"prefix_mismatch_behavior":"drop_block"}`; !strings.Contains(string(body), want) {
+		t.Errorf("request missing %s: %s", want, body)
+	}
+}
+
 func TestClaudeEditedTurnIsRebuiltWithoutThinking(t *testing.T) {
 	fake := &fakeClaude{events: strings.Split(thinkingThenToolStream, "\n")}
 	c := claudeClient("claude-opus-5-5", fake.server(t).URL)

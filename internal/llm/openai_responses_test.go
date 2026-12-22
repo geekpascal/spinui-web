@@ -34,6 +34,9 @@ func TestOpenAIResponsesRouting(t *testing.T) {
 		{"openai", "gpt-6-sol", "https://api.openai.com.example.net/v1", "", false},
 		{"openai", "gpt-6-sol", proxy, "1", true},
 		{"openai", "gpt-6.1", proxy, "", true},
+		{"openai", "gpt-6.1-terra", proxy, "", true},
+		{"openai", "gpt-6.2-sol", proxy, "", true},
+		{"openai", "gpt-6.3-astra", proxy, "", true},
 		{"openai", "gpt-4o", own, "", false},
 		{"anthropic", "claude-opus-5-5", "", "1", false},
 	}
@@ -48,7 +51,7 @@ func TestOpenAIResponsesRouting(t *testing.T) {
 
 func TestBuildOpenAIResponsesRequestConvertsMessagesToolsAndImages(t *testing.T) {
 	t.Setenv("SPINUI_OPENAI_EFFORT", "high")
-	c := NewClientFromConfig(Config{Provider: "openai", Model: "gpt-6.2"})
+	c := NewClientFromConfig(Config{Provider: "openai", Model: "gpt-6-sol"})
 	body, err := c.buildOpenAIResponsesRequest([]Message{
 		{Role: "system", Content: "Be concise."},
 		BuildVisionMessage("Inspect", []StoredImage{{DataURL: "data:image/png;base64,aGVsbG8=", MimeType: "image/png"}}),
@@ -81,6 +84,71 @@ func TestBuildOpenAIResponsesRequestConvertsMessagesToolsAndImages(t *testing.T)
 	for _, want := range []string{`"type":"input_image"`, `"type":"function_call"`, `"call_id":"call_1"`, `"type":"function_call_output"`, `"output":"package main"`} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("request missing %s: %s", want, s)
+		}
+	}
+}
+
+// From GPT-6.2 on, OpenAI puts the instructions field after the conversation
+// and bills it in full on every step. The system prompt has to come first in
+// the input, where it is cached.
+func TestSystemPromptIsCachedFromGPT62(t *testing.T) {
+	for model, first := range map[string]bool{
+		"gpt-6-sol": false, "gpt-6-luna": false, "gpt-6.1-terra": false,
+		"gpt-6.2-sol": true, "gpt-6.3-astra": true, "gpt-6.10-sol": true,
+	} {
+		c := NewClientFromConfig(Config{Provider: "openai", Model: model})
+		body, err := c.buildOpenAIResponsesRequest([]Message{
+			{Role: "system", Content: "Be concise."},
+			{Role: "user", Content: "hi"},
+		}, nil, true, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req struct {
+			Instructions string `json:"instructions"`
+			Input        []struct {
+				Type    string `json:"type"`
+				Role    string `json:"role"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"input"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Fatal(err)
+		}
+		if !first {
+			if req.Instructions != "Be concise." || len(req.Input) != 1 {
+				t.Errorf("%s: %s, want the prompt in instructions", model, body)
+			}
+			continue
+		}
+		if req.Instructions != "" || len(req.Input) != 2 {
+			t.Errorf("%s: %s, want the prompt in the input only", model, body)
+			continue
+		}
+		in := req.Input[0]
+		if in.Type != "message" || in.Role != "developer" || len(in.Content) != 1 || in.Content[0].Type != "input_text" || in.Content[0].Text != "Be concise." {
+			t.Errorf("%s: the input starts with %+v, want the system prompt", model, in)
+		}
+	}
+}
+
+// GPT-6.2 and later always think: OpenAI rejects effort "none" and says to
+// use "low" in its place, and in place of "minimal".
+func TestEffortSettingNeverTurnsOffThinkingFromGPT62(t *testing.T) {
+	for _, tc := range []struct{ model, set, want string }{
+		{"gpt-6-sol", "none", "none"},
+		{"gpt-6.1-terra", "none", "none"},
+		{"gpt-6.2-sol", "none", "low"},
+		{"gpt-6.3-astra", "minimal", "low"},
+		{"gpt-6.3-astra", "xhigh", "xhigh"},
+		{"gpt-6.3-astra", "", "medium"},
+	} {
+		t.Setenv("SPINUI_OPENAI_EFFORT", tc.set)
+		if got := openAIReasoningEffort(tc.model, false); got != tc.want {
+			t.Errorf("%s with effort %q sends %q, want %q", tc.model, tc.set, got, tc.want)
 		}
 	}
 }

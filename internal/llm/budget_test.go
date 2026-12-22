@@ -188,6 +188,34 @@ func TestOpenAIReasoningHasRoomForTheAnswer(t *testing.T) {
 	}
 }
 
+// Gemini 4 and Helium think at high effort by default, and Google counts that
+// toward max_tokens.
+func TestGeminiThinkingHasRoomForTheAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		provider, model string
+		requested       int
+		stream          bool
+		want            int
+	}{
+		{"gemini", "gemini-helium", 8192, true, 32000},
+		{"gemini", "gemini-helium", 64, false, 16000},
+		{"gemini", "gemini-helium", 64000, true, 64000},
+		{"gemini", "gemini-4-hydrogen", 8192, true, 32000},
+		{"gemini", "gemini-3.5-flash-lite", 8192, true, 8192}, // barely thinks by default
+		{"deepseek", "deepseek-flash", 8192, true, 8192},
+	} {
+		c := NewClientFromConfig(Config{Provider: tc.provider, Model: tc.model})
+		body, err := c.buildChatRequestWithMax([]Message{{Role: "user", Content: "hi"}}, nil, tc.stream, tc.requested)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req chatRequest
+		if err := json.Unmarshal(body, &req); err != nil || req.MaxTokens != tc.want {
+			t.Errorf("%s asked for %d: max_tokens = %d, want %d (%v)", tc.model, tc.requested, req.MaxTokens, tc.want, err)
+		}
+	}
+}
+
 // With a large system prompt and many tools a small window is full before
 // the conversation starts. The model still has to see its last steps, or it
 // does them again.

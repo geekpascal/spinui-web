@@ -11,13 +11,14 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 // usesOpenAIResponses reports whether this client should talk to OpenAI's
 // native Responses API (/v1/responses) instead of Chat Completions.
 //
-// Some models (GPT-6.1, GPT-6.2, GPT-6 Astra, Codex, o3/o4) need it for tool
+// Some models (GPT-6.1 and later, GPT-6 Astra, Codex, o3/o4) need it for tool
 // calling at all. The rest of GPT-5 and GPT-6 do take tools on Chat
 // Completions, but only with reasoning_effort "none", so an agent there never
 // thinks between steps; they use Responses too, where tools and reasoning
@@ -42,12 +43,23 @@ func (c *Client) usesOpenAIResponses() bool {
 // Responses API.
 func isOpenAIResponsesModel(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
-	return strings.HasPrefix(m, "gpt-6.1") ||
-		strings.HasPrefix(m, "gpt-6.2") ||
+	return gpt6Release(m) >= 1 ||
 		strings.HasPrefix(m, "gpt-6-astra") ||
 		strings.Contains(m, "codex") ||
 		strings.HasPrefix(m, "o3") ||
 		strings.HasPrefix(m, "o4-")
+}
+
+// gpt6Release returns N for a GPT-6.N model, such as 2 for gpt-6.2-sol, and 0
+// for any other.
+func gpt6Release(model string) int {
+	rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(model)), "gpt-6.")
+	if !ok {
+		return 0
+	}
+	digits, _, _ := strings.Cut(rest, "-")
+	n, _ := strconv.Atoi(digits)
+	return n
 }
 
 // isOpenAIHost reports whether a base URL is OpenAI's own API, its regional
@@ -71,11 +83,7 @@ func openAIOutputTokens(model string, requested int, stream bool) int {
 	if !openAIAcceptsReasoning(model) {
 		return requested
 	}
-	floor := 16000 // non-streaming requests stay short enough to avoid HTTP timeouts
-	if stream {
-		floor = 32000
-	}
-	return max(requested, floor)
+	return roomForReasoning(requested, stream)
 }
 
 type openAIResponsesRequest struct {
@@ -184,7 +192,19 @@ func (c *Client) buildOpenAIResponsesRequest(messages []Message, tools []ToolDef
 	for _, msg := range trimmed {
 		switch msg.Role {
 		case "system":
-			if txt := strings.TrimSpace(MessageString(msg)); txt != "" {
+			txt := strings.TrimSpace(MessageString(msg))
+			switch {
+			case txt == "":
+			case gpt6Release(c.cfg.Model) >= 2:
+				// From GPT-6.2 on, OpenAI puts instructions after the input,
+				// where they are never cached and cost full price on every
+				// step. A developer message stays where it is and is cached.
+				input = append(input, map[string]any{
+					"type":    "message",
+					"role":    "developer",
+					"content": []map[string]any{{"type": "input_text", "text": txt}},
+				})
+			default:
 				instructions = append(instructions, txt)
 			}
 		case "user":
@@ -287,10 +307,14 @@ func openAIReasoningEffort(model string, quick bool) string {
 	if quick {
 		return "low"
 	}
-	if effort := normalizeOpenAIReasoningEffort(os.Getenv("SPINUI_OPENAI_EFFORT")); effort != "" {
+	switch effort := normalizeOpenAIReasoningEffort(os.Getenv("SPINUI_OPENAI_EFFORT")); {
+	case effort == "":
+		return "medium"
+	case gpt6Release(model) >= 2 && (effort == "none" || effort == "minimal"):
+		return "low" // these always think and reject "none"; OpenAI says to use low
+	default:
 		return effort
 	}
-	return "medium"
 }
 
 // openAIAcceptsReasoning reports whether an OpenAI model takes the reasoning
