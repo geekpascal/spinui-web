@@ -23,6 +23,8 @@ var claudeProfiles = []struct {
 	prefix  string
 	profile claudeProfile
 }{
+	{"claude-opus-5-6", claudeProfile{adaptive: true, binding: true, updates: true, fallbacks: true}},
+	{"claude-sonnet-5-6", claudeProfile{adaptive: true, binding: true, updates: true, fallbacks: true}},
 	{"claude-opus-5-5", claudeProfile{adaptive: true, binding: true, updates: true, fallbacks: true}},
 	{"claude-sonnet-5-5", claudeProfile{adaptive: true, binding: true, updates: true, fallbacks: true}},
 	{"claude-haiku-5-5", claudeProfile{adaptive: true, binding: true}},
@@ -52,14 +54,7 @@ func (p claudeProfile) maxTokens(requested int, stream bool) int {
 	if !p.adaptive {
 		return requested
 	}
-	floor := 16000 // non-streaming requests stay short enough to avoid HTTP timeouts
-	if stream {
-		floor = 32000
-	}
-	if requested < floor {
-		return floor
-	}
-	return requested
+	return roomForReasoning(requested, stream)
 }
 
 // applyClaudeProfile sets the thinking, effort and fallback fields a model
@@ -102,7 +97,7 @@ func (c *Client) applyClaudeProfile(req *anthropicRequest, p claudeProfile, quic
 }
 
 // claudeEffort reads SPINUI_CLAUDE_EFFORT (low, medium, high, xhigh or max).
-// Empty leaves the model's own default, medium on Opus 5.5. The per-session
+// Empty leaves the model's own default, medium on Opus 5.5 and 5.6. The per-session
 // reasoning setting is not used: the IDE sends "low" for every provider, as
 // Kimi's default, which would quietly downgrade Claude.
 func claudeEffort() string {

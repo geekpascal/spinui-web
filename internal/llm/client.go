@@ -537,6 +537,9 @@ func (c *Client) buildChatRequestWithMax(messages []Message, tools []ToolDefinit
 // buildChatRequestFor builds a Chat Completions body. quick marks short side
 // tasks (commit messages, titles) that need an answer, not deliberation.
 func (c *Client) buildChatRequestFor(messages []Message, tools []ToolDefinition, stream bool, maxTokens int, quick bool) ([]byte, error) {
+	if c.cfg.Provider == "gemini" {
+		maxTokens = geminiOutputTokens(c.cfg.Model, maxTokens, stream)
+	}
 	budget := c.historyBudget(messages, tools, maxTokens)
 	req := chatRequest{
 		Model:    c.cfg.Model,
@@ -568,6 +571,27 @@ func (c *Client) buildChatRequestFor(messages []Message, tools []ToolDefinition,
 		req.Thinking = &thinkingConfig{Type: "disabled"}
 	}
 	return json.Marshal(req)
+}
+
+// roomForReasoning raises a reply limit sized for the answer alone, for a model
+// whose reasoning counts toward it: that limit can be used up before any of the
+// answer is written.
+func roomForReasoning(requested int, stream bool) int {
+	floor := 16000 // non-streaming requests stay short enough to avoid HTTP timeouts
+	if stream {
+		floor = 32000
+	}
+	return max(requested, floor)
+}
+
+// geminiOutputTokens leaves room for reasoning in Gemini 4 and Helium, which
+// think at high effort unless told otherwise.
+func geminiOutputTokens(model string, requested int, stream bool) int {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if !strings.HasPrefix(m, "gemini-4") && !strings.HasPrefix(m, "gemini-helium") {
+		return requested
+	}
+	return roomForReasoning(requested, stream)
 }
 
 // isOpenAIReasoningModel reports whether an OpenAI model is from the GPT-5 or
@@ -1114,11 +1138,14 @@ func normalizeModel(model string) string {
 }
 
 // migrateGeminiModel remaps Gemini 1.x/2.x IDs, which Google blocks for new API
-// keys, to Gemini 4. Gemini 3.x IDs still answer and pass through.
+// keys, to Gemini 4. Any other Gemini ID passes through: newer names, such as
+// gemini-helium, carry no version number.
 func migrateGeminiModel(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
+	old := strings.HasPrefix(m, "gemini-1.") || strings.HasPrefix(m, "gemini-2.") ||
+		strings.HasPrefix(m, "gemini-pro") || strings.HasPrefix(m, "gemini-flash")
 	switch {
-	case m == "", strings.HasPrefix(m, "gemini-3."), strings.HasPrefix(m, "gemini-4"):
+	case m == "", strings.HasPrefix(m, "gemini-") && !old:
 		return model
 	case strings.Contains(m, "pro"):
 		return "gemini-4-neon"

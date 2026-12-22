@@ -51,9 +51,15 @@ func TestResolveConfigReplacesRetiredModels(t *testing.T) {
 		{"openrouter", "anthropic/claude-sonnet-4", "anthropic/claude-sonnet-5.5"},
 		{"gemini", "gemini-2.5-pro", "gemini-4-neon"},
 		{"gemini", "gemini-1.5-flash", "gemini-4-hydrogen"},
+		{"gemini", "gemini-flash-latest", "gemini-4-hydrogen"},
+		// SpinUI offered both, but OpenAI's docs list neither (2026-12-22).
+		{"openai", "gpt-6.1", "gpt-6.2-sol"},
+		{"openai", "gpt-6.2", "gpt-6.2-sol"},
 		// Still-served models pass through untouched, even when not listed.
 		{"anthropic", "claude-sonnet-4-6", "claude-sonnet-4-6"},
 		{"gemini", "gemini-3.1-pro-preview", "gemini-3.1-pro-preview"},
+		{"gemini", "gemini-helium", "gemini-helium"}, // no version number to go by
+		{"openai", "gpt-6.1-sol", "gpt-6.1-sol"},
 		{"openrouter", "qwen/qwen3-32b", "qwen/qwen3-32b"},
 	}
 	for _, c := range cases {
@@ -63,6 +69,51 @@ func TestResolveConfigReplacesRetiredModels(t *testing.T) {
 		}
 		if cfg.Model != c.want {
 			t.Errorf("%s/%s resolved to %s, want %s", c.provider, c.model, cfg.Model, c.want)
+		}
+	}
+}
+
+// The newest models can be picked, at the prices their providers list, without
+// moving anyone off the default they have.
+func TestNewestModelsAreOffered(t *testing.T) {
+	for _, tc := range []struct {
+		provider, model string
+		in, out         float64
+	}{
+		{"anthropic", "claude-opus-5-6", 4, 20},
+		{"anthropic", "claude-sonnet-5-6", 2, 10},
+		{"openai", "gpt-6.3-astra", 8, 40},
+		{"openai", "gpt-6.2-sol", 2, 10},
+		{"openai", "gpt-6.1-terra", 1, 5},
+		{"gemini", "gemini-helium", 1.5, 7.5},
+		{"openrouter", "anthropic/claude-opus-5.6", 4, 20},
+		{"openrouter", "anthropic/claude-sonnet-5.6", 2, 10},
+		{"openrouter", "google/gemini-helium", 1.5, 7.5},
+		{"openrouter", "openai/gpt-6.2-sol", 2, 10},
+	} {
+		listed := false
+		for _, m := range catalogModelsForProvider(tc.provider) {
+			listed = listed || m == tc.model
+		}
+		if !listed {
+			t.Errorf("%s does not offer %s", tc.provider, tc.model)
+			continue
+		}
+		if in, out := priceForModel(tc.provider, tc.model); in != tc.in || out != tc.out {
+			t.Errorf("%s/%s costs %v in, %v out; want %v and %v", tc.provider, tc.model, in, out, tc.in, tc.out)
+		}
+		if window, _ := contextLimitsFor(tc.provider, tc.model); window < 1_000_000 {
+			t.Errorf("%s/%s has a window of %d tokens, want at least 1M", tc.provider, tc.model, window)
+		}
+		if !SupportsVision(Config{Provider: tc.provider, Model: tc.model}) {
+			t.Errorf("%s/%s reads images, but SpinUI would not send them", tc.provider, tc.model)
+		}
+	}
+	for provider, want := range map[string]string{
+		"anthropic": "claude-opus-5-5", "openai": "gpt-6-sol", "gemini": "gemini-4-hydrogen",
+	} {
+		if got := providerByID(provider).DefaultModel; got != want {
+			t.Errorf("%s now defaults to %s, want %s", provider, got, want)
 		}
 	}
 }

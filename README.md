@@ -226,15 +226,15 @@ Paste a [Tavily](https://tavily.com) key in **Settings**, or add it with `spinui
 | Provider | Models offered (default first) | Environment variable |
 | --- | --- | --- |
 | **DeepSeek** | `deepseek-flash`, `deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
-| **Anthropic Claude** | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2` | `ANTHROPIC_API_KEY` |
-| **OpenAI** | `gpt-6-sol`, `gpt-6-luna` | `OPENAI_API_KEY` |
-| **Gemini** | `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
+| **Anthropic Claude** | `claude-opus-5-5`, `claude-opus-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `gpt-6-sol`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `OPENAI_API_KEY` |
+| **Gemini** | `gemini-4-hydrogen`, `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
 | **Kimi (Moonshot)** | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | `MOONSHOT_API_KEY` |
 | **Groq** | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | `GROQ_API_KEY` |
 | **OpenRouter** | `deepseek/deepseek-v4.1-flash` and other current slugs | `OPENROUTER_API_KEY` |
 | **Local models** | whatever your Ollama or LM Studio has installed | none |
 
-`spinui setup` saves keys to `~/.config/spinui/.env`, readable only by you. Any other model ID a provider serves works when you set it yourself. OpenAI's GPT-6.1 and GPT-6.2 aren't listed because they can't call tools through the Chat Completions API that SpinUI uses.
+`spinui setup` saves keys to `~/.config/spinui/.env`, readable only by you. Any other model ID a provider serves works when you set it yourself. Claude Opus 5.6 needs Anthropic's standard 30-day data retention: an organization on zero data retention gets an error unless Anthropic has approved it.
 
 ### Local models
 

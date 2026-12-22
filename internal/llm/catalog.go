@@ -11,7 +11,7 @@ import (
 // and Providers with a single structured source of truth. Routing and
 // cost/latency budgeting are capability-aware instead of guessing from model
 // names. Model IDs here are checked against each provider's own model list
-// and docs (last refreshed 2026-11-29); see retiredModels for old names.
+// and docs (last refreshed 2026-12-22); see retiredModels for old names.
 type modelSpec struct {
 	Provider string
 	Model    string
@@ -64,7 +64,8 @@ func (s modelSpec) priceUSD() (float64, float64) {
 
 // modelCatalog is the full set of models SuiCode can route to and expose in
 // the UI. Each entry is listed once even when it serves multiple roles;
-// per-role preference is encoded in Priority.
+// per-role preference is encoded in Priority. One without roles can be picked,
+// but SuiCode never routes to it on its own.
 var modelCatalog = []modelSpec{
 	// Moonshot (Kimi). K3.x always thinks; effort via reasoning_effort.
 	{Provider: "moonshot", Model: "kimi-k3.1-pro", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 0, "strong": 3}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
@@ -72,6 +73,7 @@ var modelCatalog = []modelSpec{
 
 	// Google Gemini (OpenAI-compatible endpoint). Gemini 3+ always thinks.
 	{Provider: "gemini", Model: "gemini-4-hydrogen", Roles: []string{"vision", "fast"}, Priority: map[string]int{"vision": 1, "fast": 3}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 1.50, OutputPriceUSD: 7.50},
+	{Provider: "gemini", Model: "gemini-helium", Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 1.50, OutputPriceUSD: 7.50},
 	{Provider: "gemini", Model: "gemini-4-neon", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 2, "strong": 4}, Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, InputPriceUSD: 3.00, OutputPriceUSD: 15.00},
 	{Provider: "gemini", Model: "gemini-4-carbon", Roles: []string{"strong"}, Priority: map[string]int{"strong": 5}, Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, InputPriceUSD: 4.00, OutputPriceUSD: 20.00},
 	{Provider: "gemini", Model: "gemini-3.5-flash-lite", Roles: []string{"vision", "fast"}, Priority: map[string]int{"vision": 3, "fast": 4}, Vision: true, ToolCall: true, CostTier: 1, ContextWindow: 1_000_000, InputPriceUSD: 0.30, OutputPriceUSD: 2.50},
@@ -79,13 +81,16 @@ var modelCatalog = []modelSpec{
 	// OpenAI: every GPT-6 model uses the native Responses API (/v1/responses),
 	// where it can think and call tools in one request (usesOpenAIResponses).
 	{Provider: "openai", Model: "gpt-6-sol", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 4, "strong": 6}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
+	{Provider: "openai", Model: "gpt-6.3-astra", Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 8.00, OutputPriceUSD: 40.00},
+	{Provider: "openai", Model: "gpt-6.2-sol", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 6, "strong": 7}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
+	{Provider: "openai", Model: "gpt-6.1-terra", Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 1.00, OutputPriceUSD: 5.00},
 	{Provider: "openai", Model: "gpt-6-luna", Roles: []string{"vision", "fast"}, Priority: map[string]int{"vision": 5, "fast": 5}, Vision: true, ToolCall: true, CostTier: 1, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 0.10, OutputPriceUSD: 0.50},
-	{Provider: "openai", Model: "gpt-6.1", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 6, "strong": 7}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 2.50, OutputPriceUSD: 12.50},
-	{Provider: "openai", Model: "gpt-6.2", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 7, "strong": 8}, Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 5.00, OutputPriceUSD: 25.00},
 
 	// Anthropic Claude (native Messages API). Opus 5.5 is the default.
 	{Provider: "anthropic", Model: "claude-opus-5-5", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 6, "strong": 7}, Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 4.00, OutputPriceUSD: 20.00},
+	{Provider: "anthropic", Model: "claude-opus-5-6", Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 4.00, OutputPriceUSD: 20.00},
 	{Provider: "anthropic", Model: "claude-sonnet-5-5", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 7, "strong": 8}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
+	{Provider: "anthropic", Model: "claude-sonnet-5-6", Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
 	{Provider: "anthropic", Model: "claude-haiku-5-5", Roles: []string{"vision", "fast"}, Priority: map[string]int{"vision": 8, "fast": 9}, Vision: true, ToolCall: true, CostTier: 1, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 0.10, OutputPriceUSD: 0.50},
 	{Provider: "anthropic", Model: "claude-fable-5-2", Roles: []string{"strong"}, Priority: map[string]int{"strong": 10}, Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 8.00, OutputPriceUSD: 40.00},
 
@@ -94,17 +99,21 @@ var modelCatalog = []modelSpec{
 	{Provider: "deepseek", Model: "deepseek-flash", Roles: []string{"strong", "fast"}, Priority: map[string]int{"strong": 1, "fast": 0}, Vision: true, ToolCall: true, CostTier: 1, ContextWindow: 1_000_000, InputPriceUSD: 0.30, OutputPriceUSD: 1.20},
 
 	// Groq. The gpt-oss models are its production models with tool calling.
-	{Provider: "groq", Model: "openai/gpt-oss-120b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 10}, Vision: false, ToolCall: true, CostTier: 1, ContextWindow: 128_000, InputPriceUSD: 0.15, OutputPriceUSD: 0.60},
-	{Provider: "groq", Model: "openai/gpt-oss-20b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 11}, Vision: false, ToolCall: true, CostTier: 1, ContextWindow: 128_000, InputPriceUSD: 0.075, OutputPriceUSD: 0.30},
+	{Provider: "groq", Model: "openai/gpt-oss-120b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 10}, Vision: false, ToolCall: true, CostTier: 1, ContextWindow: 128_000, InputPriceUSD: 0.33, OutputPriceUSD: 0.71},
+	{Provider: "groq", Model: "openai/gpt-oss-20b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 11}, Vision: false, ToolCall: true, CostTier: 1, ContextWindow: 128_000, InputPriceUSD: 0.17, OutputPriceUSD: 0.36},
 
 	// OpenRouter (slugs; Anthropic's use a dot: claude-opus-5.5).
 	{Provider: "openrouter", Model: "deepseek/deepseek-v4.1-flash", Roles: []string{"fast"}, Priority: map[string]int{"fast": 12}, Vision: true, ToolCall: true, CostTier: 1, ContextWindow: 1_000_000, InputPriceUSD: 0.30, OutputPriceUSD: 1.20},
 	{Provider: "openrouter", Model: "deepseek/deepseek-v4-pro-0813", Roles: []string{"strong"}, Priority: map[string]int{"strong": 11}, Vision: false, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 1.32, OutputPriceUSD: 3.96},
 	{Provider: "openrouter", Model: "moonshotai/kimi-k3.1-pro", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 9, "strong": 12}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
 	{Provider: "openrouter", Model: "google/gemini-4-hydrogen", Roles: []string{"vision", "fast"}, Priority: map[string]int{"vision": 10, "fast": 13}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 1.50, OutputPriceUSD: 7.50},
+	{Provider: "openrouter", Model: "google/gemini-helium", Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, InputPriceUSD: 1.50, OutputPriceUSD: 7.50},
 	{Provider: "openrouter", Model: "anthropic/claude-sonnet-5.5", Roles: []string{"vision", "strong"}, Priority: map[string]int{"vision": 11, "strong": 13}, Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
+	{Provider: "openrouter", Model: "anthropic/claude-sonnet-5.6", Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
 	{Provider: "openrouter", Model: "anthropic/claude-opus-5.5", Roles: []string{"strong"}, Priority: map[string]int{"strong": 14}, Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 4.00, OutputPriceUSD: 20.00},
+	{Provider: "openrouter", Model: "anthropic/claude-opus-5.6", Vision: true, ToolCall: true, CostTier: 3, ContextWindow: 1_000_000, TrimTokens: 200_000, InputPriceUSD: 4.00, OutputPriceUSD: 20.00},
 	{Provider: "openrouter", Model: "openai/gpt-oss-120b", Roles: []string{"fast"}, Priority: map[string]int{"fast": 14}, Vision: false, ToolCall: true, CostTier: 1, ContextWindow: 128_000, InputPriceUSD: 0.15, OutputPriceUSD: 0.60},
+	{Provider: "openrouter", Model: "openai/gpt-6.2-sol", Vision: true, ToolCall: true, CostTier: 2, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 2.00, OutputPriceUSD: 10.00},
 	{Provider: "openrouter", Model: "openai/gpt-6-luna", Roles: []string{"fast"}, Priority: map[string]int{"fast": 15}, Vision: true, ToolCall: true, CostTier: 1, ContextWindow: 1_050_000, TrimTokens: 400_000, InputPriceUSD: 0.10, OutputPriceUSD: 0.50},
 }
 
@@ -153,9 +162,9 @@ type providerSpec struct {
 
 var providerCatalog = []providerSpec{
 	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", EnvKey: "DEEPSEEK_API_KEY", KeyURL: "https://platform.deepseek.com/api_keys", NeedsKey: true, DefaultModel: "deepseek-flash", Description: "Default low-cost coding model (DeepSeek V4.1 Flash; V4 Pro for harder work). Bring a DeepSeek key or set DEEPSEEK_API_KEY."},
-	{ID: "gemini", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", EnvKey: "GEMINI_API_KEY", KeyURL: "https://aistudio.google.com/api-keys", NeedsKey: true, DefaultModel: "gemini-4-hydrogen", Description: "Google Gemini 4 via the OpenAI-compatible API. Set GEMINI_API_KEY."},
-	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", EnvKey: "OPENAI_API_KEY", KeyURL: "https://platform.openai.com/api-keys", NeedsKey: true, DefaultModel: "gpt-6-sol", Description: "OpenAI GPT-6 Sol and Luna, thinking between tool calls. Set OPENAI_API_KEY."},
-	{ID: "anthropic", Name: "Anthropic Claude", BaseURL: "https://api.anthropic.com/v1", EnvKey: "ANTHROPIC_API_KEY", KeyURL: "https://platform.claude.com/keys/api-keys", NeedsKey: true, DefaultModel: "claude-opus-5-5", Description: "Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 via Anthropic's native Messages API. Set ANTHROPIC_API_KEY."},
+	{ID: "gemini", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", EnvKey: "GEMINI_API_KEY", KeyURL: "https://aistudio.google.com/api-keys", NeedsKey: true, DefaultModel: "gemini-4-hydrogen", Description: "Google Gemini 4 and Helium via the OpenAI-compatible API. Set GEMINI_API_KEY."},
+	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", EnvKey: "OPENAI_API_KEY", KeyURL: "https://platform.openai.com/api-keys", NeedsKey: true, DefaultModel: "gpt-6-sol", Description: "OpenAI GPT-6 models from Luna to 6.3 Astra, thinking between tool calls. Set OPENAI_API_KEY."},
+	{ID: "anthropic", Name: "Anthropic Claude", BaseURL: "https://api.anthropic.com/v1", EnvKey: "ANTHROPIC_API_KEY", KeyURL: "https://platform.claude.com/keys/api-keys", NeedsKey: true, DefaultModel: "claude-opus-5-5", Description: "Claude Opus and Sonnet 5.6 and 5.5, Haiku 5.5 and Fable 5.2 via Anthropic's native Messages API. Set ANTHROPIC_API_KEY."},
 	{ID: "moonshot", Name: "Kimi (Moonshot AI)", BaseURL: "https://api.moonshot.ai/v1", EnvKey: "MOONSHOT_API_KEY", KeyURL: "https://platform.kimi.ai/console/api-keys", NeedsKey: true, DefaultModel: "kimi-k3.1-pro", Description: "Kimi K3.1 Pro (always thinks, vision, 1M context) via Moonshot. Set MOONSHOT_API_KEY."},
 	{ID: "groq", Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", EnvKey: "GROQ_API_KEY", KeyURL: "https://console.groq.com/keys", NeedsKey: true, DefaultModel: "openai/gpt-oss-120b", Description: "Bring your own Groq key for fast open models (gpt-oss)."},
 	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", EnvKey: "OPENROUTER_API_KEY", KeyURL: "https://openrouter.ai/keys", NeedsKey: true, DefaultModel: "deepseek/deepseek-v4.1-flash", Description: "Bring your own OpenRouter key to access many models."},
@@ -213,6 +222,10 @@ var retiredModels = map[string]map[string]string{
 		"gpt-4.1-mini": "gpt-6-luna",
 		"gpt-4.1-nano": "gpt-6-luna",
 		"o3-mini":      "gpt-6-luna",
+		// SpinUI offered these two, but OpenAI's docs list no model by either
+		// name, only gpt-6.1-sol, gpt-6.1-terra, gpt-6.2-sol and gpt-6.2-astra.
+		"gpt-6.1": "gpt-6.2-sol",
+		"gpt-6.2": "gpt-6.2-sol",
 	},
 	"moonshot": {
 		"kimi-k2.7-code-highspeed": "kimi-k3.1-pro", // closed to new accounts; K2 retires end of 2026
