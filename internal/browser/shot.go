@@ -155,23 +155,8 @@ func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport
 		return nil, "", ctx.Err()
 	}
 
-	// Bring the element into view, so whatever waits to be scrolled to
-	// (lazy images, reveal-on-scroll) shows, then let fonts and transitions
-	// settle.
 	sel, _ := json.Marshal(selector)
-	raw, err := evaluate(ctx, p, fmt.Sprintf(`(async (sel) => {
-		let el;
-		try { el = document.querySelector(sel); } catch (e) { return { why: "bad" }; }
-		if (!el) return { why: "missing" };
-		el.scrollIntoView({ block: "center", inline: "center" });
-		if (document.fonts) await document.fonts.ready;
-		await new Promise((r) => setTimeout(r, 400));
-		const r = el.getBoundingClientRect();
-		if (r.width < 1 || r.height < 1 || (el.checkVisibility && !el.checkVisibility({ checkVisibilityCSS: true }))) return { why: "hidden" };
-		return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height,
-			docW: Math.max(document.documentElement.scrollWidth, innerWidth),
-			docH: Math.max(document.documentElement.scrollHeight, innerHeight) };
-	})(%s)`, sel))
+	raw, err := evaluate(ctx, p, "("+bringToElementJS+")("+string(sel)+")")
 	if err != nil {
 		return nil, "", err
 	}
@@ -245,3 +230,58 @@ func elementShot(parent context.Context, b *Browser, pageURL string, vp Viewport
 	}
 	return data, "image/jpeg", nil
 }
+
+// bringToElementJS brings the element sel picks into view the way a visitor
+// would see it, waits for it to show, and returns where it is, or why there's
+// nothing to picture: {why: "bad", "missing" or "hidden"}.
+//
+// What a page holds back until it's scrolled to (lazy images, parts that
+// fade in) only starts then, so a fixed wait pictures a slow one blank. It
+// waits for the pictures in the element to load and for the element to stop
+// fading, each for a limited time: some never load, and some never stop.
+const bringToElementJS = `async (sel) => {
+  let el;
+  try { el = document.querySelector(sel); } catch (e) { return { why: "bad" }; }
+  if (!el) return { why: "missing" };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // At once: a page that scrolls smoothly would still be on its way.
+  const center = () => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  center();
+  const at = el.getBoundingClientRect();
+  if (at.height > innerHeight) {
+    // Taller than the screen: go down it, so each part of it is scrolled to.
+    const top = at.top + scrollY;
+    for (let y = 0; y < at.height; y += Math.max(innerHeight * 0.8, at.height / 15)) {
+      scrollTo({ top: top + y, behavior: "instant" });
+      await wait(80);
+    }
+    center();
+  }
+  const pictures = [el, ...el.querySelectorAll("img")].filter((i) => i instanceof HTMLImageElement && i.getClientRects().length);
+  for (const i of pictures) i.loading = "eager"; // the far end of a tall element counts as in view
+  if (document.fonts) await document.fonts.ready;
+  await wait(400);
+
+  const around = [];
+  for (let n = el; n; n = n.parentElement) around.push(n);
+  const opacity = () => around.reduce((o, n) => o * Number(getComputedStyle(n).opacity), 1);
+  const ending = (a) => a.playState === "running" && a.timeline === document.timeline && isFinite(a.effect?.getComputedTiming().endTime);
+  const from = Date.now();
+  for (let was = -1; ; await wait(100)) {
+    const now = opacity(), spent = Date.now() - from;
+    const moving = now !== was || [...around.flatMap((n) => n.getAnimations()), ...el.getAnimations({ subtree: true })].some(ending);
+    was = now;
+    if (!(moving && spent < 3000) && !(now === 0 && spent < 2000) && !(pictures.some((i) => !i.complete) && spent < 8000)) break;
+  }
+  await Promise.race([Promise.all(pictures.map((i) => i.decode().catch(() => {}))), wait(1000)]);
+
+  center(); // pictures that came in may have moved it
+  await wait(50);
+  const r = el.getBoundingClientRect();
+  // A form's own field is often see-through, over the one that's drawn for it.
+  const checkOpacity = !el.matches("input, select, textarea");
+  if (r.width < 1 || r.height < 1 || (el.checkVisibility && !el.checkVisibility({ checkVisibilityCSS: true, checkOpacity }))) return { why: "hidden" };
+  return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height,
+    docW: Math.max(document.documentElement.scrollWidth, innerWidth),
+    docH: Math.max(document.documentElement.scrollHeight, innerHeight) };
+}`
