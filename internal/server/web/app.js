@@ -2436,16 +2436,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       // Clear the active plan widget at the start of each new run.
       // Todos from a previous turn must not bleed into a new request  -  they'll
       // reappear only if this run emits its own manage_plan / plan.md event.
-      activePlanAgentId = null;
-      activePlanContent = "";
-      activePlanToggled = false;
-      planWorkspaceState = "idle";
-      planRevisionMode = false;
-      syncViewTabs();
-      if (els.activePlanContainer) {
-        els.activePlanContainer.classList.add("hidden");
-        els.activePlanContainer.innerHTML = "";
-      }
+      forgetPlan();
     }
   }
 
@@ -2941,7 +2932,9 @@ function handleEvent(event, assistantBody, appendToken) {
           scheduleMemoryPanelRefresh();
         }
       } else if (event.name === "manage_plan") {
-        if (!event.error && event.output) {
+        if (isPlanCleared(event)) {
+          dropPlan();
+        } else if (!event.error && event.output) {
           activePlanAgentId = currentAgentId;
           // After an approved set (or append progress), show progress mode:
           // collapsed to the next step, unless the user opened or closed
@@ -5306,7 +5299,9 @@ function renderPastEvents(feed, events, assistantBody = null) {
             addCommandResultCard(event.content || "Command output", output, hasError);
           }
         } else if (event.name === "manage_plan") {
-          if (!event.error && event.output) {
+          if (isPlanCleared(event)) {
+            dropPlan();
+          } else if (!event.error && event.output) {
             activePlanAgentId = currentAgentId;
             const items = parsePlanChecklist(event.output);
             const complete = items.length > 0 && items.every((item) => item.done);

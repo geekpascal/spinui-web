@@ -3,6 +3,41 @@
  * revising a plan.
  * Moved from app.js; uses app.js globals at runtime.
  */
+/** This chat has no plan: its card and the Plan tab go. */
+function forgetPlan() {
+  activePlanAgentId = null;
+  activePlanContent = "";
+  activePlanToggled = false;
+  planWorkspaceState = "idle";
+  planRevisionMode = false;
+  syncViewTabs();
+  if (els.activePlanContainer) {
+    els.activePlanContainer.classList.add("hidden");
+    els.activePlanContainer.innerHTML = "";
+  }
+}
+
+/**
+ * The plan's file is gone: the agent cleared the plan, say when the user
+ * reverted the work. With steps left the plan is forgotten too, or the next
+ * message would show it as being built. A built one only loses its card: the
+ * chat's "Plan built" line still needs it, and the next message forgets it.
+ */
+function dropPlan() {
+  const items = parsePlanChecklist(activePlanContent);
+  if (items.length > 0 && items.every((item) => item.done)) {
+    els.activePlanContainer?.classList.add("hidden");
+    els.activePlanContainer.innerHTML = "";
+    return;
+  }
+  forgetPlan();
+}
+
+/** Whether a manage_plan result says the agent cleared the plan. */
+function isPlanCleared(event) {
+  return !event.error && safeJSONParse(event.args)?.action === "clear";
+}
+
 async function refreshActivePlan() {
   const hasChatTurns = els.messages && els.messages.querySelectorAll(".chat-turn").length > 0;
   // Only show the plan if this agent has actually written plan content in its own session.
@@ -13,9 +48,13 @@ async function refreshActivePlan() {
     els.activePlanContainer.innerHTML = "";
     return;
   }
+  const shown = activePlanContent;
   try {
     const res = await fetch(`/api/project/raw?session=${encodeURIComponent(currentSessionId)}&project=${encodeURIComponent(currentProject)}&path=.spinui/plan.md&agent=${encodeURIComponent(currentAgentId)}`);
-    if (res.ok) {
+    if (res.status === 404) {
+      // Unless the agent proposed another plan while this was asked.
+      if (activePlanContent === shown) dropPlan();
+    } else if (res.ok) {
       const content = await res.text();
       const items = parsePlanChecklist(content);
       const complete = items.length > 0 && items.every((item) => item.done);
