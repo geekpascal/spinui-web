@@ -275,8 +275,9 @@ func TestElementShotSignsInWithTheCookies(t *testing.T) {
 // slowPage scrolls smoothly and shows its parts the way many sites do: a
 // card that fades in over 0.6s once it's scrolled to, an icon in it that
 // loads late, a section taller than the screen whose parts each wait to be
-// scrolled to, a card a script fades in, an icon that never stops floating,
-// and a card that nothing on this page shows.
+// scrolled to, a card a script fades in, one whose fade halts halfway as on a
+// busy computer, an icon that never stops floating, and a card that nothing on
+// this page shows.
 const slowPage = `<!doctype html>
 <html><head><style>
 html { scroll-behavior: smooth; }
@@ -296,12 +297,19 @@ body { margin: 0; background: #fff; }
 <div class="gap"></div>
 <section id="tall"><div class="card reveal"></div><div class="card reveal"></div><div class="card reveal"></div></section>
 <div class="card" id="script" style="opacity:0"></div>
+<div class="gap"></div>
+<div class="card" id="halting" style="opacity:0"></div>
 <div class="card" id="float"></div>
 <div class="card" id="unseen"></div>
 <script>
 const io = new IntersectionObserver((entries) => entries.forEach((e) => {
 	if (!e.isIntersecting) return;
 	io.unobserve(e.target);
+	if (e.target.id === "halting") {
+		setTimeout(() => (e.target.style.opacity = 0.5), 100);
+		setTimeout(() => (e.target.style.opacity = 1), 800);
+		return;
+	}
 	if (e.target.id !== "script") return e.target.classList.add("in");
 	const from = performance.now() + 300;
 	requestAnimationFrame(function step(now) {
@@ -309,7 +317,7 @@ const io = new IntersectionObserver((entries) => entries.forEach((e) => {
 		if (now < from + 500) requestAnimationFrame(step);
 	});
 }), { rootMargin: "0px 0px -8% 0px" });
-document.querySelectorAll(".reveal, #script").forEach((el) => io.observe(el));
+document.querySelectorAll(".reveal, #script, #halting").forEach((el) => io.observe(el));
 </script>
 </body></html>`
 
@@ -354,6 +362,7 @@ func TestElementShotWaitsForWhatIsComing(t *testing.T) {
 		{"an icon that loads late in it", "#icon", []image.Point{{24, 24}}, red},
 		{"each part of a section taller than the screen", "#tall", []image.Point{{100, 150}, {100, 950}, {100, 1750}}, blue},
 		{"a card a script fades in", "#script", []image.Point{{100, 50}}, blue},
+		{"a card whose fade halts halfway for a moment", "#halting", []image.Point{{100, 50}}, blue},
 		{"a card that never stops moving", "#float", []image.Point{{100, 50}}, blue},
 	} {
 		data, _, err := elementShot(ctx, b, srv.URL, vp, c.selector, 1, PageLook{})

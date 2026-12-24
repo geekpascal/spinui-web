@@ -267,9 +267,13 @@ const bringToElementJS = `async (sel) => {
   const opacity = () => around.reduce((o, n) => o * Number(getComputedStyle(n).opacity), 1);
   const ending = (a) => a.playState === "running" && a.timeline === document.timeline && isFinite(a.effect?.getComputedTiming().endTime);
   const from = Date.now();
-  for (let was = -1; ; await wait(100)) {
+  for (let was = -1, since = from; ; await wait(100)) {
     const now = opacity(), spent = Date.now() - from;
-    const moving = now !== was || [...around.flatMap((n) => n.getAnimations()), ...el.getAnimations({ subtree: true })].some(ending);
+    if (now !== was) since = Date.now();
+    // Half see-through for a moment is a fade a busy page is slow to draw;
+    // for longer, it's how the element looks.
+    const halfway = now > 0 && now < 1 && Date.now() - since < 700;
+    const moving = now !== was || halfway || [...around.flatMap((n) => n.getAnimations()), ...el.getAnimations({ subtree: true })].some(ending);
     was = now;
     if (!(moving && spent < 3000) && !(now === 0 && spent < 2000) && !(pictures.some((i) => !i.complete) && spent < 8000)) break;
   }
