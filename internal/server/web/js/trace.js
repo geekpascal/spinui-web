@@ -5,6 +5,8 @@
  * tool call ("Reading index.html", then "Read index.html"), with an icon on a
  * thin rail. When the reply lands the chain folds into one "Worked for 18s"
  * row; what changed (files, test results, errors) stays out of the fold.
+ * A tool that takes a while (clone_site, take_design) lists its steps under
+ * its row as it works; once it's done they fold into the row, with its time.
  *
  * The rows live in the turn's activity feed next to the cards chat-cards.js
  * draws. Uses app.js globals at runtime (getActivityFeed, escapeHTML,
@@ -18,15 +20,28 @@ let liveThought = null;
 let traceLastAt = 0;
 // A tool call's row, until its result: keyed by step, tool and arguments.
 let traceToolRows = new Map();
+// When the run started, by this page's clock (performance.now), as near as
+// its events and syncTraceClock tell.
+let traceRunStart = Infinity;
 
 function resetTrace() {
   liveThought = null;
   traceLastAt = 0;
   traceToolRows = new Map();
+  traceRunStart = Infinity;
 }
 
 function noteTraceTime(at) {
-  if (typeof at === "number" && at > traceLastAt) traceLastAt = at;
+  if (typeof at !== "number") return;
+  if (at > traceLastAt) traceLastAt = at;
+  syncTraceClock(at);
+}
+
+// syncTraceClock takes in that the run is ms old by now, or older: an event
+// says so for when it happened, which is a while ago on a page that joins the
+// run late.
+function syncTraceClock(ms) {
+  if (ms > 0) traceRunStart = Math.min(traceRunStart, performance.now() - ms);
 }
 
 function formatTraceDuration(ms) {
@@ -41,14 +56,20 @@ function formatTraceDuration(ms) {
 function traceRow(kind, icon, lineHTML, { toggle = false } = {}) {
   const row = document.createElement("div");
   row.className = `trace-step trace-${kind}`;
-  const line = toggle
-    ? `<button class="trace-line trace-toggle" type="button" aria-expanded="false">${lineHTML}<span class="trace-chev codicon codicon-chevron-right" aria-hidden="true"></span></button>`
-    : `<div class="trace-line">${lineHTML}</div>`;
-  row.innerHTML = `<span class="trace-ic codicon ${icon}" aria-hidden="true"></span>${line}`;
-  if (toggle) {
-    row.querySelector(".trace-toggle").addEventListener("click", () => setTraceRowOpen(row, !row.classList.contains("open")));
-  }
+  row.innerHTML = `<span class="trace-ic codicon ${icon}" aria-hidden="true"></span><div class="trace-line">${lineHTML}</div>`;
+  if (toggle) makeTraceRowOpen(row, lineHTML);
   return row;
+}
+
+// makeTraceRowOpen makes a row's line a button that opens and closes it.
+function makeTraceRowOpen(row, lineHTML) {
+  const button = document.createElement("button");
+  button.className = "trace-line trace-toggle";
+  button.type = "button";
+  button.setAttribute("aria-expanded", "false");
+  button.innerHTML = `${lineHTML}<span class="trace-chev codicon codicon-chevron-right" aria-hidden="true"></span>`;
+  button.addEventListener("click", () => setTraceRowOpen(row, !row.classList.contains("open")));
+  row.querySelector(":scope > .trace-line").replaceWith(button);
 }
 
 function setTraceRowOpen(row, open) {
@@ -238,11 +259,58 @@ function addTraceToolStep(event, feed = getActivityFeed()) {
   const row = traceRow("tool", "codicon-loading codicon-modifier-spin", traceToolLine(verb, object));
   row.classList.add("is-running");
   row.dataset.tool = event.name;
+  row.dataset.at = String(event.at || 0);
   feed.appendChild(row);
   const key = traceToolKey(event);
   if (!traceToolRows.has(key)) traceToolRows.set(key, []);
   traceToolRows.get(key).push(row);
   scrollChat();
+}
+
+// noteTraceToolStep shows what a tool that takes a while is doing, under its
+// row: a line per step, the one going on last, with how far it is. live is
+// false for a saved turn, which has only the steps that ended.
+function noteTraceToolStep(event, live = true) {
+  const row = traceToolRows.get(traceToolKey(event))?.[0];
+  if (!row?.isConnected) return;
+  let list = row.querySelector(":scope > .trace-steps");
+  if (!list) {
+    list = document.createElement("ol");
+    list.className = "trace-steps";
+    row.appendChild(list);
+    if (live) runTraceTimer(row);
+  }
+  let line = list.querySelector(":scope > .is-going");
+  if (!line) {
+    line = document.createElement("li");
+    line.innerHTML = `<span class="trace-step-text"></span><span class="trace-step-count"></span>`;
+    list.appendChild(line);
+  }
+  // In place, so the shimmer runs on while the count goes up.
+  const text = line.querySelector(".trace-step-text");
+  text.textContent = event.content || "";
+  text.classList.toggle("text-shimmer", !!event.going);
+  line.querySelector(".trace-step-count").textContent = event.output || "";
+  line.classList.toggle("is-going", !!event.going);
+  if (live) scrollChat();
+}
+
+// runTraceTimer shows how long a running tool has been at it, by its name,
+// until it's done.
+function runTraceTimer(row) {
+  const meta = document.createElement("span");
+  meta.className = "trace-meta";
+  row.querySelector(":scope > .trace-line").append(" ", meta);
+  const from = Number(row.dataset.at);
+  const tick = () => {
+    if (!row.isConnected || !row.classList.contains("is-running")) {
+      clearInterval(timer);
+      return;
+    }
+    meta.textContent = formatTraceDuration(performance.now() - traceRunStart - from);
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
 }
 
 // resolveTraceToolStep turns the call's row into what happened: "Read
@@ -262,8 +330,30 @@ function resolveTraceToolStep(event, feed = getActivityFeed()) {
   row.classList.remove("is-running");
   row.classList.toggle("is-error", !!event.error);
   row.querySelector(".trace-ic").className = `trace-ic codicon ${event.error ? "codicon-error" : icon}`;
-  row.querySelector(".trace-line").innerHTML = traceToolLine(verb, object, reason);
+  if (row.querySelector(":scope > .trace-steps")) {
+    const ms = event.at - Number(row.dataset.at);
+    makeTraceRowOpen(row, traceToolLine(verb, object, reason || (ms >= 0 ? formatTraceDuration(ms) : "")));
+  } else {
+    row.querySelector(".trace-line").innerHTML = traceToolLine(verb, object, reason);
+  }
   if (event.error) row.title = String(event.error);
+}
+
+// settleTraceTools marks the tools whose result never came as stopped: the
+// run is over, and a tool can take longer to stop than the page waits.
+function settleTraceTools(turnContent) {
+  turnContent?.querySelectorAll(".trace-tool.is-running").forEach((row) => {
+    row.classList.remove("is-running");
+    row.querySelector(".trace-ic").className = "trace-ic codicon codicon-circle-slash";
+    const lineHTML = `${row.querySelector(".trace-label").outerHTML} <span class="trace-meta">stopped</span>`;
+    if (row.querySelector(":scope > .trace-steps")) {
+      row.querySelector(".text-shimmer")?.classList.remove("text-shimmer");
+      row.querySelector(".is-going")?.classList.remove("is-going");
+      makeTraceRowOpen(row, lineHTML);
+    } else {
+      row.querySelector(".trace-line").innerHTML = lineHTML;
+    }
+  });
 }
 
 function firstLineOf(text) {

@@ -301,6 +301,11 @@ func (m *Manager) Describe(name string) (string, string) {
 
 // Call runs a tool on its server.
 func (m *Manager) Call(name, argsJSON string) tools.Result {
+	return m.CallContext(context.Background(), name, argsJSON)
+}
+
+// CallContext is Call for an agent run: it ends when ctx does.
+func (m *Manager) CallContext(ctx context.Context, name, argsJSON string) tools.Result {
 	m.mu.Lock()
 	ref, ok := m.byTool[name]
 	c := m.conns[ref.server]
@@ -319,7 +324,7 @@ func (m *Manager) Call(name, argsJSON string) tools.Result {
 			return tools.Result{Error: fmt.Sprintf("invalid arguments: %v", err)}
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: ref.tool, Arguments: args})
 	if err != nil {

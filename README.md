@@ -133,6 +133,7 @@ Ask SpinUI to "clone https://example.com" and `clone_site` copies the site's rea
 - **Everything the page uses:** it opens the site in a browser at desktop and phone size and scrolls through it, so it also keeps the code, images and data that only load as you scroll or click. It also downloads the files that this code names, such as fonts in stylesheets, code loaded later, and images in hidden parts of the page.
 - **Works offline:** images and fonts from other hosts, such as a CMS or a font service, are copied too, and the links to them are rewritten. Analytics and tracking scripts are left out.
 - **Checked against the original:** it serves the copy and compares it with the live site, screen by screen at desktop and phone size, then lists anything that is missing.
+- **Step by step:** it takes a minute or two, and the chat shows each step as it happens, with the files it has so far. Taking a design shows its steps too.
 
 The copy is the site's built output, so you serve its folder to view it. The site's logo, images and text still belong to its owner.
 

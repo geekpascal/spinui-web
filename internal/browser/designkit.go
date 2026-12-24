@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+
+	"spinui/internal/steps"
 )
 
 //go:embed kit.js
@@ -173,6 +175,10 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 			takeMotion()
 			return
 		}
+		var step *steps.Step
+		if !vp.Mobile {
+			step = steps.Start(ctx, "Reading its colours, fonts, sizes and icons")
+		}
 		world, err := isolatedWorld(ctx, p)
 		if err != nil {
 			takeMotion()
@@ -205,10 +211,23 @@ func TakeDesign(ctx context.Context, pageURL string, opts DesignKitOptions) (*De
 			k.drawSheet(ctx, p) // the last look at the first page
 			return
 		}
+		step.Done("Read its colours, fonts, sizes and icons", "")
+		step = steps.Start(ctx, "Taking pictures of its sections")
 		k.takeShots(ctx, p, world, vp)
+		step.Done("Took pictures of its sections", "")
+		step = steps.Start(ctx, "Trying what reacts to the pointer")
 		movePointer(ctx, p, vp)
 		takeMotion()
 		k.Reactions = takeReactions(ctx, p, world, sheetTexts(files, k.live), "", kitMaxHover)
+		parts := map[string]bool{} // one can react to the pointer over it and to a press
+		for _, r := range k.Reactions {
+			parts[r.Mark] = true
+		}
+		if n := len(parts); n > 0 {
+			step.Done("Found "+countOf(n, "part that reacts", "parts that react")+" to the pointer", "")
+		} else {
+			step.Done("Found nothing that reacts to the pointer", "")
+		}
 	}
 
 	m, err := MirrorSite(ctx, pageURL, mo)

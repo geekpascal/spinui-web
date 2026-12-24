@@ -238,3 +238,20 @@ func TestStdioServerEndToEnd(t *testing.T) {
 		t.Fatalf("SpinUI's own API key reached the MCP server: %+v", res)
 	}
 }
+
+// A call ends with the run it's for.
+func TestCallEndsWithItsRun(t *testing.T) {
+	m := testManager(t)
+	if err := m.Upsert(map[string]ServerConfig{"demo": {Command: "fake"}}); err != nil {
+		t.Fatal(err)
+	}
+	m.WaitIdle(5 * time.Second)
+	ctx, stop := context.WithCancel(context.Background())
+	if res := m.CallContext(ctx, "mcp__demo__echo", `{"text":"hi"}`); res.Output != "echo: hi" {
+		t.Fatalf("while the run goes on: %+v", res)
+	}
+	stop()
+	if res := m.CallContext(ctx, "mcp__demo__echo", `{"text":"hi"}`); !strings.Contains(res.Error, "canceled") {
+		t.Fatalf("once the run is stopped: %+v", res)
+	}
+}
