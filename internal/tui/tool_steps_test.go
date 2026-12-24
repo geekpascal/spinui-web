@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,14 @@ func TestStatusLineShowsTheToolsStep(t *testing.T) {
 	m.running, m.runStarted = true, time.Now()
 	const args = `{"url":"https://www.coursera.org/"}`
 	event := func(typ, content, count string, going bool) {
-		m.applyEvent(agent.Event{Type: typ, Name: "take_design", Args: args, Content: content, Output: count, Going: going})
+		// As the agent's events are written down, so the test reads the same
+		// whatever the struct has.
+		line, _ := json.Marshal(map[string]any{"type": typ, "name": "take_design", "args": args, "content": content, "output": count, "going": going})
+		var e agent.Event
+		if err := json.Unmarshal(line, &e); err != nil {
+			t.Fatal(err)
+		}
+		m.applyEvent(e)
 	}
 	status := func(width int) string {
 		m.Update(tea.WindowSizeMsg{Width: width, Height: 34})

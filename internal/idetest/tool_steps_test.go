@@ -26,21 +26,6 @@ func (s standInTool) CallContext(ctx context.Context, _, _ string) tools.Result 
 	return s.run(ctx)
 }
 
-// toolRow is the tool's row in the chat, on one line: what it says, then
-// each step under it that shows ("*" for the one going on).
-const toolRow = `(() => {
-  const row = [...document.querySelectorAll("#messages .trace-tool")].pop();
-  if (!row) return "no row";
-  const said = (el) => el.textContent.replace(/\s+/g, " ").trim();
-  const steps = [...row.querySelectorAll(".trace-steps > li")].filter((li) => li.offsetParent).map((li) =>
-    (li.classList.contains("is-going") ? "*" : "") + li.querySelector(".trace-step-text").textContent +
-    (li.querySelector(".trace-step-count").textContent ? " (" + li.querySelector(".trace-step-count").textContent + ")" : ""));
-  return [said(row.querySelector(".trace-line")).replace(/ (\d+m|(\d+m )?\d+s)$/, " TIME"), ...steps].join(" | ");
-})()`
-
-// toolRowSeconds is how long the row says the tool has been at it.
-const toolRowSeconds = `(([...document.querySelectorAll("#messages .trace-tool .trace-meta")].pop()?.textContent || "").match(/^(\d+)s$/) || [])[1] || "none"`
-
 // A tool that takes a minute or more shows each step as it happens, with how
 // far it is and how long it has been at it, where it only had a spinner. A
 // page opened halfway shows the same. Once it's done the steps fold into its
