@@ -98,3 +98,89 @@ func TestBuiltPlanLineWrapsAsText(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A plan dropped part way is gone for good: the agent clears it (or deletes
+// its file) when the user reverts the work, and the pane then shows no card,
+// neither when that run ends nor while the agent works on later messages,
+// also with the chat opened again. The card came back as "Building the plan".
+func TestDroppedPlanStaysGone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		drop step
+	}{
+		{"cleared", step{tool: "manage_plan", args: map[string]any{"action": "clear"}}},
+		{"deleted", step{tool: "delete_file", args: map[string]any{"path": "dropped/.spinui/plan.md"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := start(t)
+			files := site("Dropped")
+			files[".spinui/plan.md"] = "# Restyle\n\n## Steps\n- [ ] New colours\n- [ ] New type\n"
+			dir := e.project(t, "dropped", files)
+			e.model.script("begin", script{
+				steps: []step{{tool: "manage_plan", args: map[string]any{"action": "check", "steps": []any{"New colours"}}}},
+				reply: "The colours are in.",
+			})
+			e.model.script("drop", script{steps: []step{tc.drop}, reply: "Everything is back as it was."})
+			hold := make(chan struct{})
+			e.model.script("next", script{reply: "Tidied up.", hold: hold})
+			again := make(chan struct{})
+			e.model.script("again", script{reply: "Tidier still.", hold: again})
+			p := e.open(t, dir)
+
+			sendAndWait(p, "[smoke:begin] restyle it", "The colours are in.")
+			p.waitFor("the card with a step left", visible("#activePlanContainer .active-plan-card"))
+			sendAndWait(p, "[smoke:drop] revert this change", "Everything is back as it was.")
+			if _, err := os.Stat(filepath.Join(dir, ".spinui", "plan.md")); err == nil {
+				t.Fatal("the plan's file is still there")
+			}
+			pane := `(document.querySelector("#activePlanContainer").classList.contains("hidden") ? "" : document.querySelector("#activePlanContainer").innerText.trim())`
+			tab := `(document.querySelector("#planTabButton").classList.contains("hidden") ? "" : "the Plan tab")`
+			noPlan := func(when string) {
+				t.Helper()
+				p.waitFor("no plan "+when, pane+` === "" && `+tab+` === ""`, `"the pane shows " + JSON.stringify(`+pane+` + `+tab+`)`)
+			}
+			noPlan("once it's dropped")
+
+			p.send("[smoke:next] make it cleaner")
+			p.waitFor("the next run", `isRunning`)
+			noPlan("while the agent works on the next message")
+			close(hold)
+			p.waitFor("the next reply", `!isRunning && document.querySelector("#messages").textContent.includes("Tidied up.")`)
+			noPlan("after the next message")
+
+			p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
+			p.waitFor("the IDE to start again", `!window.smokeBeforeReload && document.readyState === "complete"`)
+			p.waitFor("the reopened chat", `document.querySelector("#messages").textContent.includes("Tidied up.")`)
+			noPlan("in the reopened chat")
+			p.send("[smoke:again] cleaner still")
+			p.waitFor("the run after the reload", `isRunning`)
+			noPlan("while the agent works after the reload")
+			close(again)
+			p.waitFor("the last reply", `!isRunning && document.querySelector("#messages").textContent.includes("Tidier still.")`)
+		})
+	}
+}
+
+// A plan the agent finishes and then clears was still built: the chat says so
+// when the run ends and in the chat opened again.
+func TestBuiltThenClearedPlanIsRecorded(t *testing.T) {
+	e := start(t)
+	files := site("Cleared")
+	files[".spinui/plan.md"] = "# Greeting\n\n## Steps\n- [ ] Write hello.txt\n"
+	dir := e.project(t, "cleared", files)
+	e.model.script("finish", script{
+		steps: []step{
+			{tool: "manage_plan", args: map[string]any{"action": "view"}},
+			{tool: "manage_plan", args: map[string]any{"action": "check", "steps": []any{"Write hello.txt"}}},
+			{tool: "manage_plan", args: map[string]any{"action": "clear"}},
+		},
+		reply: "The greeting is written.",
+	})
+	p := e.open(t, dir)
+	sendAndWait(p, "[smoke:finish] finish the plan", "The greeting is written.")
+	built := visible("#messages .plan-built-record") + ` && document.querySelector("#activePlanContainer").classList.contains("hidden")`
+	p.waitFor("the built line", built)
+	p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
+	p.waitFor("the IDE to start again", `!window.smokeBeforeReload && document.readyState === "complete"`)
+	p.waitFor("the reopened chat's built line", built)
+}

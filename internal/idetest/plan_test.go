@@ -184,6 +184,126 @@ func TestPlanPageInTheIDE(t *testing.T) {
 	}
 }
 
+// planOfColours is a plan whose design section names only colours: the page
+// shows them as swatches, which leaves the section no text of its own.
+const planOfColours = "# Plan: Recolour the library\n\n" +
+	"The site gets new colours.\n\n" +
+	"## Design direction\n- Violet `#7C3AED` (links)\n- Ink `#111827`\n\n" +
+	"## Commands\n```\nmake css\n```\n\n" +
+	"## Steps\n### Phase 1: Tokens\n- [ ] Change the tokens\n\n" +
+	"## Risks\n- Old screenshots show the old colours\n"
+
+// planFrame opens the plan's page in the Plan tab, and returns its address
+// and a wait for js to be "yes" in it.
+func planFrame(t *testing.T, e *ide, p *page) (string, func(what, js string)) {
+	t.Helper()
+	p.waitFor("the Plan tab to show the plan's page", visible("#planPageFrame"))
+	frame := e.url + "/p/"
+	return frame, func(what, js string) {
+		t.Helper()
+		for i := 0; i < 100; i++ {
+			if p.frameText(frame, js) == "yes" {
+				return
+			}
+			p.eval(`new Promise(r => setTimeout(r, 100))`)
+		}
+		t.Fatalf("on the plan's page, %s never happened; its text: %.600q", what, p.frameText(frame, `document.body.innerText`))
+	}
+}
+
+// planParts is JavaScript for what the page shows of a plan.
+const planParts = `[...document.querySelectorAll("#main h1, #main h2")].map((h) => h.dataset.title || h.textContent).join(" | ")`
+
+// A design section with only colours in it once left the whole page blank
+// under "Waiting for your OK": it had no text once the swatches were taken
+// out, and the page stopped drawing there.
+func TestPlanPageShowsADesignOfOnlyColours(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "recolour", site("Recolour"))
+	e.model.script("plan-colours", script{
+		steps: []step{{tool: "manage_plan", args: map[string]any{"action": "set", "content": planOfColours}}},
+		reply: "Building it.",
+	})
+	p := e.open(t, dir)
+	p.send("[smoke:plan-colours] Plan the new colours")
+	frame, inPage := planFrame(t, e, p)
+	inPage("the page to say the plan waits", `document.querySelector("#status .state-text")?.textContent === "Waiting for your OK" ? "yes" : "no"`)
+	inPage("the plan to show", `document.querySelector("#main h1") ? "yes" : "no"`)
+
+	if got, want := p.frameText(frame, planParts), "Plan: Recolour the library | Design direction | Commands | Steps | Risks"; got != want {
+		t.Errorf("the page shows the parts %q, want %q", got, want)
+	}
+	if got := p.frameText(frame, `[...document.querySelectorAll(".swatch-name")].map((s) => s.textContent).join(", ")`); got != "Violet, Ink" {
+		t.Errorf("the swatches are %q, want \"Violet, Ink\"", got)
+	}
+	if got := p.frameText(frame, `String(document.querySelectorAll("#main .step").length)`); got != "1" {
+		t.Errorf("the page shows %s steps, want 1", got)
+	}
+	if got := p.frameText(frame, `document.querySelector("#main .code-block").textContent`); got != "make css" {
+		t.Errorf("a code block with no language reads %q, want only its code", got)
+	}
+	p.click("#activePlanContainer .plan-ready-approve")
+	p.waitFor("the agent to finish", `document.querySelector("#messages").innerText.includes("Building it.")`)
+}
+
+// When the page can't draw a part of a plan, it shows that part's text, and
+// the whole plan's text when it can't draw any of it: the user is asked to
+// approve the plan, so they must be able to read it.
+func TestPlanPageShowsTheTextOfWhatItCantDraw(t *testing.T) {
+	e := start(t)
+	dir := e.project(t, "undrawn", site("Undrawn"))
+	e.model.script("plan-undrawn", script{
+		steps: []step{{tool: "manage_plan", args: map[string]any{"action": "set", "content": planOfColours}}},
+		reply: "Building it.",
+	})
+	p := e.open(t, dir)
+	// The plan reaches the page damaged: first one colour without its value,
+	// then no counts at all.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := p.p.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": `if (location.pathname.startsWith("/p/")) {
+		const real = window.fetch;
+		window.fetch = async (...args) => {
+			const res = await real(...args);
+			if (args[0] !== "api/plan") return res;
+			const plan = await res.json();
+			if (localStorage.getItem("idetest.damage") === "counts") delete plan.counts;
+			else delete plan.palette[0].hex;
+			return new Response(JSON.stringify(plan), { status: res.status });
+		};
+	}`}); err != nil {
+		t.Fatal(err)
+	}
+	p.text(`localStorage.removeItem("idetest.damage")`)
+	p.send("[smoke:plan-undrawn] Plan the new colours")
+	frame, inPage := planFrame(t, e, p)
+
+	inPage("the plan to show", `document.querySelector("#main h1") ? "yes" : "no"`)
+	if got, want := p.frameText(frame, planParts), "Plan: Recolour the library | Design direction | Commands | Steps | Risks"; got != want {
+		t.Errorf("with one part damaged, the page shows %q, want %q", got, want)
+	}
+	if got := p.frameText(frame, `document.querySelector("#main .section.undrawn")?.innerText || ""`); !strings.Contains(got, "couldn't be drawn") ||
+		!strings.Contains(got, "- Violet `#7C3AED` (links)\n- Ink `#111827`") || strings.Contains(got, "make css") {
+		t.Errorf("the damaged part reads %q, want a note and its own text only", got)
+	}
+	if got := p.frameText(frame, `document.querySelector("#main .undrawn h2").id`); got != "design-direction" {
+		t.Errorf("the damaged part's link is #%s, want #design-direction as when it's drawn", got)
+	}
+
+	p.text(`localStorage.setItem("idetest.damage", "counts")`)
+	p.frameText(frame, `(location.reload(), "reloading")`)
+	inPage("the whole plan's text to show", `document.querySelector("#main .code-block")?.textContent.includes("## Risks") ? "yes" : "no"`)
+	if got := p.frameText(frame, `document.querySelector("#main .code-block").textContent`); got != strings.TrimSpace(planOfColours) {
+		t.Errorf("the plan's text on the page isn't the plan:\n%q", got)
+	}
+	if got := p.frameText(frame, `document.querySelector("#approve").hidden ? "hidden" : "shown"`); got != "shown" {
+		t.Errorf("Approve & build is %s, want it shown", got)
+	}
+	p.text(`localStorage.removeItem("idetest.damage")`)
+	p.click("#activePlanContainer .plan-ready-approve")
+	p.waitFor("the agent to finish", `document.querySelector("#messages").innerText.includes("Building it.")`)
+}
+
 // Request changes on the page sends the agent back to revise, and the
 // notes show in the chat as the plan's feedback.
 func TestPlanPageRequestChanges(t *testing.T) {

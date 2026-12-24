@@ -138,7 +138,8 @@ func TestDrawOnAPictureForTheAgent(t *testing.T) {
 	p.waitFor("the preview to close", previewClosed)
 
 	p.send("What's wrong here? [smoke:marks]")
-	p.waitFor("the reply", `document.querySelector("#messages").textContent.includes("I see the box.")`)
+	// Until the run ends too: Send is Stop while it goes on.
+	p.waitFor("the reply", `!isRunning && document.querySelector("#messages").textContent.includes("I see the box.")`)
 	imgs := e.model.lastImages("marks")
 	if len(imgs) != 2 || imgs[0] != blue || imgs[1] == grey {
 		t.Fatalf("the model got %d pictures; want the first as it was and the second with its marks", len(imgs))

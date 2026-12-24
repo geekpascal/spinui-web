@@ -83,13 +83,16 @@
     if (channel) channel.postMessage({ source: "spinui-plan", page: location.pathname, type, ...data });
   }
 
-  // tidy makes a plan's lists lists, whatever the server sent, so one
-  // missing list can't stop the page drawing.
+  // tidy makes a plan's lists lists and its blocks' text text, whatever the
+  // server sent, so one that's missing can't stop the page drawing.
   function tidy(s) {
     if (!s || typeof s !== "object" || !("markdown" in s)) return;
     for (const k of ["palette", "fonts", "sections"]) if (!Array.isArray(s[k])) s[k] = [];
     if (s.design) for (const k of ["palette", "fonts"]) if (!Array.isArray(s.design[k])) s.design[k] = [];
-    for (const sec of s.sections) if (!Array.isArray(sec.blocks)) sec.blocks = [];
+    for (const sec of s.sections) {
+      if (!Array.isArray(sec.blocks)) sec.blocks = [];
+      for (const b of sec.blocks) for (const k of ["html", "text"]) if (typeof b[k] !== "string") b[k] = "";
+    }
   }
 
   // ---- Colour -----------------------------------------------------------
@@ -365,7 +368,7 @@
         setTimeout(() => { copy.classList.remove("copied"); copy.innerHTML = icon("clipboard"); }, 1600);
       } catch { toast("Couldn't copy", true); }
     });
-    block.append(copy, lang ? h("span", { class: "code-lang", text: lang }) : null, pre);
+    block.append(copy, ...(lang ? [h("span", { class: "code-lang", text: lang })] : []), pre);
     return block;
   }
 
@@ -561,11 +564,11 @@
     return wrap;
   }
 
-  function sectionView(sec, s, interactive, firstOpen, ownDesign, ids) {
+  function sectionView(sec, id, s, interactive, firstOpen, ownDesign, ids) {
     const kind = sec.kind || "other";
     const el = h("section", { class: "section " + kind });
     if (sec.title) {
-      const head = heading("h2", sec.title, ids(sec.title));
+      const head = heading("h2", sec.title, id);
       const steps = sec.blocks.flatMap((b) => (b.phases || []).flatMap((p) => p.steps));
       if (steps.length) head.dataset.count = `${steps.filter((x) => x.done).length}/${steps.length}`;
       el.append(head);
@@ -592,6 +595,32 @@
     return el;
   }
 
+  // What the page shows of something it can't draw: a note, and the plan's
+  // own text. The user is asked to approve the plan, so whatever goes wrong
+  // here they can still read it.
+  function undrawn(e, title, text) {
+    console.error(e);
+    const block = codeBlock(text.trim());
+    block.classList.add("wrap");
+    return [h("div", { class: "custom-block info" },
+      h("p", { class: "custom-block-title", text: title }),
+      h("p", { text: "Here's its text instead." })), block];
+  }
+
+  // A section as sectionView draws it, or its text when that fails.
+  function sectionOrText(sec, s, interactive, firstOpen, ownDesign, ids) {
+    const id = sec.title && ids(sec.title);
+    try {
+      return sectionView(sec, id, s, interactive, firstOpen, ownDesign, ids);
+    } catch (e) {
+      const text = s.markdown.split("\n").slice(
+        Math.min(...sec.blocks.map((b) => b.start)), Math.max(...sec.blocks.map((b) => b.end))).join("\n");
+      return h("section", { class: "section undrawn" },
+        sec.title ? heading("h2", sec.title, id) : null,
+        undrawn(e, "This part couldn't be drawn", text));
+    }
+  }
+
   function render() {
     renderBar();
     const s = shown || state;
@@ -603,6 +632,23 @@
       $("#toc").replaceChildren();
       return;
     }
+    let frag;
+    try {
+      frag = drawPlan(s);
+    } catch (e) {
+      frag = document.createDocumentFragment();
+      frag.append(h("header", { class: "doc-header" }, h("h1", { text: s.title || "Untitled plan" })),
+        ...undrawn(e, "This plan couldn't be drawn", s.markdown));
+    }
+    if (seq !== renderSeq) return;
+    const y = window.scrollY;
+    main.replaceChildren(frag);
+    window.scrollTo(0, y);
+    renderToc();
+  }
+
+  // The plan as a page: its header, then each of its parts.
+  function drawPlan(s) {
     const interactive = !editing && s === state;
     let firstOpen = -1;
     for (const sec of s.sections) for (const b of sec.blocks) for (const p of b.phases || []) for (const st of p.steps) if (!st.done && firstOpen < 0) firstOpen = st.line;
@@ -619,18 +665,14 @@
         if (!rest.length) return;
         sec = { ...sec, title: sec.title || "Plan", blocks: rest };
       }
-      frag.append(sectionView(sec, s, interactive, firstOpen, !designShown, ids));
+      frag.append(sectionOrText(sec, s, interactive, firstOpen, !designShown, ids));
       if (sec.kind === "design") designShown = true;
     });
     if (!designShown && (s.palette.length || s.fonts.length || s.design)) {
       const panel = designPanel(s, true, ids);
       if (panel) frag.append(h("section", { class: "section design" }, heading("h2", "Design", ids("design")), panel));
     }
-    if (seq !== renderSeq) return;
-    const y = window.scrollY;
-    main.replaceChildren(frag);
-    window.scrollTo(0, y);
-    renderToc();
+    return frag;
   }
 
   // "On this page": the plan's sections, and the parts within them.

@@ -480,6 +480,35 @@ func TestStateListsAreNeverNull(t *testing.T) {
 	}
 }
 
+// A design section with only colours has no text once its swatches are taken
+// out. Its block still carries that text, as "": left out, it blanked the
+// whole page.
+func TestStateTextIsNeverLeftOut(t *testing.T) {
+	s, h := newTestServer(t, true)
+	h.pending = "# Recolour\n\n## Design direction\n- Violet `#7C3AED`\n- Ink `#111827`\n\n## Flow\n```mermaid\n```\n\n## Steps\n- [ ] Change the tokens\n"
+	var state struct {
+		Sections []struct {
+			Title  string
+			Blocks []map[string]any
+		}
+	}
+	if err := json.Unmarshal(do(s, "GET", s.at("api/plan"), "").Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Sections) != 3 {
+		t.Fatalf("the plan has %d sections, want 3: %v", len(state.Sections), state.Sections)
+	}
+	for _, sec := range state.Sections {
+		for _, b := range sec.Blocks {
+			for _, k := range []string{"html", "text"} {
+				if _, ok := b[k].(string); !ok {
+					t.Errorf("%s: its %s block has no %q: %v", sec.Title, b["kind"], k, b)
+				}
+			}
+		}
+	}
+}
+
 // The page says when the plan last changed: a saved plan by its file, a
 // plan waiting for an OK by when that version was first shown.
 func TestStateSaysWhenThePlanChanged(t *testing.T) {

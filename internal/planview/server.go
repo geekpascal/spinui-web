@@ -661,8 +661,8 @@ type sectionJSON struct {
 
 type blockJSON struct {
 	Kind   string      `json:"kind"`
-	HTML   string      `json:"html,omitempty"`
-	Text   string      `json:"text,omitempty"`
+	HTML   string      `json:"html"` // sent even when empty: the page reads it
+	Text   string      `json:"text"`
 	Lang   string      `json:"lang,omitempty"`
 	Title  string      `json:"title,omitempty"`
 	Src    string      `json:"src,omitempty"`

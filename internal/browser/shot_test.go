@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"net/http"
@@ -267,5 +269,125 @@ func TestElementShotSignsInWithTheCookies(t *testing.T) {
 	}
 	if got := thirdParty.Load().(string); got != "" {
 		t.Errorf("another site's picture was sent the cookies: %q", got)
+	}
+}
+
+// slowPage scrolls smoothly and shows its parts the way many sites do: a
+// card that fades in over 0.6s once it's scrolled to, an icon in it that
+// loads late, a section taller than the screen whose parts each wait to be
+// scrolled to, a card a script fades in, one whose fade halts halfway as on a
+// busy computer, an icon that never stops floating, and a card that nothing on
+// this page shows.
+const slowPage = `<!doctype html>
+<html><head><style>
+html { scroll-behavior: smooth; }
+body { margin: 0; background: #fff; }
+.gap { height: 3000px; }
+.card { width: 200px; height: 100px; margin: 20px; background: rgb(37, 99, 235); }
+.reveal { opacity: 0; transform: translateY(16px); transition: opacity .6s, transform .6s; }
+.reveal.in { opacity: 1; transform: none; }
+.card img { display: block; width: 48px; height: 48px; }
+#tall .card { height: 300px; margin: 0 0 500px; }
+#float { animation: float 2s ease-in-out infinite alternate; }
+@keyframes float { to { transform: translateY(10px); } }
+#unseen { opacity: 0; }
+</style></head><body>
+<div class="gap"></div>
+<a class="card reveal" id="card" style="display:block"><img id="icon" src="/icon.png" loading="lazy" width="48" height="48"></a>
+<div class="gap"></div>
+<section id="tall"><div class="card reveal"></div><div class="card reveal"></div><div class="card reveal"></div></section>
+<div class="card" id="script" style="opacity:0"></div>
+<div class="gap"></div>
+<div class="card" id="halting" style="opacity:0"></div>
+<div class="card" id="float"></div>
+<div class="card" id="unseen"></div>
+<script>
+const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+	if (!e.isIntersecting) return;
+	io.unobserve(e.target);
+	if (e.target.id === "halting") {
+		setTimeout(() => (e.target.style.opacity = 0.5), 100);
+		setTimeout(() => (e.target.style.opacity = 1), 800);
+		return;
+	}
+	if (e.target.id !== "script") return e.target.classList.add("in");
+	const from = performance.now() + 300;
+	requestAnimationFrame(function step(now) {
+		e.target.style.opacity = Math.min(1, Math.max(0, (now - from) / 500));
+		if (now < from + 500) requestAnimationFrame(step);
+	});
+}), { rootMargin: "0px 0px -8% 0px" });
+document.querySelectorAll(".reveal, #script, #halting").forEach((el) => io.observe(el));
+</script>
+</body></html>`
+
+// A picked element's picture shows it as the user sees it, however slowly
+// the page brings it in, never the blank page it wasn't on yet; one the page
+// doesn't show at all is said to be missing instead of pictured blank.
+func TestElementShotWaitsForWhatIsComing(t *testing.T) {
+	needBrowser(t)
+	var icon bytes.Buffer
+	square := image.NewRGBA(image.Rect(0, 0, 48, 48))
+	draw.Draw(square, square.Bounds(), image.NewUniform(color.RGBA{220, 38, 38, 255}), image.Point{}, draw.Src)
+	if err := png.Encode(&icon, square); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/icon.png" {
+			time.Sleep(1200 * time.Millisecond)
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(icon.Bytes())
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(slowPage))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	b, err := launchForCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	vp := Viewport{Width: 800, Height: 600}
+	blue, red := color.RGBA{37, 99, 235, 255}, color.RGBA{220, 38, 38, 255}
+
+	for _, c := range []struct {
+		what, selector string
+		at             []image.Point // in CSS pixels from the element's corner
+		want           color.RGBA
+	}{
+		{"a card that fades in", "#card", []image.Point{{150, 50}}, blue},
+		{"an icon that loads late in it", "#icon", []image.Point{{24, 24}}, red},
+		{"each part of a section taller than the screen", "#tall", []image.Point{{100, 150}, {100, 950}, {100, 1750}}, blue},
+		{"a card a script fades in", "#script", []image.Point{{100, 50}}, blue},
+		{"a card whose fade halts halfway for a moment", "#halting", []image.Point{{100, 50}}, blue},
+		{"a card that never stops moving", "#float", []image.Point{{100, 50}}, blue},
+	} {
+		data, _, err := elementShot(ctx, b, srv.URL, vp, c.selector, 1, PageLook{})
+		if err != nil {
+			t.Errorf("%s: %v", c.what, err)
+			continue
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: not a PNG: %v", c.what, err)
+		}
+		for _, at := range c.at {
+			// The section sits at the window's left edge, with no margin there.
+			x := at.X + elementShotPad
+			if c.selector == "#tall" {
+				x = at.X
+			}
+			if got := color.RGBAModel.Convert(img.At(x, at.Y+elementShotPad)); got != c.want {
+				t.Errorf("%s: the picture is %v at %v, want %v", c.what, got, at, c.want)
+			}
+		}
+	}
+
+	var missing *ElementMissingError
+	if _, _, err := elementShot(ctx, b, srv.URL, vp, "#unseen", 1, PageLook{}); !errors.As(err, &missing) || !strings.Contains(err.Error(), "isn't shown") {
+		t.Errorf("a card the page doesn't show: %v, want an error saying it isn't shown", err)
 	}
 }

@@ -276,6 +276,7 @@ button { font: inherit; }
 }
 pre.code { border-radius: 8px; background: var(--c-bg-alt); margin: 16px 0; }
 .code-block pre code, pre.code code { font: inherit; color: inherit; background: none; padding: 0; }
+.code-block.wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-lang { position: absolute; top: 2px; right: 8px; z-index: 2; font-size: 12px; font-weight: 500; color: var(--c-text-3); transition: opacity .4s; user-select: none; }
 .copy {
   position: absolute; top: 12px; right: 12px; z-index: 3; width: 40px; height: 40px; display: grid; place-items: center;
