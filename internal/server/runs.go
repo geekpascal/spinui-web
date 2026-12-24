@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -409,6 +410,9 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request, run *agentRun
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	// How old the run is, for a page that joins it late and shows how long
+	// something in it has been going.
+	w.Header().Set("X-SpinUI-Run-Ms", strconv.FormatInt(time.Since(run.started).Milliseconds(), 10))
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 
