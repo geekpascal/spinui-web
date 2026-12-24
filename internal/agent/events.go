@@ -1,6 +1,11 @@
 package agent
 
-import "spinui/internal/tools"
+import (
+	"context"
+
+	"spinui/internal/steps"
+	"spinui/internal/tools"
+)
 
 // Event is a single update streamed to the UI during a run.
 // Supported event types:
@@ -14,6 +19,7 @@ import "spinui/internal/tools"
 //   - "route"            — SuiCode orchestrator routing decision (Name: role, Content: provider, Output: model, Args: reason)
 //   - "failover"         — SuiCode orchestrator hopped to a fallback model (Name: from provider, Content: from model, Output: to provider, Args: to model)
 //   - "tool_call"        — model requested a tool (Name: tool name, Args: JSON args)
+//   - "tool_step"        — a tool that takes a while says what it's doing (Name and Args: the call, Content: the step, Output: how far it is, Going: true until the step is over)
 //   - "tool_result"      — tool returned (Name, Output, Error, Path, Change, etc.)
 //   - "command_approval" — run_command needs approval (ApprovalID, Command, Name: cwd)
 //   - "tool_approval"    — an MCP tool needs approval (ApprovalID, Name: tool, Content: server, Args: JSON args)
@@ -45,6 +51,7 @@ type Event struct {
 	Error        string `json:"error,omitempty"`
 	Answer       string `json:"answer,omitempty"`
 	Partial      bool   `json:"partial,omitempty"`
+	Going        bool   `json:"going,omitempty"`
 	Path         string `json:"path,omitempty"`
 	Change       string `json:"change,omitempty"`
 	OldContent   string `json:"oldContent,omitempty"`
@@ -88,3 +95,12 @@ type Event struct {
 
 // EventHandler receives live agent updates. Return false to stop the run.
 type EventHandler func(Event) bool
+
+// withSteps returns a context for one tool call whose steps go out as
+// "tool_step" events. args are the ones its tool_call event had, so a UI can
+// tell whose steps they are. Call end when the tool returns.
+func withSteps(ctx context.Context, step int, name, args string, emit func(Event) bool) (_ context.Context, end func()) {
+	return steps.Listen(ctx, func(u steps.Update) {
+		emit(Event{Type: "tool_step", Step: step, Name: name, Args: args, Content: u.Text, Output: u.Count, Going: u.Going})
+	})
+}

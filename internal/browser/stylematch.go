@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spinui/internal/steps"
 )
 
 //go:embed match.js
@@ -92,6 +94,8 @@ func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []Part
 	if len(pairs) == 0 {
 		pairs = []PartPair{{Name: "the whole page"}}
 	}
+	comparing := func(vp Viewport) *steps.Step { return steps.Start(ctx, "Comparing them at "+vp.Name+" size") }
+	step := comparing(views[0])
 
 	var (
 		ref, page       *Browser
@@ -118,7 +122,10 @@ func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []Part
 	}
 
 	out := &StyleMatch{Reference: referenceURL, Page: pageURL}
-	for _, vp := range views {
+	for i, vp := range views {
+		if i > 0 {
+			step = comparing(vp)
+		}
 		var (
 			rs, ps         []measured
 			unseen         []KitSection
@@ -161,6 +168,11 @@ func MatchStyles(ctx context.Context, referenceURL, pageURL string, pairs []Part
 		if !vp.Mobile || len(views) == 1 {
 			out.Unseen = unseen
 		}
+		n := 0
+		for _, pm := range view.Parts {
+			n += len(pm.Diffs)
+		}
+		step.Done("Compared them at "+vp.Name+" size", countOf(n, "difference", "differences"))
 	}
 	return out, nil
 }
@@ -671,6 +683,11 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// countOf is a number of things: "1 file", "3 files".
+func countOf(n int, one, many string) string {
+	return fmt.Sprintf("%d %s", n, plural(n, one, many))
 }
 
 func firstOf(list []string, n int) []string {

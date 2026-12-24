@@ -10,18 +10,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/net/html"
+
+	"spinui/internal/steps"
 )
 
 // MirrorOptions says how much of a site to copy and how to reach it.
@@ -116,6 +120,7 @@ func MirrorSite(ctx context.Context, pageURL string, opts MirrorOptions) (*Mirro
 	if opts.MaxBytes <= 0 {
 		opts.MaxBytes = mirrorMaxBytes
 	}
+	step := steps.Start(ctx, "Opening it at desktop size")
 	b, g, err := launchGuarded(ctx, opts.Dial)
 	if err != nil {
 		return nil, err
@@ -137,17 +142,26 @@ func MirrorSite(ctx context.Context, pageURL string, opts MirrorOptions) (*Mirro
 	if u, err := url.Parse(pageURL); err == nil {
 		queued[pageKey(u)] = true
 	}
+	var more *steps.Step // for the pages after the first
 	for len(queue) > 0 && len(m.pages) < opts.MaxPages {
 		next := queue[0]
 		queue = queue[1:]
 		first := m.origin == nil
+		if !first && more == nil {
+			more = steps.Start(ctx, "Opening its other pages")
+		}
 		views := []Viewport{Desktop}
 		if first {
 			views = append(views, Phone)
 		}
 		var page *MirrorFile
 		for _, vp := range views {
-			p, err := m.visit(ctx, b, g, next, vp, first)
+			if first && vp.Mobile {
+				step = steps.Start(ctx, "Opening it at phone size")
+			} else if !first {
+				step = nil
+			}
+			p, err := m.visit(ctx, b, g, next, vp, first, step)
 			if err != nil {
 				if first {
 					return nil, err
@@ -166,6 +180,7 @@ func MirrorSite(ctx context.Context, pageURL string, opts MirrorOptions) (*Mirro
 			m.pageSet[page.Path] = true
 			m.pages = append(m.pages, page.Path)
 		}
+		more.Count(m.pageCount())
 		if opts.MaxPages > 1 {
 			for _, link := range pageLinks(page) {
 				if u, err := url.Parse(link); err == nil && m.sameSite(u) && !looksLikeAction(u) && !queued[pageKey(u)] {
@@ -178,6 +193,7 @@ func MirrorSite(ctx context.Context, pageURL string, opts MirrorOptions) (*Mirro
 	if m.origin == nil {
 		return nil, errors.New("the page didn't load")
 	}
+	more.Done("Opened its other pages", m.pageCount())
 	m.follow(ctx)
 	m.clearFolders()
 	m.rewrite()
@@ -425,7 +441,7 @@ func (w *netWatch) list() []struct {
 
 // openPage loads pageURL in a new tab at the viewport's size and waits for
 // it to finish loading. The caller closes the tab and stops the watch.
-func openPage(ctx context.Context, b *Browser, g *guard, pageURL string, vp Viewport, cacheOff bool, prepare func(context.Context, *Page) error) (*Page, *netWatch, string, error) {
+func openPage(ctx context.Context, b *Browser, g *guard, pageURL string, vp Viewport, cacheOff bool, prepare func(context.Context, *Page, *netWatch) error) (*Page, *netWatch, string, error) {
 	p, err := b.NewPage(ctx)
 	if err != nil {
 		return nil, nil, "", err
@@ -460,7 +476,7 @@ func openPage(ctx context.Context, b *Browser, g *guard, pageURL string, vp View
 	}
 	_, _ = p.Call(ctx, "Emulation.setUserAgentOverride", map[string]any{"userAgent": ua})
 	if prepare != nil {
-		if err := prepare(ctx, p); err != nil {
+		if err := prepare(ctx, p, w); err != nil {
 			return fail(err)
 		}
 	}
@@ -542,16 +558,83 @@ func mainFrameID(ctx context.Context, p *Page) string {
 	return tree.FrameTree.Frame.ID
 }
 
+// fileCount is how many files the copy has: "167 files".
+func (m *mirrorer) fileCount() string { return countOf(len(m.files), "file", "files") }
+
+// pageCount is how many pages the copy has, and files.
+func (m *mirrorer) pageCount() string {
+	return countOf(len(m.pages), "page", "pages") + ", " + m.fileCount()
+}
+
+// countLoaded tells step how many files the copy would have with those the
+// page has loaded so far, until stop is called. The copy mustn't change
+// before that. pageURL is the page's address, for a site not opened yet.
+func (m *mirrorer) countLoaded(ctx context.Context, p *Page, w *netWatch, pageURL string, step *steps.Step) (stop func()) {
+	if step == nil {
+		return func() {}
+	}
+	frame := mainFrameID(ctx, p)
+	names := &mirrorer{origin: m.origin}
+	if names.origin == nil {
+		names.origin, _ = url.Parse(pageURL)
+	}
+	quit, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			fresh := map[string]bool{}
+			for _, r := range w.list() {
+				e := r.e
+				u, err := url.Parse(e.url)
+				if err != nil || (u.Scheme != "http" && u.Scheme != "https") || isTracker(u) || !e.done || e.failed ||
+					e.status < 200 || e.status > 299 || (e.method != "" && e.method != "GET") || (frame != "" && e.frame != "" && e.frame != frame) {
+					continue
+				}
+				u.Fragment = ""
+				if m.byURL[u.String()] != nil {
+					continue
+				}
+				// As add tells files apart, but for their contents.
+				name := names.pathFor(u, e.mime, e.kind == "Document")
+				if u.RawQuery != "" && queryPicks(e.mime) {
+					name += "?" + u.RawQuery
+				} else if m.byPath[name] != nil {
+					continue
+				}
+				fresh[name] = true
+			}
+			if n := len(m.files) + len(fresh); n > 0 {
+				step.Count(countOf(n, "file", "files"))
+			}
+			select {
+			case <-quit:
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}()
+	return func() { close(quit); <-stopped }
+}
+
 // visit opens one page at one size, scrolls through it, and keeps every
-// file it loaded. It returns the page's own file.
-func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, first bool) (*MirrorFile, error) {
+// file it loaded. It returns the page's own file. step, if any, is told how
+// it goes, and is over once the files are kept.
+func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL string, vp Viewport, first bool, step *steps.Step) (*MirrorFile, error) {
 	limit := m.opts.visitTime
 	if limit <= 0 {
 		limit = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
-	p, w, href, err := openPage(ctx, b, g, pageURL, vp, true, m.opts.prepare)
+	stopCounting := func() {}
+	p, w, href, err := openPage(ctx, b, g, pageURL, vp, true, func(ctx context.Context, p *Page, w *netWatch) error {
+		stopCounting = m.countLoaded(ctx, p, w, pageURL, step)
+		if m.opts.prepare == nil {
+			return nil
+		}
+		return m.opts.prepare(ctx, p)
+	})
+	stopCounting()
 	if err != nil {
 		return nil, err
 	}
@@ -565,10 +648,13 @@ func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL s
 		}
 		m.origin, m.start = &url.URL{Scheme: u.Scheme, Host: u.Host}, href
 	}
+	step.Now("Scrolling through it at " + vp.Name + " size")
+	stopCounting = m.countLoaded(ctx, p, w, href, step)
 	if world, err := isolatedWorld(ctx, p); err == nil {
 		_, _ = evaluateIn(ctx, p, world, scrollThroughJS)
 	}
 	_ = w.waitQuiet(ctx, 8*time.Second)
+	stopCounting()
 
 	frame := mainFrameID(ctx, p)
 	var page *MirrorFile
@@ -654,6 +740,7 @@ func (m *mirrorer) visit(parent context.Context, b *Browser, g *guard, pageURL s
 	if page == nil {
 		return nil, errors.New("couldn't keep the page itself")
 	}
+	step.Done("Scrolled through it at "+vp.Name+" size", m.fileCount())
 	if m.opts.inspect != nil {
 		m.opts.inspect(ctx, p, vp, first, m.files)
 	}
@@ -906,6 +993,8 @@ func kindOf(f *MirrorFile) string {
 
 // follow downloads what the copied files name that the visits didn't load.
 func (m *mirrorer) follow(ctx context.Context) {
+	var step *steps.Step
+	defer func() { step.Done("Downloaded the rest", m.fileCount()) }()
 	for round := 0; round < mirrorFollowRounds && !m.full; round++ {
 		var want []string
 		seen := map[string]bool{}
@@ -928,6 +1017,9 @@ func (m *mirrorer) follow(ctx context.Context) {
 		if len(want) == 0 {
 			return
 		}
+		if step == nil {
+			step = steps.Start(ctx, "Downloading the rest")
+		}
 		type got struct {
 			u     *url.URL
 			data  []byte
@@ -935,6 +1027,11 @@ func (m *mirrorer) follow(ctx context.Context) {
 			err   error
 		}
 		results := make([]got, len(want))
+		// What has arrived so far, in a copy of its own to count by: the real
+		// one takes them in the order they're named, whichever comes first.
+		sofar := &mirrorer{opts: m.opts, origin: m.origin, bytes: m.bytes, files: slices.Clone(m.files),
+			byURL: maps.Clone(m.byURL), byPath: maps.Clone(m.byPath), skipped: map[string]string{}}
+		var arriving sync.Mutex
 		sem := make(chan struct{}, 6)
 		var wg sync.WaitGroup
 		for i, raw := range want {
@@ -952,7 +1049,18 @@ func (m *mirrorer) follow(ctx context.Context) {
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				data, ctype, err := m.download(ctx, u.String())
+				// A page's own links to its pages aren't followed here, so an
+				// HTML answer is a site's "not found" page standing in for a file.
+				if mt, _, _ := mime.ParseMediaType(ctype); err == nil && mt == "text/html" && m.sameSite(u) && !isPage(u) {
+					err = errors.New("the server sent a page instead of the file")
+				}
 				results[i] = got{u, data, ctype, err}
+				if err == nil {
+					arriving.Lock()
+					sofar.add(u, ctype, data, false)
+					step.Count(sofar.fileCount())
+					arriving.Unlock()
+				}
 			}(i, u)
 		}
 		wg.Wait()
@@ -962,12 +1070,6 @@ func (m *mirrorer) follow(ctx context.Context) {
 			}
 			if r.err != nil {
 				m.skip(r.u.String(), r.err.Error())
-				continue
-			}
-			// A page's own links to its pages aren't followed here, so an
-			// HTML answer is a site's "not found" page standing in for a file.
-			if mt, _, _ := mime.ParseMediaType(r.ctype); mt == "text/html" && m.sameSite(r.u) && !isPage(r.u) {
-				m.skip(r.u.String(), "the server sent a page instead of the file")
 				continue
 			}
 			m.add(r.u, r.ctype, r.data, false)

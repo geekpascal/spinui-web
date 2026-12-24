@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"sync"
@@ -28,6 +29,12 @@ var (
 	externalMu sync.RWMutex
 	external   ExternalTools
 )
+
+// ContextCaller is an ExternalTools whose calls take the run's context, to
+// stop with it and to report their steps (package steps).
+type ContextCaller interface {
+	CallContext(ctx context.Context, name, argsJSON string) Result
+}
 
 // SetExternalTools installs the provider every registry consults.
 func SetExternalTools(e ExternalTools) {

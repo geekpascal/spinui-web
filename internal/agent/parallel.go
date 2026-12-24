@@ -202,8 +202,9 @@ func canParallelize(reg *tools.Registry, calls []llm.ToolCall) bool {
 
 // runToolsParallel executes a batch of tool calls concurrently and returns their
 // results in the SAME order as the input, preserving deterministic message/event
-// ordering for the conversation history.
-func runToolsParallel(ctx context.Context, reg *tools.Registry, calls []llm.ToolCall) []tools.Result {
+// ordering for the conversation history. listen, when set, gives each call the
+// context its steps are heard through, and is told when it returns.
+func runToolsParallel(ctx context.Context, reg *tools.Registry, calls []llm.ToolCall, listen func(context.Context, llm.ToolCall) (context.Context, func())) []tools.Result {
 	results := make([]tools.Result, len(calls))
 	sem := make(chan struct{}, parallelToolWorkers)
 	browsers := make(chan struct{}, parallelBrowsers)
@@ -221,7 +222,13 @@ func runToolsParallel(ctx context.Context, reg *tools.Registry, calls []llm.Tool
 			}
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res, _ := runToolCachedCtx(ctx, reg, call.Function.Name, call.Function.Arguments)
+			callCtx := ctx
+			if listen != nil {
+				var end func()
+				callCtx, end = listen(ctx, call)
+				defer end()
+			}
+			res, _ := runToolCachedCtx(callCtx, reg, call.Function.Name, call.Function.Arguments)
 			results[idx] = res
 		}(i, c)
 	}
@@ -246,7 +253,15 @@ func (a *Agent) runParallelTools(ctx context.Context, step int, calls []llm.Tool
 		}
 	}
 
-	results := runToolsParallel(ctx, a.tools, calls)
+	// The calls run at the same time; what they say goes out one at a time.
+	var emitting sync.Mutex
+	results := runToolsParallel(ctx, a.tools, calls, func(ctx context.Context, call llm.ToolCall) (context.Context, func()) {
+		return withSteps(ctx, step, call.Function.Name, call.Function.Arguments, func(e Event) bool {
+			emitting.Lock()
+			defer emitting.Unlock()
+			return emit(e)
+		})
+	})
 	for _, call := range calls {
 		if changesFiles(call.Function.Name) {
 			invalidateToolCache(a.tools)

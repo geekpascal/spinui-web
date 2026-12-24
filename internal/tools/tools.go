@@ -391,6 +391,9 @@ func (r *Registry) Run(name, argsJSON string) Result {
 // a while (run_command) stop instead of finishing first.
 func (r *Registry) RunContext(ctx context.Context, name, argsJSON string) Result {
 	if e := externalTools(); e != nil && e.Handles(name) {
+		if c, ok := e.(ContextCaller); ok {
+			return c.CallContext(ctx, name, argsJSON)
+		}
 		return e.Call(name, argsJSON)
 	}
 	t, ok := r.Get(name)

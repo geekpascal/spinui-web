@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"spinui/internal/browser"
+	"spinui/internal/steps"
 )
 
 // designRefDir, in a project, holds design kits taken from websites. It
@@ -96,6 +97,7 @@ func (r *Registry) runTakeDesign(ctx context.Context, args map[string]any) Resul
 	host := folderForSite(kit.Mirror.URL)
 	folder := project + "/" + designRefDir + "/" + host
 
+	step := steps.Start(ctx, "Writing the design kit")
 	files, fontPaths := kitFiles(kit, time.Now())
 	dir, written, notWritten := r.writeFiles(folder, files)
 	if dir == "" {
@@ -103,6 +105,7 @@ func (r *Registry) runTakeDesign(ctx context.Context, args map[string]any) Resul
 	}
 	r.keepOutOfGit(strings.TrimSuffix(dir, "/"+host))
 	r.recordClone(dir+"/site", kit.Mirror.URL)
+	step.Done("Wrote the design kit", "")
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Took the design of %s apart into %s/ (%d files). Start with %s/kit.md; it's summed up here.\n", kit.Mirror.URL, dir, len(written), dir)
