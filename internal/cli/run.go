@@ -272,6 +272,10 @@ func runOnce(dir, task string, autoApprove bool) int {
 			}
 			started[e.Name] = append(started[e.Name], time.Now())
 			spin.Start(tui.ToolActivity(e.Name, e.Args, project))
+		case "tool_step":
+			if e.Going {
+				spin.Set(tui.ToolStepActivity(tui.ToolActivity(e.Name, e.Args, project), e.Content, e.Output, cliWidth()-12))
+			}
 		case "tool_result":
 			spin.Pause()
 			var took time.Duration
