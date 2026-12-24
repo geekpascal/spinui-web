@@ -91,6 +91,22 @@ const toolRow = `(() => {
 // toolRowSeconds is how long the row says the tool has been at it.
 const toolRowSeconds = `(([...document.querySelectorAll("#messages .trace-tool .trace-meta")].pop()?.textContent || "").match(/^(\d+)s$/) || [])[1] || "none"`
 
+// waitForTool waits until js is true, for as long as a tool may take on a slow
+// computer: page.waitFor gives up after 20s, which is for what the IDE does.
+func waitForTool(p *page, what, js string) {
+	p.t.Helper()
+	for until := time.Now().Add(2 * time.Minute); time.Now().Before(until); time.Sleep(200 * time.Millisecond) {
+		v, err := p.tryEval("!!(" + js + ")")
+		if err != nil && !cutOffByNavigation(err) {
+			p.t.Fatal(err)
+		}
+		if string(v) == "true" {
+			return
+		}
+	}
+	p.t.Fatalf("waited 2m for %s: %s", what, p.text(toolRow))
+}
+
 // The three tools that read a website for a minute or more list what they're
 // doing under their row as they do it, and how long they've been at it. All
 // the chat showed was a spinner.
@@ -126,6 +142,7 @@ func TestReadingASiteShowsEachStep(t *testing.T) {
 		p.waitFor("the time to go up", `Number(`+toolRowSeconds+`) >= 2`, toolRowSeconds)
 		c.opens()
 		p.waitFor("that step done and the next one going", `((row) => row.startsWith(`+jsString(row+c.after)+`) && row.includes(" | *"))(`+toolRow+`)`, toolRow)
+		waitForTool(p, "the tool to finish", `![...document.querySelectorAll("#messages .trace-tool.is-running")].some((row) => row.textContent.includes(`+jsString(c.site.Listener.Addr().String())+`))`)
 	}
 }
 
@@ -156,11 +173,7 @@ func TestStepsOfAReadSiteAreKept(t *testing.T) {
 		if when == "after a reload" {
 			p.eval(`window.smokeBeforeReload = true; setTimeout(() => location.reload(), 0)`)
 		}
-		folded := `!window.smokeBeforeReload && !!document.querySelector("#messages .trace-fold > .trace-toggle")`
-		for until := time.Now().Add(time.Minute); time.Now().Before(until) && p.text(`String(`+folded+`)`) != "true"; {
-			time.Sleep(200 * time.Millisecond)
-		}
-		p.waitFor("the finished turn "+when, folded)
+		waitForTool(p, "the finished turn "+when, `!window.smokeBeforeReload && !!document.querySelector("#messages .trace-fold > .trace-toggle")`)
 		p.click("#messages .trace-fold > .trace-toggle")
 		if got := p.text(toolRow); got != took {
 			t.Errorf("%s the row reads %q, want %q", when, got, took)
