@@ -104,7 +104,7 @@ func TestRunToolsParallelPreservesOrder(t *testing.T) {
 		tc("read_file", `{"path":"proj/b.txt"}`),
 		tc("read_file", `{"path":"proj/c.txt"}`),
 	}
-	results := runToolsParallel(context.Background(), reg, calls)
+	results := runToolsParallel(context.Background(), reg, calls, nil)
 	if len(results) != 3 {
 		t.Fatalf("expected 3 results, got %d", len(results))
 	}
@@ -303,7 +303,7 @@ func TestBrowserToolsShareTwoPlaces(t *testing.T) {
 	calls = append(calls, tc("recall", `{"query":"x"}`))
 
 	done := make(chan []tools.Result, 1)
-	go func() { done <- runToolsParallel(context.Background(), reg, calls) }()
+	go func() { done <- runToolsParallel(context.Background(), reg, calls, nil) }()
 	select {
 	case results := <-done:
 		if got := results[len(results)-1].Output; got != "recalled" {

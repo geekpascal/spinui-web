@@ -2486,6 +2486,7 @@ async function executeChatRun(task, images, files = [], opts = {}) {
       throw err;
     }
     void refreshRunBadges();
+    syncTraceClock(Number(res.headers.get("X-SpinUI-Run-Ms")));
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -2638,7 +2639,10 @@ async function executeChatRun(task, images, files = [], opts = {}) {
         closeLiveThought(traceLastAt);
         removeTraceWorking();
         // A run the page lost and will find again isn't over: it keeps its chain open.
-        if (!refollow) foldTurnTrace(turnContent, traceLastAt);
+        if (!refollow) {
+          settleTraceTools(turnContent);
+          foldTurnTrace(turnContent, traceLastAt);
+        }
       }
       stopAllStreamingIndicators(turnContent);
       currentAssistantBody.classList.remove("streaming");
@@ -2887,6 +2891,9 @@ function handleEvent(event, assistantBody, appendToken) {
         setPlanReviewLock(true);
         pauseTurnForApprovalGate(assistantBody);
       }
+      break;
+    case "tool_step":
+      noteTraceToolStep(event);
       break;
     case "tool_result":
       if (isTraceTool(event.name)) resolveTraceToolStep(event);
@@ -5237,6 +5244,9 @@ function renderPastEvents(feed, events, assistantBody = null) {
       case "user_question":
         // Historical: answers already flowed through as tool_result; skip interactive card.
         break;
+      case "tool_step":
+        noteTraceToolStep(event, false);
+        break;
       case "tool_result":
         if (isTraceTool(event.name)) resolveTraceToolStep(event, feed);
         if (event.name === "check_page") {
@@ -5358,6 +5368,7 @@ function renderPastEvents(feed, events, assistantBody = null) {
   
   if (replayPlanOpen && replayPlan) addPlanBuiltRecord(feed, replayPlan);
   replayCloseThought(feed, lastAt);
+  settleTraceTools(feed.closest(".turn-content"));
   // A reopened turn folds its chain as it did when it finished.
   if (assistantBody) foldTurnTrace(assistantBody.closest(".turn-content"), lastAt);
 

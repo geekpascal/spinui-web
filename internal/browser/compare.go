@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spinui/internal/steps"
 )
 
 // CompareOptions says how to reach the original site.
@@ -81,6 +83,10 @@ func CompareCopy(ctx context.Context, originalURL, copyURL string, opts CompareO
 	if err != nil {
 		return nil, err
 	}
+	comparing := func(vp Viewport) *steps.Step {
+		return steps.Start(ctx, "Taking pictures of the original at "+vp.Name+" size")
+	}
+	step := comparing(views[0])
 
 	var (
 		orig, local *Browser
@@ -124,7 +130,10 @@ func CompareCopy(ctx context.Context, originalURL, copyURL string, opts CompareO
 	out := &Comparison{}
 	missing, live, errs := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	origErrs := map[string]bool{}
-	for _, vp := range views {
+	for i, vp := range views {
+		if i > 0 {
+			step = comparing(vp)
+		}
 		var (
 			o, c       *shots
 			oErr, cErr error
@@ -134,6 +143,7 @@ func CompareCopy(ctx context.Context, originalURL, copyURL string, opts CompareO
 		if oErr != nil {
 			return nil, fmt.Errorf("couldn't open the original: %w", oErr)
 		}
+		step.Now("Taking pictures of the copy at " + vp.Name + " size")
 		c, cErr = shoot(ctx, local, localGuard, copyURL, vp, o.ys)
 		if cErr != nil {
 			return nil, fmt.Errorf("couldn't open the copy: %w", cErr)
@@ -190,6 +200,7 @@ func CompareCopy(ctx context.Context, originalURL, copyURL string, opts CompareO
 		for _, e := range c.errors {
 			errs[e] = true
 		}
+		step.Done("Compared the copy with the original at "+vp.Name+" size", "")
 	}
 	for e := range errs {
 		if !origErrs[e] {

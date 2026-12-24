@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"spinui/internal/browser"
+	"spinui/internal/steps"
 )
 
 // cloneRecordFile, in a project's .spinui/, lists the folders that are
@@ -101,11 +102,13 @@ func (r *Registry) runCloneSite(ctx context.Context, args map[string]any) Result
 		return Result{Error: fmt.Sprintf("couldn't copy %s: %v", raw, err)}
 	}
 
+	step := steps.Start(ctx, "Writing the copy")
 	dir, written, notWritten := r.writeFiles(into, mirror.Files)
 	if dir == "" {
 		return Result{Error: fmt.Sprintf("couldn't write the copy of %s: %s", raw, strings.Join(notWritten, "; "))}
 	}
 	r.recordClone(dir, mirror.URL)
+	step.Done("Wrote the copy", fmt.Sprintf("%d %s", len(written), pick(len(written), "file", "files")))
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Copied %s into %s/: %s.\n", mirror.URL, dir, describeFiles(written))

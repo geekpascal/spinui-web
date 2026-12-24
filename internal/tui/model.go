@@ -162,6 +162,8 @@ type model struct {
 	runStarted    time.Time
 	step          int
 	activity      string
+	toolStep      string    // what the running tool says it's doing, if it does
+	toolCount     string    // and how far that is: "93 files"
 	thinkingMode  bool      // true while waiting on model between tools/tokens
 	activitySince time.Time // when current thinking phase started
 	retryNotice   *block    // the "reconnecting" line while the provider connection is retried
@@ -868,7 +870,7 @@ func (m *model) stop() {
 		m.cancel()
 	}
 	m.stopping = true
-	m.activity = "Stopping…"
+	m.activity, m.toolStep = "Stopping…", ""
 }
 
 // plural is "1 queued message is" or "3 queued messages are".
@@ -916,6 +918,12 @@ func (m *model) applyEvent(e agent.Event) {
 		m.push(&block{kind: kindTool, tool: e.Name, words: DescribeTool(e.Name, e.Args, m.projectName()), started: time.Now()})
 		m.thinkingMode = false
 		m.activity = ToolActivity(e.Name, e.Args, m.projectName())
+		m.toolStep, m.toolCount = "", ""
+	case "tool_step":
+		// The next one takes its place when it's over.
+		if e.Going {
+			m.toolStep, m.toolCount = e.Content, e.Output
+		}
 	case "tool_result":
 		project := m.projectName()
 		b := m.lastRunningTool(e.Name)
@@ -1030,6 +1038,7 @@ var thinkingVerbs = []string{
 }
 
 func (m *model) setThinkingActivity() {
+	m.toolStep, m.toolCount = "", ""
 	m.thinkingMode = true
 	m.activitySince = time.Now()
 	m.activity = thinkingVerbs[0]
@@ -2416,22 +2425,22 @@ func (m *model) queueView() string {
 }
 
 func (m *model) statusView() string {
-	var left string
+	var left, after string // after goes behind what's running, once its room is known
 	switch {
 	case m.pending != nil:
 		left = sWarn.Render("◆ ") + sText.Render(m.activity)
 	case m.running:
 		elapsed := formatDuration(time.Since(m.runStarted).Truncate(100 * time.Millisecond))
-		left = m.spin.View() + " " + sText.Render(oneLine(m.currentActivity(), 50))
+		left = m.spin.View() + " "
 		if m.step > 0 {
-			left += sFaint.Render(fmt.Sprintf("  step %d", m.step))
+			after += sFaint.Render(fmt.Sprintf("  step %d", m.step))
 		}
 		if n := len(m.turnFiles); n > 0 {
-			left += sInfo.Render("  " + plural(n, "file", "files"))
+			after += sInfo.Render("  " + plural(n, "file", "files"))
 		}
-		left += sFaint.Render("  " + elapsed)
+		after += sFaint.Render("  " + elapsed)
 		if n := len(m.queue); n > 0 {
-			left += sFaint.Render(fmt.Sprintf("  %d queued", n))
+			after += sFaint.Render(fmt.Sprintf("  %d queued", n))
 		}
 	case time.Since(m.quitArmed) < quitWindow:
 		left = sWarn.Render("Press Ctrl+C again to quit")
@@ -2462,6 +2471,14 @@ func (m *model) statusView() string {
 	}
 	right = append(right, sFaint.Render(hint))
 	r := strings.Join(right, sFaint.Render(" · ")) + " "
+	if m.pending == nil && m.running {
+		activity := oneLine(m.currentActivity(), 50)
+		if m.toolStep != "" && !m.thinkingMode {
+			room := m.width - lipgloss.Width(" "+left+after+" "+r)
+			activity = ToolStepActivity(activity, m.toolStep, m.toolCount, max(room, 20))
+		}
+		left += sText.Render(activity) + after
+	}
 	l := " " + left
 	gap := m.width - lipgloss.Width(l) - lipgloss.Width(r)
 	if gap < 1 {

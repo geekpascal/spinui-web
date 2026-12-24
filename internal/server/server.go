@@ -980,9 +980,12 @@ func (s *Server) runChat(ctx context.Context, run *agentRun, sess *Session, req 
 		recap.Note(e)
 
 		// Store traces for reload
-		if e.Type == "token" {
+		switch {
+		case e.Type == "token":
 			partialAnswer.WriteString(e.Content)
-		} else {
+		case e.Type == "tool_step" && e.Going:
+			// Only for pages that watch: it's kept once it's over.
+		default:
 			turnEvents = append(turnEvents, e)
 		}
 		return true

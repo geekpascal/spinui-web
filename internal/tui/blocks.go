@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
@@ -968,6 +970,22 @@ func ToolActivity(name, args, project string) string {
 		return w.Running + " " + target
 	}
 	return w.Running + " " + target + "…"
+}
+
+// ToolStepActivity is ToolActivity for a tool that says what it's doing
+// (a "tool_step" event): "Taking the design of coursera.org: scrolling
+// through it at phone size, 201 files". In less than width columns only the
+// step is left, cut short if need be.
+func ToolStepActivity(activity, step, count string, width int) string {
+	if count != "" {
+		step += ", " + count
+	}
+	first, size := utf8.DecodeRuneInString(step)
+	full := strings.TrimSuffix(activity, "…") + ": " + string(unicode.ToLower(first)) + step[size:]
+	if lipgloss.Width(full) <= width {
+		return full
+	}
+	return oneLine(step, width)
 }
 
 // ToolResultSummary reads a short result from a successful tool's output

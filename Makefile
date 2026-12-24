@@ -31,8 +31,10 @@ web:
 	go run . web
 
 ## test: the full suite against a throwaway data directory
+# The browser packages take over 9 minutes on CI's Macs, and Go stops a
+# package at 10 unless told otherwise.
 test:
-	SPINUI_DATA_DIR="$$(mktemp -d)" go test ./...
+	SPINUI_DATA_DIR="$$(mktemp -d)" go test -timeout 20m ./...
 
 ## check: formatting, vet and tests
 check: fmt
